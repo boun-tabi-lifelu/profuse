@@ -8,10 +8,11 @@ def download_and_extract_uniprot_release(release_date):
     download_url = f"{base_url}{release_date}/knowledgebase/{tar_file_name}"
 
     # Create a folder for the release
-    release_dir = f"uniprot_release_{release_date}"
+    base_path = "/users/nazlican.aka/"  # Change the path according to your path name
+    release_dir = os.path.join(base_path,f"uniprot_release_{release_date}")
     os.makedirs(release_dir, exist_ok=True)
 
-    tar_file_path = os.path.join(release_dir, tar_file_name)
+    tar_file_path = os.path.join(base_path,release_dir, tar_file_name)
     fasta_file_name = "uniprot_sprot.fasta.gz"
     renamed_fasta_file_name = f"uniprot_sprot_{release_date}.fasta.gz"
     renamed_fasta_file_path = os.path.join(release_dir, renamed_fasta_file_name)
