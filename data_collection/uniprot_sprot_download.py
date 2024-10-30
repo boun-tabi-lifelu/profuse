@@ -13,9 +13,9 @@ def download_and_extract_uniprot_release(release_date):
     os.makedirs(release_dir, exist_ok=True)
 
     tar_file_path = os.path.join(base_path,release_dir, tar_file_name)
-    fasta_file_name = "uniprot_sprot.fasta.gz"
-    renamed_fasta_file_name = f"uniprot_sprot_{release_date}.fasta.gz"
-    renamed_fasta_file_path = os.path.join(release_dir, renamed_fasta_file_name)
+    dat_file_name = "uniprot_sprot.dat.gz"
+    renamed_dat_file_name = f"uniprot_sprot_{release_date}.dat.gz"
+    renamed_dat_file_path = os.path.join(release_dir, renamed_dat_file_name)
 
     # Step 1: Download the tar.gz file
     try:
@@ -26,22 +26,22 @@ def download_and_extract_uniprot_release(release_date):
         print(f"Failed to download {tar_file_name}. Error: {e}")
         return
 
-    # Step 2: Extract the .fasta.gz file from the tar.gz file
+    # Step 2: Extract the .dat.gz file from the tar.gz file
     try:
-        print(f"Extracting {fasta_file_name} from {tar_file_path}...")
+        print(f"Extracting {dat_file_name} from {tar_file_path}...")
         with tarfile.open(tar_file_path, "r:gz") as tar:
-            # Extract only the uniprot_sprot.fasta.gz file
+            # Extract only the uniprot_sprot.dat.gz file
             for member in tar.getmembers():
-                if fasta_file_name in member.name:
+                if dat_file_name in member.name:
                     member.name = os.path.basename(member.name)  # Prevent directory traversal issues
                     tar.extract(member, release_dir)
-                    os.rename(os.path.join(release_dir, fasta_file_name), renamed_fasta_file_path)
-                    print(f"Extracted and renamed {fasta_file_name} to {renamed_fasta_file_name}.")
+                    os.rename(os.path.join(release_dir, dat_file_name), renamed_dat_file_path)
+                    print(f"Extracted and renamed {dat_file_name} to {renamed_dat_file_name}.")
                     break
             else:
-                print(f"{fasta_file_name} not found in {tar_file_name}.")
+                print(f"{dat_file_name} not found in {tar_file_name}.")
     except Exception as e:
-        print(f"Failed to extract {fasta_file_name}. Error: {e}")
+        print(f"Failed to extract {dat_file_name}. Error: {e}")
 
     # Step 3: Delete the tar.gz file
     try:
