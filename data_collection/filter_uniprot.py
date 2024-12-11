@@ -181,6 +181,7 @@ def parse_uniprot_dat_to_dataframe(input_file):
     df = pd.DataFrame(data)
     
     df['AFDB'] = df['AFDB'].replace("", np.nan)
+    df['PDB'] = df['PDB'].replace("", np.nan)
     return df
 
 # Main code
