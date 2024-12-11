@@ -105,7 +105,7 @@ def parse_uniprot_dat_to_dataframe(input_file):
         protein_entry = ""
         entry_id = ""
         afdb_id = ""
-        pdb_code = ""
+        pdb_code_list = []
         go_annotation_list = []
         evidence_code_list = []
         sequence = ""
@@ -115,7 +115,7 @@ def parse_uniprot_dat_to_dataframe(input_file):
                 if protein_entry:  # Process the last entry if it exists
                     ids.append(entry_id)
                     afdb_ids.append(afdb_id)
-                    pdb_codes.append(pdb_code)
+                    pdb_codes.append("; ".join(pdb_code_list))
                     go_annotations.append("; ".join(go_annotation_list))
                     evidence_codes.append("; ".join(evidence_code_list))
                     sequences.append(sequence.replace(" ", "").replace("\n", ""))
@@ -124,7 +124,7 @@ def parse_uniprot_dat_to_dataframe(input_file):
                 protein_entry = line
                 entry_id = ""
                 afdb_id = ""
-                pdb_code = ""
+                pdb_code_list = []
                 go_annotation_list = []
                 evidence_code_list = []
                 sequence = ""
@@ -152,6 +152,7 @@ def parse_uniprot_dat_to_dataframe(input_file):
             if line.startswith("DR   PDB;"):
                 parts = line.split(";")
                 pdb_code = line.split(";")[1].strip()
+                pdb_code_list.append(pdb_code)
             
             # Capture the sequence information
             if line.startswith("SQ   SEQUENCE"):
@@ -163,7 +164,7 @@ def parse_uniprot_dat_to_dataframe(input_file):
         if protein_entry:
             ids.append(entry_id)
             afdb_ids.append(afdb_id)
-            pdb_codes.append(pdb_code)
+            pdb_codes.append("; ".join(pdb_code_list))
             go_annotations.append("; ".join(go_annotation_list))
             evidence_codes.append("; ".join(evidence_code_list))
             sequences.append(sequence.replace(" ", "").replace("\n", ""))
@@ -180,7 +181,6 @@ def parse_uniprot_dat_to_dataframe(input_file):
     df = pd.DataFrame(data)
     
     df['AFDB'] = df['AFDB'].replace("", np.nan)
-    df['PDB'] = df['PDB'].replace("", np.nan)
     return df
 
 # Main code
