@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y \
     git \
     && rm -rf /var/lib/apt/lists/*
 
+# Upgrade pip and setuptools
+RUN python3 -m pip install --no-cache-dir --upgrade "setuptools>=64.0.0"
 # Install Foldseek
 RUN wget https://dev.mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz \
     && tar xvzf foldseek-linux-gpu.tar.gz \
