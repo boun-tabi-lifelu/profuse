@@ -31,7 +31,7 @@ WORKDIR /app
 COPY . /app/
 
 # Install project dependencies
-RUN pip install --no-cache-dir -e . && 
+RUN pip install --no-cache-dir -e .  
 # Create data directory
 RUN mkdir -p /data
 
