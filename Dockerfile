@@ -1,5 +1,5 @@
 # Use CUDA base image for GPU support
-FROM --platform=linux/amd64 nvidia/cuda:12.1.0-runtime-ubuntu22.04
+FROM nvidia/cuda:12.1.0-runtime-ubuntu22.04
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -31,9 +31,7 @@ WORKDIR /app
 COPY . /app/
 
 # Install project dependencies
-RUN pip install --no-cache-dir -e . && \
-    pip install --no-cache-dir -e ".[gpu]"
-
+RUN pip install --no-cache-dir -e . && 
 # Create data directory
 RUN mkdir -p /data
 
