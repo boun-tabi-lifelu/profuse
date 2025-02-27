@@ -1,9 +1,10 @@
 # Use CUDA base image for GPU support
-FROM nvidia/cuda:12.1.0-runtime-ubuntu22.04
+FROM --platform=linux/amd64 nvidia/cuda:12.1.0-runtime-ubuntu22.04
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
-    DEBIAN_FRONTEND=noninteractive
+    DEBIAN_FRONTEND=noninteractive \
+    DOCKER_DEFAULT_PLATFORM=linux/amd64
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \

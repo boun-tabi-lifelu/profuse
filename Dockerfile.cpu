@@ -1,9 +1,10 @@
 # Use Python base image
-FROM python:3.10-slim
+FROM --platform=linux/amd64 python:3.10-slim
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
-    DEBIAN_FRONTEND=noninteractive
+    DEBIAN_FRONTEND=noninteractive \
+    DOCKER_DEFAULT_PLATFORM=linux/amd64
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
