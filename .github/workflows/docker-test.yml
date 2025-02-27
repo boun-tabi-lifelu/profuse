@@ -19,12 +19,12 @@ jobs:
       
       - name: Run CPU tests
         run: |
-          docker-compose run profuse-cpu --help
-          docker-compose run profuse-cpu foldseek version
-          docker-compose run profuse-cpu /app/scripts/test_install.sh
+          docker compose run profuse-cpu --help
+          docker compose run profuse-cpu foldseek version
+          docker compose run profuse-cpu /app/scripts/test_install.sh
       
       - name: Test data volume
         run: |
           mkdir -p data/test
           echo "test" > data/test/test.txt
-          docker-compose run profuse-cpu cat /data/test/test.txt 
+          docker compose run profuse-cpu cat /data/test/test.txt 
