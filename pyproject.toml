@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=45", "setuptools_scm[toml]>=6.2"]
+requires = ["setuptools>=45", "setuptools_scm[toml]>=6.2", "wheel", "build"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -52,6 +52,11 @@ dependencies = [
     "sphinx-click",
 ]
 
+[project.optional-dependencies]
+gpu = [
+   
+]
+
 [project.urls]
 "Source Code" = "https://github.com/boun-tabi-lifelu/profuse"
 "Bug Tracker" = "https://github.com/boun-tabi-lifelu/profuse/issues"
@@ -64,6 +69,8 @@ profuse = "profuse.cli:cli"
 include-package-data = true
 zip-safe = false
 license-files = ["LICENSE"]
+packages = ["profuse"]
+package-dir = {"" = "."}
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -119,7 +126,3 @@ ignore-init-module-imports = true
 source_dir = "docs"
 build_dir = "docs/_build"
 
-[project.optional-dependencies]
-gpu = [
-    "foldseek-gpu",
-]
