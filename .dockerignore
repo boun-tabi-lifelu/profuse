@@ -1,6 +1,7 @@
 # Git
 .git
 .gitignore
+.git-*
 
 # Python
 __pycache__
@@ -38,4 +39,10 @@ build/
 
 # OS
 .DS_Store
-Thumbs.db 
+Thumbs.db
+
+# Version control
+*.pyc
+*.pyo
+.pytest_cache
+.coverage 

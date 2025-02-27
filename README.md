@@ -26,6 +26,27 @@ The goal is to streamline and unify the process of benchmarking structure-based 
 
 ProFuSE provides Docker images for both GPU and CPU-only environments.
 
+#### Testing Docker Installation
+
+To verify your Docker installation:
+
+```bash
+# Test CPU version
+docker-compose run profuse-cpu --help
+
+# Test GPU version (if available)
+docker-compose run profuse nvidia-smi
+
+# Run all tests
+./test_docker.sh
+```
+
+The test script will verify:
+- Basic CLI functionality
+- Foldseek installation
+- Data volume mounting
+- GPU availability (if applicable)
+
 #### GPU Version
 ```bash
 # Build and run with GPU support
