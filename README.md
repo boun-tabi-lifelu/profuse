@@ -1,7 +1,5 @@
-<h1 align="center"> Template Repo </h1>
-<h4 align="center"> Summary of project or library comes here. </h4>
-
-</br>
+# ProFuSE
+#### A Benchmarking Library for Structure-based Protein Function Prediction
 
 [![PyPI](https://img.shields.io/pypi/v/template-repo)](https://pypi.org/project/template-repo/)
 [![Conda](https://img.shields.io/conda/v/conda-forge/template-repo?label=conda&color=success)](https://anaconda.org/conda-forge/template-repo)
@@ -11,21 +9,252 @@
 [![GitHub Repo stars](https://img.shields.io/github/stars/boun-tabi-lifelu/template-repo)](https://github.com/boun-tabi-lifelu/template-repo/stargazers)
 [![arXiv](https://img.shields.io/badge/arxiv-ID.svg)](https://arxiv.org/pdf/<arxiv-ID>.pdf)
 
-## Overview 
+## Overview
+ProFuse provides a standardized framework for:
 
-This is a template repository that provides an environment setup. It is designed in a Python library format and uses mkDocs for documentation, enabling quick work with Slurm and Docker in Ultramarine.
+- Collecting protein structure and sequence data from multiple sources (e.g., UniProt, PDB, AlphaFold DB).
+- Filtering data using Gene Ontology (GO) evidence codes.
+- Creating curated datasets for function prediction tasks.
+- Splitting datasets (random, temporal, species-based, sequence similarity, structural similarity) for fair and reproducible benchmarking.
+- Evaluating model performance with multiple metrics (Fmax, Smin, AUPR, AUC, etc.).
+
+The goal is to streamline and unify the process of benchmarking structure-based protein function prediction methods, ensuring that different tools can be directly compared on identical datasets and splits.
 
 ## Installation
 
-You can install the library from PyPI.
-
 ```bash
-pip install template-repo
+git clone https://github.com/boun-tabi-lifelu/profuse
+cd profuse
+pip install -e . 
 ```
 
-## Usage
+```bash
+pip install profuse
+```
 
-## Examples
+After installation, the profuse command-line tool should be available on your system.
+
+## Quick Start
+
+1. Download a protein dataset (UniProt, PDB, AlphaFold, etc.)
+2. Create a curated dataset by filtering with GO evidence codes and removing incomplete structures
+3. Split the dataset for fair and reproducible benchmarking
+4. Evaluate your structure-based protein function prediction models on the curated splits
+
+### Commands
+
+#### 1. Download Dataset
+
+```bash
+profuse download-dataset \
+    --uniprot <UNIPROT_VERSION> \
+    --go-evidence-codes <EVIDENCE_CODES>
+```
+
+- `--uniprot <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
+- `--go-evidence-codes <EVIDENCE_CODES>`: Filter sequences by their GO evidence codes (e.g., EXP,IDA,IPI)
+
+The command automatically fetches corresponding structure entries from PDB or AlphaFold if available.
+
+#### 2. Create Dataset
+
+```bash
+profuse create-dataset pdb_ch \
+    --input <DOWNLOADED_DATA_PATH> \
+    --output <OUTPUT_DATASET_PATH>
+```
+
+- `pdb_ch` is an example label indicating PDB chain-level dataset creation
+- `--input <DOWNLOADED_DATA_PATH>`: The location where profuse download-dataset stored raw data
+- `--output <OUTPUT_DATASET_PATH>`: Destination for the curated dataset
+
+You can customize dataset creation parameters (e.g., structure quality thresholds, sequence coverage, resolution cutoffs).
+
+#### 3. Create Split
+
+```bash
+profuse create-split <SPLIT_TYPE> \
+    --dataset <OUTPUT_DATASET_PATH> \
+    --output <SPLIT_OUTPUT_PATH>
+```
+
+Supported `<SPLIT_TYPE>` values include:
+
+- `random`: Randomly partition proteins into training, validation, and test sets
+- `temporal`: Split based on release or publication date
+- `species`: Group by organism/taxonomy to ensure no overlap across splits
+- `sequence_similarity`: Cluster proteins by sequence similarity (e.g., 40% ID threshold) before splitting
+- `structural_similarity`: Cluster proteins by structural similarity (e.g., RMSD thresholds, structural alignments) to avoid overlap across splits
+
+Example usage:
+
+```bash
+profuse create-split random \
+    --dataset my_dataset.json \
+    --output splits/random_split.json
+```
+
+#### 4. Evaluate Predictions
+
+Evaluate model predictions against benchmark datasets:
+
+```bash
+profuse evaluate benchmark <DATASET> <PREDICTIONS_DIR> [--output OUTPUT_PATH]
+```
+
+- `<DATASET>`: Name of the benchmark dataset (e.g., 'pdbch', 'afch')
+- `<PREDICTIONS_DIR>`: Directory containing model prediction files
+- `--output, -o`: Optional path to save evaluation results as JSON
+
+Example usage:
+```bash
+# Evaluate models on PDB chain benchmark
+profuse evaluate benchmark pdbch predictions/
+
+# Evaluate and save results
+profuse evaluate benchmark afch predictions/ -o results/afch_eval.json
+```
+
+##### Prediction File Format
+
+Model predictions should be provided as CSV files in the predictions directory, with one file per model:
+
+```csv
+protein_id,go_term_id,probability
+1abc_A,GO:0003674,0.95
+1abc_A,GO:0005575,0.82
+...
+```
+
+##### Evaluation Metrics
+
+The evaluation command calculates several standard metrics:
+
+- **Fmax**: Maximum F1 score across different probability thresholds
+- **AUPR**: Area Under the Precision-Recall Curve
+- **AUC**: Area Under the ROC Curve
+
+Example output:
+```
+model_name:
+  fmax: 0.7523
+  fmax_threshold: 0.4200
+  aupr: 0.6891
+  auc: 0.8234
+```
+
+##### Benchmark Datasets
+
+Available benchmark datasets:
+- `pdbch`: PDB chain-level benchmark
+- `afch`: AlphaFold chain-level benchmark
+
+### Usage Examples
+
+Download with GO Evidence Codes:
+```bash
+profuse download-dataset \
+    --uniprot 2023_01 \
+    --go-evidence-codes EXP,IDA
+```
+
+Create a PDB-based Dataset:
+```bash
+profuse create-dataset pdb_ch \
+    --input data/uniprot_2023_01_raw/ \
+    --output data/pdb_ch_dataset.json
+```
+
+Generate a Structural Similarity Split:
+```bash
+profuse create-split structural_similarity \
+    --dataset data/pdb_ch_dataset.json \
+    --output splits/pdb_ch_structural_split.json
+```
+
+### Data Flow Overview
+
+Below is a simplified representation of the ProFuse data flow:
+
+1. **Data Collection**
+   - UniProt sequences and GO annotations
+   - PDB / AlphaFold structures
+   - Filter by GO evidence codes
+
+2. **Dataset Creation**
+   - Combine sequence + structure data
+   - Perform any cleaning, normalization, or advanced filtering (e.g., resolution, coverage)
+
+3. **Splits**
+   - Random or Temporal splits
+   - Species-based or Similarity-based splits
+   - Ensures reproducibility and fair comparison of methods
+
+4. **Model Training**
+   - Users can train GVP-GNN, ESM, GCN, or any other method on the resulting splits
+
+5. **Evaluation**
+   - Evaluate predictions with metrics like Fmax, Smin, AUPR, AUC, etc.
+
+### Evaluation Metrics
+
+ProFuse supports multiple metrics commonly used in protein function prediction:
+
+- Fmax (Maximum F-Score)
+- Smin (Semantic distance-based measure)
+- AUPR (Area Under Precision-Recall Curve)
+- AUC (Area Under ROC Curve)
+
+You can configure these metrics via ProFuse's settings file or command-line flags (to be detailed in the official docs).
+
+## Documentation
+
+The documentation is hosted at [profuse.boun-tabi-lifelu.github.io](https://profuse.boun-tabi-lifelu.github.io/).
+
+To build the documentation locally:
+
+```bash
+# Install documentation dependencies
+pip install -e ".[docs]"
+
+# Build the docs
+cd docs
+make html
+```
+
+The documentation will be available in `docs/_build/html/index.html`.
+
+### Deploying Documentation
+
+Documentation is automatically deployed to GitHub Pages when changes are pushed to the main branch. The deployment is handled by GitHub Actions.
+
+To deploy manually (if needed):
+
+1. Build the documentation
+2. Push to the gh-pages branch:
+```bash
+cd docs/_build/html
+git init
+git add .
+git commit -m "Deploy documentation"
+git push -f origin HEAD:gh-pages
+```
+
+## Tests 
+
+To run the tests:
+```bash
+pytest tests/
+```
+
+For coverage report:
+```bash
+pytest --cov=profuse tests/
+```
+
+## License
+
+ProFuse is released under the MIT License, making it freely available for academic and commercial use. We encourage contributions from the community to expand and refine the library.
 
 ## Reference
 
@@ -40,7 +269,3 @@ If you use this repository, please cite the following related [paper]():
 }
 ```
 
-
-## License
-
-This code base is licensed under the MIT license. See [LICENSE](license.md) for details.
