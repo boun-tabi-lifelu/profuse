@@ -14,10 +14,14 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Foldseek
-RUN wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz \
-    && tar xvzf foldseek-linux-avx2.tar.gz \
-    && mv foldseek/bin/* /usr/local/bin/ \
-    && rm -rf foldseek foldseek-linux-avx2.tar.gz
+RUN wget https://dev.mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz \
+    && tar xvzf foldseek-linux-gpu.tar.gz \
+    && mv foldseek /usr/local/ \
+    && rm -rf foldseek-linux-gpu.tar.gz \
+    && chmod +x /usr/local/foldseek/bin/*  # Ensure executables have proper permissions
+
+# Add Foldseek to PATH
+ENV PATH="/usr/local/foldseek/bin:${PATH}"
 
 # Create and set working directory
 WORKDIR /app
@@ -26,7 +30,8 @@ WORKDIR /app
 COPY . /app/
 
 # Install project dependencies
-RUN pip install --no-cache-dir -e ".[gpu]"
+RUN pip install --no-cache-dir -e . && \
+    pip install --no-cache-dir -e ".[gpu]"
 
 # Create data directory
 RUN mkdir -p /data

@@ -8,6 +8,8 @@ services:
       - ./data:/data
     environment:
       - CUDA_VISIBLE_DEVICES=0  # Set to use specific GPU
+      - PYTHONUNBUFFERED=1
+      - PIP_NO_CACHE_DIR=1
     deploy:
       resources:
         reservations:
@@ -22,4 +24,7 @@ services:
       dockerfile: Dockerfile.cpu
     image: profuse:cpu
     volumes:
-      - ./data:/data 
+      - ./data:/data
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PIP_NO_CACHE_DIR=1 
