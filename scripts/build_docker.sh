@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Set variables
-VERSION=$(python setup.py --version)
+VERSION=$(grep '^version = ' pyproject.toml | cut -d'"' -f2)
 DOCKER_REPO="bounlifelu"  # Replace with your Docker Hub username/organization
 
 # Build images
