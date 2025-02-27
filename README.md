@@ -22,14 +22,91 @@ The goal is to streamline and unify the process of benchmarking structure-based 
 
 ## Installation
 
+### Using Docker
+
+ProFuSE provides Docker images for both GPU and CPU-only environments.
+
+#### GPU Version
+```bash
+# Build and run with GPU support
+docker-compose up profuse
+
+# Or run specific commands
+docker-compose run profuse download-dataset --uniprot 2023_01 --go-evidence-codes EXP,IDA
+```
+
+#### CPU Version
+```bash
+# Build and run CPU-only version
+docker-compose up profuse-cpu
+
+# Or run specific commands
+docker-compose run profuse-cpu evaluate benchmark pdbch predictions/
+```
+
+The data directory is mounted at `/data` inside the container. Use this path for input/output operations.
+
+### Basic Installation
+
 ```bash
 git clone https://github.com/boun-tabi-lifelu/profuse
 cd profuse
 pip install -e . 
 ```
 
+Or install directly from PyPI:
+
 ```bash
 pip install profuse
+```
+
+### Installing Foldseek
+
+ProFuSE requires Foldseek for structural similarity calculations. Install it based on your system:
+
+#### Using Conda (Recommended)
+```bash
+conda install -c conda-forge -c bioconda foldseek
+```
+
+#### Manual Installation
+
+**Linux AVX2:**
+```bash
+wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz
+tar xvzf foldseek-linux-avx2.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+**Linux ARM64:**
+```bash
+wget https://mmseqs.com/foldseek/foldseek-linux-arm64.tar.gz
+tar xvzf foldseek-linux-arm64.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+**Linux with GPU Support:**
+```bash
+# Requires glibc >= 2.17 and NVIDIA driver >= 525.60.13
+wget https://mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz
+tar xvfz foldseek-linux-gpu.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+
+# Also install GPU dependencies
+pip install -e ".[gpu]"
+```
+
+**MacOS:**
+```bash
+wget https://mmseqs.com/foldseek/foldseek-osx-universal.tar.gz
+tar xvzf foldseek-osx-universal.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+Note: For permanent installation, add the Foldseek path to your shell configuration file (.bashrc, .zshrc, etc.):
+```bash
+echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
 ```
 
 After installation, the profuse command-line tool should be available on your system.
@@ -211,6 +288,8 @@ You can configure these metrics via ProFuse's settings file or command-line flag
 
 The documentation is hosted at [profuse.boun-tabi-lifelu.github.io](https://profuse.boun-tabi-lifelu.github.io/).
 
+### Building Documentation Locally
+
 To build the documentation locally:
 
 ```bash
@@ -226,9 +305,23 @@ The documentation will be available in `docs/_build/html/index.html`.
 
 ### Deploying Documentation
 
-Documentation is automatically deployed to GitHub Pages when changes are pushed to the main branch. The deployment is handled by GitHub Actions.
+The documentation is automatically deployed to GitHub Pages through GitHub Actions whenever changes are pushed to the main branch. The process:
 
-To deploy manually (if needed):
+1. Push your changes to the main branch:
+   ```bash
+   git add .
+   git commit -m "Update documentation"
+   git push origin main
+   ```
+
+2. GitHub Actions will:
+   - Build the documentation
+   - Deploy to the gh-pages branch
+   - Make it available at profuse.boun-tabi-lifelu.github.io
+
+You can monitor the deployment status in the GitHub Actions tab of the repository.
+
+#### Manual Deployment (if needed)
 
 1. Build the documentation
 2. Push to the gh-pages branch:
@@ -239,6 +332,8 @@ git add .
 git commit -m "Deploy documentation"
 git push -f origin HEAD:gh-pages
 ```
+
+Note: Manual deployment should rarely be necessary as the automated process handles this for you.
 
 ## Tests 
 

@@ -25,6 +25,15 @@ def create_dataset(dataset_type: str, input: str, output: str):
     from profuse.data import create
     create.make_dataset(dataset_type=dataset_type, input_path=input, output_path=output)
 
+def check_foldseek():
+    """Check if Foldseek is available in PATH."""
+    import shutil
+    if not shutil.which('foldseek'):
+        raise RuntimeError(
+            "Foldseek not found in PATH. Please install it following the instructions at:\n"
+            "https://github.com/boun-tabi-lifelu/profuse#installing-foldseek"
+        )
+
 @cli.command()
 @click.argument('split_type')
 @click.option('--dataset', required=True, help='Input dataset path')
@@ -32,6 +41,10 @@ def create_dataset(dataset_type: str, input: str, output: str):
 def create_split(split_type: str, dataset: str, output: str):
     """Create dataset splits based on specified criteria."""
     from profuse.data import split
+    
+    if split_type == 'structural_similarity':
+        check_foldseek()
+    
     split.create_split(split_type=split_type, dataset_path=dataset, output_path=output)
 
 @cli.group()

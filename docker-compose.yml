@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  profuse:
+    build: .
+    image: profuse:latest
+    volumes:
+      - ./data:/data
+    environment:
+      - CUDA_VISIBLE_DEVICES=0  # Set to use specific GPU
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  profuse-cpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.cpu
+    image: profuse:cpu
+    volumes:
+      - ./data:/data 

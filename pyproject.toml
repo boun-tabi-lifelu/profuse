@@ -33,6 +33,7 @@ dependencies = [
     "hydra-core",
     "numpy",
     "pandas",
+    "foldseek",
     "scikit-learn",
     "torch>=2.0",
     "transformers>=4.35",
@@ -51,7 +52,7 @@ dependencies = [
     "myst-parser",
     "sphinx-click",
 ]
-                                                                                                                                                                                                                 
+
 [project.urls]
 "Source Code" = "https://github.com/boun-tabi-lifelu/profuse"
 "Bug Tracker" = "https://github.com/boun-tabi-lifelu/profuse/issues"
@@ -121,3 +122,8 @@ ignore-init-module-imports = true
 [tool.sphinx]
 source_dir = "docs"
 build_dir = "docs/_build"
+
+[project.optional-dependencies]
+gpu = [
+    "foldseek-gpu",
+]
