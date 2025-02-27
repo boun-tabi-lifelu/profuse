@@ -72,11 +72,7 @@ license-files = ["LICENSE"]
 packages = ["profuse"]
 package-dir = {"" = "."}
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["profuse", "profuse.*"]
-exclude = []
-namespaces = true
+
 
 [tool.black]
 line-length = 100
