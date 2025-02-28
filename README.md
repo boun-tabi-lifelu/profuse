@@ -32,10 +32,10 @@ To verify your Docker installation:
 
 ```bash
 # Test CPU version
-docker-compose run profuse-cpu --help
+docker-compose run profuse-cpu profuse --help
 
 # Test GPU version (if available)
-docker-compose run profuse nvidia-smi
+docker-compose run profuse profuse nvidia-smi
 
 # Run all tests
 ./test_docker.sh
@@ -53,7 +53,7 @@ The test script will verify:
 docker-compose up profuse
 
 # Or run specific commands
-docker-compose run profuse download-dataset --uniprot 2023_01 --go-evidence-codes EXP,IDA
+docker-compose run profuse profuse download-dataset --uniprot 2023_01 --go-evidence-codes EXP,IDA
 ```
 
 #### CPU Version
@@ -62,7 +62,7 @@ docker-compose run profuse download-dataset --uniprot 2023_01 --go-evidence-code
 docker-compose up profuse-cpu
 
 # Or run specific commands
-docker-compose run profuse-cpu evaluate benchmark pdbch predictions/
+docker-compose run profuse-cpu profuse evaluate benchmark pdbch predictions/
 ```
 
 The data directory is mounted at `/data` inside the container. Use this path for input/output operations.
