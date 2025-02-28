@@ -45,6 +45,5 @@ RUN mkdir -p /data
 # Set environment variables for data directory
 ENV PROFUSE_DATA_DIR=/data
 
-# Default command
-ENTRYPOINT ["profuse"]
-CMD ["--help"] 
+# Open a shell
+CMD ["/bin/bash"]
