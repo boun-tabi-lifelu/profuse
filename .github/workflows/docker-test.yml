@@ -19,4 +19,4 @@ jobs:
       
       - name: Run CPU tests
         run: |
-          docker compose run profuse-cpu --help
+          docker compose run profuse-cpu profuse --help
