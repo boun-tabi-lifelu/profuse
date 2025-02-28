@@ -12,6 +12,7 @@ services:
       - PYTHONUNBUFFERED=1
       - PIP_NO_CACHE_DIR=1
       - DOCKER_DEFAULT_PLATFORM=linux/amd64
+      - PATH=/usr/local/foldseek/bin:${PATH}
     deploy:
       resources:
         reservations:
@@ -32,3 +33,4 @@ services:
       - PYTHONUNBUFFERED=1
       - PIP_NO_CACHE_DIR=1
       - DOCKER_DEFAULT_PLATFORM=linux/amd64 
+      - PATH=/usr/local/foldseek/bin:${PATH}
