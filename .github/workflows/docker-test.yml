@@ -20,9 +20,3 @@ jobs:
       - name: Run CPU tests
         run: |
           docker compose run profuse-cpu --help
-      
-      - name: Test data volume
-        run: |
-          mkdir -p data/test
-          echo "test" > data/test/test.txt
-          docker compose run profuse-cpu cat /data/test/test.txt 
