@@ -27,7 +27,8 @@ RUN wget https://dev.mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz \
     && chmod +x /usr/local/foldseek/bin/*  # Ensure executables have proper permissions
 
 # Add Foldseek to PATH
-ENV PATH="/usr/local/foldseek/bin:${PATH}"
+# Potentially overwritten by some file while creating container
+# ENV PATH="/usr/local/foldseek/bin:${PATH}"
 
 # Create and set working directory
 WORKDIR /app

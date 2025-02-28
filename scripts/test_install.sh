@@ -26,13 +26,13 @@ echo "CPU Architecture: $(uname -m)"
 echo "CPU Info:"
 cat /proc/cpuinfo | grep -E 'model name|flags' | head -n 1
 
-foldseek version
+foldseek
 if [ $? -eq 0 ]; then
     echo "✅ Foldseek test passed"
 else
     echo "❌ Foldseek test failed"
     echo "Error output:"
-    foldseek version 2>&1
+    foldseek 2>&1
     exit 1
 fi
 

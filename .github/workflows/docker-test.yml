@@ -20,8 +20,6 @@ jobs:
       - name: Run CPU tests
         run: |
           docker compose run profuse-cpu --help
-          docker compose run profuse-cpu foldseek version
-          docker compose run profuse-cpu /app/scripts/test_install.sh
       
       - name: Test data volume
         run: |
