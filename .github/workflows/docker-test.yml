@@ -1,0 +1,22 @@
+name: Docker Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_DEFAULT_PLATFORM: linux/amd64
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Build containers
+        run: docker compose build
+      
+      - name: Run CPU tests
+        run: |
+          docker compose run profuse-cpu profuse --help

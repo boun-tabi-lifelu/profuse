@@ -1,15 +1,15 @@
 [build-system]
-requires = ["setuptools", "setuptools-scm"]
+requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "template_repo"
-description = "Implementation of Template Repo"
-dynamic = ["version"]
-authors = [{ name = "", email = "" }, {name="", email=""}]
+name = "profuse"
+description = "A Benchmarking Library for Structure-based Protein Function Prediction"
+version = "0.1.0"  # Set a static version for now
+authors = [{ name = "Aslı Gök", email = "asligok02@gmail.com" }, {name="Nazlıcan Aka", email="nazlicanaka421@gmail.com"},  {name="Gökçe Uludoğan", email="gokceuludogan@gmail.com"},]
 readme = "README.md"
-license = { text = "Apache-2.0" }
-requires-python = ">=3.9"
+license = { text = "MIT" }
+requires-python = ">=3.8"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -21,7 +21,7 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -43,30 +43,37 @@ dependencies = [
     "safetensors",
     "wandb",
     "huggingface-hub",
+    "click>=8.0.0",
+    "pytest>=6.0",
+    "pytest-cov>=2.0",
+    "sphinx>=4.0",
+    "sphinx-rtd-theme",
+    "myst-parser",
+    "sphinx-click",
 ]
 
-#                                                                                                                                                                                                                  
-[project.urls.docs]
+[project.optional-dependencies]
+gpu = [
+   
+]
 
 [project.urls]
-"Source Code" = "https://github.com/boun-tabi-lifelu/template-repo"
-"Bug Tracker" = "https://github.com/boun-tabi-lifelu/template-repo/issues"
-Documentation = "https://template-repo.boun-tabi-lifelu.github.io/"
+"Source Code" = "https://github.com/boun-tabi-lifelu/profuse"
+"Bug Tracker" = "https://github.com/boun-tabi-lifelu/profuse/issues"
+"Documentation" = "https://profuse.boun-tabi-lifelu.github.io/"
 
+[project.scripts]
+profuse = "profuse.cli:cli"
 
 [tool.setuptools]
 include-package-data = true
 zip-safe = false
 license-files = ["LICENSE"]
 
-[tool.setuptools_scm]
-fallback_version = "dev"
-
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["template_repo", "template_repo.*"]
-exclude = []
-namespaces = true
+include = ["profuse*"]
+exclude = ["tests*", "docs*"]
 
 [tool.black]
 line-length = 100
@@ -75,8 +82,13 @@ include = '\.pyi?$'
 
 [tool.pytest.ini_options]
 minversion = "6.0"
-addopts = "--verbose --color yes"
-testpaths = ["tests"]
+addopts = "-ra -q --cov=profuse"
+testpaths = [
+    "tests",
+]
+markers = [
+    "integration: marks tests as integration tests",
+]
 
 [tool.ruff.pycodestyle]
 max-doc-length = 150
@@ -106,3 +118,8 @@ ignore = [
 # Exclude a variety of commonly ignored directories.
 exclude = [".git", "docs", "_notebooks"]
 ignore-init-module-imports = true
+
+[tool.sphinx]
+source_dir = "docs"
+build_dir = "docs/_build"
+
