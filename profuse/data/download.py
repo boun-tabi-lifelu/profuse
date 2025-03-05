@@ -6,6 +6,9 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 from typing import List, Set, Optional
+from graphein.ml import ProteinGraphDataset
+import subprocess
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +37,9 @@ def fetch_dataset(uniprot_version: str, evidence_codes: List[str]):
     df.to_csv(output_csv, index=False)
     
     logger.info("Fetching corresponding structure data...")
-    # TODO: Implement structure download from PDB/AlphaFold
+    structure_dir = filtered_file.parent / "structures"
+    download_afdb_structures(output_csv, structure_dir / "afdb")
+    download_pdb_structures(output_csv, structure_dir / "pdb")
     
     return output_csv
 
@@ -86,6 +91,7 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
             - ID: Accession ID
             - AFDB: AlphaFoldDB ID
             - PDB: PDB IDs (semicolon separated)
+            - TAXONOMY: Taxonomy IDs (semicolon seperated)
             - GO ANNOTATIONS: GO annotations
             - EVIDENCE CODES: Evidence codes
             - SEQUENCE: Protein sequence
@@ -94,6 +100,7 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
     
     # Initialize lists for data
     ids, afdb_ids, pdb_codes = [], [], []
+    taxonomies = []
     go_annotations, evidence_codes, sequences = [], [], []
     
     with open(input_file, 'r') as infile:
@@ -101,6 +108,7 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
         entry_id = ""
         afdb_id = ""
         pdb_code_list = []
+        taxonomy_list = []
         go_annotation_list = []
         evidence_code_list = []
         sequence = ""
@@ -111,6 +119,7 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
                     ids.append(entry_id)
                     afdb_ids.append(afdb_id)
                     pdb_codes.append("; ".join(pdb_code_list))
+                    taxonomies.append("; ".join(taxonomy_list))
                     go_annotations.append("; ".join(go_annotation_list))
                     evidence_codes.append("; ".join(evidence_code_list))
                     sequences.append(sequence.replace(" ", "").replace("\n", ""))
@@ -120,6 +129,7 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
                 entry_id = ""
                 afdb_id = ""
                 pdb_code_list = []
+                taxonomy_list = []
                 go_annotation_list = []
                 evidence_code_list = []
                 sequence = ""
@@ -147,12 +157,18 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
                 sequence = ""
             elif line.startswith("     "):
                 sequence += line.strip()
+            
+            elif "NCBI_TaxID=" in line:
+                match = re.search(r"(NCBI_TaxID=\d+)", line)
+                if match:
+                    taxonomy_list.append(match.group(1))  
         
         # Process final entry
         if protein_entry:
             ids.append(entry_id)
             afdb_ids.append(afdb_id)
             pdb_codes.append("; ".join(pdb_code_list))
+            taxonomies.append("; ".join(taxonomy_list))
             go_annotations.append("; ".join(go_annotation_list))
             evidence_codes.append("; ".join(evidence_code_list))
             sequences.append(sequence.replace(" ", "").replace("\n", ""))
@@ -162,6 +178,7 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
         "ID": ids,
         "AFDB": afdb_ids,
         "PDB": pdb_codes,
+        "TAXONOMY": taxonomies,
         "GO ANNOTATIONS": go_annotations,
         "EVIDENCE CODES": evidence_codes,
         "SEQUENCE": sequences,
@@ -239,4 +256,65 @@ def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
     except Exception as e:
         logger.warning(f"Failed to delete {tar_file_name}. Error: {e}")
 
-    return renamed_dat_file_path 
+    # Step 4: Extract the .dat.gz file
+    try:
+        logger.info(f"Extracting {renamed_dat_file_name} using gunzip...")
+        subprocess.run(["gunzip", str(renamed_dat_file_path)], check=True)
+        extracted_dat_file_path = renamed_dat_file_path.with_suffix('')  # Remove .gz extension
+        logger.info(f"Extracted {renamed_dat_file_name} to {extracted_dat_file_path}.")
+    except Exception as e:
+        logger.error(f"Failed to extract {renamed_dat_file_name}. Error: {e}")
+        raise
+    return extracted_dat_file_path
+
+
+def download_afdb_structures(filtered_csv: Path, output_dir: Path):
+    """
+    Downloads AlphaFoldDB structures based on UniProt IDs.
+
+    Args:
+        filtered_csv: Path to the filtered GO annotations CSV file
+        output_dir: Directory to save AFDB structures
+    """
+    logger.info("Reading filtered GO annotations for AFDB...")
+    df = pd.read_csv(filtered_csv)
+    
+    uniprot_ids = df['ID'].dropna().unique().tolist()
+
+    if not uniprot_ids:
+        logger.warning("No valid UniProt IDs found for AlphaFoldDB.")
+        return
+
+    logger.info("Downloading AlphaFoldDB structures...")
+    ds = ProteinGraphDataset(
+        root=output_dir,
+        uniprot_ids=uniprot_ids,
+        pdb_codes=None  # download only afdb structures
+    )
+    logger.info(f"AlphaFoldDB structures saved in {output_dir}")
+
+def download_pdb_structures(filtered_csv: Path, output_dir: Path):
+    """
+    Downloads PDB structures based on PDB codes.
+
+    Args:
+        filtered_csv: Path to the filtered GO annotations CSV file
+        output_dir: Directory to save PDB structures
+    """
+    logger.info("Reading filtered GO annotations for PDB...")
+    df = pd.read_csv(filtered_csv)
+    
+    pdb_codes = df['PDB'].str.replace(' ', '', regex=True).str.split(';').explode().dropna().unique().tolist()
+
+    if not pdb_codes:
+        logger.warning("No valid PDB codes found.")
+        return
+
+    logger.info("Downloading PDB structures...")
+    ds = ProteinGraphDataset(
+        root=output_dir,
+        uniprot_ids=None,  # download only PDB structures
+        pdb_codes=pdb_codes
+    )
+
+    logger.info(f"PDB structures saved in {output_dir}")
