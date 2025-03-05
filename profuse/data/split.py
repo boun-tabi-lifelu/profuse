@@ -1,5 +1,7 @@
 import logging
 from pathlib import Path
+import pandas as pd
+from sklearn.model_selection import train_test_split
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,30 @@ def create_split(split_type: str, dataset_path: str, output_path: str):
 
 def _create_random_split(dataset_path: Path, output_path: Path):
     """Create random train/val/test splits."""
-    # TODO: Implement random splitting
+    test_ratio = 0.1
+    val_ratio = 0.1
+    seed = 42
+    logger.info("Performing random dataset split...")
+    df = pd.read_csv(dataset_path)
+
+    if df.empty:
+        raise ValueError("The input CSV file is empty.")
+
+    indices = df.index
+    train_indices, valtest_indices = train_test_split(indices, test_size=test_ratio + val_ratio, random_state=seed)
+    val_indices, test_indices = train_test_split(valtest_indices, test_size=test_ratio / (test_ratio + val_ratio), random_state=seed)
+
+    # split labels
+    df['SPLIT'] = 'None'  
+    df.loc[train_indices, 'SPLIT'] = 'train'
+    df.loc[val_indices, 'SPLIT'] = 'val'
+    df.loc[test_indices, 'SPLIT'] = 'test'
+
+    # save results
+    output_file = output_path / "random_split.csv"
+    df[['ID', 'SPLIT']].to_csv(output_file, index=False)
+
+    logger.info(f"Random split saved to {output_file}")
 
 def _create_temporal_split(dataset_path: Path, output_path: Path):
     """Create temporal splits based on dates."""
