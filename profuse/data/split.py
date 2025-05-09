@@ -1,8 +1,28 @@
 import logging
 from pathlib import Path
 import pandas as pd
+import pandas as pd
+from sklearn.model_selection import train_test_split
 
 logger = logging.getLogger(__name__)
+
+def split_csv_to_txt(csv_path:Path) -> Path:
+    # read the CSV file 
+    df = pd.read_csv(csv_path)
+    
+    # Define output filenames for the splits
+    file_mapping = {
+        'train': 'train.txt',
+        'val': 'valid.txt',
+        'test': 'test.txt'
+    }
+    
+    # Write to files using 'with' to ensure they are closed properly
+    for split_type, filename in file_mapping.items():
+        with open(filename, 'w') as f:
+            ids = df.loc[df['SPLIT'] == split_type, 'PDB-CHAIN']
+            f.write('\n'.join(map(str, ids)) + '\n')
+
 
 def create_split(split_type: str, dataset_path: str, output_path: str):
     """
@@ -19,23 +39,49 @@ def create_split(split_type: str, dataset_path: str, output_path: str):
     logger.info(f"Creating {split_type} split...")
     
     if split_type == "random":
-        _create_random_split(dataset_path, output_path)
+        create_random_split(dataset_path, output_path)
     elif split_type == "temporal":
-        _create_temporal_split(dataset_path, output_path)
+        create_temporal_split(dataset_path, output_path)
     elif split_type == "species":
-        _create_species_split(dataset_path, output_path)
+        create_species_split(dataset_path, output_path)
     elif split_type == "sequence_similarity":
-        _create_sequence_similarity_split(dataset_path, output_path)
+        create_sequence_similarity_split(dataset_path, output_path)
     elif split_type == "structural_similarity":
-        _create_structural_similarity_split(dataset_path, output_path)
+        create_structural_similarity_split(dataset_path, output_path)
     else:
         raise ValueError(f"Unknown split type: {split_type}")
 
-def _create_random_split(dataset_path: Path, output_path: Path):
+def create_random_split(dataset_path: Path, output_path: Path):
     """Create random train/val/test splits."""
-    # TODO: Implement random splitting
+    test_ratio = 0.1
+    val_ratio = 0.1
+    seed = 42
+    logger.info("Performing random dataset split...")
+    df = pd.read_csv(dataset_path)
 
-def _create_temporal_split(first_dataset_path: Path, second_dataset_path: Path, output_path: Path):
+    if df.empty:
+        raise ValueError("The input CSV file is empty.")
+
+    indices = df.index
+    train_indices, valtest_indices = train_test_split(indices, test_size=test_ratio + val_ratio, random_state=seed)
+    val_indices, test_indices = train_test_split(valtest_indices, test_size=test_ratio / (test_ratio + val_ratio), random_state=seed)
+
+    # split labels
+    df['SPLIT'] = 'None'  
+    df.loc[train_indices, 'SPLIT'] = 'train'
+    df.loc[val_indices, 'SPLIT'] = 'val'
+    df.loc[test_indices, 'SPLIT'] = 'test'
+
+    # save results
+    output_path = Path(output_path)
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    output_file = output_path / "random_split.csv"
+    df[['PDB-CHAIN', 'SPLIT']].to_csv(output_file, index=False)
+    print(f"Random split saved to {output_file}")
+    split_csv_to_txt(output_file)
+
+def create_temporal_split(first_dataset_path: Path, second_dataset_path: Path, output_path: Path):
     """Create temporal splits based on dates."""
     """
     Perform a temporal split of GO annotations between two releases of protein data.
@@ -111,11 +157,11 @@ def get_uniprot_id(input_csv):
     input_ids = input_df["ID"].tolist()
     return input_ids
 
-def _create_species_split(dataset_path: Path, output_path: Path):
+def create_species_split(dataset_path: Path, output_path: Path):
     """Create splits based on species/taxonomy."""
     # TODO: Implement species-based splitting
 
-def _create_sequence_similarity_split(dataset_path: Path, output_path: Path):
+def create_sequence_similarity_split(dataset_path: Path, output_path: Path):
     """Create splits based on sequence similarity clusters."""
     # TODO: Implement sequence similarity-based splitting
 
@@ -130,7 +176,7 @@ def check_foldseek_version():
     except:
         return False
 
-def _create_structural_similarity_split(dataset_path: Path, output_path: Path):
+def create_structural_similarity_split(dataset_path: Path, output_path: Path):
     """Create splits based on structural similarity."""
     if not check_foldseek_version():
         raise RuntimeError("Foldseek not found or incompatible version")

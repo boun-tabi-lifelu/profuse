@@ -1,6 +1,8 @@
 import click
 from typing import List, Optional
 from pathlib import Path
+from profuse.data import download
+from profuse.data import create
 
 @click.group()
 def cli():
@@ -8,22 +10,68 @@ def cli():
     pass
 
 @cli.command()
-@click.option('--uniprot', required=True, help='UniProt release version (e.g., 2023_01)')
-@click.option('--go-evidence-codes', required=True, help='GO evidence codes (comma-separated, e.g., EXP,IDA,IPI)')
-def download_dataset(uniprot: str, go_evidence_codes: str):
-    """Download protein dataset from UniProt and corresponding structures."""
-    from profuse.data import download
-    evidence_codes = go_evidence_codes.split(',')
-    download.fetch_dataset(uniprot_version=uniprot, evidence_codes=evidence_codes)
+@click.option('--uniprot', help='UniProt release version (e.g., 2023_01)')
+@click.option('--pdb', help='Download PDB structures for a specific UniProt release (e.g., 2023_01)')
+@click.option('--afdb', help='Download AlphaFold structures for a specific UniProt release (e.g., 2023_01)')
+@click.option('--go', help='GO release version (e.g., 2024-11-03)')
+@click.option('--go-evidence-codes', help='GO evidence codes (comma-separated, e.g., EXP,IDA,IPI)')
+def download_dataset(uniprot: Optional[str], pdb: Optional[str], afdb: Optional[str],
+                     go: Optional[str], go_evidence_codes: Optional[str]):
+    """
+    Download protein datasets and structure data from UniProt, AlphaFold, PDB, and GO.
+    """
+
+    # --- VALIDATION RULES ---
+
+    # If --go-evidence-codes is provided, --uniprot must be provided and vice versa
+    if (go_evidence_codes and not uniprot) or (uniprot and not go_evidence_codes):
+        raise click.UsageError("Both --uniprot and --go-evidence-codes must be used together.")
+
+    # If --go-evidence-codes is provided, then --pdb, --afdb, and --go must NOT be used
+    if go_evidence_codes and (pdb or afdb or go):
+        raise click.UsageError("--go-evidence-codes cannot be used with --pdb, --afdb, or --go.")
+
+    # --- EXECUTION LOGIC ---
+
+    if uniprot and go_evidence_codes:
+        evidence_codes = go_evidence_codes.split(',')
+        go_ev_filtered_path = download.fetch_uniprot(uniprot_version=uniprot, evidence_codes=evidence_codes)
+        red_eliminated_path = go_ev_filtered_path.parent / "red_eliminated_0.95.csv"
+        filtered_dat_filename = f"filtered_uniprot_sprot_{uniprot}.dat"
+        filtered_dat_filename = Path(filtered_dat_filename)
+        filtered_dat_path = go_ev_filtered_path.parent/ filtered_dat_filename
+        pdb_chains_path = download.extract_pdb_chain_sequences(input_file=filtered_dat_path)
+        download.filter_redundant_sequences(input_csv=pdb_chains_path, output_csv=red_eliminated_path, sim_thresh=0.95, n_jobs=1)
+        final_df_filename = f"final_df_{uniprot}.csv"
+        final_df_filename= Path(final_df_filename)
+        final_df_path = go_ev_filtered_path.parent/ final_df_filename
+        download.create_final_df(filtered_input_file=go_ev_filtered_path, pdb_chain_file=red_eliminated_path, output_file=final_df_path)
+
+    if pdb:
+        download.fetch_pdb(uniprot_version=pdb)
+
+    if afdb:
+        download.fetch_afdb(uniprot_version=afdb)
+
+    if go:
+        obo_file_path = download.fetch_go(go_version=go)
+        download.extract_go_terms(file_path=obo_file_path)
+
+    click.echo("Download(s) completed.")
 
 @cli.command()
 @click.argument('dataset_type')
-@click.option('--input', required=True, help='Input data directory path')
-@click.option('--output', required=True, help='Output dataset path')
-def create_dataset(dataset_type: str, input: str, output: str):
+@click.option('--uniprot-input', required=True, help='Input UniProt data file path')
+@click.option('--go-input', required=True, help='Input GO term data file path')
+@click.option('--output', required=True, help='Output dataset file path')
+def create_dataset(dataset_type: str, uniprot_input: str, go_input: str, output: str):
     """Create a curated dataset from downloaded data."""
-    from profuse.data import create
-    create.make_dataset(dataset_type=dataset_type, input_path=input, output_path=output)
+    create.create_uniprot_dataset(
+        dataset_type=dataset_type,
+        uniprot_path=Path(uniprot_input),
+        go_path=Path(go_input),
+        output_path=Path(output)
+    )
 
 def check_foldseek():
     """Check if Foldseek is available in PATH."""
@@ -44,9 +92,14 @@ def create_split(split_type: str, dataset: str, output: str):
     
     if split_type == 'structural_similarity':
         check_foldseek()
-    
-    split.create_split(split_type=split_type, dataset_path=dataset, output_path=output)
-
+    elif split_type == 'random':
+        split.create_random_split(dataset_path=dataset, output_path=output)
+    elif split_type == 'species':
+        split.create_species_split(dataset_path=dataset, output_path=output)
+    elif split_type == 'sequence_similarity':
+        split.create_sequence_similarity_split(dataset_path=dataset, output_path=output)
+    else:
+        raise ValueError(f"Unknown split type: {split_type}")
 @cli.group()
 def evaluate():
     """Evaluate protein function prediction models."""

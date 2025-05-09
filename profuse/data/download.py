@@ -9,10 +9,126 @@ from typing import List, Set, Optional
 from graphein.ml import ProteinGraphDataset
 import subprocess
 import re
+import requests
+import tempfile
+import shutil
+import subprocess
+from collections import defaultdict
 
 logger = logging.getLogger(__name__)
 
-def fetch_dataset(uniprot_version: str, evidence_codes: List[str]):
+def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
+    """
+    Cluster sequences using CD-HIT.
+
+    Parameters:
+        ids (list): List of protein IDs.
+        sequences (list): List of protein sequences.
+        sim_thresh (float): Similarity threshold for clustering.
+        n_jobs (int): Number of threads for CD-HIT.
+
+    Returns:
+        pdb2cluster (dict): Mapping of protein IDs to cluster IDs.
+        cluster2pdb (dict): Mapping of cluster IDs to protein IDs.
+    """
+    assert 0.4 <= sim_thresh <= 1.0, "Similarity threshold must be in [0.4, 1]."
+
+    if sim_thresh < 0.5:
+        word_size = 2
+    elif sim_thresh < 0.6:
+        word_size = 3
+    elif sim_thresh < 0.7:
+        word_size = 4
+    else:
+        word_size = 5
+
+    assert shutil.which('cd-hit') is not None, "CD-HIT is not installed. Install it from https://github.com/weizhongli/cdhit"
+
+    n_jobs = max(1, n_jobs)
+
+    cdhit_path = shutil.which('cd-hit')
+    assert cdhit_path is not None, "CD-HIT is not installed or not in PATH."
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        in_file = os.path.join(tmpdir, 'in.fasta')
+        out_file = os.path.join(tmpdir, 'out.fasta')
+
+        # Write input FASTA
+        with open(in_file, 'w') as f:
+            for id, seq in zip(ids, sequences):
+                f.write(f">{id}\n{seq}\n")
+
+        # Run CD-HIT
+        cmd = [
+            cdhit_path,
+            '-c', str(sim_thresh),
+            '-i', in_file,
+            '-o', out_file,
+            '-n', str(word_size),
+            '-T', str(n_jobs),
+            '-M', '0'  # Use all available memory
+        ]
+        print(f"Running CD-HIT: {' '.join(cmd)}")
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        print("CD-HIT finished.")
+        print("STDOUT:")
+        print(result.stdout.decode())
+        print("STDERR:")
+        print(result.stderr.decode())
+
+        # Parse CD-HIT .clstr output
+        pdb2cluster = {}
+        cluster2pdb = defaultdict(list)
+        with open(out_file + '.clstr', 'r') as f:
+            cluster_id = -1
+            for line in f:
+                if line.startswith('>Cluster'):
+                    cluster_id += 1
+                else:
+                    pdb_id = line.split('>')[1].split('.')[0]
+                    pdb2cluster[pdb_id] = cluster_id
+                    cluster2pdb[cluster_id].append(pdb_id)
+
+        return pdb2cluster, cluster2pdb
+
+def filter_redundant_sequences(input_csv: Path, output_csv: Path, sim_thresh=0.95, n_jobs=1) -> pd.DataFrame:
+    """
+    Filters out redundant sequences from a CSV with 'PDB-CHAIN' as identifier using CD-HIT.
+
+    Args:
+        input_csv (Path): Path to CSV with 'ID', 'PDB-CHAIN', and 'SEQUENCE' columns.
+        output_csv (Path): Path to save the filtered CSV.
+        sim_thresh (float): Similarity threshold (e.g., 0.95).
+        n_jobs (int): Number of threads for CD-HIT.
+
+    Returns:
+        pd.DataFrame: Filtered DataFrame.
+    """
+
+    print(f"Reading input from {input_csv}")
+    df = pd.read_csv(input_csv)
+
+    # Use 'PDB-CHAIN' as unique identifier
+    ids = df['PDB-CHAIN'].tolist()
+    sequences = df['PDB-SEQUENCE'].tolist()
+
+    print(f"Clustering with similarity threshold: {sim_thresh}")
+    pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, sim_thresh=sim_thresh, n_jobs=n_jobs)
+
+    # Keep only the first representative per cluster
+    kept_ids = [members[0] for members in cluster2pdb.values()]
+    filtered_df = df[df['PDB-CHAIN'].isin(kept_ids)].reset_index(drop=True)
+
+    print(f"Original dataset size: {len(df)}")
+    print(f"Filtered dataset size: {len(filtered_df)} (kept one per cluster)")
+
+    filtered_df.to_csv(output_csv, index=False)
+    print(f"Filtered dataset saved to {output_csv}")
+
+    return filtered_df
+
+
+def fetch_uniprot(uniprot_version: str, evidence_codes: List[str]):
     """
     Download protein data from UniProt and corresponding structures.
     
@@ -35,11 +151,12 @@ def fetch_dataset(uniprot_version: str, evidence_codes: List[str]):
     df = parse_uniprot_dat_to_dataframe(filtered_file)
     output_csv = filtered_file.parent / "filtered_go_annotations.csv"
     df.to_csv(output_csv, index=False)
-
+    logger.info(f"Filtered data saved to {output_csv}")
+    
     logger.info("Fetching corresponding structure data...")
     structure_dir = filtered_file.parent / "structures"
-    download_afdb_structures(output_csv, structure_dir / "afdb")
-    download_pdb_structures(output_csv, structure_dir / "pdb")
+    # fetch_afdb(output_csv, structure_dir / "afdb")
+    # fetch_pdb(output_csv, structure_dir / "pdb")
     return output_csv
 
 def filter_proteins_by_evidence(input_file: Path, output_file: Path, evidence_codes: Set[str]):
@@ -266,8 +383,7 @@ def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
         raise
     return extracted_dat_file_path
 
-
-def download_afdb_structures(filtered_csv: Path, output_dir: Path):
+def fetch_afdb(filtered_csv: Path, output_dir: Path):
     """
     Downloads AlphaFoldDB structures based on UniProt IDs.
 
@@ -291,7 +407,7 @@ def download_afdb_structures(filtered_csv: Path, output_dir: Path):
     )
     logger.info(f"AlphaFoldDB structures saved in {output_dir}")
 
-def download_pdb_structures(filtered_csv: Path, output_dir: Path):
+def fetch_pdb(filtered_csv: Path, output_dir: Path):
     """
     Downloads PDB structures based on PDB codes.
 
@@ -315,3 +431,164 @@ def download_pdb_structures(filtered_csv: Path, output_dir: Path):
     )
 
     logger.info(f"PDB structures saved in {output_dir}")
+
+def fetch_go(go_version: str, base_path: str = None) -> Path:
+    url = f"https://release.geneontology.org/{go_version}/ontology/go-basic.obo"
+    # print(url)
+    response = requests.get(url)
+
+    # Create a folder for the release
+    if base_path is None:
+        base_path = os.getcwd()
+    
+    release_dir = Path(base_path) / f"go_{go_version}"
+    release_dir.mkdir(parents=True, exist_ok=True)
+
+    # Expand the user's home directory
+    obo_filename = f"go-basic.obo"
+    file_path = release_dir / obo_filename
+
+    with open(file_path, "wb") as file:
+        file.write(response.content)
+
+    return file_path
+
+def extract_go_terms(file_path: Path):
+    """Extract GO terms (id, name, namespace) from the .obo file and save as CSV."""
+    terms = []
+    go_id, go_name, go_namespace = None, None, None
+    
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            for line in file:
+                line = line.strip()
+                if line == "[Term]":
+                    if go_id and go_name and go_namespace:
+                        terms.append([go_id, go_name, go_namespace])
+                    go_id, go_name, go_namespace = None, None, None  # Reset for the next term
+                elif line.startswith("id: "):
+                    go_id = line.split("id: ")[1]
+                elif line.startswith("name: "):
+                    go_name = line.split("name: ")[1]
+                elif line.startswith("namespace: "):
+                    go_namespace = line.split("namespace: ")[1]
+        
+        # Append last term if present
+        if go_id and go_name and go_namespace:
+            terms.append([go_id, go_name, go_namespace])
+        
+        df = pd.DataFrame(terms, columns=["GO_ID", "Name", "Namespace"])
+        csv_file = Path(str(file_path).replace(".obo", ".csv"))
+        df.to_csv(csv_file, index=False)
+        print(f"Saved extracted GO terms to {csv_file}.")
+    except Exception as e:
+       print(f"Failed to extract GO terms. Error: {e}")
+
+def extract_pdb_chain_sequences(input_file: Path) -> Path:
+    """
+    Extracts UniProt ID, PDB-CHAIN, and mapped sequence segment for each chain from a UniProt .dat file.
+
+    Args:
+        input_file: Path to the UniProt .dat file
+
+    Returns:
+        pd.DataFrame with columns: ID, PDB-CHAIN, PDB-SEQUENCE
+    """
+    entries = []
+    with open(input_file, 'r') as infile:
+        entry_id = ""
+        sequence = ""
+        recording_sequence = False
+        pdb_chain_data = []
+
+        for line in infile:
+            if line.startswith("ID"):
+                # Finalize previous entry
+                if entry_id and sequence and pdb_chain_data:
+                    for pdb_id, chain_id, start, end in pdb_chain_data:
+                        subseq = sequence[start-1:end]  # UniProt is 1-based
+                        entries.append({
+                            "ID": entry_id,
+                            "PDB-CHAIN": f"{pdb_id}-{chain_id}",
+                            "PDB-SEQUENCE": subseq
+                        })
+
+                # Reset for next entry
+                entry_id = ""
+                sequence = ""
+                recording_sequence = False
+                pdb_chain_data = []
+
+            if line.startswith("AC") and not entry_id:
+                entry_id = line.split()[1].replace(";", "")
+
+            elif line.startswith("DR   PDB;"):
+                parts = line.split(";")
+                if len(parts) >= 5:
+                    pdb_id = parts[1].strip()
+                    chain_info = parts[4].strip().rstrip(".")
+
+                    # Example format: A=1-120 or A/B=1-120
+                    for segment in chain_info.split("/"):
+                        match = re.match(r"([A-Za-z0-9]):(\d+)-(\d+)", segment.replace("=", ":"))
+                        if match:
+                            chain_id = match.group(1)
+                            start = int(match.group(2))
+                            end = int(match.group(3))
+                            pdb_chain_data.append((pdb_id, chain_id, start, end))
+
+            elif line.startswith("SQ   SEQUENCE"):
+                recording_sequence = True
+                sequence = ""
+
+            elif recording_sequence and line.startswith("     "):
+                sequence += line.strip().replace(" ", "")
+
+        # Process last entry
+        if entry_id and sequence and pdb_chain_data:
+            for pdb_id, chain_id, start, end in pdb_chain_data:
+                subseq = sequence[start-1:end]
+                entries.append({
+                    "ID": entry_id,
+                    "PDB-CHAIN": f"{pdb_id}-{chain_id}",
+                    "PDB-SEQUENCE": subseq
+                })
+
+    df = pd.DataFrame(entries)
+    logger.info(f"Extracted {len(df)} PDB chains with sequences from UniProt .dat")
+
+    pdb_chain_filename = "pdb_chain_sequences.csv"
+    pdb_chain_filename = Path(pdb_chain_filename)
+    output_file = input_file.parent /  pdb_chain_filename
+    df.to_csv(output_file, index=False)
+    print(f"Saved PDB-CHAIN sequences to {output_file}")
+    return output_file
+
+def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:Path):
+    """
+    Merges filtered GO annotations with PDB-CHAIN sequences and saves to a CSV file.
+
+    Args:
+        filtered_input_file: Path to the filtered GO annotations CSV file
+        pdb_chain_file: Path to the PDB-CHAIN sequences CSV file
+        output_file: Path to save the merged DataFrame
+    """
+    logger.info("Merging filtered GO annotations with PDB-CHAIN sequences...")
+    
+    # Read the filtered GO annotations
+    go_df = pd.read_csv(filtered_input_file)
+    
+    # Read the PDB-CHAIN sequences
+    pdb_chain_df = pd.read_csv(pdb_chain_file)
+    
+    # Merge on 'ID' and 'PDB-CHAIN'
+    merged_df = pd.merge(go_df, pdb_chain_df, on=['ID'], how='inner')
+
+    # Keep only desired columns in specified order
+    final_df = merged_df[['ID', 'AFDB','PDB-CHAIN','TAXONOMY','GO ANNOTATIONS', 'EVIDENCE CODES', 'PDB-SEQUENCE']]
+
+    # Write to output CSV
+    final_df.to_csv(output_file, index=False)
+
+    print(f"Merged DataFrame saved to {output_file}")
+    

@@ -23,6 +23,22 @@ RUN wget https://dev.mmseqs.com/foldseek/foldseek-linux-sse41.tar.gz \
     && rm -rf foldseek-linux-sse41.tar.gz \
     && chmod +x /usr/local/foldseek/bin/*  # Ensure executables have proper permissions
 
+# Install dependencies
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    zlib1g-dev \
+    git \
+    && git clone https://github.com/weizhongli/cdhit.git \
+    && cd cdhit && make \
+    && cp cd-hit /usr/local/bin/ \
+    && cd .. && rm -rf cdhit \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*    
+
+RUN pip install --upgrade pip && \
+    pip install graphein && \
+    # pip install torch==2.1.2+cu118 torchvision==0.16.2+cu118 torchaudio==2.1.2+cu118 --index-url https://download.pytorch.org/whl/cu118 && \
+    pip install torch-geometric
+
 # Add Foldseek to PATH
 # Potentially overwritten by some file while creating container
 # ENV PATH="/usr/local/foldseek/bin:${PATH}"
