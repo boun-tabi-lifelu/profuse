@@ -4,8 +4,14 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+    paths:
+      - 'Dockerfile.gpu'
+      - 'Dockerfile.cpu'
   pull_request:
     branches: [ main ]
+    paths:
+      - 'Dockerfile.gpu'
+      - 'Dockerfile.cpu'
 
 jobs:
   docker:
