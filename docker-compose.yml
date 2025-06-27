@@ -1,10 +1,31 @@
 services:
-  # Minimal version - data downloading and splitting only
+  profuse:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: profuse:gpu
+    platform: linux/amd64
+    volumes:
+      - ./data:/data
+    environment:
+      - CUDA_VISIBLE_DEVICES=0  # Set to use specific GPU
+      - PYTHONUNBUFFERED=1
+      - PIP_NO_CACHE_DIR=1
+      - DOCKER_DEFAULT_PLATFORM=linux/amd64
+      - PATH=/usr/local/foldseek/bin:${PATH}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
   profuse-cpu:
     build:
       context: .
       dockerfile: Dockerfile.cpu
-    image: profuse:cpu-minimal
+    image: profuse:cpu
     platform: linux/amd64
     volumes:
       - ./data:/data
@@ -13,62 +34,3 @@ services:
       - PIP_NO_CACHE_DIR=1
       - DOCKER_DEFAULT_PLATFORM=linux/amd64 
       - PATH=/usr/local/foldseek/bin:${PATH}
-
-  profuse-gpu:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu
-    image: profuse:gpu-minimal
-    platform: linux/amd64
-    volumes:
-      - ./data:/data
-    environment:
-      - CUDA_VISIBLE_DEVICES=0
-      - PYTHONUNBUFFERED=1
-      - PIP_NO_CACHE_DIR=1
-      - DOCKER_DEFAULT_PLATFORM=linux/amd64
-      - PATH=/usr/local/foldseek/bin:${PATH}
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
-  # Full version - with ML dependencies
-  profuse-cpu-full:
-    build:
-      context: .
-      dockerfile: Dockerfile.cpu-full
-    image: profuse:cpu-full
-    platform: linux/amd64
-    volumes:
-      - ./data:/data
-    environment:
-      - PYTHONUNBUFFERED=1
-      - PIP_NO_CACHE_DIR=1
-      - DOCKER_DEFAULT_PLATFORM=linux/amd64 
-      - PATH=/usr/local/foldseek/bin:${PATH}
-
-  profuse-gpu-full:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu-full
-    image: profuse:gpu-full
-    platform: linux/amd64
-    volumes:
-      - ./data:/data
-    environment:
-      - CUDA_VISIBLE_DEVICES=0
-      - PYTHONUNBUFFERED=1
-      - PIP_NO_CACHE_DIR=1
-      - DOCKER_DEFAULT_PLATFORM=linux/amd64
-      - PATH=/usr/local/foldseek/bin:${PATH}
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]

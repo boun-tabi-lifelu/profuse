@@ -37,6 +37,13 @@ RUN git clone https://github.com/weizhongli/cdhit.git \
     && cp cd-hit /usr/local/bin/ \
     && cd .. && rm -rf cdhit
 
+# Install GPU-specific PyTorch first
+RUN pip install --no-cache-dir \
+    torch>=2.0+cu118 \
+    torchvision>=0.16.2+cu118 \
+    torchaudio>=2.1.2+cu118 \
+    --index-url https://download.pytorch.org/whl/cu118
+
 # Add Foldseek to PATH
 ENV PATH="/usr/local/foldseek/bin:${PATH}"
 
@@ -46,8 +53,9 @@ WORKDIR /app
 # Copy project files
 COPY . /app/
 
-# Install minimal package (data downloading and splitting only)
-RUN pip install --no-cache-dir .
+# Install project dependencies (without PyTorch since it's already installed)
+RUN pip install --no-cache-dir . --no-deps
+RUN pip install tqdm hydra-core numpy pandas scikit-learn transformers datasets tokenizers sentencepiece accelerate safetensors wandb huggingface-hub torch-geometric graphein click>=8.0.0 pytest>=6.0 pytest-cov>=2.0 sphinx>=4.0 sphinx-rtd-theme myst-parser sphinx-click
 
 # Create data directory
 RUN mkdir -p /data
