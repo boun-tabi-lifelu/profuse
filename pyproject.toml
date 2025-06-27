@@ -38,6 +38,7 @@ dependencies = [
     "transformers>=4.35",
     "datasets",
     "tokenizers",
+    "cmake",
     "sentencepiece",
     "accelerate",
     "safetensors",
