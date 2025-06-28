@@ -4,8 +4,14 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+    paths:
+      - 'Dockerfile.gpu'
+      - 'Dockerfile.cpu'
   pull_request:
     branches: [ main ]
+    paths:
+      - 'Dockerfile.gpu'
+      - 'Dockerfile.cpu'
 
 jobs:
   docker:
@@ -30,6 +36,7 @@ jobs:
         uses: docker/build-push-action@v4
         with:
           context: .
+          file: Dockerfile.gpu
           push: ${{ github.event_name != 'pull_request' }}
           tags: gokceuludogan/profuse:latest-gpu
       
