@@ -34,14 +34,15 @@ RUN apt-get update && apt-get install -y \
     && cd .. && rm -rf cdhit \
     && apt-get clean && rm -rf /var/lib/apt/lists/*    
 
-RUN pip install --upgrade pip && \
-    pip install graphein && \
-    # pip install torch==2.1.2+cu118 torchvision==0.16.2+cu118 torchaudio==2.1.2+cu118 --index-url https://download.pytorch.org/whl/cu118 && \
-    pip install torch-geometric
+# Install CPU-specific PyTorch first
+RUN pip install --no-cache-dir \
+    torch>=2.0+cpu \
+    torchvision>=0.16.2+cpu \
+    torchaudio>=2.1.2+cpu \
+    --index-url https://download.pytorch.org/whl/cpu
 
 # Add Foldseek to PATH
-# Potentially overwritten by some file while creating container
-# ENV PATH="/usr/local/foldseek/bin:${PATH}"
+ENV PATH="/usr/local/foldseek/bin:${PATH}"
 
 # Create and set working directory
 WORKDIR /app
@@ -49,14 +50,14 @@ WORKDIR /app
 # Copy project files
 COPY . /app/
 
-# Install project dependencies
-RUN pip install --no-cache-dir .
-
+# Install project dependencies (without PyTorch since it's already installed)
+RUN pip install --no-cache-dir . --no-deps
+RUN pip install tqdm hydra-core numpy pandas scikit-learn transformers datasets tokenizers sentencepiece accelerate safetensors wandb huggingface-hub torch-geometric graphein click>=8.0.0 pytest>=6.0 pytest-cov>=2.0 sphinx>=4.0 sphinx-rtd-theme myst-parser sphinx-click
 # Create data directory
 RUN mkdir -p /data
 
 # Set environment variables for data directory
 ENV PROFUSE_DATA_DIR=/data
 
-# Open a shell
-CMD ["/bin/bash"]
+# Set the default command to profuse --help
+CMD ["profuse", "--help"]

@@ -38,11 +38,14 @@ dependencies = [
     "transformers>=4.35",
     "datasets",
     "tokenizers",
+    "cmake",
     "sentencepiece",
     "accelerate",
     "safetensors",
     "wandb",
     "huggingface-hub",
+    "torch-geometric",
+    "graphein",
     "click>=8.0.0",
     "pytest>=6.0",
     "pytest-cov>=2.0",
@@ -53,8 +56,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gpu = [
-   
+dev = [
+    "pytest>=6.0",
+    "pytest-cov>=2.0",
+    "sphinx>=4.0",
+    "sphinx-rtd-theme",
+    "myst-parser",
+    "sphinx-click",
 ]
 
 [project.urls]

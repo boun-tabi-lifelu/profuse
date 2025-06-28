@@ -1,9 +1,9 @@
-version: '3.8'
-
 services:
   profuse:
-    build: .
-    image: profuse:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: profuse:gpu
     platform: linux/amd64
     volumes:
       - ./data:/data
