@@ -50,10 +50,20 @@ def download_dataset(uniprot: Optional[str], pdb: Optional[str], afdb: Optional[
         download.create_final_df(filtered_input_file=go_ev_filtered_path, pdb_chain_file=red_eliminated_path, output_file=final_df_path)
 
     if pdb:
-        download.fetch_pdb(uniprot_version=pdb)
+        filtered_csv_path = Path(f"uniprot_release_{pdb}") / "filtered_go_annotations.csv"
+        if not filtered_csv_path.exists():
+            raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
+
+        output_dir = Path(f"uniprot_release_{pdb}") / "structures" / "pdb"
+        download.fetch_pdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
 
     if afdb:
-        download.fetch_afdb(uniprot_version=afdb)
+        filtered_csv_path = Path(f"uniprot_release_{afdb}") / "filtered_go_annotations.csv"
+        if not filtered_csv_path.exists():
+            raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
+
+        output_dir = Path(f"uniprot_release_{afdb}") / "structures" / "afdb"
+        download.fetch_afdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
 
     if go:
         obo_file_path = download.fetch_go(go_version=go)
