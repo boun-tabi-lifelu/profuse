@@ -12,10 +12,15 @@ import re
 import requests
 import tempfile
 import shutil
-import subprocess
 from collections import defaultdict
+import sys
+from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
 
 def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
     """
@@ -301,8 +306,8 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
     })
     
     # Clean up empty values
-    df['AFDB'] = df['AFDB'].replace("", np.nan)
-    df['PDB'] = df['PDB'].replace("", np.nan)
+    df['AFDB'] = df['AFDB'].replace("", np.nan).infer_objects()
+    df['PDB'] = df['PDB'].replace("", np.nan).infer_objects()
     
     logger.info(f"Parsed {len(df)} protein entries")
     return df
@@ -341,7 +346,24 @@ def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
     # Step 1: Download the tar.gz file
     try:
         logger.info(f"Downloading {tar_file_name} from {download_url}...")
-        urllib.request.urlretrieve(download_url, tar_file_path)
+        response = requests.get(download_url, stream=True)
+        response.raise_for_status()
+
+        total_size = int(response.headers.get("Content-Length", 0))
+        block_size = 1024  # 1 KB
+
+        with open(tar_file_path, "wb") as f, tqdm(
+            desc=f"Downloading {tar_file_name}",
+            total=total_size,
+            unit="B",
+            unit_scale=True,
+            unit_divisor=1024,
+        ) as progress_bar:
+            for chunk in response.iter_content(chunk_size=block_size):
+                if chunk:  # skip keep-alive chunks
+                    f.write(chunk)
+                    progress_bar.update(len(chunk))
+
         logger.info(f"Downloaded {tar_file_name} to {tar_file_path}.")
     except Exception as e:
         logger.error(f"Failed to download {tar_file_name}. Error: {e}")
@@ -591,4 +613,16 @@ def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:
     final_df.to_csv(output_file, index=False)
 
     print(f"Merged DataFrame saved to {output_file}")
-    
+
+
+
+def download_progress_hook(count, block_size, total_size):
+    downloaded = count * block_size
+    percent = int(downloaded * 100 / total_size) if total_size > 0 else 0
+    bar_length = 50
+    filled_length = int(bar_length * percent // 100)
+    bar = '=' * filled_length + '-' * (bar_length - filled_length)
+    sys.stdout.write(f'\rDownloading: |{bar}| {percent}%')
+    sys.stdout.flush()
+    if downloaded >= total_size:
+        sys.stdout.write('\n')

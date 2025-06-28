@@ -130,6 +130,37 @@ echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
+### Installing CD-HIT
+
+ProFuSE uses [CD-HIT](https://github.com/weizhongli/cdhit) to cluster protein sequences and remove redundancy. You can install it using Conda (recommended) or build it manually.
+
+#### Using Conda (Linux or macOS)
+
+```bash
+conda install -c bioconda cd-hit
+```
+
+#### Manual Installation (Advanced)
+```bash
+# Download and extract the source code
+wget https://github.com/weizhongli/cdhit/archive/refs/tags/V4.8.1.tar.gz
+tar -xzvf V4.8.1.tar.gz
+cd cdhit-4.8.1
+
+# Compile the binary
+make
+
+# (Optional) Add to PATH for global access
+export PATH=$(pwd):$PATH
+```
+
+For permanent access, add CD-HIT to your shell configuration file (e.g., .bashrc, .zshrc):
+
+```bash
+echo 'export PATH="/path/to/cdhit:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
 After installation, the profuse command-line tool should be available on your system.
 
 ## Quick Start
