@@ -14,6 +14,8 @@ import tempfile
 import shutil
 import subprocess
 from collections import defaultdict
+import gzip
+
 
 logger = logging.getLogger(__name__)
 
@@ -307,6 +309,16 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
     logger.info(f"Parsed {len(df)} protein entries")
     return df
 
+def decompress_gz_file(gz_path):
+    gz_path = Path(gz_path)
+    output_path = gz_path.with_suffix('')  # remove .gz
+
+    with gzip.open(gz_path, 'rb') as f_in:
+        with open(output_path, 'wb') as f_out:
+            shutil.copyfileobj(f_in, f_out)
+
+    return output_path
+
 def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
     """
     Downloads and extracts a specified UniProt release archive from the UniProt FTP server.
@@ -375,8 +387,7 @@ def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
     # Step 4: Extract the .dat.gz file
     try:
         logger.info(f"Extracting {renamed_dat_file_name} using gunzip...")
-        subprocess.run(["gunzip", str(renamed_dat_file_path)], check=True)
-        extracted_dat_file_path = renamed_dat_file_path.with_suffix('')  # Remove .gz extension
+        extracted_dat_file_path = decompress_gz_file(renamed_dat_file_path)
         logger.info(f"Extracted {renamed_dat_file_name} to {extracted_dat_file_path}.")
     except Exception as e:
         logger.error(f"Failed to extract {renamed_dat_file_name}. Error: {e}")
