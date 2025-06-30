@@ -10,11 +10,12 @@ logger = logging.getLogger(__name__)
 
 
 class GOAnnotationLoader:
-    def __init__(self, format, path):
+    def __init__(self, format, path, report_stats=False):
         self.format = format.lower()
         self.path = path
         supported_formats = ["cafa5","pdbch"]
         self.data = {}
+        self.report_stats = report_stats
 
         if self.format not in supported_formats:
             logger.error(f"Unsupported format: '{self.format}'. Supported formats: {supported_formats}")
@@ -29,6 +30,26 @@ class GOAnnotationLoader:
 
             if self.format == "cafa5":
                 df = pd.read_csv(filepath_or_buffer=self.path, sep='\t')
+
+                if self.report_stats:
+                    
+                    logger.info("Starting computation of GO term counts per protein and protein counts per GO term...")
+
+                    numOf_terms_per_protein_aspect = (
+                        df.groupby(['EntryID', 'aspect'])['term']
+                        .nunique()
+                        .unstack(fill_value=0)  # Converts aspects to columns: MFO, BPO, CCO
+                    )
+
+                    numOf_proteins_per_term = df.groupby('term')['EntryID'].nunique()
+
+                    summary1 = numOf_terms_per_protein_aspect.describe().round(2)
+                    summary2 = numOf_proteins_per_term.describe().round(2)
+
+                    logger.info("Computed unique GO terms per protein per aspect; resulting stats:\n%s\n", summary1)
+                    logger.info("Computed unique proteins per GO term; resulting stats:\n%s\n", summary2)
+                    logger.info("Summary statistics generated for terms per protein and proteins per term")
+
                 groupped = df.groupby(['EntryID', 'aspect'])['term'].apply(list)
                 self.data = groupped.unstack(fill_value=[]).to_dict(orient='index') # convert to dictionary
     
@@ -42,12 +63,42 @@ class GOAnnotationLoader:
                 
                 
                 df = pd.read_csv(filepath_or_buffer=self.path, sep='\t', skiprows=counter)
-                df = df.rename(columns={"### PDB-chain": "PDB-chain",
+                df = df.rename(columns={"### PDB-chain": "EntryID",
                                         "GO-terms (molecular_function)": "MFO",
                                         "GO-terms (biological_process)": "BPO",
                                         "GO-terms (cellular_component)": "CCO"})
+
+                if self.report_stats:
+
+                    logger.info("Starting computation of GO term counts per protein and protein counts per GO term...")
+
+                    long_df = df.melt(id_vars=['EntryID'], var_name='aspect', value_name='term')
+
+                    # Split terms to individual rows
+                    long_df.dropna(subset=['term'], inplace=True)
+                    long_df['term'] = long_df['term'].astype(str)
+                    long_df = long_df.assign(term=long_df['term'].str.split(',')).explode('term')
+                    long_df['term'] = long_df['term'].str.strip()  # remove whitespace
+                    # Reorder columns
+                    long_df = long_df[['EntryID', 'term', 'aspect']]
+
+                    numOf_terms_per_protein_aspect = (
+                        long_df.groupby(['EntryID', 'aspect'])['term']
+                        .nunique()
+                        .unstack(fill_value=0)
+                    )
+
+                    numOf_proteins_per_term = long_df.groupby('term')['EntryID'].nunique()
+
+                    summary1 = numOf_terms_per_protein_aspect.describe().round(2)
+                    summary2 = numOf_proteins_per_term.describe().round(2)
+
+                    logger.info("Computed unique GO terms per protein per aspect; resulting stats:\n%s\n", summary1)
+                    logger.info("Computed unique proteins per GO term; resulting stats:\n%s\n", summary2)
+                    logger.info("Summary statistics generated for terms per protein and proteins per term.")
+                    
                 for _, row in df.iterrows(): # csv to list conversion and renaming
-                    key = row["PDB-chain"]
+                    key = row["EntryID"]
                     self.data[key] = {
                         "BPO": row["BPO"].split(','),  # csv string to list
                         "CCO": row["CCO"].split(','),
