@@ -294,10 +294,8 @@ def test_file_not_found_error_message1():
 
     assert "No such file or directory" in str(exc_info.value)
 
-
 def test_unsupported_format(sample_cafa5_tsv, caplog):
     with pytest.raises(ValueError, match="Unsupported format: 'unsupported'. Supported formats: \\['cafa5', 'pdbch'\\]"):
         GOAnnotationLoader(format="unsupported", path=sample_cafa5_tsv)
     
     assert "Unsupported format: 'unsupported'. Supported formats: ['cafa5', 'pdbch']" in caplog.text
-    
