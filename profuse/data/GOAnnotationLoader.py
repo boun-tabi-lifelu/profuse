@@ -1,11 +1,6 @@
 import pandas as pd
 import logging
 
-# TODO: testleri yaz
-# TODO: COMMENT YAZ
-# TODO: son halini hocaya gönder
-
-
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s'
@@ -157,74 +152,3 @@ class GOAnnotationLoader:
         logger.info(f"There are {len(result)} GO terms for aspect {'CCO'}")
 
         return len(result)
-        
-         
-if __name__ == "__main__":
-
-    # true MFO
-    def test_cafa5_1():    
-        loader = GOAnnotationLoader(format="cafa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="F4IMH3", aspect="MFO")
-        print(go_terms)
-
-    # test_cafa5_1()
-
-    # true2 BPO
-    def test_cafa5_2():    
-        loader = GOAnnotationLoader(format="cafa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="F4IMH3", aspect="BPO")
-        print(go_terms)
-
-    # test_cafa5_2()
-
-    # true3 CCO
-    def test_cafa5_3():    
-        loader = GOAnnotationLoader(format="cafa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="F4IMH3", aspect="CCO")
-        print(go_terms)
-
-    # test_cafa5_3()
-
-    # true different ID
-    def test_cafa5_4():    
-        loader = GOAnnotationLoader(format="cafa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="A0A009IHW8", aspect="MFO")
-        print(go_terms)
-
-    # test_cafa5_4()
-
-    # false ID
-    def test_cafa5_5():    
-        loader = GOAnnotationLoader(format="cafa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="A0A009IHW8xx", aspect="MFO")
-        print(go_terms)
-
-    # test_cafa5_5()
-
-    # false aspect
-    def test_cafa5_6():    
-        loader = GOAnnotationLoader(format="cafa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="A0A009IHW8xx", aspect="MFxO")
-        print(go_terms)
-
-    # test_cafa5_6()
-    
-    # false format
-    def test_cafa5_7():    
-        loader = GOAnnotationLoader(format="cafxa5", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\train_terms.txt")
-        go_terms = loader.get_specific_goterms(protein_id="A0A009IHW8xx", aspect="MFxO")
-        print(go_terms)
-
-    # test_cafa5_7()    
-
-
-    # true MFO
-    def test_pdbch_1():    
-        loader = GOAnnotationLoader(format="pdbch", path="C:\\Users\\neala\\OneDrive\\Masaüstü\\lab-conda-pip\\profuse\\data\\PDBch\\annotations.tsv")
-        go_terms = loader.get_specific_goterms("11AS-A", "BPO")
-        print(go_terms)
-
-    test_pdbch_1()
-
-
-
