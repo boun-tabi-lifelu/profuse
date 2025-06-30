@@ -288,12 +288,6 @@ def test_get_totalIDs_pdbch(loaded_pdbch_loader_from_file):
 
     assert result == 1
 
-# TODO: GET TOTAL IDS
-# TODO: BOŞ LİSTEEEELERRRR
-
-
-
-
 def test_file_not_found_error_message1():
     with pytest.raises(FileNotFoundError) as exc_info:
         GOAnnotationLoader("cafa5", "dummy.tsv")
@@ -306,6 +300,4 @@ def test_unsupported_format(sample_cafa5_tsv, caplog):
         GOAnnotationLoader(format="unsupported", path=sample_cafa5_tsv)
     
     assert "Unsupported format: 'unsupported'. Supported formats: ['cafa5', 'pdbch']" in caplog.text
-
-
-
+    
