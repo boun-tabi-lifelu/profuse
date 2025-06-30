@@ -74,9 +74,3 @@ def create_uniprot_dataset(dataset_type: str, uniprot_path: Path, go_path : Path
 
     print(f"Annotations file saved as {output_path}")
 
-    # logger.info(f"Creating {dataset_type} dataset...")
-    # TODO: Implement dataset creation logic
-    
-    # logger.info(f"Saving dataset to {output_path}")
-    # TODO: Implement dataset saving 
-
