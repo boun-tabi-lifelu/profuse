@@ -1,10 +1,6 @@
 import pandas as pd
 import logging
 
-# TODO: testleri yaz
-# TODO: COMMENT YAZ
-# TODO: son halini hocaya gönder
-
 
 logging.basicConfig(
     level=logging.INFO,
