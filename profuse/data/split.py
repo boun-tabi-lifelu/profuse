@@ -28,6 +28,10 @@ def split_csv_to_txt(csv_path:Path) -> Path:
             ids = df.loc[df['SPLIT'] == split_type, 'PDB-CHAIN']
             f.write('\n'.join(map(str, ids)) + '\n')
 
+def sequence_identity(seq1, seq2):
+    """Simple percent identity: identical chars / length of shorter."""
+    matches = sum(a == b for a, b in zip(seq1, seq2))
+    return matches / min(len(seq1), len(seq2))
 
 def create_split(split_type: str, dataset_path: str, output_path: str):
     """
@@ -56,11 +60,9 @@ def create_split(split_type: str, dataset_path: str, output_path: str):
     else:
         raise ValueError(f"Unknown split type: {split_type}")
 
-def create_random_split(dataset_path: Path, output_path: Path,test_ratio = 0.1,
-    val_ratio = 0.1,
-    seed = 42):
+def create_random_split(dataset_path: Path, output_path: Path,test_ratio = 0.1, val_ratio = 0.1,seed = 42):
     """Create random train/val/test splits."""
-    
+
     df = pd.read_csv(dataset_path)
 
     if df.empty:
@@ -76,15 +78,13 @@ def create_random_split(dataset_path: Path, output_path: Path,test_ratio = 0.1,
     df.loc[val_indices, 'SPLIT'] = 'val'
     df.loc[test_indices, 'SPLIT'] = 'test'
 
-
-
     # save results
     output_path = Path(output_path)
     output_path.mkdir(parents=True, exist_ok=True)
 
     output_file = output_path / "random_split.csv"
     df[['PDB-CHAIN', 'SPLIT']].to_csv(output_file, index=False)
-    print(f"Random split saved to {output_file}")
+    logger(f"Random split saved to {output_file}")
     split_csv_to_txt(output_file)
 
 def create_temporal_split(first_dataset_path: Path, second_dataset_path: Path, output_path: Path):
@@ -196,7 +196,7 @@ def create_species_split(
             val_ratio=val_ratio,
             seed=seed
         )
-        print(f"Species split saved under {output_path} (random split used internally)")
+        logger.info(f"Species split saved under {output_path} (random split used internally)")
         return
 
     def contains_taxid(taxonomy_str, taxids):
@@ -229,9 +229,9 @@ def create_species_split(
     output_file = output_path / f"species_split_{species1}_{species2}.csv"
 
     summary_df.to_csv(output_file, index=False)
-    print(f"Species split saved to {output_file}")
+    logger.info(f"Species split saved to {output_file}")
     split_csv_to_txt(output_file)
-    print(f"Train/test/validation sets saved to the repository directory.")
+    logger.info(f"Train/test/validation sets saved to the repository directory.")
 
 def cdhit_wrapper(ids, sequences, sim_thresh, n_jobs=1):
     """
@@ -244,7 +244,7 @@ def cdhit_wrapper(ids, sequences, sim_thresh, n_jobs=1):
         n_jobs (int): Number of threads for CD-HIT.
 
     Returns:
-        pdb2cluster (dict): Mapping of proteinb pdb-chain IDs to cluster IDs.
+        pdb2cluster (dict): Mapping of protein pdb-chain IDs to cluster IDs.
         cluster2pdb (dict): Mapping of cluster IDs to protein pdb-chain IDs.
     """
     assert 0.4 <= sim_thresh <= 1.0, "Similarity threshold must be in [0.4, 1]."
@@ -260,7 +260,7 @@ def cdhit_wrapper(ids, sequences, sim_thresh, n_jobs=1):
 
     assert shutil.which('cd-hit') is not None, "CD-HIT is not installed. Install it from https://github.com/weizhongli/cdhit"
 
-    n_jobs = max(0, n_jobs)
+    n_jobs = max(1, n_jobs)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         in_file = os.path.join(tmpdir, 'in.fasta')
@@ -297,8 +297,8 @@ def cdhit_wrapper(ids, sequences, sim_thresh, n_jobs=1):
 
         return pdb2cluster, cluster2pdb
 
-def create_sequence_similarity_split(dataset_path: Path, output_path: Path, threshold : float, test_ratio=0.1, val_ratio=0.1, n_jobs=1):
-    """ Create splits based on sequence similarity clusters usind CD-HIT.
+def create_sequence_similarity_split(dataset_path: Path, output_path: Path, thresholds : float, test_ratio=0.1, val_ratio=0.1, n_jobs=1):
+    """ Create splits based on sequence similarity clusters using CD-HIT.
         Args:
             dataset_path (str): Path to the input CSV file containing PSB and SEQUENCE columns.
             output_path (str): Path to save the split annotations.
@@ -310,43 +310,67 @@ def create_sequence_similarity_split(dataset_path: Path, output_path: Path, thre
         Returns:
             None
     """
-
     df = pd.read_csv(dataset_path)
     ids = df['PDB-CHAIN'].tolist()
     sequences = df['PDB-SEQUENCE'].tolist()
 
-    print(f"Clustering sequences with similarity threshold: {threshold}")
-    pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, sim_thresh=threshold, n_jobs=n_jobs)
+    thresholds = sorted(thresholds)
+    max_thresh = max(thresholds)
+    
+    logger.info(f"Using max threshold {max_thresh} for main clustering")
+    pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, sim_thresh=max_thresh, n_jobs=n_jobs)
 
     clusters = list(cluster2pdb.values())
-    train, valtest = train_test_split(clusters, test_size=test_ratio + val_ratio, random_state=42)
-    val, test = train_test_split(valtest, test_size=test_ratio / (test_ratio + val_ratio), random_state=42)
+    train_clusters, valtest_clusters = train_test_split(clusters, test_size=test_ratio + val_ratio, random_state=42)
+    val_clusters, test_clusters = train_test_split(valtest_clusters, test_size=test_ratio / (test_ratio + val_ratio), random_state=42)
 
-    # Map clusters to split assignments
+    # Split assignment
     cluster_split = {}
-    for c in train:
+    for c in train_clusters:
         for id in c:
             cluster_split[id] = 'train'
-    for c in val:
+    for c in val_clusters:
         for id in c:
             cluster_split[id] = 'val'
-    for c in test:
+    for c in test_clusters:
         for id in c:
             cluster_split[id] = 'test'
 
-    split_col = "SPLIT"
-    df[split_col] = df['PDB-CHAIN'].map(cluster_split).fillna('none')
+    df['SPLIT'] = df['PDB-CHAIN'].map(cluster_split).fillna('none')
 
-    # save results
+    # Calculate max similarity to train proteins for each test protein
+    test_ids = df[df['SPLIT'] == 'test']['PDB-CHAIN'].tolist()
+    train_seqs = df[df['SPLIT'] == 'train']['PDB-SEQUENCE'].tolist()
+
+    test_similarities = {}
+
+    for test_id in test_ids:
+        test_seq = df.loc[df['PDB-CHAIN'] == test_id, 'PDB-SEQUENCE'].values[0]
+        max_sim = 0.0
+        for train_seq in train_seqs:
+            sim = sequence_identity(test_seq, train_seq)
+            max_sim = max(max_sim, sim)
+        test_similarities[test_id] = max_sim
+
+    # Create subset columns
+    for t in thresholds:
+        col = f"SUBSET_{t}"
+        df[col] = False
+
+    for test_id, max_sim in test_similarities.items():
+        for t in thresholds:
+            if max_sim < t:
+                df.loc[df['PDB-CHAIN'] == test_id, f"SUBSET_{t}"] = True
+
+    # Save results
     output_path = Path(output_path)
     output_path.mkdir(parents=True, exist_ok=True)
+    output_file = output_path / f"sequence_split_{'_'.join(str(t) for t in thresholds)}.csv"
 
-    output_file = output_path / f"sequence_split_{threshold}.csv"
     df.to_csv(output_file, index=False)
-    print(f"Sequence split saved to {output_file}")
-    split_csv_to_txt(output_file)
-    print(f"Train/test/validation sets saved to the repository directory.")
+    logger.info(f"Sequence split result saved to {output_file}")
 
+    split_csv_to_txt(output_file)
 
 
 def check_foldseek_version():

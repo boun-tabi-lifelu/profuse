@@ -84,32 +84,41 @@ def check_foldseek():
 
 @cli.command()
 @click.argument('split_type')
-@click.argument('species1', required=False)
-@click.argument('species2', required=False)
-@click.option('--threshold', required=False, type=float)
+@click.option('--species1', required=False, help="First species ID (for species split)")
+@click.option('--species2', required=False, help="Second species ID (for species split)")
+@click.option('--thresholds', multiple=True, type=float, required=False)
 @click.option('--dataset', required=True, help='Input dataset path')
 @click.option('--output', required=True, help='Output split path')
-def create_split(split_type: str, species1: str, species2: str, threshold:float,dataset: str, output: str):
-    """Create dataset splits based on specified criteria.
-    For `species` split_type, provide species1 and species2 as positional arguments.
-    For `sequence_similarity` split_type, provide threshold as a positional argument.
-    """
+def create_split(split_type: str, species1: str, species2: str, thresholds: tuple, dataset: str, output: str):
+    """Create dataset splits based on specified criteria."""
     from profuse.data import split
-    
+
     if split_type == 'structural_similarity':
         check_foldseek()
+        if not thresholds:
+            raise click.UsageError("For structural similarity, provide at least one --thresholds value.")
+        for t in thresholds:
+            split.create_structural_similarity_split(dataset_path=dataset, output_path=output, threshold=t)
+
     elif split_type == 'random':
         split.create_random_split(dataset_path=dataset, output_path=output)
+
     elif split_type == 'species':
         if not species1 or not species2:
-            raise click.UsageError("For species split, you must provide species1 and species2 arguments.")
+            raise click.UsageError("For species split, you must provide --species1 and --species2.")
         split.create_species_split(species1=species1, species2=species2, dataset_path=dataset, output_path=output)
+
     elif split_type == 'sequence_similarity':
-        if not threshold: 
-            raise click.UsageError("For sequence_similarity split, you must provide a threshold.")
-        split.create_sequence_similarity_split(dataset_path=dataset, output_path=output,threshold=threshold)
+        if not thresholds:
+            raise click.UsageError("For sequence similarity, provide at least one --thresholds value.")
+        split.create_sequence_similarity_split(
+            dataset_path=dataset,
+            output_path=output,
+            thresholds=thresholds
+        )
     else:
         raise ValueError(f"Unknown split type: {split_type}")
+    
 @cli.group()
 def evaluate():
     """Evaluate protein function prediction models."""
