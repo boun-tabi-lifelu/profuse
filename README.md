@@ -9,6 +9,25 @@
 [![GitHub Repo stars](https://img.shields.io/github/stars/boun-tabi-lifelu/template-repo)](https://github.com/boun-tabi-lifelu/template-repo/stargazers)
 [![arXiv](https://img.shields.io/badge/arxiv-ID.svg)](https://arxiv.org/pdf/<arxiv-ID>.pdf)
 
+## Table of Contents
+- [Overview](#overview)
+- [Installation](#installation guide)
+  - [ProFuse Library Installation](#profuse-library-installation)
+  - [Installing Foldseek](#installing-foldseek)
+    - [Using Conda (Recommended)](#using-conda-recommended)
+    - [Manual Installation (click to expand)](#manual-installation-click-to-expand)
+  - [Using Docker](#using-docker)
+    - [Testing Docker Installation](#testing-docker-installation)
+    - [GPU Version](#gpu-version)
+    - [CPU Version](#cpu-version)
+  - [Installing CD-HIT](#installing-cd-hit)
+    - [Using Conda (Linux or macOS)](#using-conda-linux-or-macos)
+    - [Manual Installation (Advanced)](#manual-installation-advanced)
+- [Quick Start](#quick-start)
+  - [Download Dataset](#1-download-dataset)
+  - [Create Dataset](#2-create-dataset)
+  - [Create Split](#3-create-split)
+  - [Evaluate Predictions](#4-evaluate-predictions)
 ## Overview
 ProFuse provides a standardized framework for:
 
@@ -24,7 +43,7 @@ The goal is to streamline and unify the process of benchmarking structure-based 
 
 ### Profuse Library Installation
 "pip install -e ." command works with python 3.10+ versions to satisfy this condition you can open a virtual environment 
-inside the project directory. You can use venv, or *conda(recommended)* to create a virtual environment.
+inside the project directory. You can use [conda](https://repo.anaconda.com/miniconda/) to create a virtual environment.
 
 ```bash
    conda create -n <env_name> python=<version>
@@ -57,7 +76,47 @@ ProFuSE requires Foldseek for structural similarity calculations. Install it bas
 ```bash
 conda install -c conda-forge -c bioconda foldseek
 ```
-To install manually you can refer to the manual installation instructions below.
+<details> 
+<summary><strong style="font-size: 1.1em;">Manual  Installation (click to expand)</strong></summary>
+
+**Linux AVX2:**
+```bash
+wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz
+tar xvzf foldseek-linux-avx2.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+**Linux ARM64:**
+```bash
+wget https://mmseqs.com/foldseek/foldseek-linux-arm64.tar.gz
+tar xvzf foldseek-linux-arm64.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+**Linux with GPU Support:**
+```bash
+# Requires glibc >= 2.17 and NVIDIA driver >= 525.60.13
+wget https://mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz
+tar xvfz foldseek-linux-gpu.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+
+# Also install GPU dependencies
+pip install -e ".[gpu]"
+```
+
+**MacOS:**
+```bash
+wget https://mmseqs.com/foldseek/foldseek-osx-universal.tar.gz
+tar xvzf foldseek-osx-universal.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+Note: For permanent installation, add the Foldseek path to your shell configuration file (.bashrc, .zshrc, etc.):
+```bash
+echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+```
+</details>
 
 ### Using Docker
 
@@ -103,47 +162,6 @@ docker-compose run profuse-cpu profuse evaluate benchmark pdbch predictions/
 ```
 
 The data directory is mounted at `/data` inside the container. Use this path for input/output operations.
-
-
-### Manual Foldseek Installation
-
-**Linux AVX2:**
-```bash
-wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz
-tar xvzf foldseek-linux-avx2.tar.gz
-export PATH=$(pwd)/foldseek/bin/:$PATH
-```
-
-**Linux ARM64:**
-```bash
-wget https://mmseqs.com/foldseek/foldseek-linux-arm64.tar.gz
-tar xvzf foldseek-linux-arm64.tar.gz
-export PATH=$(pwd)/foldseek/bin/:$PATH
-```
-
-**Linux with GPU Support:**
-```bash
-# Requires glibc >= 2.17 and NVIDIA driver >= 525.60.13
-wget https://mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz
-tar xvfz foldseek-linux-gpu.tar.gz
-export PATH=$(pwd)/foldseek/bin/:$PATH
-
-# Also install GPU dependencies
-pip install -e ".[gpu]"
-```
-
-**MacOS:**
-```bash
-wget https://mmseqs.com/foldseek/foldseek-osx-universal.tar.gz
-tar xvzf foldseek-osx-universal.tar.gz
-export PATH=$(pwd)/foldseek/bin/:$PATH
-```
-
-Note: For permanent installation, add the Foldseek path to your shell configuration file (.bashrc, .zshrc, etc.):
-```bash
-echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-```
 
 ### Installing CD-HIT
 
