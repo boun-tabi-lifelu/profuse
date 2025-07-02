@@ -53,26 +53,26 @@ ensuring that different tools can be directly compared on identical datasets and
 inside the project directory. You can use [conda](https://repo.anaconda.com/miniconda/) to create a virtual environment.
 
 ```bash
-    conda create -n <env_name> python=<version>
+conda create -n <env_name> python=<version>
 ```
 
 ```bash
-    conda create -n py310 python=3.10
-    conda activate py310
+conda create -n py310 python=3.10
+conda activate py310
 ```
 
 After activating the environment, you can install ProFuSE from the source code:
 
 ```bash
-    git clone https://github.com/boun-tabi-lifelu/profuse
-    cd profuse
-    pip install -e . 
+git clone https://github.com/boun-tabi-lifelu/profuse
+cd profuse
+pip install -e . 
 ```
 
 Or install directly from PyPI:
 
 ```bash
-    pip install profuse
+pip install profuse
 ```
 
 ### Installing Foldseek
@@ -82,7 +82,7 @@ ProFuSE requires Foldseek for structural similarity calculations. Install it bas
 #### Using Conda (Recommended)
 
 ```bash
-    conda install -c conda-forge -c bioconda foldseek
+conda install -c conda-forge -c bioconda foldseek
 ```
 
 <details> 
@@ -98,36 +98,36 @@ export PATH=$(pwd)/foldseek/bin/:$PATH
 **Linux ARM64:**
 
 ```bash
-    wget https://mmseqs.com/foldseek/foldseek-linux-arm64.tar.gz
-    tar xvzf foldseek-linux-arm64.tar.gz
-    export PATH=$(pwd)/foldseek/bin/:$PATH
+wget https://mmseqs.com/foldseek/foldseek-linux-arm64.tar.gz
+tar xvzf foldseek-linux-arm64.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
 ```
 
 **Linux with GPU Support:**
 
 ```bash
-    # Requires glibc >= 2.17 and NVIDIA driver >= 525.60.13
-    wget https://mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz
-    tar xvfz foldseek-linux-gpu.tar.gz
-    export PATH=$(pwd)/foldseek/bin/:$PATH
-    
-    # Also install GPU dependencies
-    pip install -e ".[gpu]"
+# Requires glibc >= 2.17 and NVIDIA driver >= 525.60.13
+wget https://mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz
+tar xvfz foldseek-linux-gpu.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+
+# Also install GPU dependencies
+pip install -e ".[gpu]"
 ```
 
 **MacOS:**
 
 ```bash
-    wget https://mmseqs.com/foldseek/foldseek-osx-universal.tar.gz
-    tar xvzf foldseek-osx-universal.tar.gz
-    export PATH=$(pwd)/foldseek/bin/:$PATH
+wget https://mmseqs.com/foldseek/foldseek-osx-universal.tar.gz
+tar xvzf foldseek-osx-universal.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
 ```
 
 Note: For permanent installation, add the Foldseek path to your shell configuration file (.bashrc, .zshrc, etc.):
 
 ```bash
-    echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
-    source ~/.bashrc
+echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
 ```
 
 </details>
@@ -141,14 +141,14 @@ ProFuSE provides Docker images for both GPU and CPU-only environments.
 To verify your Docker installation:
 
 ```bash
-    # Test CPU version
-    docker-compose run profuse-cpu profuse --help
-    
-    # Test GPU version (if available)
-    docker-compose run profuse profuse nvidia-smi
-    
-    # Run all tests
-    ./test_docker.sh
+# Test CPU version
+docker-compose run profuse-cpu profuse --help
+
+# Test GPU version (if available)
+docker-compose run profuse profuse nvidia-smi
+
+# Run all tests
+./test_docker.sh
 ```
 
 The test script will verify:
@@ -161,21 +161,21 @@ The test script will verify:
 #### GPU Version
 
 ```bash
-    # Build and run with GPU support
-    docker-compose up profuse
-    
-    # Or run specific commands
-    docker-compose run profuse profuse download-dataset --uniprot 2023_01 --go-evidence-codes EXP,IDA
+# Build and run with GPU support
+docker-compose up profuse
+
+# Or run specific commands
+docker-compose run profuse profuse download-dataset --uniprot 2023_01 --go-evidence-codes EXP,IDA
 ```
 
 #### CPU Version
 
 ```bash
-    # Build and run CPU-only version
-    docker-compose up profuse-cpu
-    
-    # Or run specific commands
-    docker-compose run profuse-cpu profuse evaluate benchmark pdbch predictions/
+# Build and run CPU-only version
+docker-compose up profuse-cpu
+
+# Or run specific commands
+docker-compose run profuse-cpu profuse evaluate benchmark pdbch predictions/
 ```
 
 The data directory is mounted at `/data` inside the container. Use this path for input/output operations.
@@ -188,29 +188,29 @@ install it using Conda (recommended) or build it manually.
 #### Using Conda (Linux or macOS)
 
 ```bash 
-    conda install -c bioconda -c conda-forge cd-hit
+conda install -c bioconda -c conda-forge cd-hit
 ```
 
 #### Manual Installation (Advanced)
 
 ```bash
-    # Download and extract the source code
-    wget https://github.com/weizhongli/cdhit/archive/refs/tags/V4.8.1.tar.gz
-    tar -xzvf V4.8.1.tar.gz
-    cd cdhit-4.8.1
-    
-    # Compile the binary
-    make
-    
-    # (Optional) Add to PATH for global access
-    export PATH=$(pwd):$PATH
+# Download and extract the source code
+wget https://github.com/weizhongli/cdhit/archive/refs/tags/V4.8.1.tar.gz
+tar -xzvf V4.8.1.tar.gz
+cd cdhit-4.8.1
+
+# Compile the binary
+make
+
+# (Optional) Add to PATH for global access
+export PATH=$(pwd):$PATH
 ```
 
 For permanent access, add CD-HIT to your shell configuration file (e.g., .bashrc, .zshrc):
 
 ```bash
-    echo 'export PATH="/path/to/cdhit:$PATH"' >> ~/.zshrc
-    source ~/.zshrc
+echo 'export PATH="/path/to/cdhit:$PATH"' >> ~/.zshrc
+source ~/.zshrc
 ```
 
 After installation, the profuse command-line tool should be available on your system.
@@ -231,11 +231,11 @@ including UniProt, GO, PDB, and AlphaFoldDB. This is the first step in building 
 datasets.
 
 ```bash
-    profuse download-dataset \
-        [--uniprot <UNIPROT_VERSION> --go-evidence-codes <EVIDENCE_CODES>] \
-        [--pdb <UNIPROT_VERSION>] \
-        [--afdb <UNIPROT_VERSION>] \
-        [--go <GO_VERSION>]
+profuse download-dataset \
+    [--uniprot <UNIPROT_VERSION> --go-evidence-codes <EVIDENCE_CODES>] \
+    [--pdb <UNIPROT_VERSION>] \
+    [--afdb <UNIPROT_VERSION>] \
+    [--go <GO_VERSION>]
 ```
 
 - `--uniprot <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
@@ -250,27 +250,27 @@ datasets.
 Download UniProt and GO annotations:
 
 ```bash
-    profuse download-dataset \
-        --uniprot 2010_01 \
-        --go-evidence-codes EXP,IDA
+profuse download-dataset \
+    --uniprot 2010_01 \
+    --go-evidence-codes EXP,IDA
 ```
 
 Download PDB structures for the same UniProt release:
 
 ```bash
-    profuse download-dataset --pdb 2010_01
+profuse download-dataset --pdb 2010_01
 ```
 
 Download AlphaFold structures:
 
 ```bash
-    profuse download-dataset --afdb 2010_01
+profuse download-dataset --afdb 2010_01
 ```
 
 Download Gene Ontology file:
 
 ```bash
-    profuse download-dataset --go 2024-11-03
+profuse download-dataset --go 2024-11-03
 ```
 
 ### Notes
@@ -284,20 +284,20 @@ Download Gene Ontology file:
 Example — all flags in one go
 
 ```bash
-    profuse download-dataset \
-      --uniprot 2010_01 \
-      --go-evidence-codes EXP,IDA \
-      --pdb 2010_01 \
-      --afdb 2010_01 \
-      --go 2024-11-03
+profuse download-dataset \
+  --uniprot 2010_01 \
+  --go-evidence-codes EXP,IDA \
+  --pdb 2010_01 \
+  --afdb 2010_01 \
+  --go 2024-11-03
 ```
 
 #### 2. Create Dataset
 
 ```bash
-    profuse create-dataset pdb_ch \
-        --input <DOWNLOADED_DATA_PATH> \
-        --output <OUTPUT_DATASET_PATH>
+profuse create-dataset pdb_ch \
+    --input <DOWNLOADED_DATA_PATH> \
+    --output <OUTPUT_DATASET_PATH>
 ```
 
 - `pdb_ch` is an example label indicating PDB chain-level dataset creation
@@ -310,9 +310,9 @@ cutoffs).
 #### 3. Create Split
 
 ```bash
-    profuse create-split <SPLIT_TYPE> \
-        --dataset <OUTPUT_DATASET_PATH> \
-        --output <SPLIT_OUTPUT_PATH>
+profuse create-split <SPLIT_TYPE> \
+--dataset <OUTPUT_DATASET_PATH> \
+--output <SPLIT_OUTPUT_PATH>
 ```
 
 Supported `<SPLIT_TYPE>` values include:
@@ -327,9 +327,9 @@ Supported `<SPLIT_TYPE>` values include:
 Example usage:
 
 ```bash
-    profuse create-split random \
-        --dataset my_dataset.json \
-        --output splits/random_split.json
+profuse create-split random \
+    --dataset my_dataset.json \
+    --output splits/random_split.json
 ```
 
 #### 4. Evaluate Predictions
@@ -337,7 +337,7 @@ Example usage:
 Evaluate model predictions against benchmark datasets:
 
 ```bash
-    profuse evaluate benchmark <DATASET> <PREDICTIONS_DIR> [--output OUTPUT_PATH]
+profuse evaluate benchmark <DATASET> <PREDICTIONS_DIR> [--output OUTPUT_PATH]
 ```
 
 - `<DATASET>`: Name of the benchmark dataset (e.g., 'pdbch', 'afch')
@@ -347,11 +347,11 @@ Evaluate model predictions against benchmark datasets:
 Example usage:
 
 ```bash
-    # Evaluate models on PDB chain benchmark
-    profuse evaluate benchmark pdbch predictions/
-    
-    # Evaluate and save results
-    profuse evaluate benchmark afch predictions/ -o results/afch_eval.json
+# Evaluate models on PDB chain benchmark
+profuse evaluate benchmark pdbch predictions/
+
+# Evaluate and save results
+profuse evaluate benchmark afch predictions/ -o results/afch_eval.json
 ```
 
 ##### Prediction File Format
@@ -395,25 +395,25 @@ Available benchmark datasets:
 Download with GO Evidence Codes:
 
 ```bash
-    profuse download-dataset \
-        --uniprot 2023_01 \
-        --go-evidence-codes EXP,IDA
+profuse download-dataset \
+    --uniprot 2023_01 \
+    --go-evidence-codes EXP,IDA
 ```
 
 Create a PDB-based Dataset:
 
 ```bash
-    profuse create-dataset pdb_ch \
-        --input data/uniprot_2023_01_raw/ \
-        --output data/pdb_ch_dataset.json
+profuse create-dataset pdb_ch \
+    --input data/uniprot_2023_01_raw/ \
+    --output data/pdb_ch_dataset.json
 ```
 
 Generate a Structural Similarity Split:
 
 ```bash
-    profuse create-split structural_similarity \
-        --dataset data/pdb_ch_dataset.json \
-        --output splits/pdb_ch_structural_split.json
+profuse create-split structural_similarity \
+    --dataset data/pdb_ch_dataset.json \
+    --output splits/pdb_ch_structural_split.json
 ```
 
 ### Data Flow Overview
@@ -460,12 +460,12 @@ The documentation is hosted at [profuse.boun-tabi-lifelu.github.io](https://prof
 To build the documentation locally:
 
 ```bash
-    # Install documentation dependencies
-    pip install -e ".[docs]"
-    
-    # Build the docs
-    cd docs
-    make html
+# Install documentation dependencies
+pip install -e ".[docs]"
+
+# Build the docs
+cd docs
+make html
 ```
 
 The documentation will be available in `docs/_build/html/index.html`.
@@ -477,9 +477,9 @@ main branch. The process:
 
 1. Push your changes to the main branch:
 ```bash
-       git add .
-       git commit -m "Update documentation"
-       git push origin main
+   git add .
+   git commit -m "Update documentation"
+   git push origin main
 ```
 
 2. GitHub Actions will:
@@ -494,11 +494,11 @@ You can monitor the deployment status in the GitHub Actions tab of the repositor
 1. Build the documentation
 2. Push to the gh-pages branch:
 ```bash
-    cd docs/_build/html
-    git init
-    git add .
-    git commit -m "Deploy documentation"
-    git push -f origin HEAD:gh-pages
+cd docs/_build/html
+git init
+git add .
+git commit -m "Deploy documentation"
+git push -f origin HEAD:gh-pages
 ```
 
 Note: Manual deployment should rarely be necessary as the automated process handles this for you.
@@ -508,13 +508,13 @@ Note: Manual deployment should rarely be necessary as the automated process hand
 To run the tests:
 
 ```bash
-    pytest tests/
+pytest tests/
 ```
 
 For coverage report:
 
 ```bash
-    pytest --cov=profuse tests/
+pytest --cov=profuse tests/
 ```
 
 ## License
