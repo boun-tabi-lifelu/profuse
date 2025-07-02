@@ -88,6 +88,7 @@ conda install -c conda-forge -c bioconda foldseek
 <details> 
 <summary><strong style="font-size: 1.1em;">Manual  Installation (click to expand)</strong></summary>
 <br>
+    
 **Linux AVX2:**
 ```bash
 wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz
