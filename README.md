@@ -11,7 +11,7 @@
 
 ## Table of Contents
 - [Overview](#overview)
-- [Installation](#installation guide)
+- [Installation](#installation-guide)
   - [ProFuse Library Installation](#profuse-library-installation)
   - [Installing Foldseek](#installing-foldseek)
     - [Using Conda (Recommended)](#using-conda-recommended)
@@ -78,7 +78,7 @@ conda install -c conda-forge -c bioconda foldseek
 ```
 <details> 
 <summary><strong style="font-size: 1.1em;">Manual  Installation (click to expand)</strong></summary>
-
+<br>
 **Linux AVX2:**
 ```bash
 wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz
