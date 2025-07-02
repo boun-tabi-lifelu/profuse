@@ -20,7 +20,44 @@ ProFuse provides a standardized framework for:
 
 The goal is to streamline and unify the process of benchmarking structure-based protein function prediction methods, ensuring that different tools can be directly compared on identical datasets and splits.
 
-## Installation
+## Installation Guide
+
+### Profuse Library Installation
+"pip install -e ." command works with python 3.10+ versions to satisfy this condition you can open a virtual environment 
+inside the project directory. You can use venv, or *conda(recommended)* to create a virtual environment.
+
+```bash
+   conda create -n <env_name> python=<version>
+```
+
+```bash
+   conda create -n py310 python=3.10
+   conda activate py310
+```
+After activating the environment, you can install ProFuSE from the source code:
+
+```bash
+  git clone https://github.com/boun-tabi-lifelu/profuse
+  cd profuse
+  pip install -e . 
+```
+
+Or install directly from PyPI:
+
+```bash
+pip install profuse
+```
+
+### Installing Foldseek
+
+ProFuSE requires Foldseek for structural similarity calculations. Install it based on your system:
+
+#### Using Conda (Recommended)
+
+```bash
+conda install -c conda-forge -c bioconda foldseek
+```
+To install manually you can refer to the manual installation instructions below.
 
 ### Using Docker
 
@@ -67,30 +104,8 @@ docker-compose run profuse-cpu profuse evaluate benchmark pdbch predictions/
 
 The data directory is mounted at `/data` inside the container. Use this path for input/output operations.
 
-### Basic Installation
 
-```bash
-git clone https://github.com/boun-tabi-lifelu/profuse
-cd profuse
-pip install -e . 
-```
-
-Or install directly from PyPI:
-
-```bash
-pip install profuse
-```
-
-### Installing Foldseek
-
-ProFuSE requires Foldseek for structural similarity calculations. Install it based on your system:
-
-#### Using Conda (Recommended)
-```bash
-conda install -c conda-forge -c bioconda foldseek
-```
-
-#### Manual Installation
+### Manual Foldseek Installation
 
 **Linux AVX2:**
 ```bash
