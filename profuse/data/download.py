@@ -520,40 +520,53 @@ def extract_go_terms(file_path: Path):
         Creates a CSV file with columns: ["GO_ID", "Name", "Namespace"]
         in the same directory as the input file.
     """
-    terms = []
-    go_id, go_name, go_namespace = None, None, None
-    logger.info(f"Parsing GO terms from {file_path}...")
+    terms: list[list[str]] = []               # [[go_id, name, namespace], …]
+
+    go_id = go_name = go_namespace = None
+    in_term_block = False                     # True while we are inside a [Term] block
+
+    logger.info(f"Parsing GO terms from {file_path} …")
 
     try:
-        with open(file_path, "r", encoding="utf-8") as file:
-            for line in file:
-                line = line.strip()
-                if line == "[Term]":
-                    if go_id and go_name and go_namespace:
+        with open(file_path, encoding="utf-8") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+
+                if line.startswith("["):
+                    # If we are leaving a [Term], store the term first
+                    if in_term_block and go_id and go_name and go_namespace:
                         terms.append([go_id, go_name, go_namespace])
-                    go_id, go_name, go_namespace = None, None, None  # Reset for the next term
-                elif line.startswith("id: "):
-                    go_id = line.split("id: ")[1]
+
+                    in_term_block = (line == "[Term]")
+
+                    go_id = go_name = go_namespace = None
+                    continue
+
+                if not in_term_block:
+                    continue
+
+                if line.startswith("id: "):
+                    go_id = line[4:].strip()
                 elif line.startswith("name: "):
-                    go_name = line.split("name: ")[1]
+                    go_name = line[6:].strip()
                 elif line.startswith("namespace: "):
-                    go_namespace = line.split("namespace: ")[1]
-        
-        # Append last term if present
-        if go_id and go_name and go_namespace:
+                    go_namespace = line[10:].strip()
+
+        # EOF: flush the last term
+        if in_term_block and go_id and go_name and go_namespace:
             terms.append([go_id, go_name, go_namespace])
-        
+
         df = pd.DataFrame(terms, columns=["GO_ID", "Name", "Namespace"])
-        csv_file = Path(str(file_path).replace(".obo", ".csv"))
-        df.to_csv(csv_file, index=False)
-        logger.info(f"Saved extracted GO terms to {csv_file}.")
-    
+        csv_out = file_path.with_suffix(".csv")
+        df.to_csv(csv_out, index=False)
+        logger.info(f"Saved {len(df):,} GO terms → {csv_out}")
+        return csv_out
+
     except FileNotFoundError:
         logger.error(f"File not found: {file_path}")
         raise
-
-    except Exception as e:
-        logger.error(f"Failed to extract GO terms from {file_path}: {e}")
+    except Exception as exc:
+        logger.error(f"Failed to extract GO terms from {file_path}: {exc}")
         raise
 
 def extract_pdb_chain_sequences(input_file: Path) -> Path:
@@ -626,7 +639,7 @@ def extract_pdb_chain_sequences(input_file: Path) -> Path:
                     "PDB-SEQUENCE": subseq
                 })
 
-    df = pd.DataFrame(entries)
+    df = pd.DataFrame(entries, columns=["ID", "PDB-CHAIN", "PDB-SEQUENCE"])
     logger.info(f"Extracted {len(df)} PDB chains with sequences from UniProt .dat")
 
     pdb_chain_filename = "pdb_chain_sequences.csv"

@@ -12,7 +12,10 @@ from profuse.data.download import (
     fetch_pdb,
     fetch_go,
     filter_redundant_sequences,
-    cdhit_wrapper
+    cdhit_wrapper,
+    extract_pdb_chain_sequences,
+    create_final_df,
+    extract_go_terms
 )
 
 @pytest.fixture
@@ -28,6 +31,7 @@ def sample_dat_file(tmp_path, sample_dat_content):
     dat_file.write_text(sample_dat_content)
     return dat_file
 
+@pytest.mark.unit
 def test_filter_proteins_by_evidence(tmp_path, sample_dat_file):
     """Test filtering proteins by evidence codes from sample_uniprot.dat"""
     # First output file with EXP and IDA evidence codes
@@ -51,6 +55,7 @@ def test_filter_proteins_by_evidence(tmp_path, sample_dat_file):
     assert "TEST2_HUMAN" in filtered_content2
     assert "TEST3_HUMAN" not in filtered_content
 
+@pytest.mark.unit
 def test_parse_uniprot_dat_to_dataframe(sample_dat_file):
     """Test parsing dat file to DataFrame"""
     df = parse_uniprot_dat_to_dataframe(sample_dat_file)
@@ -351,8 +356,6 @@ def sample_sequences_file(tmp_path, sample_sequences_content):
     csv_file.write_text(sample_sequences_content)
     return csv_file
 
-
-
 @pytest.mark.unit
 def test_sequences_clustered(sample_sequences_file, tmp_path):
     """Should retain one representative per similar sequence group"""
@@ -491,3 +494,254 @@ def test_cdhit_return_format():
         assert set(pdb2cluster.keys()) == {"A", "B"}
         assert set(cluster2pdb.keys()) == {0, 1}
 
+@pytest.mark.unit
+def test_extract_pdb_chain_sequences_valid(tmp_path):
+    dat_content = """ID   TEST1_HUMAN             Reviewed;         123 AA.
+AC   P12345; Q67890;
+DR   PDB; 1ABC; X-ray; 2.00 A; A=1-123.
+SQ   SEQUENCE   123 AA;
+     MAAAVLGLWG LLALLGPHAA GLAQPAMAQD LKLLRSQLQQ AGKGFVGRVS LFACHRRGGY
+     AAAAAAAAAA AAAAAAAAAA AAAAAAAAAA
+//
+"""
+    file = tmp_path / "sample.dat"
+    file.write_text(dat_content)
+
+    output = extract_pdb_chain_sequences(file)
+    df = pd.read_csv(output)
+
+    assert len(df) == 1
+    assert df.columns.tolist() == ["ID", "PDB-CHAIN", "PDB-SEQUENCE"]
+    assert df.iloc[0]["ID"] == "P12345"
+    assert df.iloc[0]["PDB-CHAIN"] == "1ABC-A"
+    assert df.iloc[0]["PDB-SEQUENCE"].startswith("MAAAVLGLWG")
+    assert len(df.iloc[0]["PDB-SEQUENCE"]) == 90
+
+@pytest.mark.unit
+def test_extract_pdb_chain_sequences_no_pdb(tmp_path):
+    dat_content = """ID   TEST2_HUMAN             Reviewed;         456 AA.
+AC   P67890;
+SQ   SEQUENCE   456 AA;
+     MKLLLLLLLC LLLLLLLVLS LLLLQLQQQS GQVLESTPPQ KLQVSWEKLQ QLKPFKYLSI
+     BBBBBBBBBB BBBBBBBBBB BBBBBBBBBB
+//
+"""
+    file = tmp_path / "no_pdb.dat"
+    file.write_text(dat_content)
+
+    output = extract_pdb_chain_sequences(file)
+    df = pd.read_csv(output)
+
+    assert df.empty
+
+@pytest.mark.unit
+def test_extract_pdb_chain_sequences_malformed_pdb_line(tmp_path):
+    dat_content = """ID   TEST3_HUMAN             Reviewed;         300 AA.
+AC   P99999;
+DR   PDB; BAD; FORMAT; ONLY
+SQ   SEQUENCE   300 AA;
+     MGLSDGEWQL VLNVWGKVEA DIPGHGQEVL IRLFKGHPET LEKFDKFKHL KSEDEMKASE
+     DLKKHGATVL TALGGILKKK GHHEAELKPL AQSHATKHKI PVKYLEFISE AIIHVLHSRH
+     PPPPPPPPPP PPPPPPPPPP PPPPPPPPPP
+//
+"""
+    file = tmp_path / "malformed.dat"
+    file.write_text(dat_content)
+
+    output = extract_pdb_chain_sequences(file)
+    df = pd.read_csv(output)
+
+    assert df.empty
+
+@pytest.mark.unit
+def test_create_final_df_valid(tmp_path):
+    go = tmp_path / "go.csv"
+    pdb = tmp_path / "pdb.csv"
+    out = tmp_path / "merged.csv"
+
+    # minimal but valid GO-annotation file
+    pd.DataFrame({
+        "ID": ["P12345", "P67890"],
+        "AFDB": ["P12345", "P67890"],
+        "TAXONOMY": ["9606", "9606"],
+        "GO ANNOTATIONS": ["GO:0001", "GO:0002"],
+        "EVIDENCE CODES": ["EXP", "IDA"]
+    }).to_csv(go, index=False)
+
+    # PDB-chain file (only one overlapping ID to show filtering)
+    pd.DataFrame({
+        "ID": ["P12345"],
+        "PDB-CHAIN": ["1ABC-A"],
+        "PDB-SEQUENCE": ["MAAAVLGLWG"]
+    }).to_csv(pdb, index=False)
+
+    # run & verify
+    create_final_df(go, pdb, out)
+    df = pd.read_csv(out)
+
+    assert df.shape == (1, 7)             # one merged row, 7 columns
+    assert df.loc[0, "ID"] == "P12345"
+    assert list(df.columns) == [
+        "ID", "AFDB", "PDB-CHAIN", "TAXONOMY",
+        "GO ANNOTATIONS", "EVIDENCE CODES", "PDB-SEQUENCE"
+    ]
+
+# Mismatched column names should raise KeyError
+@pytest.mark.unit
+def test_create_final_df_bad_columns(tmp_path):
+    go = tmp_path / "go_bad.csv"
+    pdb = tmp_path / "pdb.csv"
+    out = tmp_path / "merged_bad.csv"
+
+    # AFDB column intentionally missing
+    pd.DataFrame({
+        "ID": ["P1"],
+        "TAXONOMY": ["9606"],
+        "GO ANNOTATIONS": ["GO:0001"],
+        "EVIDENCE CODES": ["EXP"]
+    }).to_csv(go, index=False)
+
+    pd.DataFrame({
+        "ID": ["P1"],
+        "PDB-CHAIN": ["X-A"],
+        "PDB-SEQUENCE": ["AAAA"]
+    }).to_csv(pdb, index=False)
+
+    with pytest.raises(KeyError):
+        create_final_df(go, pdb, out)
+
+
+@pytest.mark.unit
+def test_create_final_df_empty_inputs(tmp_path):
+    go = tmp_path / "empty_go.csv"
+    pdb = tmp_path / "empty_pdb.csv"
+    out = tmp_path / "empty_out.csv"
+
+    pd.DataFrame(columns=["ID","AFDB","TAXONOMY","GO ANNOTATIONS","EVIDENCE CODES"]).to_csv(go, index=False)
+    pd.DataFrame(columns=["ID","PDB-CHAIN","PDB-SEQUENCE"]).to_csv(pdb, index=False)
+
+    create_final_df(go, pdb, out)
+    df = pd.read_csv(out)
+
+    assert df.empty
+
+@pytest.mark.unit
+def test_create_final_df_column_order(tmp_path):
+    go = tmp_path / "go_cols.csv"
+    pdb = tmp_path / "pdb_cols.csv"
+    out = tmp_path / "cols_out.csv"
+
+    pd.DataFrame({
+        "ID": ["P99999"],
+        "AFDB": ["P99999"],
+        "TAXONOMY": ["9606"],
+        "GO ANNOTATIONS": ["GO:1234"],
+        "EVIDENCE CODES": ["EXP"]
+    }).to_csv(go, index=False)
+
+    pd.DataFrame({
+        "ID": ["P99999"],
+        "PDB-CHAIN": ["9XYZ-B"],
+        "PDB-SEQUENCE": ["ACDEFG"]
+    }).to_csv(pdb, index=False)
+
+    create_final_df(go, pdb, out)
+    df = pd.read_csv(out)
+
+    expected_order = [
+        "ID", "AFDB", "PDB-CHAIN", "TAXONOMY",
+        "GO ANNOTATIONS", "EVIDENCE CODES", "PDB-SEQUENCE"
+    ]
+    assert list(df.columns) == expected_order
+
+@pytest.fixture
+def sample_obo_content():
+    """Raw text of sample_go_terms.obo shipped in tests/test_data/"""
+    return (Path(__file__).parent / "test_data" / "sample_go_terms.obo").read_text()
+
+
+@pytest.fixture
+def sample_obo_file(tmp_path, sample_obo_content):
+    """Write a temporary copy of the sample OBO file for safe editing."""
+    obo = tmp_path / "sample_go_terms.obo"
+    obo.write_text(sample_obo_content)
+    return obo
+
+@pytest.mark.unit
+def test_extract_go_terms_valid(sample_obo_file):
+    # ---------- run extraction ----------
+    csv_path = extract_go_terms(sample_obo_file)
+    assert csv_path.exists(), "CSV file was not created"
+
+    df = pd.read_csv(csv_path)
+
+    assert list(df.columns) == ["GO_ID", "Name", "Namespace"]
+    assert len(df) >= 4, "Expected at least the four GO terms from the sample"
+
+    # helper for cleaner assertions
+    def row(go_id: str):
+        """Return the single row (as a Series) for a given GO_ID."""
+        sub = df.loc[df["GO_ID"] == go_id]
+        # every ID in the sample is unique → exactly one row
+        assert len(sub) == 1, f"GO term {go_id} missing or duplicated"
+        return sub.iloc[0]
+
+    # GO:0000001
+    r = row("GO:0000001")
+    assert r["Name"] == "mitochondrion inheritance"
+    assert r["Namespace"] == "biological_process"
+
+    # GO:0000002
+    r = row("GO:0000002")
+    assert r["Name"] == "mitochondrial genome maintenance"
+    assert r["Namespace"] == "biological_process"
+
+    # GO:0000003 - obsolete term
+    r = row("GO:0000003")
+    assert r["Name"] == "obsolete reproduction"
+    assert r["Namespace"] == "biological_process"
+
+    # GO:0000005
+    r = row("GO:0000005")
+    assert r["Name"] == "obsolete ribosomal chaperone activity"
+    assert r["Namespace"] == "molecular_function"
+
+    assert df["Name"].str.len().min() > 0, "Found empty Name"
+    assert df["Namespace"].str.len().min() > 0, "Found empty Namespace"
+
+@pytest.mark.unit
+def test_extract_go_terms_malformed(tmp_path):
+    bad_obo = tmp_path / "bad.obo"
+    bad_obo.write_text(
+        """format-version: 1.2
+
+        [Term]
+        id: GO:1234567
+        name: will_fail_because_namespace_is_missing
+        """
+    )
+
+    csv_path = extract_go_terms(bad_obo)
+    df = pd.read_csv(csv_path)
+
+    # Because the one term is incomplete, parser should return an *empty* DataFrame
+    assert df.empty
+
+@pytest.mark.unit
+def test_extract_go_terms_csv_format(sample_obo_file):
+    csv_path = extract_go_terms(sample_obo_file)
+    text = csv_path.read_text()
+
+    # Should *not* contain an extra index column because we wrote with index=False
+    # Quick heuristic: first line must start with "GO:" not "0,"
+    first_line = text.splitlines()[1]
+    assert first_line.startswith("GO:")
+
+@pytest.mark.unit
+def test_extract_go_terms_specific(sample_obo_file):
+    csv_path = extract_go_terms(sample_obo_file)
+    df = pd.read_csv(csv_path).set_index("GO_ID")
+
+    row = df.loc["GO:0000001"]
+    assert row["Name"] == "mitochondrion inheritance"
+    assert row["Namespace"] == "biological_process"
