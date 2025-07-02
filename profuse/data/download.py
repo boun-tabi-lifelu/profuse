@@ -1,6 +1,5 @@
 import os
 import logging
-import urllib.request
 import tarfile
 import pandas as pd
 import numpy as np
@@ -439,8 +438,18 @@ def fetch_pdb(filtered_csv: Path, output_dir: Path):
     """
     logger.info("Reading filtered GO annotations for PDB...")
     df = pd.read_csv(filtered_csv)
-    
-    pdb_codes = df['PDB'].str.replace(' ', '', regex=True).str.split(';').explode().dropna().unique().tolist()
+    df["PDB"] = df["PDB"].astype(str)
+
+    pdb_codes = (
+    df["PDB"]
+    .str.replace(" ", "", regex=True)
+    .str.split(";")
+    .explode()
+    .dropna()
+    .loc[lambda x: x != "nan"]  # remove literal "nan"
+    .unique()
+    .tolist()
+    )
 
     if not pdb_codes:
         logger.warning("No valid PDB codes found.")
