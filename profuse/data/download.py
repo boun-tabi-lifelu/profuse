@@ -4,20 +4,26 @@ import urllib.request
 import tarfile
 import pandas as pd
 import numpy as np
-from pathlib import Path
-from typing import List, Set, Optional
-from graphein.ml import ProteinGraphDataset
+import sys
+import gzip
 import subprocess
 import re
 import requests
 import tempfile
 import shutil
-import subprocess
+
 from collections import defaultdict
-import gzip
+from pathlib import Path
+from typing import List, Set, Optional
+from tqdm import tqdm
+from graphein.ml import ProteinGraphDataset
 
 
 logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(message)s"
+)
 
 def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
     """
@@ -303,8 +309,8 @@ def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
     })
     
     # Clean up empty values
-    df['AFDB'] = df['AFDB'].replace("", np.nan)
-    df['PDB'] = df['PDB'].replace("", np.nan)
+    df['AFDB'] = df['AFDB'].replace("", np.nan).infer_objects()
+    df['PDB'] = df['PDB'].replace("", np.nan).infer_objects()
     
     logger.info(f"Parsed {len(df)} protein entries")
     return df
@@ -353,7 +359,24 @@ def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
     # Step 1: Download the tar.gz file
     try:
         logger.info(f"Downloading {tar_file_name} from {download_url}...")
-        urllib.request.urlretrieve(download_url, tar_file_path)
+        response = requests.get(download_url, stream=True)
+        response.raise_for_status()
+
+        total_size = int(response.headers.get("Content-Length", 0))
+        block_size = 1024  # 1 KB
+
+        with open(tar_file_path, "wb") as f, tqdm(
+            desc=f"Downloading {tar_file_name}",
+            total=total_size,
+            unit="B",
+            unit_scale=True,
+            unit_divisor=1024,
+        ) as progress_bar:
+            for chunk in response.iter_content(chunk_size=block_size):
+                if chunk:  # skip keep-alive chunks
+                    f.write(chunk)
+                    progress_bar.update(len(chunk))
+
         logger.info(f"Downloaded {tar_file_name} to {tar_file_path}.")
     except Exception as e:
         logger.error(f"Failed to download {tar_file_name}. Error: {e}")
@@ -444,9 +467,26 @@ def fetch_pdb(filtered_csv: Path, output_dir: Path):
     logger.info(f"PDB structures saved in {output_dir}")
 
 def fetch_go(go_version: str, base_path: str = None) -> Path:
+    """
+    Downloads a specific version of the Gene Ontology go-basic.obo file.
+
+    Args:
+        go_version: Version string (e.g., "2024-11-03")
+        output_dir: Directory where the OBO file will be saved
+
+    Returns:
+        Path to the downloaded OBO file
+    """
+
     url = f"https://release.geneontology.org/{go_version}/ontology/go-basic.obo"
-    # print(url)
-    response = requests.get(url)
+    logger.info(f"Downloading GO file from {url}...")
+
+    try:
+        response = requests.get(url)
+        response.raise_for_status()
+    except requests.RequestException as e:
+        logger.error(f"Failed to download GO file: {e}")
+        raise
 
     # Create a folder for the release
     if base_path is None:
@@ -459,16 +499,34 @@ def fetch_go(go_version: str, base_path: str = None) -> Path:
     obo_filename = f"go-basic.obo"
     file_path = release_dir / obo_filename
 
-    with open(file_path, "wb") as file:
-        file.write(response.content)
+    total_size = int(response.headers.get('Content-Length', 0))
+    block_size = 1024  # 1 KiB
 
+    with open(file_path, "wb") as file, tqdm(
+        total=total_size, unit='B', unit_scale=True, desc="Downloading GO", ncols=80
+    ) as bar:
+        for chunk in response.iter_content(chunk_size=block_size):
+            file.write(chunk)
+            bar.update(len(chunk))
+    
+    logger.info(f"GO file saved to {file_path}")
     return file_path
 
 def extract_go_terms(file_path: Path):
-    """Extract GO terms (id, name, namespace) from the .obo file and save as CSV."""
+    """
+    Parses a Gene Ontology .obo file to extract term metadata and saves it as a CSV.
+
+    Args:
+        file_path (Path): Path to the downloaded .obo file.
+
+    Output:
+        Creates a CSV file with columns: ["GO_ID", "Name", "Namespace"]
+        in the same directory as the input file.
+    """
     terms = []
     go_id, go_name, go_namespace = None, None, None
-    
+    logger.info(f"Parsing GO terms from {file_path}...")
+
     try:
         with open(file_path, "r", encoding="utf-8") as file:
             for line in file:
@@ -491,9 +549,15 @@ def extract_go_terms(file_path: Path):
         df = pd.DataFrame(terms, columns=["GO_ID", "Name", "Namespace"])
         csv_file = Path(str(file_path).replace(".obo", ".csv"))
         df.to_csv(csv_file, index=False)
-        print(f"Saved extracted GO terms to {csv_file}.")
+        logger.info(f"Saved extracted GO terms to {csv_file}.")
+    
+    except FileNotFoundError:
+        logger.error(f"File not found: {file_path}")
+        raise
+
     except Exception as e:
-       print(f"Failed to extract GO terms. Error: {e}")
+        logger.error(f"Failed to extract GO terms from {file_path}: {e}")
+        raise
 
 def extract_pdb_chain_sequences(input_file: Path) -> Path:
     """
@@ -602,4 +666,16 @@ def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:
     final_df.to_csv(output_file, index=False)
 
     print(f"Merged DataFrame saved to {output_file}")
-    
+
+
+
+def download_progress_hook(count, block_size, total_size):
+    downloaded = count * block_size
+    percent = int(downloaded * 100 / total_size) if total_size > 0 else 0
+    bar_length = 50
+    filled_length = int(bar_length * percent // 100)
+    bar = '=' * filled_length + '-' * (bar_length - filled_length)
+    sys.stdout.write(f'\rDownloading: |{bar}| {percent}%')
+    sys.stdout.flush()
+    if downloaded >= total_size:
+        sys.stdout.write('\n')

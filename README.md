@@ -130,6 +130,37 @@ echo 'export PATH="/path/to/foldseek/bin:$PATH"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
+### Installing CD-HIT
+
+ProFuSE uses [CD-HIT](https://github.com/weizhongli/cdhit) to cluster protein sequences and remove redundancy. You can install it using Conda (recommended) or build it manually.
+
+#### Using Conda (Linux or macOS)
+
+```bash
+conda install -c bioconda cd-hit
+```
+
+#### Manual Installation (Advanced)
+```bash
+# Download and extract the source code
+wget https://github.com/weizhongli/cdhit/archive/refs/tags/V4.8.1.tar.gz
+tar -xzvf V4.8.1.tar.gz
+cd cdhit-4.8.1
+
+# Compile the binary
+make
+
+# (Optional) Add to PATH for global access
+export PATH=$(pwd):$PATH
+```
+
+For permanent access, add CD-HIT to your shell configuration file (e.g., .bashrc, .zshrc):
+
+```bash
+echo 'export PATH="/path/to/cdhit:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
 After installation, the profuse command-line tool should be available on your system.
 
 ## Quick Start
@@ -142,18 +173,59 @@ After installation, the profuse command-line tool should be available on your sy
 ### Commands
 
 #### 1. Download Dataset
+The `download-dataset` command allows you to retrieve protein sequences and structural data from multiple sources including UniProt, GO, PDB, and AlphaFoldDB. This is the first step in building your curated protein structure-function datasets.
 
 ```bash
 profuse download-dataset \
-    --uniprot <UNIPROT_VERSION> \
-    --go-evidence-codes <EVIDENCE_CODES>
+    [--uniprot <UNIPROT_VERSION> --go-evidence-codes <EVIDENCE_CODES>] \
+    [--pdb <UNIPROT_VERSION>] \
+    [--afdb <UNIPROT_VERSION>] \
+    [--go <GO_VERSION>]
 ```
 
 - `--uniprot <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
-- `--go-evidence-codes <EVIDENCE_CODES>`: Filter sequences by their GO evidence codes (e.g., EXP,IDA,IPI)
+- `--go-evidence-codes <EVIDENCE_CODES>`: Filter sequences by their GO evidence codes (e.g., `EXP,IDA,IPI`)
+- `--pdb <UNIPROT_VERSION>`: Download PDB structures for entries found in the filtered dataset (e.g., 2023_01)
+- `--afdb <UNIPROT_VERSION>`: Download AlphaFoldDB structures for entries found in the filtered dataset (e.g., 2023_01)
+- `--go <GO_VERSION>`: Download Gene Ontology `.obo` file from the official GO release archive
+(e.g., 2024-11-03)
 
-The command automatically fetches corresponding structure entries from PDB or AlphaFold if available.
+#### Examples
+Download UniProt and GO annotations:
+```bash
+profuse download-dataset \
+    --uniprot 2010_01 \
+    --go-evidence-codes EXP,IDA
+```
+Download PDB structures for the same UniProt release:
+```bash
+profuse download-dataset --pdb 2010_01
+```
+Download AlphaFold structures:
+```bash
+profuse download-dataset --afdb 2010_01
+```
+Download Gene Ontology file:
+```bash
+profuse download-dataset --go 2024-11-03
+```
 
+### Notes
+
+- Running `--pdb` **or** `--afdb` assumes that a filtered dataset named  
+  `filtered_go_annotations.csv` already exists for the specified UniProt version which is produced by the initial `--uniprot + --go-evidence-codes` step..
+- The downloaded data are organized under a versioned directory, (e.g, uniprot_release_2010_01/)
+- You *can* mix multiple flags in a single command **after** the filtered dataset has been created.
+
+Example — all flags in one go
+```bash
+profuse download-dataset \
+  --uniprot 2010_01 \
+  --go-evidence-codes EXP,IDA \
+  --pdb 2010_01 \
+  --afdb 2010_01 \
+  --go 2024-11-03
+```
 #### 2. Create Dataset
 
 ```bash
