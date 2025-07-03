@@ -114,10 +114,10 @@ def test_protein_data_loader_get_total_proteins(protein_data_loader_cafa5):
 
 def test_protein_data_loader_get_go_term_count(protein_data_loader_cafa5):
     """Test getting GO term count."""
-    count = protein_data_loader_cafa5.get_go_term_count("A0A009IHW8")
+    count = protein_data_loader_cafa5.get_number_of_go_terms("A0A009IHW8")
     assert count == 2
     
-    bpo_count = protein_data_loader_cafa5.get_go_term_count("A0A009IHW8", "BPO")
+    bpo_count = protein_data_loader_cafa5.get_number_of_go_terms("A0A009IHW8", "BPO")
     assert bpo_count == 1
 
 def test_protein_data_loader_filter_by_aspect(protein_data_loader_cafa5):

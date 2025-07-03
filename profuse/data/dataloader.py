@@ -226,7 +226,7 @@ class ProteinDataLoader:
         """
         return len(self.dataset.records)
 
-    def get_go_term_count(self, protein_id: str, aspect: Optional[OntologyAspect] = None) -> int:
+    def get_number_of_go_terms(self, protein_id: str, aspect: Optional[OntologyAspect] = None) -> Optional[int]:
         """
         Get the count of GO terms for a specific protein.
         
@@ -235,39 +235,19 @@ class ProteinDataLoader:
             aspect: Optional GO aspect to filter by
             
         Returns:
-            Number of GO terms
+            Number of GO terms or None if protein not found
         """
+        if aspect and aspect not in ["MFO", "BPO", "CCO"]:
+            raise ValueError(f"Unsupported aspect: '{aspect}'. Supported: MFO, BPO, CCO")
         record = self.get_protein_record(protein_id)
         if record is None:
-            return 0
+            return None
         
         if aspect:
             return len([ann for ann in record.go_annotations if ann.aspect == aspect])
         else:
             return len(record.go_annotations)
 
-    def get_number_of_go_terms(self, protein_id: str, aspect: str) -> Optional[int]:
-        """
-        Get the number of GO terms for a specific protein and aspect.
-        
-        Args:
-            protein_id: Protein identifier
-            aspect: GO aspect ("MFO", "BPO", "CCO")
-            
-        Returns:
-            Number of GO terms, or None if protein not found
-            
-        Raises:
-            ValueError: If aspect is not supported
-        """
-        if aspect not in ["MFO", "BPO", "CCO"]:
-            raise ValueError(f"Unsupported aspect: '{aspect}'. Supported: MFO, BPO, CCO")
-        
-        record = self.get_protein_record(protein_id)
-        if record is None:
-            return None
-        
-        return len([ann for ann in record.go_annotations if ann.aspect == aspect])
 
     def filter_by_aspect(self, aspect: OntologyAspect) -> 'ProteinDataLoader':
         """
