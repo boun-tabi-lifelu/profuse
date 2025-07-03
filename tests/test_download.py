@@ -40,7 +40,7 @@ def test_filter_proteins_by_evidence(tmp_path, sample_dat_file):
     filtered_content2 = output_file2.read_text()
     assert "TEST1_HUMAN" not in filtered_content2
     assert "TEST2_HUMAN" in filtered_content2
-    assert "TEST3_HUMAN" not in filtered_content
+    assert "TEST3_HUMAN" not in filtered_content2
 
 @pytest.mark.unit
 def test_parse_uniprot_dat_to_dataframe(sample_dat_file):

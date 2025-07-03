@@ -14,9 +14,6 @@ from collections import defaultdict
 import sys
 from tqdm import tqdm
 import gzip
-
-
-from collections import defaultdict
 from pathlib import Path
 from typing import List, Set, Optional
 from tqdm import tqdm
@@ -100,13 +97,13 @@ def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
             '-T', str(n_jobs),
             '-M', '0'  # Use all available memory
         ]
-        print(f"Running CD-HIT: {' '.join(cmd)}")
+        logger.info(f"Running CD-HIT: {' '.join(cmd)}")
         result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        print("CD-HIT finished.")
-        print("STDOUT:")
-        print(result.stdout.decode())
-        print("STDERR:")
-        print(result.stderr.decode())
+        logger.info("CD-HIT finished.")
+        logger.info("STDOUT:")
+        logger.info(result.stdout.decode())
+        logger.info("STDERR:")
+        logger.info(result.stderr.decode())
 
         # Parse CD-HIT .clstr output
         pdb2cluster = {}
@@ -138,7 +135,7 @@ def filter_redundant_sequences(input_csv: Path, output_csv: Path, sim_thresh=0.9
             - PDB-SEQUENCE: Amino acid sequence of the chain
         output_csv (Path): Path to write the deduplicated dataset.
         sim_thresh (float, optional): Sequence identity threshold for CD-HIT clustering (default is 0.95).
-            Values must be between 0 and 1. A higher value keeps more similar sequences.
+            Values must be between 0.4 and 1. A higher value keeps more similar sequences.
         n_jobs (int, optional): Number of parallel threads to use during CD-HIT execution (default is 1).
 
     Returns:
@@ -157,25 +154,25 @@ def filter_redundant_sequences(input_csv: Path, output_csv: Path, sim_thresh=0.9
         - This function relies on the `cdhit_wrapper()` utility to perform clustering and mapping.
         - The output CSV will preserve the structure of the input but will only contain unique representative sequences.
     """
-    print(f"Reading input from {input_csv}")
+    logger.info(f"Reading input from {input_csv}")
     df = pd.read_csv(input_csv)
 
     # Use 'PDB-CHAIN' as unique identifier
     ids = df['PDB-CHAIN'].tolist()
     sequences = df['PDB-SEQUENCE'].tolist()
 
-    print(f"Clustering with similarity threshold: {sim_thresh}")
+    logger.info(f"Clustering with similarity threshold: {sim_thresh}")
     pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, sim_thresh=sim_thresh, n_jobs=n_jobs)
 
     # Keep only the first representative per cluster
     kept_ids = [members[0] for members in cluster2pdb.values()]
     filtered_df = df[df['PDB-CHAIN'].isin(kept_ids)].reset_index(drop=True)
 
-    print(f"Original dataset size: {len(df)}")
-    print(f"Filtered dataset size: {len(filtered_df)} (kept one per cluster)")
+    logger.info(f"Original dataset size: {len(df)}")
+    logger.info(f"Filtered dataset size: {len(filtered_df)} (kept one per cluster)")
 
     filtered_df.to_csv(output_csv, index=False)
-    print(f"Filtered dataset saved to {output_csv}")
+    logger.info(f"Filtered dataset saved to {output_csv}")
 
     return filtered_df
 
@@ -864,7 +861,7 @@ def extract_pdb_chain_sequences(input_file: Path) -> Path:
     pdb_chain_filename = Path(pdb_chain_filename)
     output_file = input_file.parent /  pdb_chain_filename
     df.to_csv(output_file, index=False)
-    print(f"Saved PDB-CHAIN sequences to {output_file}")
+    logger.info(f"Saved PDB-CHAIN sequences to {output_file}")
     return output_file
 
 def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:Path):
@@ -893,7 +890,7 @@ def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:
     # Write to output CSV
     final_df.to_csv(output_file, index=False)
 
-    print(f"Merged DataFrame saved to {output_file}")
+    logger.info(f"Merged DataFrame saved to {output_file}")
 
 
 
