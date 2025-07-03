@@ -26,6 +26,7 @@ def sample_cafa5_tsv(tmp_path):
 
 @pytest.fixture
 def sample_pdbch_tsv(tmp_path):
+
     """Create pdbch TSV for testing with proper header structure"""
     file_path = tmp_path / "sample_pdbch.tsv"
     

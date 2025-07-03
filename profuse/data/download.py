@@ -4,18 +4,19 @@ import urllib.request
 import tarfile
 import pandas as pd
 import numpy as np
-from pathlib import Path
-from typing import List, Set, Optional
-from graphein.ml import ProteinGraphDataset
+import sys
+import gzip
 import subprocess
 import re
 import requests
 import tempfile
 import shutil
+
 from collections import defaultdict
-import sys
+from pathlib import Path
+from typing import List, Set, Optional
 from tqdm import tqdm
-import gzip
+from graphein.ml import ProteinGraphDataset
 
 
 logger = logging.getLogger(__name__)
