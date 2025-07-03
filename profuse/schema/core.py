@@ -1,5 +1,13 @@
 from typing import Optional, Dict, List, Literal, Union
 from dataclasses import dataclass, field
+from pathlib import Path
+import json
+from dataclasses import asdict, is_dataclass
+from Bio.SeqRecord import SeqRecord
+from Bio.Seq import Seq
+from Bio import SeqIO
+from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
+from profuse.data.sequence_utils import cdhit_wrapper
 
 OntologyAspect = Literal["MFO", "BPO", "CCO"]
 StructureSource = Literal["pdb", "afdb"]
@@ -62,6 +70,28 @@ class ProteinRecord:
         """
         pass # TODO: implement this # see issue #31  
 
+def dataclass_to_dict(obj):
+    if isinstance(obj, list):
+        return [dataclass_to_dict(o) for o in obj]
+    elif is_dataclass(obj):
+        return asdict(obj)
+    elif isinstance(obj, dict):
+        return {k: dataclass_to_dict(v) for k, v in obj.items()}
+    else:
+        return obj
+
+def dict_to_protein_record(d):
+    return ProteinRecord(
+        uid=d["uid"],
+        sequence=d.get("sequence"),
+        go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
+        structures=[StructureInfo(**s) for s in d.get("structures", [])],
+        preferred_structure_id=d.get("preferred_structure_id"),
+        taxon_id=d.get("taxon_id"),
+        taxon_name=d.get("taxon_name"),
+        metadata=d.get("metadata", {}),
+    )
+
 @dataclass
 class ProteinDataset:
     """
@@ -114,4 +144,151 @@ class ProteinDataset:
         if record.uid in self.records:
             raise ValueError(f"Protein record with UID {record.uid} already exists in the dataset.")
         self.records[record.uid] = record
+    
+    def filter_by_evidence(self, evidence_codes: List[str]) -> "ProteinDataset":
+        """
+        Filter the dataset by evidence codes.
+        Args:
+            evidence_codes (List[str]): List of evidence codes to filter by.
+        Returns:
+            ProteinDataset: Filtered dataset.
+        """
+        self.records = {id: record for id, record in self.records.items() if any(a.evidence_code in evidence_codes for a in record.go_annotations)}
 
+    
+    def filter_by_protein_ids(self, protein_ids: List[str]) -> "ProteinDataset":
+        """
+        Filter the dataset by protein IDs.
+        Args:
+            protein_ids (List[str]): List of protein IDs to filter by.
+        Returns:
+            ProteinDataset: Filtered dataset.
+        """
+        self.records = {id: record for id, record in self.records.items() if id in protein_ids}
+        return self
+    
+    def filter_by_structure_source(self, structure_source: StructureSource) -> "ProteinDataset":
+        """
+        Filter the dataset by structure source.
+        """
+        self.records = {id: record for id, record in self.records.items() if any(s.source == structure_source for s in record.structures)}
+        return self
+    
+    def filter_by_taxon_id(self, taxon_id: str) -> "ProteinDataset":
+        """
+        Filter the dataset by taxon ID.
+        Args:
+            taxon_id (str): Taxon ID to filter by.
+        Returns:
+            ProteinDataset: Filtered dataset.
+        """
+        self.records = {id: record for id, record in self.records.items() if record.taxon_id == taxon_id}
+        return self
+    
+    def filter_redundant_sequences(self, threshold: float = 0.95) -> "ProteinDataset":
+        """
+        Filter the dataset by redundant sequences.
+        Args:
+            None
+        Returns:
+            ProteinDataset: Filtered dataset.
+        """
+        # get sequences and ids
+        sequences = self.get_sequences()
+        ids = list(sequences.keys())
+        # use cdhit to cluster sequences
+        _, cluster2pdb = cdhit_wrapper(ids, sequences.values(), threshold)
+        self.records = {id: record for id, record in self.records.items() if id == cluster2pdb.values()[0]}
+        return self
+
+    def filter_best_structures(self) -> "ProteinDataset":
+        """
+        Filter the dataset by best structures.
+        """
+        pass # TODO: implement this # see issue #31
+    
+
+    def filter_annotations_from_uniprot(self) -> "ProteinDataset":
+        pass # TODO: implement this
+
+    def save(self, output_path: Path) -> None:
+        """
+        Save the dataset to a JSON file.
+        """
+        with open(output_path, "w") as f:
+            json.dump(
+                {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
+                f, indent=2
+            )
+
+    def load(self, input_path: Path) -> None:
+        """
+        Load the dataset from a JSON file.
+        """
+        with open(input_path, "r") as f:
+            data = json.load(f)
+            for uid, record_dict in data.items():
+                self.records[uid] = dict_to_protein_record(record_dict)
+    
+
+    def save_sequences_as_fasta(self, output_path: Path) -> None:
+        """
+        Save all protein sequences in the dataset as a FASTA file.
+
+        Args:
+            output_path (Path): Path to the output FASTA file.
+        """
+        records = []
+        for uid, record in self.records.items():
+            if record.sequence:
+                seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
+                records.append(seq_record)
+        SeqIO.write(records, output_path, "fasta")
+    
+    def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False, max_workers: int = 8, chunksize: int = 16) -> None:
+        """
+        Download structures for the dataset.
+        Args:
+            output_path (Path): Path to the output directory.
+            format (Literal["pdb", "mmcif", "cif", "bcif"]): Format to download.
+            overwrite (bool): Overwrite existing files.
+            max_workers (int): Number of workers to use.
+            chunksize (int): Chunk size.
+        """
+        if not output_path:
+            output_path = Path("data/structures")
+        else:
+            output_path = Path(output_path)
+
+        pdb_codes = []
+        afdb_codes = []
+
+        for record in self.records.values():
+            for structure in record.structures:
+                if structure.source == "pdb":
+                    pdb_codes.append(structure.structure_id.split("_")[0])
+                elif structure.source == "afdb":
+                    afdb_codes.append(structure.structure_id)
+
+        if not output_path.exists():
+            output_path.mkdir(parents=True, exist_ok=True)
+
+        if pdb_codes:
+            download_pdb_multiprocessing(
+                pdb_codes=pdb_codes,
+                out_dir=output_path / "pdb",
+                format=format,
+                overwrite=overwrite,
+                max_workers=max_workers,
+                chunksize=chunksize,
+            )
+        if afdb_codes:
+            download_alphafold_structure(
+                ids=afdb_codes,
+                out_dir=output_path / "afdb",
+                format=format,
+                overwrite=overwrite,
+                max_workers=max_workers,
+                chunksize=chunksize,
+            )
+        return output_path
