@@ -3,9 +3,8 @@ import logging
 import tarfile
 import pandas as pd
 import numpy as np
-from pathlib import Path
-from typing import List, Set, Optional
-from graphein.ml import ProteinGraphDataset
+import sys
+import gzip
 import subprocess
 import re
 import requests
@@ -15,6 +14,13 @@ from collections import defaultdict
 import sys
 from tqdm import tqdm
 import gzip
+
+
+from collections import defaultdict
+from pathlib import Path
+from typing import List, Set, Optional
+from tqdm import tqdm
+from graphein.ml import ProteinGraphDataset
 
 
 logger = logging.getLogger(__name__)
