@@ -42,9 +42,8 @@ def test_cli_help_shows_usage(runner):
     """Checks --help prints usage text and exits with code 0."""
     res = runner.invoke(cli, ["download-dataset", "--help"])
     assert res.exit_code == 0
-    assert "Download protein datasets" in res.output
-
-
+    assert "download and preprocess protein-related datasets" in res.output
+    
 @pytest.mark.parametrize(
     "args",
     [

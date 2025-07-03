@@ -81,18 +81,26 @@ def test_parse_uniprot_dat_to_dataframe(sample_dat_file):
 
 @pytest.mark.unit
 def test_download_uniprot_release(tmp_path):
-    """Tests the download helper without real network traffic"""
+    """Test download_uniprot_release without real network traffic or file extraction"""
     release_date = "2024_01"
+    tar_file_name = f"uniprot_sprot-only{release_date}.tar.gz"
+    dat_file_name = "uniprot_sprot.dat.gz"
+    renamed_dat_file_name = f"uniprot_sprot_{release_date}.dat.gz"
+    extracted_dat_file_name = f"uniprot_sprot_{release_date}.dat"
 
-    # Mock requests.get
+    # Construct expected paths
+    release_dir = tmp_path / f"uniprot_release_{release_date}"
+    expected_path = release_dir / extracted_dat_file_name
+
+    # --- Mock requests.get ---
     mock_response = MagicMock()
     mock_response.iter_content = lambda chunk_size: [b'data'] * 3
     mock_response.headers = {"Content-Length": "12"}
     mock_response.raise_for_status = lambda: None
 
-    # Mock tarfile object
+    # --- Mock tarfile ---
     mock_member = MagicMock()
-    mock_member.name = "some/path/uniprot_sprot.dat.gz"
+    mock_member.name = f"some/path/{dat_file_name}"
 
     mock_tar = MagicMock()
     mock_tar.getmembers.return_value = [mock_member]
@@ -105,14 +113,14 @@ def test_download_uniprot_release(tmp_path):
          patch("tarfile.open", return_value=mock_tarfile_open), \
          patch("os.rename"), \
          patch("subprocess.run"), \
-         patch("pathlib.Path.unlink"):
+         patch("pathlib.Path.unlink"), \
+         patch("profuse.data.download.decompress_gz_file", return_value=expected_path):
 
         result = download_uniprot_release(release_date, base_path=tmp_path)
 
         assert isinstance(result, Path)
-        assert result.name == f"uniprot_sprot_{release_date}.dat"
+        assert result.name == extracted_dat_file_name
         assert result.parent.name == f"uniprot_release_{release_date}"
-
 
 @pytest.mark.unit
 def test_fetch_uniprot_valid(monkeypatch, tmp_path):
