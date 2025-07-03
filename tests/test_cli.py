@@ -8,19 +8,13 @@ from profuse.cli import cli
 
 @pytest.fixture()
 def runner():
-    """Reusable Click runner."""
+    """Provides a reusable Click test runner for every test."""
     return CliRunner()
 
 
 @pytest.fixture(autouse=True)
-def isolate_tmp_dir(tmp_path, monkeypatch):
-    """
-    Redirect every Path the CLI tries to touch to an empty tmp directory.
-
-    This prevents the commands that require
-    `Path('uniprot_release_<ver>/filtered_go_annotations.csv').exists()`
-    from failing without resorting to the real file-system.
-    """
+def isolate_tmp_dir(monkeypatch):
+    """Forces every Path.exists call to succeed so the CLI never hits the real FS."""
     def _fake_exists(self: Path):
         # Pretend *every* path exists inside the temporary workspace.
         return True
@@ -31,9 +25,7 @@ def isolate_tmp_dir(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def mock_download_calls(monkeypatch):
-    """
-    Patch every download / heavy function so the CLI runs lightning-fast.
-    """
+    """Mocks all heavy-weight download helpers so the CLI finishes instantly."""
     dummy = MagicMock()
     monkeypatch.setattr("profuse.cli.download.fetch_uniprot", dummy)
     monkeypatch.setattr("profuse.cli.download.extract_pdb_chain_sequences", dummy)
@@ -47,6 +39,7 @@ def mock_download_calls(monkeypatch):
 
 @pytest.mark.integration
 def test_cli_help_shows_usage(runner):
+    """Checks --help prints usage text and exits with code 0."""
     res = runner.invoke(cli, ["download-dataset", "--help"])
     assert res.exit_code == 0
     assert "Download protein datasets" in res.output
@@ -74,6 +67,7 @@ def test_cli_help_shows_usage(runner):
 
 @pytest.mark.integration
 def test_cli_valid_combinations(runner, args):
+    """Ensures every allowed flag combination completes without error."""
     res = runner.invoke(cli, args)
     assert res.exit_code == 0, res.stdout + res.stderr
 
@@ -115,12 +109,14 @@ def test_cli_valid_combinations(runner, args):
 
 @pytest.mark.integration
 def test_cli_invalid_combinations(runner, args, expected_msg):
+    """Verifies mutually-exclusive / missing-option errors are surfaced."""
     res = runner.invoke(cli, args)
     assert res.exit_code != 0
     assert expected_msg in res.output
 
 @pytest.mark.integration
 def test_cli_pdb_without_filtered_file_fails(runner, monkeypatch):
+    """Confirms the CLI aborts if --pdb is given but the prerequisite CSV is absent."""
     # Make Path.exists return False so the check triggers
     monkeypatch.setattr(Path, "exists", lambda self: False, raising=False)
     res = runner.invoke(cli, ["download-dataset", "--pdb", "2099_99"])

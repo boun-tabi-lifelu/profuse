@@ -20,7 +20,7 @@ from profuse.data.download import (
 
 @pytest.mark.unit
 def test_filter_proteins_by_evidence(tmp_path, sample_dat_file):
-    """Test filtering proteins by evidence codes from sample_uniprot.dat"""
+    """Tests filter_proteins_by_evidence keeps only protein entries whose GO evidence codes match the supplied set."""
     # First output file with EXP and IDA evidence codes
     output_file = tmp_path / "filtered.dat"
     evidence_codes = {"EXP", "IDA"}
@@ -44,7 +44,7 @@ def test_filter_proteins_by_evidence(tmp_path, sample_dat_file):
 
 @pytest.mark.unit
 def test_parse_uniprot_dat_to_dataframe(sample_dat_file):
-    """Test parsing dat file to DataFrame"""
+    """Tests the .dat parser returns the correct shape, column order and content."""
     df = parse_uniprot_dat_to_dataframe(sample_dat_file)
     print(df)
 
@@ -81,6 +81,7 @@ def test_parse_uniprot_dat_to_dataframe(sample_dat_file):
 
 @pytest.mark.unit
 def test_download_uniprot_release(tmp_path):
+    """Tests the download helper without real network traffic"""
     release_date = "2024_01"
 
     # Mock requests.get
@@ -115,6 +116,7 @@ def test_download_uniprot_release(tmp_path):
 
 @pytest.mark.unit
 def test_fetch_uniprot_valid(monkeypatch, tmp_path):
+    """Tests the composite fetch_uniprot helper under normal(valid) call"""
     version = "2024_01"
     evidence_codes = ["EXP", "IDA"]
 
@@ -138,6 +140,7 @@ def test_fetch_uniprot_valid(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_uniprot_empty_evidence(monkeypatch, tmp_path):
+    """Tests the composite fetch_uniprot helper under call with empty evidence list"""
     version = "2024_01"
     evidence_codes = []
 
@@ -156,6 +159,7 @@ def test_fetch_uniprot_empty_evidence(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_uniprot_download_failure(monkeypatch):
+    """Tests the composite fetch_uniprot helper under call with download failure"""
     monkeypatch.setattr("profuse.data.download.download_uniprot_release", lambda v: (_ for _ in ()).throw(Exception("Download failed")))
     
     with pytest.raises(Exception, match="Download failed"):
@@ -163,7 +167,7 @@ def test_fetch_uniprot_download_failure(monkeypatch):
 
 @pytest.mark.unit
 def test_fetch_afdb_valid_ids(monkeypatch, sample_go_annotations_file, tmp_path):
-    """Test fetch_afdb with valid UniProt IDs from sample CSV"""
+    """Tests fetch_afdb with valid UniProt IDs from sample CSV"""
     mock_pgds = MagicMock()
     monkeypatch.setattr("profuse.data.download.ProteinGraphDataset", mock_pgds)
     out_dir = tmp_path / "afdb_out"
@@ -180,7 +184,7 @@ def test_fetch_afdb_valid_ids(monkeypatch, sample_go_annotations_file, tmp_path)
 
 @pytest.mark.unit
 def test_fetch_afdb_empty(monkeypatch, tmp_path):
-    """Should skip gracefully with an empty CSV"""
+    """Tests fetch_afdb with empty UniProt IDs"""
     df = pd.DataFrame({"ID": []})
     path = tmp_path / "empty.csv"
     df.to_csv(path, index=False)
@@ -195,7 +199,7 @@ def test_fetch_afdb_empty(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_afdb_only_null(monkeypatch, tmp_path):
-    """Should skip when all UniProt IDs are null"""
+    """Tests fetch_afdb with null-only UniProt IDs"""
     df = pd.DataFrame({"ID": [None, None, None]})
     path = tmp_path / "nulls.csv"
     df.to_csv(path, index=False)
@@ -209,6 +213,7 @@ def test_fetch_afdb_only_null(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_pdb_valid(monkeypatch, sample_go_annotations_file, tmp_path):
+    """Tests fetch_pdb() passes the expected PDB-code list to ProteinGraphDataset."""
     mock_pgds = MagicMock()
     monkeypatch.setattr("profuse.data.download.ProteinGraphDataset", mock_pgds)
 
@@ -233,6 +238,7 @@ def test_fetch_pdb_valid(monkeypatch, sample_go_annotations_file, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_pdb_empty(monkeypatch, tmp_path):
+    """Tests fetch_pdb() passes the CSV with no PDB column values."""
     df = pd.DataFrame({"PDB": []})
     path = tmp_path / "pdb_empty.csv"
     df.to_csv(path, index=False)
@@ -245,6 +251,7 @@ def test_fetch_pdb_empty(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_pdb_only_nulls(monkeypatch, tmp_path):
+    """Tests fetch_pdb() passes the CSV with NaN/None; verify call is skipped."""
     df = pd.DataFrame({"PDB": [None, None]})
     path = tmp_path / "pdb_nulls.csv"
     df.to_csv(path, index=False)
@@ -257,6 +264,7 @@ def test_fetch_pdb_only_nulls(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_go_valid(monkeypatch, tmp_path):
+    """Tests fetch_go helper on a successful download and file write."""
     # Mock response
     mock_response = MagicMock()
     mock_response.iter_content = lambda chunk_size: [b"dummy GO content"]
@@ -278,6 +286,7 @@ def test_fetch_go_valid(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_fetch_go_invalid_version(monkeypatch):
+    """Tests fetch_go helper propagates HTTP-error for an invalid release."""
     # Simulate HTTP 404
     mock_response = MagicMock()
     mock_response.raise_for_status.side_effect = requests.HTTPError("404 Not Found")
@@ -289,6 +298,7 @@ def test_fetch_go_invalid_version(monkeypatch):
 
 @pytest.mark.unit
 def test_fetch_go_network_error(monkeypatch):
+    """Tests fetch_go helper propagates ConnectionError when network fails."""
     # Simulate connection error
     monkeypatch.setattr(requests, "get", lambda url: (_ for _ in ()).throw(requests.ConnectionError("Network down")))
 
@@ -298,6 +308,7 @@ def test_fetch_go_network_error(monkeypatch):
 
 @pytest.mark.unit
 def test_fetch_go_creates_output_dir(monkeypatch, tmp_path):
+    """Tests fetch_go helper auto-creates the release output directory."""
     # Mock response
     mock_response = MagicMock()
     mock_response.iter_content = lambda chunk_size: [b"content"]
@@ -318,8 +329,7 @@ def test_fetch_go_creates_output_dir(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_sequences_clustered(sample_sequences_file, tmp_path):
-    """Should retain one representative per similar sequence group"""
-
+    """Tests filter_redundant_sequences keeps one entry per mock cluster."""
     def mock_cdhit(ids, seqs, sim_thresh, n_jobs):
         return {
             "1A00A": 0,
@@ -342,8 +352,7 @@ def test_sequences_clustered(sample_sequences_file, tmp_path):
 
 @pytest.mark.unit
 def test_sequences_unique(sample_sequences_file, tmp_path):
-    """Should retain all sequences if no redundancy"""
-
+    """Tests filter_redundant_sequences keeps all rows when no clustering."""
     def mock_cdhit(ids, seqs, sim_thresh, n_jobs):
         return {id_: i for i, id_ in enumerate(ids)}, {i: [id_] for i, id_ in enumerate(ids)}
 
@@ -357,7 +366,7 @@ def test_sequences_unique(sample_sequences_file, tmp_path):
 
 @pytest.mark.unit
 def test_single_sequence(tmp_path):
-    """Should return single-row dataframe if only one sequence is provided"""
+    """Tests filter_redundant_sequences handles a single-sequence edge case."""
 
     csv_path = tmp_path / "single.csv"
     csv_path.write_text("ID,PDB-CHAIN,PDB-SEQUENCE\nA,1X00A,MKQLTWILFLFGLAGTVTA")
@@ -376,7 +385,7 @@ def test_single_sequence(tmp_path):
 
 @pytest.mark.unit
 def test_cdhit_failure(sample_sequences_file, tmp_path):
-    """Should raise exception if CD-HIT call fails"""
+    """Tests filter_redundant_sequences surfaces RuntimeError from CD-HIT."""
 
     def mock_cdhit(ids, seqs, sim_thresh, n_jobs):
         raise RuntimeError("CD-HIT failed")
@@ -389,6 +398,8 @@ def test_cdhit_failure(sample_sequences_file, tmp_path):
 # valid execution test
 @pytest.mark.unit
 def test_cdhit_valid_parameters():
+    """Tests cdhit_wrapper correctly parses a minimal .clstr into mappings."""
+
     ids = ["1A", "2B"]
     seqs = ["MKQL", "MKQL"]
 
@@ -413,16 +424,22 @@ def test_cdhit_valid_parameters():
 # invalid parameters
 @pytest.mark.unit
 def test_cdhit_invalid_threshold_low():
+    """Tests cdhit_wrapper rejects similarity threshold below allowed range."""
+
     with pytest.raises(AssertionError, match="Similarity threshold must be in"):
         cdhit_wrapper(["1A"], ["MKQL"], sim_thresh=0.3)
 
 @pytest.mark.unit
 def test_cdhit_invalid_threshold_high():
+    """Tests cdhit_wrapper rejects similarity threshold above allowed range."""
+
     with pytest.raises(AssertionError, match="Similarity threshold must be in"):
         cdhit_wrapper(["1A"], ["MKQL"], sim_thresh=1.5)
 
 @pytest.mark.unit
 def test_cdhit_missing_binary():
+    """Tests cdhit_wrapper raises when cd-hit binary is missing from PATH."""
+
     with patch("shutil.which", return_value=None):
         with pytest.raises(AssertionError, match="CD-HIT is not installed"):
             cdhit_wrapper(["1A"], ["MKQL"], sim_thresh=0.95)
@@ -430,6 +447,8 @@ def test_cdhit_missing_binary():
 # output format check
 @pytest.mark.unit
 def test_cdhit_return_format():
+    """Tests cdhit_wrapper returns proper dict types for ID/cluster mappings."""
+
     ids = ["A", "B"]
     seqs = ["AAAC", "AAAD"]
 
@@ -456,6 +475,8 @@ def test_cdhit_return_format():
 
 @pytest.mark.unit
 def test_extract_pdb_chain_sequences_valid(tmp_path):
+    """Tests extract_pdb_chain_sequences writes one row for a valid DR PDB block."""
+
     dat_content = """ID   TEST1_HUMAN             Reviewed;         123 AA.
 AC   P12345; Q67890;
 DR   PDB; 1ABC; X-ray; 2.00 A; A=1-123.
@@ -479,6 +500,8 @@ SQ   SEQUENCE   123 AA;
 
 @pytest.mark.unit
 def test_extract_pdb_chain_sequences_no_pdb(tmp_path):
+    """Tests extract_pdb_chain_sequences returns empty DataFrame when no PDB lines."""
+
     dat_content = """ID   TEST2_HUMAN             Reviewed;         456 AA.
 AC   P67890;
 SQ   SEQUENCE   456 AA;
@@ -496,6 +519,8 @@ SQ   SEQUENCE   456 AA;
 
 @pytest.mark.unit
 def test_extract_pdb_chain_sequences_malformed_pdb_line(tmp_path):
+    """Tests extract_pdb_chain_sequences ignores malformed DR PDB lines."""
+
     dat_content = """ID   TEST3_HUMAN             Reviewed;         300 AA.
 AC   P99999;
 DR   PDB; BAD; FORMAT; ONLY
@@ -515,6 +540,8 @@ SQ   SEQUENCE   300 AA;
 
 @pytest.mark.unit
 def test_create_final_df_valid(tmp_path):
+    """Tests create_final_df merges GO and PDB CSVs into the 7-column final file."""
+
     go = tmp_path / "go.csv"
     pdb = tmp_path / "pdb.csv"
     out = tmp_path / "merged.csv"
@@ -549,6 +576,8 @@ def test_create_final_df_valid(tmp_path):
 # Mismatched column names should raise KeyError
 @pytest.mark.unit
 def test_create_final_df_bad_columns(tmp_path):
+    """Tests create_final_df raises KeyError when required GO columns are missing."""
+
     go = tmp_path / "go_bad.csv"
     pdb = tmp_path / "pdb.csv"
     out = tmp_path / "merged_bad.csv"
@@ -573,6 +602,8 @@ def test_create_final_df_bad_columns(tmp_path):
 
 @pytest.mark.unit
 def test_create_final_df_empty_inputs(tmp_path):
+    """Tests create_final_df writes an empty CSV when both inputs are empty."""
+
     go = tmp_path / "empty_go.csv"
     pdb = tmp_path / "empty_pdb.csv"
     out = tmp_path / "empty_out.csv"
@@ -587,6 +618,8 @@ def test_create_final_df_empty_inputs(tmp_path):
 
 @pytest.mark.unit
 def test_create_final_df_column_order(tmp_path):
+    """Tests create_final_df preserves the prescribed column ordering."""
+
     go = tmp_path / "go_cols.csv"
     pdb = tmp_path / "pdb_cols.csv"
     out = tmp_path / "cols_out.csv"
@@ -616,6 +649,8 @@ def test_create_final_df_column_order(tmp_path):
 
 @pytest.mark.unit
 def test_extract_go_terms_valid(sample_obo_file):
+    """Tests extract_go_terms parses sample OBO and writes expected records."""
+
     # ---------- run extraction ----------
     csv_path = extract_go_terms(sample_obo_file)
     assert csv_path.exists(), "CSV file was not created"
@@ -658,6 +693,8 @@ def test_extract_go_terms_valid(sample_obo_file):
 
 @pytest.mark.unit
 def test_extract_go_terms_malformed(tmp_path):
+    """Tests extract_go_terms returns empty DataFrame for malformed OBO term."""
+
     bad_obo = tmp_path / "bad.obo"
     bad_obo.write_text(
         """format-version: 1.2
@@ -676,6 +713,8 @@ def test_extract_go_terms_malformed(tmp_path):
 
 @pytest.mark.unit
 def test_extract_go_terms_csv_format(sample_obo_file):
+    """Tests extract_go_terms CSV omits Pandas index column."""
+
     csv_path = extract_go_terms(sample_obo_file)
     text = csv_path.read_text()
 
@@ -686,6 +725,8 @@ def test_extract_go_terms_csv_format(sample_obo_file):
 
 @pytest.mark.unit
 def test_extract_go_terms_specific(sample_obo_file):
+    """Tests extract_go_terms maps GO:0000001 to correct name and namespace."""
+    
     csv_path = extract_go_terms(sample_obo_file)
     df = pd.read_csv(csv_path).set_index("GO_ID")
 
