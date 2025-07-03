@@ -20,56 +20,55 @@ def download_dataset(uniprot: Optional[str], pdb: Optional[str], afdb: Optional[
     """
     Download protein datasets and structure data from UniProt, AlphaFold, PDB, and GO.
     """
-    click.echo("inside the downloads")
+    try:
+        # --- VALIDATION RULES ---
+        # If --go-evidence-codes is provided, then --pdb, --afdb, and --go must NOT be used
+        if go_evidence_codes and (pdb or afdb or go):
+            raise click.UsageError("--go-evidence-codes cannot be used with --pdb, --afdb, or --go.")
 
-    # --- VALIDATION RULES ---
+        # If --go-evidence-codes is provided, --uniprot must be provided and vice versa
+        if (go_evidence_codes and not uniprot) or (uniprot and not go_evidence_codes):
+            raise click.UsageError("Both --uniprot and --go-evidence-codes must be used together.")
 
-    # If --go-evidence-codes is provided, --uniprot must be provided and vice versa
-    if (go_evidence_codes and not uniprot) or (uniprot and not go_evidence_codes):
-        raise click.UsageError("Both --uniprot and --go-evidence-codes must be used together.")
+        # --- EXECUTION LOGIC ---
+        if uniprot and go_evidence_codes:
+            evidence_codes = go_evidence_codes.split(',')
+            go_ev_filtered_path = download.fetch_uniprot(uniprot_version=uniprot, evidence_codes=evidence_codes)
+            red_eliminated_path = go_ev_filtered_path.parent / "red_eliminated_0.95.csv"
+            filtered_dat_filename = f"filtered_uniprot_sprot_{uniprot}.dat"
+            filtered_dat_filename = Path(filtered_dat_filename)
+            filtered_dat_path = go_ev_filtered_path.parent / filtered_dat_filename
+            pdb_chains_path = download.extract_pdb_chain_sequences(input_file=filtered_dat_path)
+            download.filter_redundant_sequences(input_csv=pdb_chains_path, output_csv=red_eliminated_path, sim_thresh=0.95, n_jobs=1)
+            final_df_filename = f"final_df_{uniprot}.csv"
+            final_df_filename= Path(final_df_filename)
+            final_df_path = go_ev_filtered_path.parent / final_df_filename
+            download.create_final_df(filtered_input_file=go_ev_filtered_path, pdb_chain_file=red_eliminated_path, output_file=final_df_path)
 
-    # If --go-evidence-codes is provided, then --pdb, --afdb, and --go must NOT be used
-    if go_evidence_codes and (pdb or afdb or go):
-        raise click.UsageError("--go-evidence-codes cannot be used with --pdb, --afdb, or --go.")
+        if pdb:
+            filtered_csv_path = Path(f"uniprot_release_{pdb}") / "filtered_go_annotations.csv"
+            if not filtered_csv_path.exists():
+                raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
 
-    # --- EXECUTION LOGIC ---
+            output_dir = Path(f"uniprot_release_{pdb}") / "structures" / "pdb"
+            download.fetch_pdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
 
-    if uniprot and go_evidence_codes:
-        click.echo("inside the method")
-        evidence_codes = go_evidence_codes.split(',')
-        go_ev_filtered_path = download.fetch_uniprot(uniprot_version=uniprot, evidence_codes=evidence_codes)
-        red_eliminated_path = go_ev_filtered_path.parent / "red_eliminated_0.95.csv"
-        filtered_dat_filename = f"filtered_uniprot_sprot_{uniprot}.dat"
-        filtered_dat_filename = Path(filtered_dat_filename)
-        filtered_dat_path = go_ev_filtered_path.parent / filtered_dat_filename
-        pdb_chains_path = download.extract_pdb_chain_sequences(input_file=filtered_dat_path)
-        download.filter_redundant_sequences(input_csv=pdb_chains_path, output_csv=red_eliminated_path, sim_thresh=0.95, n_jobs=1)
-        final_df_filename = f"final_df_{uniprot}.csv"
-        final_df_filename= Path(final_df_filename)
-        final_df_path = go_ev_filtered_path.parent / final_df_filename
-        download.create_final_df(filtered_input_file=go_ev_filtered_path, pdb_chain_file=red_eliminated_path, output_file=final_df_path)
+        if afdb:
+            filtered_csv_path = Path(f"uniprot_release_{afdb}") / "filtered_go_annotations.csv"
+            if not filtered_csv_path.exists():
+                raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
 
-    if pdb:
-        filtered_csv_path = Path(f"uniprot_release_{pdb}") / "filtered_go_annotations.csv"
-        if not filtered_csv_path.exists():
-            raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
+            output_dir = Path(f"uniprot_release_{afdb}") / "structures" / "afdb"
+            download.fetch_afdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
 
-        output_dir = Path(f"uniprot_release_{pdb}") / "structures" / "pdb"
-        download.fetch_pdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
+        if go:
+            obo_file_path = download.fetch_go(go_version=go)
+            download.extract_go_terms(file_path=obo_file_path)
 
-    if afdb:
-        filtered_csv_path = Path(f"uniprot_release_{afdb}") / "filtered_go_annotations.csv"
-        if not filtered_csv_path.exists():
-            raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
-
-        output_dir = Path(f"uniprot_release_{afdb}") / "structures" / "afdb"
-        download.fetch_afdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
-
-    if go:
-        obo_file_path = download.fetch_go(go_version=go)
-        download.extract_go_terms(file_path=obo_file_path)
-
-    click.echo("Download(s) completed.")
+        click.echo("Download(s) completed.")
+    
+    except FileNotFoundError as e:
+        raise click.UsageError(str(e))
 
 
 @cli.command()

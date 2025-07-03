@@ -18,19 +18,6 @@ from profuse.data.download import (
     extract_go_terms
 )
 
-@pytest.fixture
-def sample_dat_content():
-    """Returns the contents of the static sample_uniprot.dat file"""
-    file_path = Path(__file__).parent / "test_data" / "sample_uniprot.dat"
-    return file_path.read_text()
-
-@pytest.fixture
-def sample_dat_file(tmp_path, sample_dat_content):
-    """Creates a temporary .dat file with test content from sample_uniprot.dat"""
-    dat_file = tmp_path / "test_uniprot.dat"
-    dat_file.write_text(sample_dat_content)
-    return dat_file
-
 @pytest.mark.unit
 def test_filter_proteins_by_evidence(tmp_path, sample_dat_file):
     """Test filtering proteins by evidence codes from sample_uniprot.dat"""
@@ -173,20 +160,6 @@ def test_fetch_uniprot_download_failure(monkeypatch):
     
     with pytest.raises(Exception, match="Download failed"):
         fetch_uniprot("bad_version", ["EXP"])
-
-
-@pytest.fixture
-def sample_go_annotations_content():
-    """Returns the contents of the static sample_go_annotations.csv file"""
-    file_path = Path(__file__).parent / "test_data" / "sample_go_annotations.csv"
-    return file_path.read_text()
-
-@pytest.fixture
-def sample_go_annotations_file(tmp_path, sample_go_annotations_content):
-    """Creates a temporary .csv file with test content from sample_go_annotations.csv"""
-    csv_file = tmp_path / "sample_go_annotations.csv"
-    csv_file.write_text(sample_go_annotations_content)
-    return csv_file
 
 @pytest.mark.unit
 def test_fetch_afdb_valid_ids(monkeypatch, sample_go_annotations_file, tmp_path):
@@ -342,19 +315,6 @@ def test_fetch_go_creates_output_dir(monkeypatch, tmp_path):
 
     assert out_dir.exists()
     assert (out_dir / "go-basic.obo").exists()
-
-@pytest.fixture
-def sample_sequences_content():
-    """Returns the contents of the static sample_sequences.csv file"""
-    file_path = Path(__file__).parent / "test_data" / "sample_sequences.csv"
-    return file_path.read_text()
-
-@pytest.fixture
-def sample_sequences_file(tmp_path, sample_sequences_content):
-    """Creates a temporary .csv file with test content from sample_sequences.csv"""
-    csv_file = tmp_path / "sample_sequences.csv"
-    csv_file.write_text(sample_sequences_content)
-    return csv_file
 
 @pytest.mark.unit
 def test_sequences_clustered(sample_sequences_file, tmp_path):
@@ -653,19 +613,6 @@ def test_create_final_df_column_order(tmp_path):
         "GO ANNOTATIONS", "EVIDENCE CODES", "PDB-SEQUENCE"
     ]
     assert list(df.columns) == expected_order
-
-@pytest.fixture
-def sample_obo_content():
-    """Raw text of sample_go_terms.obo shipped in tests/test_data/"""
-    return (Path(__file__).parent / "test_data" / "sample_go_terms.obo").read_text()
-
-
-@pytest.fixture
-def sample_obo_file(tmp_path, sample_obo_content):
-    """Write a temporary copy of the sample OBO file for safe editing."""
-    obo = tmp_path / "sample_go_terms.obo"
-    obo.write_text(sample_obo_content)
-    return obo
 
 @pytest.mark.unit
 def test_extract_go_terms_valid(sample_obo_file):
