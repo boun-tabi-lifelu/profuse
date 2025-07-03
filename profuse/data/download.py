@@ -1,6 +1,5 @@
 import os
 import logging
-import urllib.request
 import tarfile
 import pandas as pd
 import numpy as np
@@ -11,8 +10,10 @@ import re
 import requests
 import tempfile
 import shutil
-
 from collections import defaultdict
+import sys
+from tqdm import tqdm
+import gzip
 from pathlib import Path
 from typing import List, Set, Optional
 from tqdm import tqdm
@@ -27,17 +28,37 @@ logging.basicConfig(
 
 def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
     """
-    Cluster sequences using CD-HIT.
+    Clusters protein sequences using the CD-HIT algorithm to identify and remove redundancy.
 
-    Parameters:
-        ids (list): List of protein IDs.
-        sequences (list): List of protein sequences.
-        sim_thresh (float): Similarity threshold for clustering.
-        n_jobs (int): Number of threads for CD-HIT.
+    This wrapper prepares a temporary FASTA file, runs CD-HIT with the given parameters, and parses
+    the clustering output into usable Python data structures.
+
+    Args:
+        ids (List[str]): Unique identifiers corresponding to each protein sequence.
+        sequences (List[str]): Protein sequences to be clustered.
+        sim_thresh (float, optional): Sequence identity threshold for clustering (default is 0.95).
+            Must be between 0.4 and 1.0. Higher values result in more stringent clustering.
+        n_jobs (int, optional): Number of threads to use during CD-HIT execution (default is 1).
 
     Returns:
-        pdb2cluster (dict): Mapping of protein IDs to cluster IDs.
-        cluster2pdb (dict): Mapping of cluster IDs to protein IDs.
+        Tuple[Dict[str, int], Dict[int, List[str]]]:
+            - **pdb2cluster**: Mapping from each protein ID to its assigned cluster index.
+            - **cluster2pdb**: Mapping from each cluster index to the list of member protein IDs.
+
+    Raises:
+        AssertionError: If `sim_thresh` is out of bounds or if CD-HIT is not installed.
+        RuntimeError: If CD-HIT execution fails or output is malformed.
+
+    Example:
+        >>> ids = ["1A", "2B", "3C"]
+        >>> seqs = ["MKT...", "MKT...", "MKV..."]
+        >>> pdb2cluster, cluster2pdb = cdhit_wrapper(ids, seqs, sim_thresh=0.9)
+
+    Notes:
+        - CD-HIT must be installed and accessible in your system's PATH.
+        - Automatically adjusts CD-HIT's word size (`-n`) based on the similarity threshold.
+        - Temporary files are created and deleted automatically using a `TemporaryDirectory`.
+        - All sequences must be valid amino acid strings.
     """
     assert 0.4 <= sim_thresh <= 1.0, "Similarity threshold must be in [0.4, 1]."
 
@@ -76,13 +97,13 @@ def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
             '-T', str(n_jobs),
             '-M', '0'  # Use all available memory
         ]
-        print(f"Running CD-HIT: {' '.join(cmd)}")
+        logger.info(f"Running CD-HIT: {' '.join(cmd)}")
         result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        print("CD-HIT finished.")
-        print("STDOUT:")
-        print(result.stdout.decode())
-        print("STDERR:")
-        print(result.stderr.decode())
+        logger.info("CD-HIT finished.")
+        logger.info("STDOUT:")
+        logger.info(result.stdout.decode())
+        logger.info("STDERR:")
+        logger.info(result.stderr.decode())
 
         # Parse CD-HIT .clstr output
         pdb2cluster = {}
@@ -101,51 +122,89 @@ def cdhit_wrapper(ids, sequences, sim_thresh=0.95, n_jobs=1):
 
 def filter_redundant_sequences(input_csv: Path, output_csv: Path, sim_thresh=0.95, n_jobs=1) -> pd.DataFrame:
     """
-    Filters out redundant sequences from a CSV with 'PDB-CHAIN' as identifier using CD-HIT.
+    Filters out redundant protein sequences using CD-HIT based on sequence similarity.
+
+    This function uses CD-HIT to cluster protein chain sequences and removes redundancy by keeping
+    only one representative sequence per cluster. The sequences are read from a CSV file with
+    'PDB-CHAIN' as the unique identifier and 'PDB-SEQUENCE' as the sequence column.
 
     Args:
-        input_csv (Path): Path to CSV with 'ID', 'PDB-CHAIN', and 'SEQUENCE' columns.
-        output_csv (Path): Path to save the filtered CSV.
-        sim_thresh (float): Similarity threshold (e.g., 0.95).
-        n_jobs (int): Number of threads for CD-HIT.
+        input_csv (Path): Path to the input CSV file. Must contain the following columns:
+            - ID: UniProt accession ID
+            - PDB-CHAIN: Unique chain identifier (e.g., '1XYZ-A')
+            - PDB-SEQUENCE: Amino acid sequence of the chain
+        output_csv (Path): Path to write the deduplicated dataset.
+        sim_thresh (float, optional): Sequence identity threshold for CD-HIT clustering (default is 0.95).
+            Values must be between 0.4 and 1. A higher value keeps more similar sequences.
+        n_jobs (int, optional): Number of parallel threads to use during CD-HIT execution (default is 1).
 
     Returns:
-        pd.DataFrame: Filtered DataFrame.
-    """
+        pd.DataFrame: Filtered DataFrame containing only one representative sequence per cluster.
 
-    print(f"Reading input from {input_csv}")
+    Raises:
+        FileNotFoundError: If `input_csv` does not exist.
+        ValueError: If required columns are missing from the input file.
+        RuntimeError: If CD-HIT execution fails or produces unexpected output.
+
+    Example:
+        >>> filter_redundant_sequences(Path("pdb_chain_sequences.csv"), Path("filtered_sequences.csv"))
+
+    Notes:
+        - CD-HIT must be installed and available in your system's PATH.
+        - This function relies on the `cdhit_wrapper()` utility to perform clustering and mapping.
+        - The output CSV will preserve the structure of the input but will only contain unique representative sequences.
+    """
+    logger.info(f"Reading input from {input_csv}")
     df = pd.read_csv(input_csv)
 
     # Use 'PDB-CHAIN' as unique identifier
     ids = df['PDB-CHAIN'].tolist()
     sequences = df['PDB-SEQUENCE'].tolist()
 
-    print(f"Clustering with similarity threshold: {sim_thresh}")
+    logger.info(f"Clustering with similarity threshold: {sim_thresh}")
     pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, sim_thresh=sim_thresh, n_jobs=n_jobs)
 
     # Keep only the first representative per cluster
     kept_ids = [members[0] for members in cluster2pdb.values()]
     filtered_df = df[df['PDB-CHAIN'].isin(kept_ids)].reset_index(drop=True)
 
-    print(f"Original dataset size: {len(df)}")
-    print(f"Filtered dataset size: {len(filtered_df)} (kept one per cluster)")
+    logger.info(f"Original dataset size: {len(df)}")
+    logger.info(f"Filtered dataset size: {len(filtered_df)} (kept one per cluster)")
 
     filtered_df.to_csv(output_csv, index=False)
-    print(f"Filtered dataset saved to {output_csv}")
+    logger.info(f"Filtered dataset saved to {output_csv}")
 
     return filtered_df
 
 
 def fetch_uniprot(uniprot_version: str, evidence_codes: List[str]):
     """
-    Download protein data from UniProt and corresponding structures.
-    
+    Fetches, filters, and processes UniProt protein data for a specific release and evidence code criteria.
+
+    This function orchestrates a full pipeline to retrieve a specific UniProt release, filter protein entries 
+    based on provided GO evidence codes, and convert the results into a structured CSV format ready for downstream 
+    tasks such as structure retrieval or model training.
+
+    Steps:
+    - Downloads the raw `.dat` file for the given UniProt release version.
+    - Filters protein entries based on the specified list of evidence codes (e.g., ["EXP", "IDA"]).
+    - Converts the filtered records into a tabular DataFrame.
+    - Saves the final result as `filtered_go_annotations.csv` in the release directory.
+
     Args:
-        uniprot_version: UniProt release version (e.g., '2023_01')
-        evidence_codes: List of GO evidence codes to filter by
-    
+        uniprot_version (str): UniProt release identifier in the format 'YYYY_MM' (e.g., '2024_04').
+        evidence_codes (List[str]): List of Gene Ontology evidence codes to filter proteins (e.g., ['EXP', 'IDA']).
+
     Returns:
-        Path: Path to the filtered and processed dataset
+        Path: Path to the generated `filtered_go_annotations.csv` file containing the filtered protein data.
+
+    Raises:
+        Exception: If any part of the download, filtering, or transformation fails.
+
+    Example:
+        >>> output_csv = fetch_uniprot("2024_04", ["EXP", "IDA"])
+        >>> print(output_csv)
+        PosixPath('uniprot_release_2024_04/filtered_go_annotations.csv')
     """
     logger.info(f"Downloading UniProt {uniprot_version} data...")
     dat_file = download_uniprot_release(uniprot_version)
@@ -169,12 +228,42 @@ def fetch_uniprot(uniprot_version: str, evidence_codes: List[str]):
 
 def filter_proteins_by_evidence(input_file: Path, output_file: Path, evidence_codes: Set[str]):
     """
-    Extracts protein entries with specified Gene Ontology (GO) annotations and evidence codes.
+    Filters UniProt protein entries based on specified Gene Ontology (GO) evidence codes.
+
+    This function scans a UniProt `.dat` flat file and retains only those entries that contain
+    at least one GO annotation with a matching evidence code. Filtered entries are written to
+    the specified output file with visual separators between proteins for readability.
 
     Args:
-        input_file: Path to the input UniProt .dat file
-        output_file: Path to write filtered entries
-        evidence_codes: Set of valid evidence codes (e.g., {"EXP", "IDA", "IPI"})
+        input_file (Path): Path to the UniProt `.dat` file to filter. This file is expected to be in the
+            UniProt flat file format containing structured protein records.
+        output_file (Path): Path where the filtered protein entries will be written. Each valid entry is
+            followed by a delimiter line (`--------------------------------------------------`) for separation.
+        evidence_codes (Set[str]): A set of GO evidence codes to retain. Examples include
+            {"EXP", "IDA", "IPI", "IMP"}.
+
+    Returns:
+        None. Writes the filtered entries directly to the specified output file.
+
+    Raises:
+        IOError: If the input or output file paths are not accessible.
+        ValueError: If parsing lines fails due to unexpected format (rare in well-formed UniProt files).
+
+    Example:
+        >>> filter_proteins_by_evidence(
+        ...     input_file=Path("uniprot_sprot_2024_01.dat"),
+        ...     output_file=Path("filtered_uniprot.dat"),
+        ...     evidence_codes={"EXP", "IDA"}
+        ... )
+
+    Notes:
+        - Protein entries are detected by lines beginning with `"ID"`.
+        - GO annotations are matched from lines starting with `"DR   GO;"`.
+        - Evidence codes are extracted from the final segment of the GO annotation line, e.g.:
+              "DR   GO; GO:0008150; P:biological_process; EXP:UniProtKB."
+          would match "EXP".
+
+        - Entries without any matching GO evidence codes are skipped entirely.
     """
     logger.info(f"Filtering proteins with evidence codes: {evidence_codes}")
     
@@ -205,20 +294,40 @@ def filter_proteins_by_evidence(input_file: Path, output_file: Path, evidence_co
 
 def parse_uniprot_dat_to_dataframe(input_file: Path) -> pd.DataFrame:
     """
-    Parses a UniProt .dat file and extracts key information into a DataFrame.
+    Parses a UniProt `.dat` file and extracts structured protein information into a pandas DataFrame.
+
+    This function processes UniProt flat files (.dat) and extracts fields such as accession ID,
+    AlphaFoldDB and PDB mappings, taxonomy identifiers, GO annotations, evidence codes, and protein
+    sequence data. It is typically used after filtering `.dat` files to retain relevant records only.
 
     Args:
-        input_file: Path to the input UniProt .dat file
+        input_file (Path): Path to a UniProt `.dat` flat file (e.g., uniprot_sprot_2024_01.dat)
 
     Returns:
-        pd.DataFrame with columns:
-            - ID: Accession ID
-            - AFDB: AlphaFoldDB ID
-            - PDB: PDB IDs (semicolon separated)
-            - TAXONOMY: Taxonomy IDs (semicolon seperated)
-            - GO ANNOTATIONS: GO annotations
-            - EVIDENCE CODES: Evidence codes
-            - SEQUENCE: Protein sequence
+        pd.DataFrame: A structured DataFrame with one row per protein entry and the following columns:
+            - ID: Primary accession ID of the protein
+            - AFDB: AlphaFoldDB ID (if available)
+            - PDB: Semicolon-separated list of PDB codes (if any)
+            - TAXONOMY: Semicolon-separated list of NCBI Taxonomy IDs
+            - GO ANNOTATIONS: Semicolon-separated list of GO terms (e.g., "GO:0008150")
+            - EVIDENCE CODES: Semicolon-separated list of evidence codes for GO annotations
+            - SEQUENCE: Amino acid sequence of the protein, with spaces/newlines removed
+
+    Raises:
+        IOError: If the input file cannot be opened or read.
+        ValueError: If the `.dat` format is malformed or missing expected lines.
+
+    Example:
+        >>> df = parse_uniprot_dat_to_dataframe(Path("filtered_uniprot.dat"))
+        >>> df.columns
+        Index(['ID', 'AFDB', 'PDB', 'TAXONOMY', 'GO ANNOTATIONS',
+               'EVIDENCE CODES', 'SEQUENCE'], dtype='object')
+
+    Notes:
+        - The function handles multiple GO annotations and PDB codes per protein.
+        - AlphaFoldDB and PDB values are set to NaN if not present for an entry.
+        - The sequence is extracted from all lines following the `SQ   SEQUENCE` header.
+        - The function assumes entries are separated by `ID` lines and processes the final entry as well.
     """
     logger.info(f"Parsing UniProt data from {input_file}")
     
@@ -327,18 +436,26 @@ def decompress_gz_file(gz_path):
 
 def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
     """
-    Downloads and extracts a specified UniProt release archive from the UniProt FTP server.
+    Downloads and prepares a specific UniProt release for downstream analysis.
+
+    This function handles the full pipeline of fetching a release archive from the official UniProt FTP server,
+    extracting the `uniprot_sprot.dat.gz` file, renaming it according to the release version, and decompressing
+    the contents. The downloaded files are organized under a dedicated release directory. This function
+    supports reproducibility and version tracking by maintaining the original release structure locally.
 
     Args:
-        release_date: The release date of the UniProt database in the format 'YYYY_MM'.
-            Example: '2024_04' represents the April 2024 release.
-        base_path: Optional base directory path for downloads. If None, uses current directory.
+        release_date (str): The release version in the format 'YYYY_MM' (e.g., '2024_04').
+        base_path (str, optional): The base directory to store the release files. Defaults to the current working directory.
 
     Returns:
-        Path: Path to the extracted and renamed data file.
+        Path: Path to the extracted `uniprot_sprot_<release_date>.dat` file, ready for parsing or filtering.
 
     Raises:
-        Exception: If download, extraction, or file operations fail.
+        Exception: If any step of the download, extraction, renaming, or decompression process fails.
+
+    Example:
+        >>> path = download_uniprot_release("2024_04")
+        >>> print(path)  # uniprot_release_2024_04/uniprot_sprot_2024_04.dat
     """
     base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
     tar_file_name = f"uniprot_sprot-only{release_date}.tar.gz"
@@ -419,11 +536,32 @@ def download_uniprot_release(release_date: str, base_path: str = None) -> Path:
 
 def fetch_afdb(filtered_csv: Path, output_dir: Path):
     """
-    Downloads AlphaFoldDB structures based on UniProt IDs.
+    Downloads AlphaFoldDB (AFDB) structure files for proteins listed in a filtered UniProt annotation CSV.
+
+    This function reads UniProt IDs from a CSV file—typically generated by filtering with GO evidence codes—
+    and downloads corresponding AlphaFoldDB 3D structure files using the `ProteinGraphDataset` utility.
+
+    Steps:
+    - Parses the filtered annotation CSV to extract unique UniProt IDs.
+    - Skips processing if no valid UniProt IDs are found.
+    - Uses `ProteinGraphDataset` to download AFDB structure files into the specified directory.
 
     Args:
-        filtered_csv: Path to the filtered GO annotations CSV file
-        output_dir: Directory to save AFDB structures
+        filtered_csv (Path): Path to the CSV file containing filtered protein entries (must include an 'ID' column).
+        output_dir (Path): Destination directory where AlphaFoldDB structures will be saved.
+
+    Returns:
+        None
+
+    Raises:
+        Exception: If the structure download process fails internally (e.g., network errors or invalid IDs).
+
+    Example:
+        >>> fetch_afdb(Path("filtered_go_annotations.csv"), Path("structures/afdb"))
+        # Downloads structures into structures/afdb/
+
+    Note:
+        The function silently exits if the CSV has no valid or non-null UniProt IDs.
     """
     logger.info("Reading filtered GO annotations for AFDB...")
     df = pd.read_csv(filtered_csv)
@@ -443,16 +581,47 @@ def fetch_afdb(filtered_csv: Path, output_dir: Path):
 
 def fetch_pdb(filtered_csv: Path, output_dir: Path):
     """
-    Downloads PDB structures based on PDB codes.
+    Downloads PDB structures based on PDB codes extracted from a filtered UniProt annotation CSV.
+
+    This function parses the 'PDB' column from the provided CSV, cleans and splits entries (if semicolon-separated),
+    and uses the `ProteinGraphDataset` utility to download corresponding structure files from the Protein Data Bank (PDB).
+
+    Steps:
+    - Reads the filtered annotation CSV and extracts valid PDB codes.
+    - Removes whitespace and literal "nan" entries.
+    - Downloads PDB structure files into the specified output directory using `ProteinGraphDataset`.
 
     Args:
-        filtered_csv: Path to the filtered GO annotations CSV file
-        output_dir: Directory to save PDB structures
+        filtered_csv (Path): Path to the CSV file containing filtered protein data (must include a 'PDB' column).
+        output_dir (Path): Destination directory where the PDB structure files will be stored.
+
+    Returns:
+        None
+
+    Raises:
+        Exception: If the download process fails internally (e.g., due to network issues or API errors).
+
+    Example:
+        >>> fetch_pdb(Path("filtered_go_annotations.csv"), Path("structures/pdb"))
+        # Downloads structures into structures/pdb/
+
+    Note:
+        If the CSV contains no valid PDB codes, the function logs a warning and exits silently.
     """
     logger.info("Reading filtered GO annotations for PDB...")
     df = pd.read_csv(filtered_csv)
-    
-    pdb_codes = df['PDB'].str.replace(' ', '', regex=True).str.split(';').explode().dropna().unique().tolist()
+    df["PDB"] = df["PDB"].astype(str)
+
+    pdb_codes = (
+    df["PDB"]
+    .str.replace(" ", "", regex=True)
+    .str.split(";")
+    .explode()
+    .dropna()
+    .loc[lambda x: x != "nan"]  # remove literal "nan"
+    .unique()
+    .tolist()
+    )
 
     if not pdb_codes:
         logger.warning("No valid PDB codes found.")
@@ -468,14 +637,36 @@ def fetch_pdb(filtered_csv: Path, output_dir: Path):
 
 def fetch_go(go_version: str, base_path: str = None) -> Path:
     """
-    Downloads a specific version of the Gene Ontology go-basic.obo file.
+    Downloads a specific version of the Gene Ontology (GO) file in OBO format from the official GO release archive.
+
+    This function retrieves the `go-basic.obo` file corresponding to the specified version and saves it
+    to a structured directory. It handles network requests, directory creation, and streaming the response
+    to avoid memory overload during large downloads.
+
+    Steps:
+    - Constructs the GO release URL using the version string.
+    - Streams and saves the OBO file to a `go_<version>` directory.
+    - Shows a download progress bar using `tqdm`.
+    - Logs the process and errors for traceability.
 
     Args:
-        go_version: Version string (e.g., "2024-11-03")
-        output_dir: Directory where the OBO file will be saved
+        go_version (str): GO release version in the format "YYYY-MM-DD" (e.g., "2024-11-03").
+        base_path (str, optional): Base directory to store the downloaded file. If not provided, uses the current working directory.
 
     Returns:
-        Path to the downloaded OBO file
+        Path: Path to the saved `go-basic.obo` file.
+
+    Raises:
+        requests.RequestException: If the download fails due to connection or server errors.
+        Exception: If file writing or directory operations fail.
+
+    Example:
+        >>> fetch_go("2024-11-03")
+        PosixPath('.../go_2024-11-03/go-basic.obo')
+
+    Notes:
+        - If the target directory does not exist, it will be created automatically.
+        - If the version is not valid or the GO server is unavailable, an exception is raised.
     """
 
     url = f"https://release.geneontology.org/{go_version}/ontology/go-basic.obo"
@@ -523,51 +714,85 @@ def extract_go_terms(file_path: Path):
         Creates a CSV file with columns: ["GO_ID", "Name", "Namespace"]
         in the same directory as the input file.
     """
-    terms = []
-    go_id, go_name, go_namespace = None, None, None
-    logger.info(f"Parsing GO terms from {file_path}...")
+    terms: list[list[str]] = []               # [[go_id, name, namespace], …]
+
+    go_id = go_name = go_namespace = None
+    in_term_block = False                     # True while we are inside a [Term] block
+
+    logger.info(f"Parsing GO terms from {file_path} …")
 
     try:
-        with open(file_path, "r", encoding="utf-8") as file:
-            for line in file:
-                line = line.strip()
-                if line == "[Term]":
-                    if go_id and go_name and go_namespace:
+        with open(file_path, encoding="utf-8") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+
+                if line.startswith("["):
+                    # If we are leaving a [Term], store the term first
+                    if in_term_block and go_id and go_name and go_namespace:
                         terms.append([go_id, go_name, go_namespace])
-                    go_id, go_name, go_namespace = None, None, None  # Reset for the next term
-                elif line.startswith("id: "):
-                    go_id = line.split("id: ")[1]
+
+                    in_term_block = (line == "[Term]")
+
+                    go_id = go_name = go_namespace = None
+                    continue
+
+                if not in_term_block:
+                    continue
+
+                if line.startswith("id: "):
+                    go_id = line[4:].strip()
                 elif line.startswith("name: "):
-                    go_name = line.split("name: ")[1]
+                    go_name = line[6:].strip()
                 elif line.startswith("namespace: "):
-                    go_namespace = line.split("namespace: ")[1]
-        
-        # Append last term if present
-        if go_id and go_name and go_namespace:
+                    go_namespace = line[10:].strip()
+
+        # EOF: flush the last term
+        if in_term_block and go_id and go_name and go_namespace:
             terms.append([go_id, go_name, go_namespace])
-        
+
         df = pd.DataFrame(terms, columns=["GO_ID", "Name", "Namespace"])
-        csv_file = Path(str(file_path).replace(".obo", ".csv"))
-        df.to_csv(csv_file, index=False)
-        logger.info(f"Saved extracted GO terms to {csv_file}.")
-    
+        csv_out = file_path.with_suffix(".csv")
+        df.to_csv(csv_out, index=False)
+        logger.info(f"Saved {len(df):,} GO terms → {csv_out}")
+        return csv_out
+
     except FileNotFoundError:
         logger.error(f"File not found: {file_path}")
         raise
-
-    except Exception as e:
-        logger.error(f"Failed to extract GO terms from {file_path}: {e}")
+    except Exception as exc:
+        logger.error(f"Failed to extract GO terms from {file_path}: {exc}")
         raise
 
 def extract_pdb_chain_sequences(input_file: Path) -> Path:
     """
-    Extracts UniProt ID, PDB-CHAIN, and mapped sequence segment for each chain from a UniProt .dat file.
+    Extracts mapped PDB chain subsequences for each UniProt protein entry from a `.dat` file.
+
+    This function parses UniProt flat files to retrieve amino acid segments mapped to specific
+    PDB chains using range information provided in `DR   PDB;` lines. For each mapping, it extracts
+    the corresponding subsequence from the protein's full sequence and stores the result in a CSV file.
 
     Args:
-        input_file: Path to the UniProt .dat file
+        input_file (Path): Path to the UniProt `.dat` file containing protein entries with PDB cross-references.
 
     Returns:
-        pd.DataFrame with columns: ID, PDB-CHAIN, PDB-SEQUENCE
+        Path: Path to the generated CSV file with the following columns:
+            - **ID**: UniProt accession ID
+            - **PDB-CHAIN**: PDB ID and chain identifier (e.g., '1XYZ-A')
+            - **PDB-SEQUENCE**: Amino acid subsequence corresponding to the mapped PDB range
+
+    Raises:
+        IOError: If the input file cannot be opened or read.
+        ValueError: If sequence ranges in PDB entries are invalid or incomplete.
+
+    Example:
+        >>> extract_pdb_chain_sequences(Path("uniprot_sprot_2024_01.dat"))
+        PosixPath('pdb_chain_sequences.csv')
+
+    Notes:
+        - Handles complex formats like `DR   PDB; 1XYZ; ...; A/B=1-120`.
+        - UniProt sequences are 1-indexed; Python slicing adjusts for that internally.
+        - Outputs one row per chain mapping, even if a protein maps to multiple chains or ranges.
+        - The output CSV is saved in the same directory as the input file.
     """
     entries = []
     with open(input_file, 'r') as infile:
@@ -629,14 +854,14 @@ def extract_pdb_chain_sequences(input_file: Path) -> Path:
                     "PDB-SEQUENCE": subseq
                 })
 
-    df = pd.DataFrame(entries)
+    df = pd.DataFrame(entries, columns=["ID", "PDB-CHAIN", "PDB-SEQUENCE"])
     logger.info(f"Extracted {len(df)} PDB chains with sequences from UniProt .dat")
 
     pdb_chain_filename = "pdb_chain_sequences.csv"
     pdb_chain_filename = Path(pdb_chain_filename)
     output_file = input_file.parent /  pdb_chain_filename
     df.to_csv(output_file, index=False)
-    print(f"Saved PDB-CHAIN sequences to {output_file}")
+    logger.info(f"Saved PDB-CHAIN sequences to {output_file}")
     return output_file
 
 def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:Path):
@@ -665,7 +890,7 @@ def create_final_df(filtered_input_file:Path , pdb_chain_file:Path, output_file:
     # Write to output CSV
     final_df.to_csv(output_file, index=False)
 
-    print(f"Merged DataFrame saved to {output_file}")
+    logger.info(f"Merged DataFrame saved to {output_file}")
 
 
 
