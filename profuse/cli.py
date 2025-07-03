@@ -18,7 +18,48 @@ def cli():
 def download_dataset(uniprot: Optional[str], pdb: Optional[str], afdb: Optional[str],
                      go: Optional[str], go_evidence_codes: Optional[str]):
     """
-    Download protein datasets and structure data from UniProt, AlphaFold, PDB, and GO.
+    CLI command to download and preprocess protein-related datasets from various sources.
+
+    This command allows users to retrieve data from UniProt, AlphaFoldDB (AFDB), PDB, and the Gene Ontology (GO),
+    as well as apply filtering based on GO evidence codes. It supports different modes of operation depending
+    on the options provided.
+
+    Options:
+        --uniprot <version>:
+            UniProt release version (e.g., "2023_01"). Must be used with --go-evidence-codes for filtering.
+
+        --go-evidence-codes <codes>:
+            Comma-separated list of GO evidence codes to filter UniProt data (e.g., "EXP,IDA,IPI").
+            Must be used with --uniprot and is mutually exclusive with --pdb, --afdb, and --go.
+
+        --pdb <version>:
+            Download PDB structures using previously filtered UniProt data for the given release version.
+            Requires existence of a filtered_go_annotations.csv file in the corresponding release directory.
+
+        --afdb <version>:
+            Download AlphaFoldDB structures using previously filtered UniProt data.
+            Requires existence of a filtered_go_annotations.csv file in the corresponding release directory.
+
+        --go <version>:
+            Download a specific version of the GO OBO ontology file and extract its terms.
+
+    Workflow Modes:
+        - UniProt + GO Evidence Code Filtering: Downloads and filters UniProt data, extracts PDB chains,
+          removes redundancy using CD-HIT, and compiles a final DataFrame.
+
+        - Structure Only (PDB or AFDB): Skips filtering and downloads structural data using existing files.
+
+        - GO Only: Downloads and parses the GO OBO file.
+
+    Raises:
+        click.UsageError:
+            Raised when invalid option combinations are provided or expected input files are missing.
+
+    Example Usages:
+        $ profuse download-dataset --uniprot 2024_04 --go-evidence-codes EXP,IDA
+        $ profuse download-dataset --pdb 2024_04
+        $ profuse download-dataset --go 2024-11-03
+        $ profuse download-dataset --afdb 2024_04
     """
     try:
         # --- VALIDATION RULES ---
