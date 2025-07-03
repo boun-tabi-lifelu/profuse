@@ -1,8 +1,10 @@
 import click
 from typing import List, Optional
 from pathlib import Path
-from profuse.data import download
-from profuse.data import create
+from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
+from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.structural_utils import check_foldseek
+from profuse.data.split import create_random_split, create_species_split, create_sequence_similarity_split
 
 @click.group()
 def cli():
@@ -10,130 +12,273 @@ def cli():
     pass
 
 @cli.command()
-@click.option('--uniprot', help='UniProt release version (e.g., 2023_01)')
-@click.option('--pdb', help='Download PDB structures for a specific UniProt release (e.g., 2023_01)')
-@click.option('--afdb', help='Download AlphaFold structures for a specific UniProt release (e.g., 2023_01)')
-@click.option('--go', help='GO release version (e.g., 2024-11-03)')
-@click.option('--go-evidence-codes', help='GO evidence codes (comma-separated, e.g., EXP,IDA,IPI)')
-def download_dataset(uniprot: Optional[str], pdb: Optional[str], afdb: Optional[str],
-                     go: Optional[str], go_evidence_codes: Optional[str]):
+@click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
+@click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
+@click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
+@click.option('--output-dir', default='data/downloads', help='Output directory for downloads')
+@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
+@click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
+@click.option('--afdb-version', default=4, help='AlphaFold DB version')
+def download_dataset(uniprot_version: Optional[str], go_version: Optional[str], 
+                     dataset_file: Optional[str], output_dir: str,
+                     structure_format: str, max_workers: int, afdb_version: int):
     """
-    CLI command to download and preprocess protein-related datasets from various sources.
-
-    This command allows users to retrieve data from UniProt, AlphaFoldDB (AFDB), PDB, and the Gene Ontology (GO),
-    as well as apply filtering based on GO evidence codes. It supports different modes of operation depending
-    on the options provided.
-
-    Options:
-        --uniprot <version>:
-            UniProt release version (e.g., "2023_01"). Must be used with --go-evidence-codes for filtering.
-
-        --go-evidence-codes <codes>:
-            Comma-separated list of GO evidence codes to filter UniProt data (e.g., "EXP,IDA,IPI").
-            Must be used with --uniprot and is mutually exclusive with --pdb, --afdb, and --go.
-
-        --pdb <version>:
-            Download PDB structures using previously filtered UniProt data for the given release version.
-            Requires existence of a filtered_go_annotations.csv file in the corresponding release directory.
-
-        --afdb <version>:
-            Download AlphaFoldDB structures using previously filtered UniProt data.
-            Requires existence of a filtered_go_annotations.csv file in the corresponding release directory.
-
-        --go <version>:
-            Download a specific version of the GO OBO ontology file and extract its terms.
-
-    Workflow Modes:
-        - UniProt + GO Evidence Code Filtering: Downloads and filters UniProt data, extracts PDB chains,
-          removes redundancy using CD-HIT, and compiles a final DataFrame.
-
-        - Structure Only (PDB or AFDB): Skips filtering and downloads structural data using existing files.
-
-        - GO Only: Downloads and parses the GO OBO file.
-
-    Raises:
-        click.UsageError:
-            Raised when invalid option combinations are provided or expected input files are missing.
-
-    Example Usages:
-        $ profuse download-dataset --uniprot 2024_04 --go-evidence-codes EXP,IDA
-        $ profuse download-dataset --pdb 2024_04
-        $ profuse download-dataset --go 2024-11-03
-        $ profuse download-dataset --afdb 2024_04
-    """
-    try:
-        # --- VALIDATION RULES ---
-        # If --go-evidence-codes is provided, then --pdb, --afdb, and --go must NOT be used
-        if go_evidence_codes and (pdb or afdb or go):
-            raise click.UsageError("--go-evidence-codes cannot be used with --pdb, --afdb, or --go.")
-
-        # If --go-evidence-codes is provided, --uniprot must be provided and vice versa
-        if (go_evidence_codes and not uniprot) or (uniprot and not go_evidence_codes):
-            raise click.UsageError("Both --uniprot and --go-evidence-codes must be used together.")
-
-        # --- EXECUTION LOGIC ---
-        if uniprot and go_evidence_codes:
-            evidence_codes = go_evidence_codes.split(',')
-            go_ev_filtered_path = download.fetch_uniprot(uniprot_version=uniprot, evidence_codes=evidence_codes)
-            red_eliminated_path = go_ev_filtered_path.parent / "red_eliminated_0.95.csv"
-            filtered_dat_filename = f"filtered_uniprot_sprot_{uniprot}.dat"
-            filtered_dat_filename = Path(filtered_dat_filename)
-            filtered_dat_path = go_ev_filtered_path.parent / filtered_dat_filename
-            pdb_chains_path = download.extract_pdb_chain_sequences(input_file=filtered_dat_path)
-            download.filter_redundant_sequences(input_csv=pdb_chains_path, output_csv=red_eliminated_path, sim_thresh=0.95, n_jobs=1)
-            final_df_filename = f"final_df_{uniprot}.csv"
-            final_df_filename= Path(final_df_filename)
-            final_df_path = go_ev_filtered_path.parent / final_df_filename
-            download.create_final_df(filtered_input_file=go_ev_filtered_path, pdb_chain_file=red_eliminated_path, output_file=final_df_path)
-
-        if pdb:
-            filtered_csv_path = Path(f"uniprot_release_{pdb}") / "filtered_go_annotations.csv"
-            if not filtered_csv_path.exists():
-                raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
-
-            output_dir = Path(f"uniprot_release_{pdb}") / "structures" / "pdb"
-            download.fetch_pdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
-
-        if afdb:
-            filtered_csv_path = Path(f"uniprot_release_{afdb}") / "filtered_go_annotations.csv"
-            if not filtered_csv_path.exists():
-                raise FileNotFoundError(f"Missing {filtered_csv_path}. You must run with --uniprot and --go-evidence-codes first.")
-
-            output_dir = Path(f"uniprot_release_{afdb}") / "structures" / "afdb"
-            download.fetch_afdb(filtered_csv=filtered_csv_path, output_dir=output_dir)
-
-        if go:
-            obo_file_path = download.fetch_go(go_version=go)
-            download.extract_go_terms(file_path=obo_file_path)
-
-        click.echo("Download(s) completed.")
+    Download protein-related datasets using the new schema-based system.
     
-    except FileNotFoundError as e:
-        raise click.UsageError(str(e))
-
+    This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
+    It uses the new ProteinDataset schema for interoperability.
+    
+    Examples:
+        # Download UniProt data
+        profuse download-dataset --uniprot-version 2024_04
+        
+        # Download GO data
+        profuse download-dataset --go-version 2024-11-03
+        
+        # Download structures from existing dataset
+        profuse download-dataset --dataset-file data/datasets/dataset.json --download-structures
+        
+        # Download everything
+        profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/2024_04/dataset.json
+    """
+    from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
+    from profuse.schema.core import ProteinDataset
+    import json
+    import pickle
+    
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    
+    click.echo(f"Downloading data to {output_path}")
+    
+    # Step 1: Download UniProt data
+    if uniprot_version:
+        click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
+        
+        uniprot_dir = output_path / "uniprot"
+        uniprot_downloader = UniProtDownloader(uniprot_dir)
+        
+        uniprot_csv_path = uniprot_downloader.download(
+            version=uniprot_version,
+            output_filename=f"uniprot_{uniprot_version}.csv"
+        )
+        click.echo(f"Downloaded UniProt data to {uniprot_csv_path}")
+    
+    # Step 2: Download GO data
+    if go_version:
+        click.echo(f"Step 2: Downloading GO data (version {go_version})...")
+        
+        go_dir = output_path / "go"
+        go_downloader = GODownloader(go_dir)
+        
+        go_csv_path = go_downloader.download_and_extract(go_version)
+        click.echo(f"Downloaded GO data to {go_csv_path}")
+    
+    # Step 3: Download structures from existing dataset
+    if dataset_file:
+        click.echo(f"Step 3: Loading dataset from {dataset_file}...")
+        
+        dataset_path = Path(dataset_file)
+        if not dataset_path.exists():
+            raise click.UsageError(f"Dataset file not found: {dataset_file}")
+        
+        # Load dataset
+        dataset = ProteinDataset()
+        if dataset_path.suffix == '.json':
+            dataset.load(dataset_path)
+        elif dataset_path.suffix == '.pkl':
+            with open(dataset_path, 'rb') as f:
+                dataset = pickle.load(f)
+        else:
+            raise click.UsageError(f"Unsupported dataset format: {dataset_path.suffix}. Use .json or .pkl")
+        
+        click.echo(f"Loaded dataset with {len(dataset.records)} proteins")
+        
+        dataset.download_structures(output_path=output_path, format=structure_format, max_workers=max_workers)
+        click.echo(f"Downloaded structures to {output_path}")
+    
+    click.echo("Download completed successfully!")
 
 @cli.command()
-@click.argument('dataset_type')
-@click.option('--uniprot-input', required=True, help='Input UniProt data file path')
-@click.option('--go-input', required=True, help='Input GO term data file path')
-@click.option('--output', required=True, help='Output dataset file path')
-def create_dataset(dataset_type: str, uniprot_input: str, go_input: str, output: str):
-    """Create a curated dataset from downloaded data."""
-    create.create_uniprot_dataset(
-        dataset_type=dataset_type,
-        uniprot_path=Path(uniprot_input),
-        go_path=Path(go_input),
-        output_path=Path(output)
-    )
-
-def check_foldseek():
-    """Check if Foldseek is available in PATH."""
-    import shutil
-    if not shutil.which('foldseek'):
-        raise RuntimeError(
-            "Foldseek not found in PATH. Please install it following the instructions at:\n"
-            "https://github.com/boun-tabi-lifelu/profuse#installing-foldseek"
+@click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
+@click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
+@click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
+@click.option('--protein-ids', help='Specific protein IDs to include (comma-separated)')
+@click.option('--output-dir', default='data/datasets', help='Output directory for dataset')
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='Structure source for dataset (optional - omit for sequence-only dataset)')
+@click.option('--extract-pdb-chains', is_flag=True, help='Extract PDB chain sequences (optional)')
+@click.option('--download-structures', is_flag=True, help='Download PDB and AlphaFold structures (optional)')
+@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
+@click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
+@click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
+def create_dataset(uniprot_version: Optional[str], go_version: Optional[str], 
+                   evidence_codes: Optional[str], protein_ids: Optional[str],
+                   output_dir: str, structure_source: Optional[str], extract_pdb_chains: bool, 
+                   download_structures: bool, structure_format: str, max_workers: int, 
+                   afdb_version: int, sequence_only: bool):
+    """
+    Create a comprehensive protein dataset using the new schema-based system.
+    
+    This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
+    It uses the new ProteinDataset schema for interoperability and provides a unified workflow.
+    
+    Examples:
+        # Create a sequence-only dataset with experimental evidence codes
+        profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --sequence-only
+        
+        # Create a PDB structure dataset
+        profuse create-dataset --uniprot-version 2024_04 --structure-source pdb --download-structures
+        
+        # Create an AlphaFold structure dataset
+        profuse create-dataset --uniprot-version 2024_04 --structure-source afdb --download-structures
+        
+        # Create full dataset with all features
+        profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+    """
+    from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
+    from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+    import json
+    import pandas as pd
+    
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    
+    click.echo(f"Creating dataset in {output_path}")
+    
+    # Initialize dataset
+    dataset = ProteinDataset()
+    
+    # Step 1: Download and process UniProt data
+    if uniprot_version or protein_ids:
+        click.echo("Step 1: Downloading and processing UniProt data...")
+        
+        uniprot_dir = output_path / "uniprot"
+        uniprot_downloader = UniProtDownloader(uniprot_dir)
+        
+        # Parse evidence codes
+        evidence_codes_list = None
+        if evidence_codes:
+            evidence_codes_list = [code.strip() for code in evidence_codes.split(',')]
+        
+        # Download UniProt data
+        dataset = uniprot_downloader.download(
+            version=uniprot_version,
+            evidence_codes=evidence_codes_list,
+            extract_pdb_chains=extract_pdb_chains
         )
+        
+        # If structure source is specified, filter to only that source
+        if structure_source:
+            click.echo(f"Filtering to {structure_source} structures only...")
+            dataset.filter_by_structure_source(structure_source)
+        
+        click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
+        click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
+    
+    # Step 2: Download GO data
+    if go_version:
+        click.echo("Step 2: Downloading GO data...")
+        
+        go_dir = output_path / "go"
+        go_downloader = GODownloader(go_dir)
+        
+        go_csv_path = go_downloader.download_and_extract(go_version)
+        click.echo(f"Downloaded GO data to {go_csv_path}")
+    
+    # Step 3: Apply dataset curation steps (only if not sequence-only)
+    if not sequence_only and dataset.records:
+        click.echo("Step 3: Applying dataset curation steps...")
+        
+        # Select best structure for each protein (if structures exist)
+        if any(rec.structures for rec in dataset.records.values()):
+            click.echo("  - Selecting best structures...")
+            dataset.filter_best_structures()
+        
+        # Eliminate redundancy in the dataset
+        click.echo("  - Eliminating redundant sequences...")
+        dataset.filter_redundant_sequences(threshold=0.95)
+        
+        # Transfer annotations from UniProt if PDB chains are extracted
+        if extract_pdb_chains:
+            click.echo("  - Transferring annotations from UniProt...")
+            dataset.filter_annotations_from_uniprot()
+
+    # Step 4: Download structures if requested (and not sequence-only)
+    if download_structures and not sequence_only and dataset.records:
+        click.echo("Step 4: Downloading protein structures...")
+        dataset.download_structures(output_path=output_path, format=structure_format, max_workers=max_workers)
+        click.echo(f"Downloaded structures to {output_path}")
+        
+    # Step 5: Save dataset in multiple formats
+    click.echo("Step 5: Saving dataset...")
+    
+    # Save as JSON for human readability
+    dataset_json_path = output_path / "dataset.json"
+    dataset.save(dataset_json_path)
+
+    metadata_path = output_path / "metadata.json"
+    
+    metadata = {
+        "total_proteins": len(dataset.records),
+        "total_annotations": sum(len(rec.go_annotations) for rec in dataset.records.values()),
+        "total_structures": sum(len(rec.structures) for rec in dataset.records.values()),
+        "uniprot_version": uniprot_version,
+        "go_version": go_version,
+        "evidence_codes": evidence_codes_list,
+        "structure_source": structure_source,
+        "sequence_only": sequence_only,
+        "extract_pdb_chains": extract_pdb_chains,
+        "download_structures": download_structures
+    }
+
+    with open(metadata_path, 'w') as f:
+        json.dump(metadata, f, indent=2)
+    
+    # Save summary statistics
+    stats_path = output_path / "statistics.txt"
+    with open(stats_path, 'w') as f:
+        f.write("Dataset Statistics\n")
+        f.write("==================\n\n")
+        f.write(f"Total proteins: {len(dataset.records)}\n")
+        f.write(f"Total GO annotations: {sum(len(rec.go_annotations) for rec in dataset.records.values())}\n")
+        f.write(f"Total structures: {sum(len(rec.structures) for rec in dataset.records.values())}\n")
+        
+        if not sequence_only:
+            # Count by structure source
+            pdb_count = sum(1 for rec in dataset.records.values() 
+                           for struct in rec.structures if struct.source == "pdb")
+            afdb_count = sum(1 for rec in dataset.records.values() 
+                            for struct in rec.structures if struct.source == "afdb")
+            f.write(f"PDB structures: {pdb_count}\n")
+            f.write(f"AlphaFold structures: {afdb_count}\n")
+        else:
+            f.write("Sequence-only dataset (no structures)\n")
+        
+        # Count by GO aspect
+        aspects = {"MFO": 0, "BPO": 0, "CCO": 0}
+        for rec in dataset.records.values():
+            for ann in rec.go_annotations:
+                if ann.aspect in aspects:
+                    aspects[ann.aspect] += 1
+        
+        f.write(f"Molecular Function annotations: {aspects['MFO']}\n")
+        f.write(f"Biological Process annotations: {aspects['BPO']}\n")
+        f.write(f"Cellular Component annotations: {aspects['CCO']}\n")
+    
+    click.echo(f"Dataset created successfully!")
+    click.echo(f"  - Dataset file: {dataset_json_path}")
+    click.echo(f"  - Metadata: {metadata_path}")
+    click.echo(f"  - Statistics: {stats_path}")
+    click.echo(f"  - Total proteins: {len(dataset.records)}")
+    if sequence_only:
+        click.echo(f"  - Mode: Sequence-only dataset")
+    elif structure_source:
+        click.echo(f"  - Mode: {structure_source.upper()} structure dataset")
+    else:
+        click.echo(f"  - Mode: Mixed structure dataset")
+
+
 
 @cli.command()
 @click.argument('split_type')
