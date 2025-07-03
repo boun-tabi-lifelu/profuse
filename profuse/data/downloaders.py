@@ -1,0 +1,513 @@
+import logging
+import requests
+import pandas as pd
+from pathlib import Path
+from typing import Dict, List, Optional, Union
+from abc import ABC, abstractmethod
+import re
+import gzip
+from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
+from profuse.schema.core import StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
+from profuse.data.utils import decompress_gz_file
+from typing import Literal
+from tqdm import tqdm
+
+logger = logging.getLogger(__name__)
+
+class BaseDownloader(ABC):
+    """
+    Abstract base class for all downloader implementations.
+
+    Attributes:
+        output_dir (Path): The target directory where downloaded files will be stored.
+    """
+    
+    def __init__(self, output_dir: Path):
+        self.output_dir = Path(output_dir)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+    @abstractmethod
+    def download(self, *args, **kwargs) -> Path:
+        """
+        Abstract method to be implemented by subclasses.
+
+        Should download the required files and return the output directory path.
+        """
+        pass
+
+class UniProtDownloader(BaseDownloader):
+    def __init__(self, output_dir: Path = "data/uniprot/"):
+        super().__init__(output_dir)
+        self.base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
+
+
+    def download(self, protein_ids: Optional[List[str]] = None, 
+                 version: Optional[str] = None,
+                 evidence_codes: Optional[List[str]] = None,
+                 output_filename: str = "uniprot_annotations.csv",
+                 extract_pdb_chains: bool = False) -> ProteinDataset:
+        logger.info(f"Starting UniProt download to {self.output_dir}")
+        swissprot_path = self._download_swissprot(version)
+        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+
+        if evidence_codes:
+            filtered_dataset = dataset.filter_by_evidence(evidence_codes)
+        if protein_ids:
+            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+
+        output_path = self.output_dir / output_filename
+        filtered_dataset.save(output_path)
+        logger.info(f"Saved dataset to {output_path}")
+        return filtered_dataset
+
+    def _download_swissprot(self, version) -> Path:
+        tar_file_name = f"uniprot_sprot-only{version}.tar.gz"
+        url = f"{self.base_url}{version}/knowledgebase/{tar_file_name}"
+        filename = f"uniprot_sprot_{version}.tar.gz" if version else "uniprot_sprot.tar.gz"
+        
+        output_path = self.output_dir / filename
+
+        # Check if file already exists and get full size not decode error 
+        if output_path.exists():
+            logger.info(f"SwissProt file already exists: {output_path}")
+            # check if incomplete download by reading first 100 bytes
+            with open(output_path, 'rb') as f:
+                # TODO: check the file is complete
+                if f.read(100) != b'':
+                    logger.info(f"File is incomplete, deleting and downloading again")
+                    output_path.unlink()
+                    return self._download_swissprot(version)   
+            return output_path
+        
+        logger.info(f"Downloading SwissProt from {url}")
+        try:
+            response = requests.get(url, stream=True)
+            total_size = int(response.headers.get('Content-Length', 0))
+            response.raise_for_status()
+            block_size = 1024 * 256
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, unit='B', unit_scale=True, desc="Downloading SwissProt", ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    f.write(chunk)
+                    bar.update(len(chunk))
+            output_path = decompress_gz_file(output_path)
+            return output_path
+        except Exception as e:
+            logger.error(f"Failed to download SwissProt: {e}")
+            raise Exception(f"Failed to download SwissProt: {e}")
+
+    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> List[ProteinRecord]:
+        logger.info(f"Parsing SwissProt file: {swissprot_path}")
+        dataset = ProteinDataset()
+        pdb_chain_data = {}  # Store PDB chain mapping for extraction
+        
+        with open(swissprot_path, 'r') as infile:
+            entry_id = ""
+            afdb_id = ""
+            pdb_code_list = []
+            taxonomy_list = []
+            go_annotation_list = []
+            evidence_code_list = []
+            sequence = ""
+            protein_entry = ""
+            current_pdb_chains = []  # Track PDB chains for current entry
+            
+            for line in infile:
+                if line.startswith("ID"):
+                    if entry_id:
+                        go_annotations = [
+                            GOAnnotation(term_id=go, aspect=None, evidence_code=ev)  # Placeholder: aspect can be inferred more accurately if needed
+                            for go, ev in zip(go_annotation_list, evidence_code_list)
+                        ]
+                        record = ProteinRecord(
+                            uid=entry_id,
+                            sequence=sequence.replace(" ", "").replace("\n", ""),
+                            go_annotations=go_annotations,
+                            structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
+                                       ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                            taxon_id=taxonomy_list[0] if taxonomy_list else None
+                        )
+                        dataset.add_record(record)
+                        
+                        # Store PDB chain data if extraction is enabled
+                        if extract_pdb_chains and current_pdb_chains:
+                            pdb_chain_data[entry_id] = {
+                                'sequence': sequence.replace(" ", "").replace("\n", ""),
+                                'pdb_chains': current_pdb_chains
+                            }
+
+                    entry_id = ""
+                    afdb_id = ""
+                    pdb_code_list = []
+                    taxonomy_list = []
+                    go_annotation_list = []
+                    evidence_code_list = []
+                    sequence = ""
+                    current_pdb_chains = []
+
+                if line.startswith("AC") and not entry_id:
+                    parts = line.split()
+                    if len(parts) > 1:
+                        entry_id = parts[1].replace(";", "")
+
+                elif line.startswith("DR   AlphaFoldDB;"):
+                    afdb_id = line.split(";")[1].strip()
+
+                elif line.startswith("DR   GO;"):
+                    parts = line.split(";")
+                    if len(parts) >= 3:
+                        go_annotation = parts[1].strip()
+                        evidence_code = parts[-1].split(":")[0].strip()
+                        go_annotation_list.append(go_annotation)
+                        evidence_code_list.append(evidence_code)
+
+                elif line.startswith("DR   PDB;"):
+                    pdb_code = line.split(";")[1].strip()
+                    pdb_code_list.append(pdb_code)
+                    
+                    # Extract PDB chain information if enabled
+                    if extract_pdb_chains and len(line.split(";")) >= 5:
+                        chain_info = line.split(";")[4].strip().rstrip(".")
+                        for segment in chain_info.split("/"):
+                            match = re.match(r"([A-Za-z0-9]):(\d+)-(\d+)", segment.replace("=", ":"))
+                            if match:
+                                chain_id = match.group(1)
+                                start = int(match.group(2))
+                                end = int(match.group(3))
+                                current_pdb_chains.append((pdb_code, chain_id, start, end))
+
+                elif line.startswith("SQ   SEQUENCE"):
+                    sequence = ""
+                elif line.startswith("     "):
+                    sequence += line.strip()
+
+                elif "NCBI_TaxID=" in line:
+                    match = re.search(r"NCBI_TaxID=(\d+)", line)
+                    if match:
+                        taxonomy_list.append(match.group(1))
+
+            # Process last entry
+            if entry_id:
+                go_annotations = [
+                    GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
+                    for go, ev in zip(go_annotation_list, evidence_code_list)
+                ]
+                record = ProteinRecord(
+                    uid=entry_id,
+                    sequence=sequence.replace(" ", "").replace("\n", ""),
+                    go_annotations=go_annotations,
+                    structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
+                               ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                    taxon_id=taxonomy_list[0] if taxonomy_list else None
+                )
+                dataset.add_record(record)
+                
+                # Store PDB chain data for last entry if extraction is enabled
+                if extract_pdb_chains and current_pdb_chains:
+                    pdb_chain_data[entry_id] = {
+                        'sequence': sequence.replace(" ", "").replace("\n", ""),
+                        'pdb_chains': current_pdb_chains
+                    }
+
+        # Generate PDB chain sequences file if extraction is enabled
+        if extract_pdb_chains and pdb_chain_data:
+            self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
+
+        return dataset
+
+    def _generate_pdb_chain_dataset(self,
+                                    pdb_chain_data: Dict[str, Dict],
+                                    output_dir: Path,
+                                    original_dataset: ProteinDataset) -> Path:
+        """
+        Save extracted PDB chains as a ProteinDataset in JSON format.
+
+        Args:
+            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end)
+            output_dir: Where to save the dataset
+            original_dataset: The original UniProt ProteinDataset (for GO annotations, etc.)
+
+        Returns:
+            Path to the saved dataset
+        """
+        logger.info("Saving PDB chains as ProteinDataset")
+        chain_dataset = ProteinDataset()
+
+        for uniprot_id, data in pdb_chain_data.items():
+            full_sequence = data["sequence"]
+            chain_info_list = data["pdb_chains"]
+            parent_record = original_dataset.records.get(uniprot_id)
+
+            for pdb_id, chain_id, start, end in chain_info_list:
+                uid = f"{uniprot_id}_{pdb_id}_{chain_id}"
+                subseq = full_sequence[start - 1:end]
+
+                record = ProteinRecord(
+                    uid=uid,
+                    sequence=subseq,
+                    go_annotations=parent_record.go_annotations if parent_record else [],
+                    taxon_id=parent_record.taxon_id if parent_record else None,
+                    taxon_name=parent_record.taxon_name if parent_record else None,
+                    structures=[
+                        StructureInfo(
+                            source="pdb",
+                            structure_id=pdb_id,
+                            chain=chain_id,
+                            metadata={"start": start, "end": end}
+                        )
+                    ],
+                    metadata={"parent_uid": uniprot_id}
+                )
+                chain_dataset.add_record(record)
+
+        output_path = output_dir / "pdb_chain_dataset.json"
+        chain_dataset.save(output_path)
+        logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
+        return output_path
+
+
+class PDBDownloader(BaseDownloader):
+    """
+    Downloader class for retrieving PDB structures using Graphein utilities.
+
+    Supports downloading structure files in parallel using multiprocessing.
+    """
+
+    def __init__(self, output_dir: Path):
+        """
+        Initialize the downloader.
+
+        Args:
+            output_dir (Path): Directory to store downloaded PDB files.
+        """
+        super().__init__(output_dir)
+
+    def download(
+        self,
+        ids: Optional[Union[str, List[str]]] = None,
+        format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb",
+        overwrite: bool = False,
+        max_workers: int = 8,
+        chunksize: int = 16,
+    ) -> Path:
+        """
+        Downloads PDB structures using Graphein's parallel downloader.
+
+        Args:
+            ids (Union[str, List[str]]): PDB IDs (e.g., '1AKE').
+            format (str): Structure format to download.
+            overwrite (bool): Overwrite existing files if True.
+            max_workers (int): Number of parallel workers.
+            chunksize (int): Chunk size per worker.
+
+        Returns:
+            Path: Directory where structures were saved.
+        """
+        if ids is None:
+            logger.warning("No PDB IDs provided for download.")
+            return self.output_dir
+
+        if isinstance(ids, str):
+            ids = [ids]
+
+        logger.info(f"Downloading {len(ids)} PDB structures to {self.output_dir}")
+        download_pdb_multiprocessing(
+            pdb_codes=ids,
+            out_dir=self.output_dir,
+            format=format,
+            overwrite=overwrite,
+            max_workers=max_workers,
+            chunksize=chunksize,
+        )
+        return self.output_dir
+
+
+class AFDBDownloader(BaseDownloader):
+    """
+    Downloader class for retrieving AlphaFold DB models using Graphein utilities.
+
+    Supports downloading .pdb and optionally aligned score files.
+    """
+
+    def __init__(self, output_dir: Path):
+        """
+        Initialize the downloader.
+
+        Args:
+            output_dir (Path): Directory to store downloaded AlphaFold structures.
+        """
+        super().__init__(output_dir)
+
+    def download(
+        self,
+        ids: Optional[Union[str, List[str]]] = None,
+        version: int = 4,
+        aligned_score: bool = False,
+        rename: bool = True,
+    ) -> Path:
+        """
+        Download AlphaFold models by UniProt ID.
+
+        Args:
+            ids (Union[str, List[str]]): UniProt IDs (e.g., 'P00533').
+            version (int): AlphaFold model version.
+            aligned_score (bool): Whether to also download predicted aligned error.
+            rename (bool): Rename files to `<uniprot_id>.pdb`.
+
+        Returns:
+            Path: Directory where structures were saved.
+        """
+        if ids is None:
+            logger.warning("No AlphaFold UniProt IDs provided for download.")
+            return self.output_dir
+
+        if isinstance(ids, str):
+            ids = [ids]
+
+        logger.info(f"Downloading {len(ids)} AlphaFold models to {self.output_dir}")
+        for uid in ids:
+            result = download_alphafold_structure(
+                uniprot_id=uid,
+                version=version,
+                out_dir=str(self.output_dir),
+                rename=rename,
+                pdb=True,
+                aligned_score=aligned_score,
+            )
+            if result is None:
+                logger.warning(f"Could not download AlphaFold structure for {uid}")
+
+        return self.output_dir
+
+
+class GODownloader(BaseDownloader):
+    """
+    Downloader class for retrieving Gene Ontology (GO) files and extracting term metadata.
+
+    This class supports downloading a specific version of the Gene Ontology from the
+    official GO archive and extracting basic term information (GO ID, Name, Namespace)
+    into a CSV file.
+
+    Example:
+        downloader = GODownloader(output_dir=Path("data/go"))
+        obo_path = downloader.download("2024-11-03")
+        csv_path = downloader.extract_terms(obo_path)
+        # Alternatively, use the download_and_extract method
+        csv_path = downloader.download_and_extract("2024-11-03")
+    """
+
+    def __init__(self, output_dir: Path = Path("data/go")):
+        """
+        Initialize the GO downloader.
+
+        Args:
+            output_dir (Path): Directory where GO files will be downloaded and saved.
+        """
+        super().__init__(output_dir)
+        self.go_base_url = "https://release.geneontology.org"
+
+    def download(self, go_version: str) -> Path:
+        """
+        Download a specific GO release version as an OBO file.
+
+        Args:
+            go_version (str): GO release version (e.g., "2024-11-03").
+
+        Returns:
+            Path: Path to the downloaded `go-basic.obo` file.
+        """
+        url = f"{self.go_base_url}/{go_version}/ontology/go-basic.obo"
+        release_dir = self.output_dir / f"go_{go_version}"
+        release_dir.mkdir(parents=True, exist_ok=True)
+        file_path = release_dir / "go-basic.obo"
+
+        logger.info(f"Downloading GO file from {url} ...")
+
+        try:
+            response = requests.get(url, stream=True)
+            response.raise_for_status()
+        except requests.RequestException as e:
+            logger.error(f"Failed to download GO file: {e}")
+            raise
+
+        total_size = int(response.headers.get('Content-Length', 0))
+        block_size = 1024  # 1 KiB
+
+        with open(file_path, "wb") as file, tqdm(
+            total=total_size, unit='B', unit_scale=True, desc="Downloading GO", ncols=80
+        ) as bar:
+            for chunk in response.iter_content(chunk_size=block_size):
+                file.write(chunk)
+                bar.update(len(chunk))
+
+        logger.info(f"GO file saved to {file_path}")
+        return file_path
+
+    def extract_terms(self, file_path: Path) -> Path:
+        """
+        Extracts GO term metadata from a `.obo` file and saves it to a `.csv`.
+
+        Args:
+            file_path (Path): Path to the GO `.obo` file.
+
+        Returns:
+            Path: Path to the output CSV file containing ["GO_ID", "Name", "Namespace"].
+        """
+        terms: list[list[str]] = []
+        go_id = go_name = go_namespace = None
+        in_term_block = False
+
+        logger.info(f"Parsing GO terms from {file_path} ...")
+
+        try:
+            with open(file_path, encoding="utf-8") as fh:
+                for raw_line in fh:
+                    line = raw_line.strip()
+
+                    if line.startswith("["):
+                        if in_term_block and go_id and go_name and go_namespace:
+                            terms.append([go_id, go_name, go_namespace])
+                        in_term_block = (line == "[Term]")
+                        go_id = go_name = go_namespace = None
+                        continue
+
+                    if not in_term_block:
+                        continue
+
+                    if line.startswith("id: "):
+                        go_id = line[4:].strip()
+                    elif line.startswith("name: "):
+                        go_name = line[6:].strip()
+                    elif line.startswith("namespace: "):
+                        go_namespace = line[10:].strip()
+
+            if in_term_block and go_id and go_name and go_namespace:
+                terms.append([go_id, go_name, go_namespace])
+
+            df = pd.DataFrame(terms, columns=["GO_ID", "Name", "Namespace"])
+            csv_out = file_path.with_suffix(".csv")
+            df.to_csv(csv_out, index=False)
+
+            logger.info(f"Extracted {len(df):,} GO terms → {csv_out}")
+            return csv_out
+
+        except FileNotFoundError:
+            logger.error(f"File not found: {file_path}")
+            raise FileNotFoundError(f"File not found: {file_path}")
+        except Exception as exc:
+            logger.error(f"Failed to extract GO terms from {file_path}: {exc}")
+            raise Exception(f"Failed to extract GO terms from {file_path}: {exc}")
+
+    def download_and_extract(self, go_version: str) -> Path:
+        """
+        Download and extract GO terms from a specific version.
+
+        Args:
+            go_version (str): GO release version (e.g., "2024-11-03").
+
+        Returns:
+            Path: Path to the output CSV file containing ["GO_ID", "Name", "Namespace"].
+        """
+        obo_path = self.download(go_version)
+        return self.extract_terms(obo_path)
