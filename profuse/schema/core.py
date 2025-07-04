@@ -1,4 +1,4 @@
-from typing import Optional, Dict, List, Literal, Union
+from typing import Optional, Dict, List, Literal, Union, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 import json
@@ -99,6 +99,7 @@ class ProteinDataset:
     """
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
 
+
     def get_sequences(self) -> Dict[str, str]:
         """
         Get protein sequences for a dataset.
@@ -189,6 +190,19 @@ class ProteinDataset:
             return record.uid in protein_ids
         return self._filter_by_func(filter_func, inplace)
     
+    def filter_by_species(self, species: str, inplace: bool = True) -> "ProteinDataset":
+        """
+        Filter the dataset by species.
+        Args:
+            species (str): Species to filter by.
+            inplace (bool): Whether to filter the dataset in place.
+        Returns:
+            ProteinDataset: Filtered dataset.
+        """
+        def filter_func(record: ProteinRecord) -> bool:
+            return record.taxon_id == species
+        return self._filter_by_func(filter_func, inplace)
+    
     def filter_by_structure_source(self, structure_source: StructureSource, inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by structure source.
@@ -262,6 +276,13 @@ class ProteinDataset:
             for uid, record_dict in data.items():
                 self.records[uid] = dict_to_protein_record(record_dict)
     
+    def save_protein_ids(self, output_path: Path) -> None:
+        """
+        Save all protein IDs in the dataset as a text file.
+        """
+        with open(output_path, "w") as f:
+            for uid in self.records.keys():
+                f.write(uid + "\n")
 
     def save_sequences_as_fasta(self, output_path: Path) -> None:
         """
