@@ -2,182 +2,231 @@ import logging
 from pathlib import Path
 import pandas as pd
 import pandas as pd
+from enum import Enum
+from abc import ABC, abstractmethod
+from typing import List, Literal
 from sklearn.model_selection import train_test_split
+from profuse.schema.core import ProteinDataset, ProteinRecord
+from profuse.io.cafa5 import write_cafa5
+from profuse.io.pdbch import write_pdbch
+from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
 
 logger = logging.getLogger(__name__)
 
-def split_csv_to_txt(csv_path:Path) -> Path:
-    # read the CSV file 
-    df = pd.read_csv(csv_path)
+class SplitType(Enum):
+    """
+    Split types for the dataset.
+    """
+    RANDOM = "random"
+    TEMPORAL = "temporal"
+    SPECIES = "species"
+    SEQUENCE_SIMILARITY = "sequence_similarity"
+    STRUCTURAL_SIMILARITY = "structural_similarity"
+
+
+class BaseSplit(ABC):
+    """
+    Base class for all splits.
+    Attributes:
+        split_type: The type of split to perform.
+        dataset_path: The path to the dataset to split.
+        output_path: The path to save the split.
+        test_ratio: The ratio of the dataset to allocate to the test set.
+        val_ratio: The ratio of the dataset to allocate to the validation set.
+        seed: The seed to use for the random split.
+    """
+    def __init__(self, split_type: SplitType, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+        self.split_type = split_type
+        self.dataset_path = dataset_path
+        self.output_path = output_path if output_path else dataset_path.parent / f"{split_type.value}_split"
+        self.output_path.mkdir(parents=True, exist_ok=True)
+        self.test_ratio = test_ratio
+        self.val_ratio = val_ratio
+        self.seed = seed
+        self.dataset = ProteinDataset()
+        self.dataset.load(dataset_path)
+        self.train_dataset = None
+        self.test_dataset = None
+        self.val_dataset = None
+ 
+
+    @abstractmethod
+    def split(self):
+        """
+        Split the dataset into train, validation, and test sets.
+        """
+        pass
+
+    def split_and_save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
+        self.split()
+        self.save(protein_ids, annotations, annotation_format, sequences)
+
+    def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
+        """"
+        Save the split to a file. PRoteins ? anotations? sequences? 
+        Args:
+            protein_ids (bool): Whether to save the protein IDs.
+            annotations (bool): Whether to save the annotations.
+            sequences (bool): Whether to save the sequences.
+        """
+        # TODO: decide on the annotation save format. json, cafa5, pdbch, etc. 
+        if protein_ids:
+            self.train_dataset.save_protein_ids(self.output_path / "train.txt")
+            self.test_dataset.save_protein_ids(self.output_path / "test.txt")
+            self.val_dataset.save_protein_ids(self.output_path / "val.txt")
+
+        if annotations:
+            if annotation_format == "json":
+                self.train_dataset.save_annotations(self.output_path / "train.json")
+                self.test_dataset.save_annotations(self.output_path / "test.json")
+                self.val_dataset.save_annotations(self.output_path / "val.json")
+            elif annotation_format == "cafa5":
+                # TODO: decide if this is needed. 
+                write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
+                write_cafa5(self.test_dataset, self.output_path / "test.cafa5")
+                write_cafa5(self.val_dataset, self.output_path / "val.cafa5")
+            elif annotation_format == "pdbch":
+                # TODO: decide if this is needed. 
+                write_pdbch(self.train_dataset, self.output_path / "train.pdbch")
+                write_pdbch(self.test_dataset, self.output_path / "test.pdbch")
+                write_pdbch(self.val_dataset, self.output_path / "val.pdbch")
+            else:
+                raise ValueError(f"Unsupported annotation format: {annotation_format}")     
+            
+        if sequences:
+            self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
+            self.test_dataset.save_sequences_as_fasta(self.output_path / "test.fasta")
+            self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
+     
+
+class RandomSplit(BaseSplit):
+    def __init__(self, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+        super().__init__(SplitType.RANDOM, dataset_path, output_path, test_ratio, val_ratio, seed)
+
+
+    def split(self):
+        raise NotImplementedError("Random split is not implemented yet.")
     
-    # Define output filenames for the splits
-    file_mapping = {
-        'train': 'train.txt',
-        'val': 'valid.txt',
-        'test': 'test.txt'
-    }
+class TemporalSplit(BaseSplit):
+    """
+    Split the dataset based on temporal order.
+    Takes two datasets and splits them based on the temporal order of the datasets.
+    The first dataset is the previous release of the dataset.
+    The second dataset is the new release of the dataset.
+    The split is based on the temporal order of the datasets.
+    newly annotated proteins are in the test set.
+    """
+    def __init__(self, dataset_path: Path, dataset_path_2: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+        super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
+        self.dataset_2 = ProteinDataset()
+        self.dataset_2.load(dataset_path_2)
+
+    def split(self):
+        raise NotImplementedError("Temporal split is not implemented yet.")
+
+class SpeciesSplit(BaseSplit):
+    """
+    Split the dataset based on species. 
+    Takes a dataset and splits it based on the species of the proteins.
+    The split is based on the species of the proteins.
+    The species is based on the taxon_id of the proteins.
+    Should support train/test same species. 
+    Should support train/test different species.
+    Should support train/test different species.
+    Should support train/test different species.
+    Should support train/test different species.
+    """
+    def __init__(self, species: str, dataset_path: Path, output_path: Path = None, test_species: List[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+        super().__init__(SplitType.SPECIES, dataset_path, output_path, test_ratio, val_ratio, seed)
+        self.species = species
+        self.test_species = test_species
+
+    def split(self):
+        if not self.test_species:
+            self.dataset.filter_by_species(self.species)
+            split = RandomSplit(self.dataset, self.output_path, self.test_ratio, self.val_ratio, self.seed)
+            split.split()
+            split.save()
+        else:
+            self.train_dataset = self.dataset.filter_by_species(self.species, inplace=False)
+            if type(self.test_species) == str:
+                self.test_dataset = self.dataset.filter_by_species(self.test_species, inplace=False)
+            elif type(self.test_species) == list:
+                for species in self.test_species:
+                    self.test_dataset = self.dataset.filter_by_species(species, inplace=False)
+                    split = RandomSplit(self.train_dataset, self.output_path, self.test_ratio, self.val_ratio, self.seed)
+                    split.split()
+                    split.save()
+            else:   
+                raise ValueError(f"Test species must be a string or a list of strings. Got {type(self.test_species)}")
+            # TODO: split train into train and val: random, similarity, check related work. 
+            raise NotImplementedError("Species split is not implemented yet.")
     
-    # Write to files using 'with' to ensure they are closed properly
-    for split_type, filename in file_mapping.items():
-        with open(filename, 'w') as f:
-            ids = df.loc[df['SPLIT'] == split_type, 'PDB-CHAIN']
-            f.write('\n'.join(map(str, ids)) + '\n')
-
-
-def create_split(split_type: str, dataset_path: str, output_path: str):
+class SequenceSimilaritySplit(BaseSplit):
     """
-    Create dataset splits based on specified criteria.
-    
-    Args:
-        split_type: Type of split to create (random, temporal, species, etc.)
-        dataset_path: Path to input dataset
-        output_path: Path to save the splits
+    Split the dataset based on sequence similarity.
+    Takes a dataset and splits it based on the sequence similarity of the proteins.
+    The split is based on the sequence similarity of the proteins.
+    The sequence similarity is based on the sequence similarity of the proteins.
     """
-    dataset_path = Path(dataset_path)
-    output_path = Path(output_path)
-    
-    logger.info(f"Creating {split_type} split...")
-    
-    if split_type == "random":
-        create_random_split(dataset_path, output_path)
-    elif split_type == "temporal":
-        create_temporal_split(dataset_path, output_path)
-    elif split_type == "species":
-        create_species_split(dataset_path, output_path)
-    elif split_type == "sequence_similarity":
-        create_sequence_similarity_split(dataset_path, output_path)
-    elif split_type == "structural_similarity":
-        create_structural_similarity_split(dataset_path, output_path)
-    else:
-        raise ValueError(f"Unknown split type: {split_type}")
+    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+        super().__init__(SplitType.SEQUENCE_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
+        self.thresholds = thresholds
+        
+    def split(self):
+        """
+        Split the dataset based on sequence similarity.
+        """
+        logger.info(f"Splitting dataset based on sequence similarity with thresholds {self.thresholds}")
+        max_thresh = max(self.thresholds)
+        logger.info(f"Using max threshold {max_thresh} for main clustering")
 
-def create_random_split(dataset_path: Path, output_path: Path):
-    """Create random train/val/test splits."""
-    test_ratio = 0.1
-    val_ratio = 0.1
-    seed = 42
-    logger.info("Performing random dataset split...")
-    df = pd.read_csv(dataset_path)
+        sequences = self.dataset.get_sequences()
+        ids = list(sequences.keys())
+        pdb2cluster, cluster2pdb = cdhit_wrapper(ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8)
 
-    if df.empty:
-        raise ValueError("The input CSV file is empty.")
+        # split train and test
+        clusters = list(cluster2pdb.values())
+        train_clusters, valtest_clusters = train_test_split(clusters, test_size=self.test_ratio + self.val_ratio, random_state=self.seed)
+        val_clusters, test_clusters = train_test_split(valtest_clusters, test_size=self.test_ratio / (self.test_ratio + self.val_ratio), random_state=self.seed)
 
-    indices = df.index
-    train_indices, valtest_indices = train_test_split(indices, test_size=test_ratio + val_ratio, random_state=seed)
-    val_indices, test_indices = train_test_split(valtest_indices, test_size=test_ratio / (test_ratio + val_ratio), random_state=seed)
+        cluster_split = {}
+        for c in train_clusters:
+            for id_ in c:
+                cluster_split[id_] = 'train'
+        for c in val_clusters:
+            for id_ in c:
+                cluster_split[id_] = 'val'
+        for c in test_clusters:
+            for id_ in c:
+                cluster_split[id_] = 'test'
 
-    # split labels
-    df['SPLIT'] = 'None'  
-    df.loc[train_indices, 'SPLIT'] = 'train'
-    df.loc[val_indices, 'SPLIT'] = 'val'
-    df.loc[test_indices, 'SPLIT'] = 'test'
+        train_ids = [id_ for id_, split in cluster_split.items() if split == 'train']
+        val_ids = [id_ for id_, split in cluster_split.items() if split == 'val']
+        base_test_ids = [id_ for id_, split in cluster_split.items() if split == 'test']
 
-    # save results
-    output_path = Path(output_path)
-    output_path.mkdir(parents=True, exist_ok=True)
+        self.train_dataset = self.dataset.filter_by_protein_ids(train_ids, inplace=False)
+        self.val_dataset = self.dataset.filter_by_protein_ids(val_ids, inplace=False)
 
-    output_file = output_path / "random_split.csv"
-    df[['PDB-CHAIN', 'SPLIT']].to_csv(output_file, index=False)
-    print(f"Random split saved to {output_file}")
-    split_csv_to_txt(output_file)
+        self.test_datasets = {}
+        for t in sorted(self.thresholds):
+            logger.info(f"Filtering test proteins with sequence similarity < {t} to train proteins")
+            test_subset = self.dataset.filter_by_protein_ids(base_test_ids, inplace=False)
+            filtered_ids = filter_by_similarity(self.train_dataset.get_sequences(), test_subset.get_sequences(), threshold=t, n_jobs=8)
+            self.test_datasets[f"test_<{t}"] = self.dataset.filter_by_protein_ids(filtered_ids, inplace=False)
 
-def create_temporal_split(first_dataset_path: Path, second_dataset_path: Path, output_path: Path):
-    """Create temporal splits based on dates."""
+        self.save()
+
+
+class StructuralSimilaritySplit(BaseSplit):
     """
-    Perform a temporal split of GO annotations between two releases of protein data.
-
-    Args:
-        first_dataset_path (str): Path to the CSV file for the previous release.
-        second_dataset_path (str): Path to the CSV file for the new release.
-        output_path (str, optional): Path to save the resulting split CSV. Default is None.
-
-    Returns:
-        tuple: (output_csv, len_prev, len_new)
-            - output_path (str or None): Path to the saved CSV file, if specified.
+    Split the dataset based on structural similarity.
+    Takes a dataset and splits it based on the structural similarity of the proteins.
+    The split is based on the structural similarity of the proteins.
+    The structural similarity is based on the structural similarity of the proteins.
     """
-    previous_release_ids = get_uniprot_id(first_dataset_path)
-    new_release_ids = get_uniprot_id(second_dataset_path)
-
-    len_prev = len(previous_release_ids)
-    len_new = len(new_release_ids)
-
-    previous_set = set(previous_release_ids)
-    new_set = set(new_release_ids)
-
-    # Identify overlapping IDs and new annotations for training and testing
-    common_ids = previous_set.intersection(new_set)
-
-    # Create mappings of GO annotations to their respective IDs
-    previous_data = pd.read_csv(first_dataset_path).set_index("ID")
-    new_data = pd.read_csv(second_dataset_path).set_index("ID")
-
-    train_data = []
-    test_data = []
-
-    for protein_id in common_ids:
-        prev_annotations = previous_data.loc[protein_id, "GO ANNOTATIONS"] if protein_id in previous_data.index else ""
-        new_annotations = new_data.loc[protein_id, "GO ANNOTATIONS"] if protein_id in new_data.index else ""
-
-        prev_annotations = set(prev_annotations.split(",")) if pd.notna(prev_annotations) else set()
-        new_annotations = set(new_annotations.split(",")) if pd.notna(new_annotations) else set()
-
-        # Train set contains previous annotations
-        train_annotations = prev_annotations
-        # Test set contains new annotations not in the train set
-        test_annotations = new_annotations - prev_annotations
-
-        for term in train_annotations:
-            train_data.append((protein_id, term, "train"))
-
-        for term in test_annotations:
-            test_data.append((protein_id, term, "test"))
-
-    # Combine train and test data
-    combined_data = train_data + test_data
-
-    # Convert to DataFrame
-    splitted_df = pd.DataFrame(combined_data, columns=["ID", "GO_term", "split_type"])
-
-    # Save the DataFrame to a CSV file if an output path is provided
-    if output_path:
-        splitted_df.to_csv(output_path, index=False)
-
-    return output_path
-def get_uniprot_id(input_csv):
-    """
-    Extract UniProt IDs from a CSV file.
-
-    Args:
-        input_csv (str): Path to the input CSV file containing an 'ID' column.
-
-    Returns:
-        list: List of IDs extracted from the input CSV file.
-    """
-    input_df = pd.read_csv(input_csv)
-    input_ids = input_df["ID"].tolist()
-    return input_ids
-
-def create_species_split(dataset_path: Path, output_path: Path):
-    """Create splits based on species/taxonomy."""
-    # TODO: Implement species-based splitting
-
-def create_sequence_similarity_split(dataset_path: Path, output_path: Path):
-    """Create splits based on sequence similarity clusters."""
-    # TODO: Implement sequence similarity-based splitting
-
-def check_foldseek_version():
-    """Check Foldseek version compatibility."""
-    import subprocess
-    try:
-        version = subprocess.check_output(['foldseek', 'version'], 
-                                       stderr=subprocess.STDOUT).decode()
-        # Add version compatibility check if needed
-        return True
-    except:
-        return False
-
-def create_structural_similarity_split(dataset_path: Path, output_path: Path):
-    """Create splits based on structural similarity."""
-    if not check_foldseek_version():
-        raise RuntimeError("Foldseek not found or incompatible version")
-    # TODO: Implement structural similarity-based splitting 
+    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+        super().__init__(SplitType.STRUCTURAL_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
+        self.thresholds = thresholds
+    def split(self):
+        raise NotImplementedError("Structural similarity split is not implemented yet.")
