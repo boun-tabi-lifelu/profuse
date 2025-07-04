@@ -145,51 +145,82 @@ class ProteinDataset:
             raise ValueError(f"Protein record with UID {record.uid} already exists in the dataset.")
         self.records[record.uid] = record
     
-    def filter_by_evidence(self, evidence_codes: List[str]) -> "ProteinDataset":
+
+    
+    def _filter_by_func(self, filter_func: Callable[[ProteinRecord], bool], inplace: bool = True) -> "ProteinDataset":
+        """
+        Filter the dataset by a function.
+        """
+        if inplace:
+            self.records = {id: record for id, record in self.records.items() if filter_func(record)}
+            return self
+        else:
+            return ProteinDataset({id: record for id, record in self.records.items() if filter_func(record)})
+    
+    def filter_by_go_terms(self, go_terms: List[str], inplace: bool = True) -> "ProteinDataset":
+        """
+        Filter the dataset by GO terms.
+        """
+        raise NotImplementedError("Filter by GO terms is not implemented yet.")
+ 
+    def filter_by_evidence(self, evidence_codes: List[str], inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by evidence codes.
         Args:
             evidence_codes (List[str]): List of evidence codes to filter by.
+            inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
-        """
-        self.records = {id: record for id, record in self.records.items() if any(a.evidence_code in evidence_codes for a in record.go_annotations)}
-
+        """        
+        def filter_func(record: ProteinRecord) -> bool:
+            return any(a.evidence_code in evidence_codes for a in record.go_annotations)
+        return self._filter_by_func(filter_func, inplace)
     
-    def filter_by_protein_ids(self, protein_ids: List[str]) -> "ProteinDataset":
+    def filter_by_protein_ids(self, protein_ids: List[str], inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by protein IDs.
         Args:
             protein_ids (List[str]): List of protein IDs to filter by.
+            inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
         """
-        self.records = {id: record for id, record in self.records.items() if id in protein_ids}
-        return self
+        def filter_func(record: ProteinRecord) -> bool:
+            return record.uid in protein_ids
+        return self._filter_by_func(filter_func, inplace)
     
-    def filter_by_structure_source(self, structure_source: StructureSource) -> "ProteinDataset":
+    def filter_by_structure_source(self, structure_source: StructureSource, inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by structure source.
+        Args:
+            structure_source (StructureSource): Structure source to filter by.
+            inplace (bool): Whether to filter the dataset in place.
+        Returns:
+            ProteinDataset: Filtered dataset.
         """
-        self.records = {id: record for id, record in self.records.items() if any(s.source == structure_source for s in record.structures)}
-        return self
-    
-    def filter_by_taxon_id(self, taxon_id: str) -> "ProteinDataset":
+        def filter_func(record: ProteinRecord) -> bool:
+            return any(s.source == structure_source for s in record.structures)
+        return self._filter_by_func(filter_func, inplace)
+       
+    def filter_by_taxon_id(self, taxon_id: str, inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by taxon ID.
         Args:
             taxon_id (str): Taxon ID to filter by.
+            inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
         """
-        self.records = {id: record for id, record in self.records.items() if record.taxon_id == taxon_id}
-        return self
-    
-    def filter_redundant_sequences(self, threshold: float = 0.95) -> "ProteinDataset":
+        def filter_func(record: ProteinRecord) -> bool:
+            return record.taxon_id == taxon_id
+        return self._filter_by_func(filter_func, inplace)
+        
+    def filter_redundant_sequences(self, threshold: float = 0.95, inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by redundant sequences.
         Args:
-            None
+            threshold (float): Threshold for CD-HIT clustering.
+            inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
         """
@@ -198,9 +229,10 @@ class ProteinDataset:
         ids = list(sequences.keys())
         # use cdhit to cluster sequences
         _, cluster2pdb = cdhit_wrapper(ids, sequences.values(), threshold)
-        self.records = {id: record for id, record in self.records.items() if id == cluster2pdb.values()[0]}
-        return self
-
+        def filter_func(record: ProteinRecord) -> bool:
+            return record.uid == cluster2pdb.values()[0]
+        return self._filter_by_func(filter_func, inplace)
+    
     def filter_best_structures(self) -> "ProteinDataset":
         """
         Filter the dataset by best structures.
