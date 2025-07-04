@@ -249,6 +249,7 @@ class ProteinDataLoader:
             return len(record.go_annotations)
 
 
+    # TODO: revise this function. 
     def filter_by_aspect(self, aspect: OntologyAspect) -> 'ProteinDataLoader':
         """
         Create a new ProteinDataLoader with only proteins that have annotations for the specified aspect.
@@ -319,5 +320,5 @@ class ProteinDataLoader:
             
         except Exception as e:
             logger.error(f"Error saving dataset: {e}")
-            raise
+            raise Exception(f"Error saving dataset: {e}")
 
