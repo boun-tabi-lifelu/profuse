@@ -4,7 +4,7 @@ from pathlib import Path
 from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
 from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
-from profuse.data.split import create_random_split, create_species_split, create_sequence_similarity_split
+from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
 
 @click.group()
 def cli():
