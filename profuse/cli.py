@@ -284,20 +284,32 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
 @click.argument('split_type')
 @click.option('--dataset', required=True, help='Input dataset path')
 @click.option('--output', required=True, help='Output split path')
-def create_split(split_type: str, dataset: str, output: str):
+@click.option('--test-ratio', default=0.1, help='Test ratio')
+@click.option('--val-ratio', default=0.1, help='Validation ratio')
+@click.option('--seed', default=42, help='Random seed')
+@click.option('--thresholds', default=[0.3, 0.4, 0.7, 0.95], help='Thresholds for sequence similarity split')
+@click.option('--species', help='Species for species split')
+@click.option('--test-species', help='Test species for species split')
+
+def create_split(split_type: str, dataset: str, output: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float]):
     """Create dataset splits based on specified criteria."""
-    from profuse.data import split
+    from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
     
-    if split_type == 'structural_similarity':
-        check_foldseek()
-    elif split_type == 'random':
-        split.create_random_split(dataset_path=dataset, output_path=output)
-    elif split_type == 'species':
-        split.create_species_split(dataset_path=dataset, output_path=output)
+    if split_type == 'random':
+        RandomSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'sequence_similarity':
-        split.create_sequence_similarity_split(dataset_path=dataset, output_path=output)
+        SequenceSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+    elif split_type == 'structural_similarity':
+        check_foldseek()
+        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+    elif split_type == 'temporal':
+        TemporalSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+    elif split_type == 'species':
+        SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     else:
         raise ValueError(f"Unknown split type: {split_type}")
+    
+    
 @cli.group()
 def evaluate():
     """Evaluate protein function prediction models."""
