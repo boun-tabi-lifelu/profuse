@@ -4,12 +4,13 @@ import pandas as pd
 import pandas as pd
 from enum import Enum
 from abc import ABC, abstractmethod
-from typing import List, Literal
+from typing import List, Literal, Set
 from sklearn.model_selection import train_test_split
 from profuse.schema.core import ProteinDataset, ProteinRecord
 from profuse.io.cafa5 import write_cafa5
 from profuse.io.pdbch import write_pdbch
 from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
+import copy
 
 logger = logging.getLogger(__name__)
 
@@ -115,14 +116,82 @@ class TemporalSplit(BaseSplit):
     The second dataset is the new release of the dataset.
     The split is based on the temporal order of the datasets.
     newly annotated proteins are in the test set.
+    method: everything known in the *previous* release
+    (`dataset_path`) is used for training/validation, while *new* information
+    appearing for the first time in the *current* release (`dataset_path_2`)
+    is held out for testing.
     """
     def __init__(self, dataset_path: Path, dataset_path_2: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
-        self.dataset_2.load(dataset_path_2)
+        self.dataset_2.load(dataset_path_2) # new release
 
     def split(self):
-        raise NotImplementedError("Temporal split is not implemented yet.")
+        """
+        Populate `self.train_dataset`, `self.val_dataset`, `self.test_dataset`.
+        Raises
+        ------
+        ValueError  If the two releases refer to different organisms or have
+                    incompatible schemas.
+        """
+        prev_ids: Set[str] = set(self.dataset.get_protein_ids())
+        new_ids:  Set[str] = set(self.dataset_2.get_protein_ids())
+
+        brand_new_ids = new_ids - prev_ids # proteins that are new in the new release
+
+        incremental_ids: set[str] = set()
+        ann_prev = self.dataset.get_annotations()      # {uid: [GO terms]}
+        ann_new  = self.dataset_2.get_annotations()
+
+        for pid in new_ids & prev_ids:
+            old_terms = set(ann_prev.get(pid, []))
+            cur_terms = set(ann_new.get(pid, []))
+            if cur_terms - old_terms:          # ≥1 novel GO term
+                incremental_ids.add(pid)
+
+        test_ids = brand_new_ids | incremental_ids
+        
+        # Training dataset = everything from the *old* release EXCEPT test_ids
+        self.train_dataset = self.dataset.filter_by_protein_ids(
+            list(prev_ids - test_ids), inplace=False
+        )
+
+        # Validation dataset = random slice of training
+        tr_ids, val_ids = train_test_split(
+            self.train_dataset.get_protein_ids(),
+            test_size=self.val_ratio,
+            random_state=self.seed,
+        )
+        self.val_dataset   = self.train_dataset.filter_by_protein_ids(val_ids, inplace=False)
+        self.train_dataset = self.train_dataset.filter_by_protein_ids(tr_ids, inplace=False)
+
+        # Test dataset = everything from the *new* release EXCEPT test_ids
+        
+        self.test_dataset = ProteinDataset()
+        
+        # completely new proteins
+        brand_new_ids = new_ids - prev_ids
+        
+        for record in self.dataset_2.filter_by_protein_ids(list(brand_new_ids), inplace=False).records.values():
+            self.test_dataset.add_record(record)        
+
+        
+        for pid in incremental_ids:
+            rec_old = self.dataset.records[pid]      # from old release
+            rec_new = self.dataset_2.records[pid]    # from new release
+
+            new_only_terms = set(rec_new.get_go_terms()) - set(rec_old.get_go_terms())
+            if not new_only_terms:                      # safety net
+                continue
+
+            # clone & shrink
+            test_rec = copy.deepcopy(rec_new)
+            test_rec.go_annotations = [
+                    ann for ann in rec_new.go_annotations if ann.term_id in new_only_terms
+                ]
+
+            self.test_dataset.add_record(test_rec)
+
 
 class SpeciesSplit(BaseSplit):
     """

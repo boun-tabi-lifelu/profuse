@@ -99,7 +99,12 @@ class ProteinDataset:
     """
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
 
-
+    def get_protein_ids(self) -> List[str]:
+        """
+        Get protein IDs for a dataset.
+        """
+        return list(self.records.keys())
+    
     def get_sequences(self) -> Dict[str, str]:
         """
         Get protein sequences for a dataset.
