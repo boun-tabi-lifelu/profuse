@@ -68,6 +68,7 @@ class ProteinRecord:
         - UniProt 90% identity is need to be satisfied for transfering the annotions
         If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
         """
+        return None
         pass # TODO: implement this # see issue #31  
 
 def dataclass_to_dict(obj):
@@ -243,18 +244,26 @@ class ProteinDataset:
         ids = list(sequences.keys())
         # use cdhit to cluster sequences
         _, cluster2pdb = cdhit_wrapper(ids, sequences.values(), threshold)
+
+        # Select the first sequence ID from each cluster as the representative
+        representative_ids = {cluster[0] for cluster in cluster2pdb.values()}
+
         def filter_func(record: ProteinRecord) -> bool:
-            return record.uid == cluster2pdb.values()[0]
+            # Keep only records whose uid is a representative sequence
+            return record.uid in representative_ids
+
         return self._filter_by_func(filter_func, inplace)
     
     def filter_best_structures(self) -> "ProteinDataset":
         """
         Filter the dataset by best structures.
         """
+        return None
         pass # TODO: implement this # see issue #31
     
 
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
+        return None
         pass # TODO: implement this
 
     def save(self, output_path: Path) -> None:
@@ -344,4 +353,6 @@ class ProteinDataset:
                 max_workers=max_workers,
                 chunksize=chunksize,
             )
+        print(download_pdb_multiprocessing)
+        print(download_alphafold_structure)
         return output_path
