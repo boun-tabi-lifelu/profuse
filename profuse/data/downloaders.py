@@ -50,6 +50,9 @@ class UniProtDownloader(BaseDownloader):
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
 
+        # Ensure filtered_dataset is always initialized.
+        filtered_dataset = dataset
+
         if evidence_codes:
             filtered_dataset = dataset.filter_by_evidence(evidence_codes)
         if protein_ids:
@@ -304,7 +307,7 @@ class PDBDownloader(BaseDownloader):
         Returns:
             Path: Directory where structures were saved.
         """
-        if ids is None:
+        if ids is None or ids == []:
             logger.warning("No PDB IDs provided for download.")
             return self.output_dir
 

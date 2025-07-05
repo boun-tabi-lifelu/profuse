@@ -17,18 +17,21 @@ from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, Str
 class TestBaseDownloader:
     """Test BaseDownloader abstract class functionality."""
     
+    @patch.object(BaseDownloader, '__abstractmethods__', set())
     def test_base_downloader_creation(self, tmp_path):
         """Test BaseDownloader initialization."""
         downloader = BaseDownloader(tmp_path)
         assert downloader.output_dir == tmp_path
         assert tmp_path.exists()
     
+    @patch.object(BaseDownloader, '__abstractmethods__', set())
     def test_base_downloader_creates_parent_dirs(self, tmp_path):
         """Test that BaseDownloader creates parent directories."""
         nested_dir = tmp_path / "nested" / "deep" / "directory"
         downloader = BaseDownloader(nested_dir)
         assert nested_dir.exists()
     
+    @patch.object(BaseDownloader, '__abstractmethods__', set())
     def test_base_downloader_abstract_method(self, tmp_path):
         """Test that BaseDownloader cannot be instantiated directly."""
         # This should work since we're not calling the abstract method
@@ -521,13 +524,44 @@ class TestDownloaderIntegration:
 class TestDownloaderEdgeCases:
     """Test edge cases and error conditions for downloaders."""
     
-    def test_uniprot_downloader_with_empty_evidence_codes(self, tmp_path):
-        """Test UniProt downloader with empty evidence codes list."""
-        downloader = UniProtDownloader(tmp_path / "uniprot")
+    @patch.object(UniProtDownloader, '_download_swissprot')
+    @patch.object(UniProtDownloader, '_parse_swissprot')
+    @patch.object(ProteinDataset, 'filter_by_evidence')
+    @patch.object(ProteinDataset, 'filter_by_protein_ids')
+    @patch.object(ProteinDataset, 'save')
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_save, mock_filter_protein_ids, mock_filter_by_evidence, mock_parse_swissprot, mock_download_swissprot, tmp_path):
+        """Test UniProtDownloader with an empty evidence codes list."""
         
-        # This should not raise an error
-        assert downloader.evidence_codes is None
-    
+        # Mock the downloaded file path
+        mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
+
+        # Return a mocked ProteinDataset from _parse_swissprot
+        mock_initial_dataset = MagicMock(spec=ProteinDataset)
+        mock_parse_swissprot.return_value = mock_initial_dataset
+
+        downloader = UniProtDownloader(tmp_path / "uniprot")
+
+        # Call download with an empty evidence_codes list
+        returned_dataset = downloader.download(evidence_codes=[])
+
+        # 1. filter_by_evidence should not be called
+        mock_initial_dataset.filter_by_evidence.assert_not_called()
+
+        # 2. filter_by_protein_ids should not be called
+        mock_initial_dataset.filter_by_protein_ids.assert_not_called()
+
+        # 3. _download_swissprot and _parse_swissprot should be called once
+        mock_download_swissprot.assert_called_once()
+        mock_parse_swissprot.assert_called_once()
+
+        # 4. save should be called once with the expected file path
+        mock_initial_dataset.save.assert_called_once_with(
+            downloader.output_dir / "uniprot_annotations.csv"
+        )
+        
+        # 5. The returned dataset should be the unfiltered initial dataset
+        assert returned_dataset is mock_initial_dataset
+
     def test_pdb_downloader_with_empty_id_list(self, tmp_path):
         """Test PDB downloader with empty ID list."""
         downloader = PDBDownloader(tmp_path / "pdb")
