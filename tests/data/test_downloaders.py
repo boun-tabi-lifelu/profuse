@@ -555,9 +555,7 @@ class TestDownloaderEdgeCases:
         mock_parse_swissprot.assert_called_once()
 
         # 4. save should be called once with the expected file path
-        mock_initial_dataset.save.assert_called_once_with(
-            downloader.output_dir / "uniprot_annotations.csv"
-        )
+        mock_initial_dataset.save.assert_called_once_with(downloader.output_dir / "uniprot_annotations.csv")
         
         # 5. The returned dataset should be the unfiltered initial dataset
         assert returned_dataset is mock_initial_dataset
