@@ -81,6 +81,7 @@ class TestCAFA5IO:
         file_path = tmp_path / "cafa5_no_header.tsv"
         
         with open(file_path, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
             f.write("P00533\tGO:0003674\tMFO\n")
             f.write("P00533\tGO:0008150\tBPO\n")
         

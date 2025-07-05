@@ -20,7 +20,7 @@ def load_cafa5(path: str) -> ProteinDataset:
         # Skip the header row
         next(reader, None)
         for row in reader:
-            if len(row) < 3:
+            if len(row) != 3:
                 continue
             uid, go_id, aspect = row[:3]
             if uid not in dataset.records:
