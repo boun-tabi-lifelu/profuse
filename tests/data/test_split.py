@@ -228,7 +228,7 @@ class TestBaseSplit:
         assert train_fasta.exists()
         
         # Check content
-        content = train_fasta.read_text()
+        content = train_fasta.read_text().replace("\n", "") # Flatten FASTA lines to match full sequence as a single string
         assert ">P00533" in content
         assert "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG" in content
     
@@ -434,10 +434,23 @@ class TestSequenceSimilaritySplit:
         sequences = [
             "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
             "MKLIVTALAGALAGVLA",
+            "MKLIVTALAGALAGVLA",
+            "MKLIVTALAGALAGVLA",
+            "MKRANDOMSEQUENCE",
+            "MKRANDOMSEQUENCE",
             "MKRANDOMSEQUENCE",
             "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",  # Duplicate
+            "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",  # Duplicate
+            "COMPLETELYDIFFERENTSEQUENCE",
+            "COMPLETELYDIFFERENTSEQUENCE",
             "COMPLETELYDIFFERENTSEQUENCE",
             "ANOTHERRANDOMSEQUENCE"
+            "ANOTHERRANDOMSEQUENCE"
+            "ANOTHERRANDOMSEQUENCE"
+            "ANXYZOTHER2XYAAAZ"
+            "ANXYZOTHER2XYAAAZ"
+            "ANXYZOTHER2XYAAAZ"
+            "ANXYZOTHER2XYAAAZ"
         ]
         
         for i, seq in enumerate(sequences):
@@ -461,68 +474,83 @@ class TestSequenceSimilaritySplit:
         
         assert split.split_type == SplitType.SEQUENCE_SIMILARITY
         assert split.thresholds == thresholds
-        assert len(split.dataset.records) == 6
+        assert len(split.dataset.records) == 13
     
-    @patch('profuse.data.sequence_utils.cdhit_wrapper')
-    @patch('profuse.data.sequence_utils.filter_by_similarity')
+    @patch('profuse.data.split.cdhit_wrapper')
+    @patch('profuse.data.split.filter_by_similarity')
     def test_sequence_similarity_split_success(self, mock_filter, mock_cdhit, sample_dataset, tmp_path):
         """Test successful sequence similarity split."""
         # Mock cdhit_wrapper
         mock_cdhit.return_value = (
-            {"P00000": 0, "P00001": 0, "P00002": 1, "P00003": 0, "P00004": 2, "P00005": 3},
-            {0: ["P00000", "P00001", "P00003"], 1: ["P00002"], 2: ["P00004"], 3: ["P00005"]}
+            {
+                "P00000": 0, "P00001": 0, "P00002": 0, "P00003": 0, "P00004": 0,
+                "P00005": 1, "P00006": 1, "P00007": 1, "P00008": 1, "P00009": 1,
+                "P00010": 2, "P00011": 2, "P00012": 2, "P00013": 2, "P00014": 2,
+            },
+            {
+                0: ["P00000", "P00001", "P00002", "P00003", "P00004"],
+                1: ["P00005", "P00006", "P00007", "P00008", "P00009"],
+                2: ["P00010", "P00011", "P00012", "P00013", "P00014"]
+            }
         )
         
-        # Mock filter_by_similarity
-        mock_filter.return_value = ["P00004", "P00005"]
-        
+        mock_filter.return_value = ["P00000", "P00001", "P00002", "P00003", "P00004"]
+
+       
         thresholds = [0.3, 0.5]
-        split = SequenceSimilaritySplit(thresholds, sample_dataset, output_path=tmp_path)
+        split = SequenceSimilaritySplit(
+            thresholds,
+            sample_dataset,
+            output_path=tmp_path,
+            test_ratio=0.3,
+            val_ratio=0.3
+        )
         
         split.split()
         
-        # Verify datasets were created
         assert split.train_dataset is not None
         assert split.val_dataset is not None
         assert split.test_datasets is not None
         assert len(split.test_datasets) == 2
         
-        # Verify test datasets have correct keys
         assert "test_<0.3" in split.test_datasets
         assert "test_<0.5" in split.test_datasets
         
-        # Verify cdhit_wrapper was called
         mock_cdhit.assert_called_once()
-        
-        # Verify filter_by_similarity was called for each threshold
         assert mock_filter.call_count == 2
     
-    def test_sequence_similarity_split_save(self, sample_dataset, tmp_path):
+    @patch('profuse.data.split.cdhit_wrapper')
+    @patch('profuse.data.split.filter_by_similarity')
+    def test_sequence_similarity_split_save(self, mock_filter, mock_cdhit, sample_dataset, tmp_path):
         """Test that split_and_save works correctly."""
-        with patch('profuse.data.sequence_utils.cdhit_wrapper') as mock_cdhit:
-            with patch('profuse.data.sequence_utils.filter_by_similarity') as mock_filter:
-                # Mock cdhit_wrapper
-                mock_cdhit.return_value = (
-                    {"P00000": 0, "P00001": 1, "P00002": 2},
-                    {0: ["P00000"], 1: ["P00001"], 2: ["P00002"]}
-                )
-                
-                # Mock filter_by_similarity
-                mock_filter.return_value = ["P00001", "P00002"]
-                
-                thresholds = [0.3]
-                split = SequenceSimilaritySplit(thresholds, sample_dataset, output_path=tmp_path)
-                
-                split.split_and_save(protein_ids=True, annotations=False, sequences=False)
-                
-                # Check files were created
-                train_file = tmp_path / "train.txt"
-                test_file = tmp_path / "test_<0.3.txt"
-                val_file = tmp_path / "val.txt"
-                
-                assert train_file.exists()
-                assert test_file.exists()
-                assert val_file.exists()
+        mock_cdhit.return_value = (
+            {
+                "P00000": 0, "P00001": 0, "P00002": 0, "P00003": 0, "P00004": 0,
+                "P00005": 1, "P00006": 1, "P00007": 1, "P00008": 1, "P00009": 1,
+                "P00010": 2, "P00011": 2, "P00012": 2, "P00013": 2, "P00014": 2,
+            },
+            {
+                0: ["P00000", "P00001", "P00002", "P00003", "P00004"],
+                1: ["P00005", "P00006", "P00007", "P00008", "P00009"],
+                2: ["P00010", "P00011", "P00012", "P00013", "P00014"]
+            }
+        )
+        
+        mock_filter.return_value = ["P00000", "P00001", "P00002", "P00003", "P00004"]
+        
+        thresholds = [0.3]
+        split = SequenceSimilaritySplit(thresholds, sample_dataset, output_path=tmp_path, test_ratio=0.3, val_ratio=0.3)
+        
+        split.split_and_save(protein_ids=True, annotations=False, sequences=False)
+        
+        # Check files were created
+        train_file = tmp_path / "train.txt"
+        test_file = tmp_path / "test_<0.3.txt"
+        val_file = tmp_path / "val.txt"
+        
+        assert train_file.exists()
+        assert test_file.exists()
+        assert val_file.exists()
 
 
 class TestStructuralSimilaritySplit:

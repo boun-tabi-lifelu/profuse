@@ -77,9 +77,9 @@ class BaseSplit(ABC):
 
         if annotations:
             if annotation_format == "json":
-                self.train_dataset.save_annotations(self.output_path / "train.json")
-                self.test_dataset.save_annotations(self.output_path / "test.json")
-                self.val_dataset.save_annotations(self.output_path / "val.json")
+                self.train_dataset.save(self.output_path / "train.json")
+                self.test_dataset.save(self.output_path / "test.json")
+                self.val_dataset.save(self.output_path / "val.json")
             elif annotation_format == "cafa5":
                 # TODO: decide if this is needed. 
                 write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
@@ -140,6 +140,8 @@ class SpeciesSplit(BaseSplit):
         super().__init__(SplitType.SPECIES, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.species = species
         self.test_species = test_species
+        if self.test_species is not None and not isinstance(self.test_species, (str, list)):
+            raise ValueError(f"Test species must be a string or a list of strings. Got {type(self.test_species)}")
 
     def split(self):
         if not self.test_species:
@@ -183,10 +185,16 @@ class SequenceSimilaritySplit(BaseSplit):
 
         sequences = self.dataset.get_sequences()
         ids = list(sequences.keys())
+
         pdb2cluster, cluster2pdb = cdhit_wrapper(ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8)
+        print(f"[DEBUG] cluster2pdb type: {type(cluster2pdb)}")
 
         # split train and test
         clusters = list(cluster2pdb.values())
+        clusters = [c for c in clusters if len(c) > 1] # Filter out clusters with only one member to avoid splitting errors
+        if len(clusters) < 3: # Ensure enough clusters exist for train/val/test split
+            raise ValueError("Not enough clusters to perform a train/val/test split. Try with more data or adjust CD-HIT threshold.")
+
         train_clusters, valtest_clusters = train_test_split(clusters, test_size=self.test_ratio + self.val_ratio, random_state=self.seed)
         val_clusters, test_clusters = train_test_split(valtest_clusters, test_size=self.test_ratio / (self.test_ratio + self.val_ratio), random_state=self.seed)
 
@@ -216,6 +224,38 @@ class SequenceSimilaritySplit(BaseSplit):
             self.test_datasets[f"test_<{t}"] = self.dataset.filter_by_protein_ids(filtered_ids, inplace=False)
 
         self.save()
+
+    def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
+        if protein_ids:
+            self.train_dataset.save_protein_ids(self.output_path / "train.txt")
+            self.val_dataset.save_protein_ids(self.output_path / "val.txt")
+            for name, ds in self.test_datasets.items():
+                ds.save_protein_ids(self.output_path / f"{name}.txt")
+
+        if annotations:
+            if annotation_format == "json":
+                self.train_dataset.save(self.output_path / "train.json")
+                self.val_dataset.save(self.output_path / "val.json")
+                for name, ds in self.test_datasets.items():
+                    ds.save(self.output_path / f"{name}.json")
+            elif annotation_format == "cafa5":
+                write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
+                write_cafa5(self.val_dataset, self.output_path / "val.cafa5")
+                for name, ds in self.test_datasets.items():
+                    write_cafa5(ds, self.output_path / f"{name}.cafa5")
+            elif annotation_format == "pdbch":
+                write_pdbch(self.train_dataset, self.output_path / "train.pdbch")
+                write_pdbch(self.val_dataset, self.output_path / "val.pdbch")
+                for name, ds in self.test_datasets.items():
+                    write_pdbch(ds, self.output_path / f"{name}.pdbch")
+            else:
+                raise ValueError(f"Unsupported annotation format: {annotation_format}")
+
+        if sequences:
+            self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
+            self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
+            for name, ds in self.test_datasets.items():
+                ds.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
 
 
 class StructuralSimilaritySplit(BaseSplit):
