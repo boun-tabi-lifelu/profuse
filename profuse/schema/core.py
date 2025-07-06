@@ -335,6 +335,7 @@ class ProteinDataset:
         if not output_path.exists():
             output_path.mkdir(parents=True, exist_ok=True)
 
+        # Download PDB structures (multiprocessing)
         if pdb_codes:
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
@@ -344,15 +345,19 @@ class ProteinDataset:
                 max_workers=max_workers,
                 chunksize=chunksize,
             )
+
+        # Download AlphaFold DB structures (one by one)
         if afdb_codes:
-            download_alphafold_structure(
-                ids=afdb_codes,
-                out_dir=output_path / "afdb",
-                format=format,
-                overwrite=overwrite,
-                max_workers=max_workers,
-                chunksize=chunksize,
-            )
-        print(download_pdb_multiprocessing)
-        print(download_alphafold_structure)
+            afdb_out = output_path / "afdb"
+            afdb_out.mkdir(parents=True, exist_ok=True)
+
+            for af_id in afdb_codes:
+                download_alphafold_structure(
+                    uniprot_id=af_id,
+                    out_dir=str(afdb_out),
+                    pdb=(format == "pdb"),
+                    mmcif=(format in ["mmcif", "cif", "bcif"]),
+                    aligned_score=True
+                )
+
         return output_path

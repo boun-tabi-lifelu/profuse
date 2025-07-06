@@ -463,10 +463,12 @@ class TestProteinDataset:
         assert ">Q98765" in content
         assert "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG" in content
     
-    def test_download_structures_not_implemented(self, sample_dataset):
-        """Test that download_structures raises NotImplementedError."""
-        with pytest.raises(NotImplementedError):
-            sample_dataset.download_structures()
+    def test_download_structures_runs_successfully(self, sample_dataset, tmp_path):
+        """Test that download_structures runs without error and creates output dir."""
+        output = sample_dataset.download_structures(output_path=tmp_path)
+        assert output.exists()
+        assert output.is_dir()
+
 
 
 class TestUtilityFunctions:
