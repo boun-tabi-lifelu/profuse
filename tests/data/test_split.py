@@ -1,5 +1,6 @@
 import pytest
 import tempfile
+from typing import List
 import json
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -289,59 +290,96 @@ class TestRandomSplit:
 
 
 class TestTemporalSplit:
-    """Test the TemporalSplit class."""
-    
+    """Extensive unit-tests for the TemporalSplit implementation."""
+
+    OLD_TERM = "GO:0000001"          # present in both releases
+    NEW_TERM = "GO:0000002"          # appears first in release-2
+    ASPECT   = "BPO"
+
+    @staticmethod
+    def _make_rec(pid: str, terms: List[str]) -> ProteinRecord:
+        """Utility to create a ProteinRecord with supplied GO terms."""
+        return ProteinRecord(
+            uid        = pid,
+            sequence   = f"SEQ_{pid}",
+            go_annotations=[GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT)
+                            for t in terms],
+        )
+
     @pytest.fixture
-    def sample_datasets(self, tmp_path):
-        """Create sample datasets for testing."""
-        # Create first dataset (older)
-        dataset1 = ProteinDataset()
-        for i in range(50):
-            record = ProteinRecord(
-                uid=f"P{i:05d}",
-                sequence=f"SEQUENCE{i}",
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
-            )
-            dataset1.add_record(record)
-        
-        # Create second dataset (newer)
-        dataset2 = ProteinDataset()
-        for i in range(50, 100):
-            record = ProteinRecord(
-                uid=f"P{i:05d}",
-                sequence=f"SEQUENCE{i}",
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
-            )
-            dataset2.add_record(record)
-        
-        # Save datasets
-        dataset1_path = tmp_path / "dataset1.json"
-        dataset2_path = tmp_path / "dataset2.json"
-        dataset1.save(dataset1_path)
-        dataset2.save(dataset2_path)
-        
-        return dataset1_path, dataset2_path
-    
-    def test_temporal_split_initialization(self, sample_datasets):
-        """Test TemporalSplit initialization."""
-        dataset1_path, dataset2_path = sample_datasets
-        split = TemporalSplit(dataset1_path, dataset2_path)
-        
-        assert split.split_type == SplitType.TEMPORAL
-        assert split.dataset_path == dataset1_path
-        assert split.dataset_2 is not None
-        assert len(split.dataset.records) == 50
-        assert len(split.dataset_2.records) == 50
-    
-    def test_temporal_split_not_implemented(self, sample_datasets):
-        """Test that TemporalSplit.split() raises NotImplementedError."""
-        dataset1_path, dataset2_path = sample_datasets
-        split = TemporalSplit(dataset1_path, dataset2_path)
-        
-        with pytest.raises(NotImplementedError, match="Temporal split is not implemented yet"):
-            split.split()
+    def two_releases(self, tmp_path: Path):
+        """
+        Build two miniature releases with three categories of proteins:
 
+            unchanged   : A1, A2   (same term set)
+            incremental : I1, I2   (gain NEW_TERM)
+            brand-new   : N1, N2   (only in release-2)
+        """
+        old_ds = ProteinDataset()
+        new_ds = ProteinDataset()
 
+        # unchanged
+        for pid in ("A1", "A2"):
+            old_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
+            new_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
+
+        # incremental
+        for pid in ("I1", "I2"):
+            old_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
+            new_ds.add_record(self._make_rec(pid, [self.OLD_TERM, self.NEW_TERM]))
+
+        # brand-new
+        for pid in ("N1", "N2"):
+            new_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
+
+        p_old = tmp_path / "old.json"
+        p_new = tmp_path / "new.json"
+        old_ds.save(p_old)
+        new_ds.save(p_new)
+
+        return p_old, p_new
+    
+    def test_init(self, two_releases):
+        """Test that TemporalSplit loads datasets correctly and classifies protein counts as expected."""
+
+        p_old, p_new = two_releases
+        ts = TemporalSplit(p_old, p_new)
+        assert ts.split_type == SplitType.TEMPORAL
+        assert len(ts.dataset.records)   == 4      # A1,A2,I1,I2
+        assert len(ts.dataset_2.records) == 6      # +N1,N2
+    
+    def test_split_logic(self, two_releases):
+        """Test correct split behavior: sizes, disjoint splits, and annotation trimming for incremental proteins."""
+
+        p_old, p_new = two_releases
+        ts = TemporalSplit(p_old, p_new, val_ratio=0.5, seed=0)
+        ts.split()
+
+        # sizes
+        assert len(ts.train_dataset.records) == 1          # half of unchanged
+        assert len(ts.val_dataset.records)   == 1
+        assert len(ts.test_dataset.records)  == 4          # N1,N2,I1,I2
+
+        # membership disjointness
+        tri = set(ts.train_dataset.get_protein_ids())
+        vali = set(ts.val_dataset.get_protein_ids())
+        testi = set(ts.test_dataset.get_protein_ids())
+        assert tri.isdisjoint(vali | testi)
+        assert vali.isdisjoint(testi)
+
+        # annotation-trimming check for an incremental protein
+        inc_rec = ts.test_dataset.records["I1"]
+        assert {ann.term_id for ann in inc_rec.go_annotations} == {self.NEW_TERM}
+
+    def test_repeatability(self, two_releases):
+        """Test that TemporalSplit produces deterministic splits given the same seed and validation ratio."""
+        p_old, p_new = two_releases
+        ts1 = TemporalSplit(p_old, p_new, val_ratio=0.5, seed=123)
+        ts2 = TemporalSplit(p_old, p_new, val_ratio=0.5, seed=123)
+        ts1.split(); ts2.split()
+        assert sorted(ts1.train_dataset.get_protein_ids()) == sorted(ts2.train_dataset.get_protein_ids())
+        assert sorted(ts1.val_dataset.get_protein_ids())   == sorted(ts2.val_dataset.get_protein_ids())
+    
 class TestSpeciesSplit:
     """Test the SpeciesSplit class."""
     

@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 import pandas as pd
 import pandas as pd
+from typing import Optional
 from enum import Enum
 from abc import ABC, abstractmethod
 from typing import List, Literal, Set
@@ -36,7 +37,7 @@ class BaseSplit(ABC):
         val_ratio: The ratio of the dataset to allocate to the validation set.
         seed: The seed to use for the random split.
     """
-    def __init__(self, split_type: SplitType, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, split_type: SplitType, dataset_path: Path, output_path: Optional[Path] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         self.split_type = split_type
         self.dataset_path = dataset_path
         self.output_path = output_path if output_path else dataset_path.parent / f"{split_type.value}_split"
@@ -110,18 +111,19 @@ class RandomSplit(BaseSplit):
     
 class TemporalSplit(BaseSplit):
     """
-    Split the dataset based on temporal order.
-    Takes two datasets and splits them based on the temporal order of the datasets.
-    The first dataset is the previous release of the dataset.
-    The second dataset is the new release of the dataset.
-    The split is based on the temporal order of the datasets.
-    newly annotated proteins are in the test set.
-    method: everything known in the *previous* release
-    (`dataset_path`) is used for training/validation, while *new* information
-    appearing for the first time in the *current* release (`dataset_path_2`)
-    is held out for testing.
+    TemporalSplit performs a time-aware data split using two dataset releases.
+
+    The first dataset (`dataset_path`) represents the previous release,
+    and the second (`dataset_path_2`) is the more recent release.
+
+    The splitting strategy is as follows:
+    - Proteins that are entirely new in the recent release (i.e., not in the old release) are added to the test set.
+    - Proteins that gained new GO terms in the new release are also added to the test set (only the new terms are retained).
+    - All remaining proteins from the old release are used for training and validation.
+
+    This allows evaluation on genuinely novel annotations, simulating real-world model deployment.
     """
-    def __init__(self, dataset_path: Path, dataset_path_2: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, dataset_path: Path, dataset_path_2: Path, output_path: Optional[Path] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
         self.dataset_2.load(dataset_path_2) # new release
@@ -169,9 +171,6 @@ class TemporalSplit(BaseSplit):
         
         self.test_dataset = ProteinDataset()
         
-        # completely new proteins
-        brand_new_ids = new_ids - prev_ids
-        
         for record in self.dataset_2.filter_by_protein_ids(list(brand_new_ids), inplace=False).records.values():
             self.test_dataset.add_record(record)        
 
@@ -191,6 +190,11 @@ class TemporalSplit(BaseSplit):
                 ]
 
             self.test_dataset.add_record(test_rec)
+        
+        logger.info(
+            f"Temporal split ready – train:{len(self.train_dataset.records)} "
+            f"val:{len(self.val_dataset.records)} test:{len(self.test_dataset.records)}"
+        )
 
 
 class SpeciesSplit(BaseSplit):
