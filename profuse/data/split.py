@@ -37,8 +37,8 @@ class BaseSplit(ABC):
     """
     def __init__(self, split_type: SplitType, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         self.split_type = split_type
-        self.dataset_path = dataset_path
-        self.output_path = output_path if output_path else dataset_path.parent / f"{split_type.value}_split"
+        self.dataset_path = Path(dataset_path)
+        self.output_path = Path(output_path) if output_path else dataset_path.parent / f"{split_type.value}_split"
         self.output_path.mkdir(parents=True, exist_ok=True)
         self.test_ratio = test_ratio
         self.val_ratio = val_ratio
