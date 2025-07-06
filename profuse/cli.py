@@ -316,49 +316,51 @@ def evaluate():
     pass
 
 @evaluate.command()
-@click.argument('dataset')
-@click.argument('predictions_dir')
-@click.option('--output', '-o', help='Path to save evaluation results')
+@click.argument("dataset")
+@click.argument("predictions_dir")
+@click.option("--output", "-o", help="Path to save evaluation results")
 def benchmark(dataset: str, predictions_dir: str, output: Optional[str]):
-    """
-    Evaluate model predictions on benchmark datasets.
-    
-    Args:
-        dataset: Name of benchmark dataset (e.g., pdbch, afch)
-        predictions_dir: Directory containing model prediction files
-        output: Optional path to save evaluation results
-    """
+    """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
+    import json
+    from pathlib import Path
     from profuse.evaluation.data import BenchmarkDataset
     from profuse.evaluation.metrics import evaluate_predictions
-    import json
-    
-    # Load benchmark dataset
+    from profuse.evaluation.cafa_wrapper import evaluate_with_cafa
+
     benchmark = BenchmarkDataset(dataset)
     predictions_dir = Path(predictions_dir)
-    
-    results = {}
-    
-    # Evaluate each model's predictions
-    for pred_file in predictions_dir.glob('*.csv'):
-        model_name = pred_file.stem
-        predictions = BenchmarkDataset.load_predictions(pred_file)
-        metrics = evaluate_predictions(predictions, benchmark.ground_truth)
-        results[model_name] = metrics
 
-    
-    # Print results
+    # Adjust the OBO path to your real layout
+    go_obo = Path(f"data/cafa5/Train/go-basic.obo")
+    if not go_obo.is_file():
+        raise FileNotFoundError(f"OBO file not found: {go_obo}")
+
+    # metric name and the value for each model
+    results: dict[str, dict[str, float]] = {}
+
+    for pred_file in predictions_dir.glob("*.csv"):
+        model = pred_file.stem
+        pred_df = BenchmarkDataset.load_predictions(pred_file)
+        gt_df   = benchmark.ground_truth
+
+        profuse_met = evaluate_predictions(pred_df, gt_df)
+        cafa_met    = evaluate_with_cafa(gt_df, pred_df, go_obo, th_step=0.01)
+
+        results[model] = {**profuse_met, **cafa_met}
+
+    #output the results
     for model, metrics in results.items():
         print(f"\n{model}:")
-        for metric, value in metrics.items():
-            print(f"  {metric}: {value:.4f}")
-    
-    # Save results if output path provided
+        for k, v in metrics.items():
+            print(f"  {k}: {v:.4f}")
+
+    # Save results to output file if specified
     if output:
-        output_path = Path(output)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(output_path, 'w') as f:
-            json.dump(results, f, indent=2)
-        print(f"\nResults saved to {output_path}")
+        out_path = Path(output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with out_path.open("w") as fh:
+            json.dump(results, fh, indent=2)
+        print(f"\nResults saved to {out_path}")
 
 if __name__ == '__main__':
     cli() 
