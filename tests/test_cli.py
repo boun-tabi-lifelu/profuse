@@ -31,7 +31,7 @@ class TestDownloadDatasetCommand(TestCLIBase):
         """Test download-dataset help output."""
         result = runner.invoke(cli, ['download-dataset', '--help'])
         assert result.exit_code == 0
-        assert "Download protein-related datasets" in result.output
+        assert "This command downloads data from UniProt, GO, and structures" in result.output
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_download_dataset_uniprot_only(self, mock_uniprot_downloader, runner, tmp_output_dir):
@@ -111,7 +111,7 @@ class TestDownloadDatasetCommand(TestCLIBase):
         """Test download-dataset with no options (should show help)."""
         result = runner.invoke(cli, ['download-dataset'])
         assert result.exit_code == 0
-        assert "Download protein-related datasets" in result.output
+        assert "This command downloads data from UniProt, GO, and structures" in result.output
     
     def test_download_dataset_invalid_dataset_file(self, runner, tmp_output_dir):
         """Test download-dataset with non-existent dataset file."""
@@ -147,7 +147,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset help output."""
         result = runner.invoke(cli, ['create-dataset', '--help'])
         assert result.exit_code == 0
-        assert "Create a comprehensive protein dataset" in result.output
+        assert "This command creates datasets by downloading and processing" in result.output
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_uniprot_only(self, mock_uniprot_downloader, runner, tmp_output_dir):
@@ -310,7 +310,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset with no options (should show help)."""
         result = runner.invoke(cli, ['create-dataset'])
         assert result.exit_code == 0
-        assert "Create a comprehensive protein dataset" in result.output
+        assert "This command creates datasets by downloading and processing" in result.output
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_output_files(self, mock_uniprot_downloader, runner, tmp_output_dir):
