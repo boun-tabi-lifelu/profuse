@@ -79,8 +79,6 @@ class UniProtDownloader(BaseDownloader):
             expected_size = int(response.headers.get('Content-Length', 0))
 
             actual_size = compressed_path.stat().st_size
-            logger.info(f"exp: {expected_size}")
-            logger.info(f"act: {actual_size}")
             if actual_size < expected_size:
                 logger.info("File is incomplete, deleting and downloading again")
                 compressed_path.unlink()
