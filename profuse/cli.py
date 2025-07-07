@@ -19,15 +19,13 @@ def cli(ctx):
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
 @click.option('--output-dir', default='data/downloads', help='Output directory for downloads')
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
-@click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
-@click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
+@click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                      dataset_file: Optional[str], output_dir: str,
                      structure_format: str, max_workers: int, afdb_version: int):
     """
-    Download protein-related datasets using the new schema-based system.
-    
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
     
@@ -126,8 +124,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    download_structures: bool, structure_format: str, max_workers: int, 
                    afdb_version: int, sequence_only: bool):
     """
-    Create a comprehensive protein dataset using the new schema-based system.
-    
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses the new ProteinDataset schema for interoperability and provides a unified workflow.
     
@@ -296,9 +292,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.argument('split_type')
 @click.option('--dataset', required=True, help='Input dataset path')
 @click.option('--output', required=True, help='Output split path')
-@click.option('--test-ratio', default=0.1, help='Test ratio')
-@click.option('--val-ratio', default=0.1, help='Validation ratio')
-@click.option('--seed', default=42, help='Random seed')
+@click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
+@click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
+@click.option('--seed', default=42, type=int, help='Random seed')
 @click.option('--thresholds', default=[0.3, 0.4, 0.7, 0.95], multiple=True, type=float, help='Thresholds for sequence similarity split')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')

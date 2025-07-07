@@ -227,24 +227,27 @@ After installation, the profuse command-line tool should be available on your sy
 
 #### 1. Download Dataset
 
-The `download-dataset` command allows you to retrieve protein sequences and structural data from multiple sources
-including UniProt, GO, PDB, and AlphaFoldDB. This is the first step in building your curated protein structure-function
-datasets.
+The `download-dataset` command retrieves protein sequences, GO annotations, and structural data using a schema-based system compatible with UniProt, GO, PDB, and AlphaFoldDB. It supports versioned and structured downloads for downstream protein function/structure analysis.
 
 ```bash
 profuse download-dataset \
-    [--uniprot <UNIPROT_VERSION> --go-evidence-codes <EVIDENCE_CODES>] \
-    [--pdb <UNIPROT_VERSION>] \
-    [--afdb <UNIPROT_VERSION>] \
-    [--go <GO_VERSION>]
+  [--uniprot-version <UNIPROT_VERSION>] \
+  [--go-version <GO_VERSION>] \
+  [--dataset-file <EXISTING_DATASET>] \
+  [--structure-format <pdb|mmcif|cif|bcif>] \
+  [--output-dir <OUTPUT_DIRECTORY>] \
+  [--max-workers <NUM>] \
+  [--afdb-version <AFDB_VERSION>]
 ```
 
-- `--uniprot <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
-- `--go-evidence-codes <EVIDENCE_CODES>`: Filter sequences by their GO evidence codes (e.g., `EXP,IDA,IPI`)
-- `--pdb <UNIPROT_VERSION>`: Download PDB structures for entries found in the filtered dataset (e.g., 2023_01)
-- `--afdb <UNIPROT_VERSION>`: Download AlphaFoldDB structures for entries found in the filtered dataset (e.g., 2023_01)
-- `--go <GO_VERSION>`: Download Gene Ontology `.obo` file from the official GO release archive
+- `--uniprot-version <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
+- `--go-version <GO_VERSION>`: Download Gene Ontology `.obo` file from the official GO release archive
   (e.g., 2024-11-03)
+- `--dataset-file <PATH>` : Path to an existing dataset (JSON or Pickle) to use for downloading structures
+- `--structure-format <FORMAT>` : Format for PDB structures (pdb, mmcif, cif, bcif). Default: pdb
+- `--output-dir <DIR>` : Where to store downloaded files. Default: data/downloads/
+- `--max-workers <NUM>` : Number of threads for parallel structure downloads. Default: 8
+- `--afdb-version <NUM>`: AlphaFold DB version. Default: 4
 
 #### Examples
 
@@ -252,33 +255,32 @@ Download UniProt and GO annotations:
 
 ```bash
 profuse download-dataset \
-    --uniprot 2010_01 \
-    --go-evidence-codes EXP,IDA
-```
-
-Download PDB structures for the same UniProt release:
-
-```bash
-profuse download-dataset --pdb 2010_01
+    --uniprot-version 2010_01
 ```
 
 Download AlphaFold structures:
 
 ```bash
-profuse download-dataset --afdb 2010_01
+profuse download-dataset \ 
+    --uniprot-version 2010_01 \
+    --afdb-version 3
 ```
 
 Download Gene Ontology file:
 
 ```bash
-profuse download-dataset --go 2024-11-03
+profuse download-dataset --go-version 2024-11-03
+```
+
+Download structures from existing dataset:
+```bash
+profuse download-dataset \
+    --dataset-file data/datasets/dataset.json \
+    --download-structures
 ```
 
 ### Notes
 
-- Running `--pdb` **or** `--afdb` assumes that a filtered dataset named  
-  `filtered_go_annotations.csv` already exists for the specified UniProt version which is produced by the initial
-  `--uniprot + --go-evidence-codes` step..
 - The downloaded data are organized under a versioned directory, (e.g, uniprot_release_2010_01/)
 - You *can* mix multiple flags in a single command **after** the filtered dataset has been created.
 
@@ -286,34 +288,67 @@ Example — all flags in one go
 
 ```bash
 profuse download-dataset \
-  --uniprot 2010_01 \
-  --go-evidence-codes EXP,IDA \
-  --pdb 2010_01 \
-  --afdb 2010_01 \
-  --go 2024-11-03
+  --uniprot 2023_01 \
+  --afdb-version 4 \
+  --go-version 2024-11-03
 ```
 
 #### 2. Create Dataset
 
 ```bash
-profuse create-dataset pdb_ch \
-    --input <DOWNLOADED_DATA_PATH> \
-    --output <OUTPUT_DATASET_PATH>
+profuse create-dataset \
+    --uniprot-version <UNIPROT_VERSION> \
+    --go-version <GO_VERSION> \
+    --evidence-codes EXP,IDA,IPI \
+    --output-dir <OUTPUT_DATASET_PATH>
+    --structure-source pdb, afdb \
+    --download-structures \
+    --extract-pdb-chains \
+    --structure-format pdb, mmcif, cif, bcif \
 ```
 
-- `pdb_ch` is an example label indicating PDB chain-level dataset creation
-- `--input <DOWNLOADED_DATA_PATH>`: The location where profuse download-dataset stored raw data
-- `--output <OUTPUT_DATASET_PATH>`: Destination for the curated dataset
+- `--uniprot-version <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
+- `--go-version <GO_VERSION>`: Download Gene Ontology `.obo` file from the official GO release archive
+  (e.g., 2024-11-03)
+- `--evidence-codes EXP,IDA,IPI`: Filter proteins by specific GO evidence codes
+- `--structure-source pdb`: Structure source for dataset (pdb or afdb)
+- `--download-structures`: Download PDB and AlphaFold structures
+- `--extract-pdb-chains`: Extract sequences at the PDB chain level
+- `--structure-format`: Format for downloaded structures (pdb, mmcif, cif, bcif)
 
-You can customize dataset creation parameters (e.g., structure quality thresholds, sequence coverage, resolution
-cutoffs).
+#### Examples
+
+Create a sequence-only dataset with experimental evidence codes:
+
+```bash
+profuse create-dataset \
+    --uniprot-version 2024_04 \
+    --go-version 2024-11-03 \
+    --evidence-codes EXP \
+    --sequence-only \
+```
+
+Create a dataset with AlphaFold structures:
+
+```bash
+profuse create-dataset \
+    --uniprot-version 2024_04 \
+    --structure-source afdb \
+    --download-structures \
+```
 
 #### 3. Create Split
 
 ```bash
 profuse create-split <SPLIT_TYPE> \
---dataset <OUTPUT_DATASET_PATH> \
---output <SPLIT_OUTPUT_PATH>
+    --dataset <DATASET_PATH> \
+    --output <SPLIT_OUTPUT_PATH> \
+    [--test-ratio <FLOAT>] \
+    [--val-ratio <FLOAT>] \
+    [--seed <INT>] \
+    [--thresholds <FLOAT> ...] \
+    [--species <SPECIES>] \
+    [--test-species <TEST_SPECIES>]
 ```
 
 Supported `<SPLIT_TYPE>` values include:
