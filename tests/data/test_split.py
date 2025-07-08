@@ -115,7 +115,7 @@ class TestBaseSplit:
             def split(self):
                 pass
         
-        output_path = Path("/custom/output/path")
+        output_path = Path("/tmp/custom/output/path")
         split = TestSplit(
             SplitType.RANDOM,
             sample_dataset,
