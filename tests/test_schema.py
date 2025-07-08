@@ -392,20 +392,21 @@ class TestProteinDataset:
     @patch("profuse.schema.core.cdhit_wrapper")
     def test_filter_redundant_sequences(self, mock_cdhit, sample_dataset):
         """Test filtering redundant sequences using CD-HIT."""
-        # Örnek CD-HIT mock çıktısı: 2 cluster
+
+        # Example mock output from CD-HIT: 2 clusters
         mock_cdhit.return_value = (
             {"P00533": 0, "P12345": 0, "Q98765": 1},  # protein -> cluster
             {0: ["P00533", "P12345"], 1: ["Q98765"]}  # cluster -> protein list
         )
 
-        # Bu threshold değeri artık önemli değil çünkü CD-HIT mocklandı
+        # The threshold value no longer matters since CD-HIT is mocked
         filtered_dataset = sample_dataset.filter_redundant_sequences(threshold=0.95)
 
         assert isinstance(filtered_dataset, ProteinDataset)
 
-        # Beklenen: her cluster'dan bir protein
-        # Cluster 0: ["P00533", "P12345"] → biri seçilir
-        # Cluster 1: ["Q98765"] → tek olduğu için alınır
+        # Expected: one protein from each cluster
+        # Cluster 0: ["P00533", "P12345"] → one of them should be selected
+        # Cluster 1: ["Q98765"] → only one, so it must be included
         assert len(filtered_dataset.records) == 2
         assert any(uid in filtered_dataset.records for uid in ["P00533", "P12345"])
         assert "Q98765" in filtered_dataset.records
