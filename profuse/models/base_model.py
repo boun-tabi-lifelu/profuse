@@ -1,0 +1,154 @@
+import abc
+import torch
+import torch.nn as nn
+import logging
+
+# set logging level to INFO
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+from typing import Union, List, Optional, Dict
+from hydra.utils import instantiate
+from omegaconf import ListConfig
+
+from .encoders.base import BaseProteinEncoder, MultiModalEncoder
+from .prediction_heads.base import BasePredictionHead
+from .pooling.base import BasePooling
+from .encoders.base import BaseGOEncoder
+from .fusion.base import BaseFusion
+from .schema.inputs import BatchProteinInput, BatchGOInput
+from .schema.outputs import BatchAnnotationOutput, BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput, BatchGOEmbeddingOutput
+
+
+class BaseModel(nn.Module, abc.ABC):
+    def __init__(
+        self,
+        protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
+        pooling: BasePooling,
+        heads: Union[BasePredictionHead, List[BasePredictionHead]],
+        go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
+        fusion: Optional[Dict[str, BaseFusion]] = None,
+    ):
+        super().__init__()
+        self.protein_encoder = protein_encoder
+        self.pooling = pooling
+        self.heads = heads
+        self.go_encoder = go_encoder
+
+        if isinstance(fusion, dict):
+            self.fusions = nn.ModuleDict(fusion)
+        elif fusion is not None:
+            self.fusions = nn.ModuleDict({"default": fusion})
+        else:
+            self.fusions = nn.ModuleDict()
+
+        logger.info(f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
+                    f"pooling={pooling.__class__.__name__}, heads={[h.__class__.__name__ for h in self.heads]}, "
+                    f"go_encoder={go_encoder.__class__.__name__ if go_encoder else None}, "
+                    f"fusions={list(self.fusions.keys())}")
+
+    def forward(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
+        """Forward pass."""
+        protein_repr = self.protein_encoder(protein_input)
+
+        if "early" in self.fusions:
+            protein_repr = self.fusions["early"](protein_repr)
+
+        if isinstance(protein_repr, BatchResidueEmbeddingOutput) and self.pooling is not None:
+            protein_repr = self.pooling(protein_repr)
+        elif isinstance(protein_repr, BatchProteinEmbeddingOutput) and self.pooling is None:
+            pass
+        else:
+            raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
+
+        if go_input is not None:
+            if self.go_encoder is None:
+                raise ValueError("go_encoder is required when go_input is provided")
+            go_repr = self.go_encoder(go_input)
+            if "crossmodal" in self.fusions:
+                protein_repr = self.fusions["crossmodal"](protein_repr, go_repr)
+            else:
+                if "crossmodal" in self.fusions:
+                    raise ValueError("Fusion 'crossmodal' requires GO input")
+    
+        if "late" in self.fusions:
+            protein_repr = self.fusions["late"](protein_repr)
+    
+
+        annotations = []
+        for head in self.heads:
+            annotations.append(head(protein_repr))
+
+        return BatchAnnotationOutput(
+            logits=torch.cat([annotation.logits for annotation in annotations], dim=1),
+        )
+
+
+    @classmethod
+    def from_config(cls, config):
+        """Hydra-style instantiation from config."""
+        protein_encoder = instantiate(config.protein_encoder)
+        pooling = instantiate(config.pooling)
+
+        # Support list or single head
+        if isinstance(config.heads, (list, ListConfig)):
+            heads = [instantiate(h) for h in config.heads]
+        else:
+            heads = [instantiate(config.heads)]
+        # if isinstance(config.heads, list):
+        #     heads = [instantiate(h) for h in config.heads]
+        # else:
+        #     heads = [instantiate(config.heads)]
+
+        go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
+
+        # Handle single fusion or dict of fusions
+        if "fusion" in config and config.fusion:
+            if isinstance(config.fusion, dict):
+                fusion = {k: instantiate(v) for k, v in config.fusion.items()}
+            else:
+                fusion = instantiate(config.fusion)
+        else:
+            fusion = None
+
+        return cls(
+            protein_encoder=protein_encoder,
+            pooling=pooling,
+            heads=heads,
+            go_encoder=go_encoder,
+            fusion=fusion,
+        )
+
+    def get_config(self):
+        return {
+            "protein_encoder": self.protein_encoder.__class__.__name__,
+            "pooling": self.pooling.__class__.__name__,
+            "heads": [h.__class__.__name__ for h in self.heads],
+            "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
+            "fusions": list(self.fusions.keys()),
+        }
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}(config={self.get_config()})"
+ 
+
+
+if __name__ == "__main__":
+    from .encoders.sequence.esm import ESMProteinEncoder
+    from .pooling.base import MeanPooling
+    from .prediction_heads.classifier import FunctionPredictionHead
+    
+    
+    protein_encoder = ESMProteinEncoder(path="~/.cache/profuse/esm", model="ESM-2-8M")
+    pooling = MeanPooling()
+    head = FunctionPredictionHead(input_dim=320, output_dim=10, hidden_dims=[100, 100])
+    
+    model = BaseModel(protein_encoder, pooling, [head], go_encoder=None, fusion=None)
+    print(model)
+
+   
+    output = model(BatchProteinInput(sequences=["MALWMRLLPLLALLALWGPDPAAA", "MALWMRLLPLLALLALWGPDPAAA"]), )
+    print(output)
+    # run python -m profuse.models.base_model
+    
+

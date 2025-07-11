@@ -1,5 +1,10 @@
 import csv
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+import pandas as pd
+from Bio import SeqIO
+from pathlib import Path
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
+from tqdm import tqdm
+from collections import defaultdict
 
 def load_cafa5(path: str) -> ProteinDataset:
     """
@@ -13,20 +18,37 @@ def load_cafa5(path: str) -> ProteinDataset:
     Returns:
         ProteinDataset: ProteinDataset object containing the CAFA5 dataset.
     """
-    
-    dataset = ProteinDataset()
-    with open(path, "r") as f:
-        reader = csv.reader(f, delimiter="\t")
-        # Skip the header row
-        next(reader, None)
-        for row in reader:
-            if len(row) < 3:
-                continue
-            uid, go_id, aspect = row[:3]
-            if uid not in dataset.records:
-                dataset.records[uid] = ProteinRecord(uid=uid, sequence="", go_annotations=[])
-            dataset.records[uid].go_annotations.append(GOAnnotation(term_id=go_id, aspect=aspect))
-    return dataset
+    path = Path(path)
+    fasta_file = path / "Train" / "train_sequences.fasta"
+    go_term_file = path / "Train" / "train_terms.tsv"
+    taxonomy_file = path / "Train" / "train_taxonomy.tsv"
+  
+    # Load sequences
+    seq_records = {rec.id: str(rec.seq) for rec in SeqIO.parse(fasta_file, "fasta")}
+
+    # Load annotations
+    terms_df = pd.read_csv(go_term_file, sep="\t")
+    taxonomy_df = pd.read_csv(taxonomy_file, sep="\t")
+
+
+    uid_to_go = defaultdict(list)
+    for uid, term, aspect in tqdm(zip(terms_df["EntryID"], terms_df["term"], terms_df["aspect"]), desc="Building GO annotations"):
+        uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=aspect))
+
+    uid_to_tax = dict(zip(taxonomy_df["EntryID"], zip(taxonomy_df["taxonomyID"])))
+
+    records = {}
+    for uid, sequence in tqdm(seq_records.items(), desc="Building records"):
+        go_annots = uid_to_go.get(uid, [])
+        taxon_id = uid_to_tax.get(uid, (None))
+        records[uid] = ProteinRecord(
+            uid=uid,
+            sequence=sequence,
+            go_annotations=go_annots,
+            taxon_id=taxon_id,
+            metadata={"split": "train"}
+        )
+    return ProteinDataset(records)
 
 def write_cafa5(dataset: ProteinDataset, path: str):
     """

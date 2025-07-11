@@ -1,0 +1,21 @@
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.interplm.InterPLMProteinEncoder
+  plm_model: esm2-650m  # Options: "esm2-8m", "esm2-650m"
+  layer: 24  # Available layers: esm2-8m: [1,2,3,4,5,6], esm2-650m: [1,9,18,24,30,33]
+  cache_dir: ~/.cache/profuse/interplm
+  finetune: false
+
+pooling:
+  _target_: profuse.models.architectures.pooling.base.MeanPooling
+
+heads:
+  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: 1280  # ESM2-650M output dimension
+    output_dim: 10
+    hidden_dims: [100, 100]
+
+go_encoder: null
+  
+fusion: null 

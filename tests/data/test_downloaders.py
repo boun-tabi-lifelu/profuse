@@ -11,7 +11,7 @@ from profuse.data.downloaders import (
     BaseDownloader, UniProtDownloader, PDBDownloader, 
     AFDBDownloader, GODownloader
 )
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 
 class TestBaseDownloader:

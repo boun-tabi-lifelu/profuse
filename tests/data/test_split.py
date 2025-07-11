@@ -12,7 +12,7 @@ from profuse.data.split import (
     SequenceSimilaritySplit,
     StructuralSimilaritySplit
 )
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 
 class TestSplitType:

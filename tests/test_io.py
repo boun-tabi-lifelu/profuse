@@ -5,7 +5,7 @@ from pathlib import Path
 from io import StringIO
 
 from profuse.io import cafa5, pdbch
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 
 
 class TestCAFA5IO:

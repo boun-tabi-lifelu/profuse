@@ -2,7 +2,7 @@ import pytest
 from pathlib import Path
 import pandas as pd
 from profuse.data.dataloader import ProteinDataLoader
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 
 
 @pytest.fixture

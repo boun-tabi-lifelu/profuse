@@ -1,0 +1,16 @@
+defaults:
+  - model: default_model
+  - trainer: default
+  - dataset: cafa5
+  - objective: bce
+  - logger: default
+  - callbacks: none
+  - env: default
+  - _self_
+
+# Any other global settings (e.g., training loop, dataset)
+train:
+  batch_size: 16
+  max_epochs: 10
+
+device: cpu
