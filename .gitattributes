@@ -1,0 +1,10 @@
+data/cafa5/IA.txt filter=lfs diff=lfs merge=lfs -text
+data/cafa5/sample_submission.tsv filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Test filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Train filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Train/go-basic.obo filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Train/train_sequences.fasta filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Train/train_taxonomy.tsv filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Train/train_terms.tsv filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Test/testsuperset-taxon-list.tsv filter=lfs diff=lfs merge=lfs -text
+data/cafa5/Test/testsuperset.fasta filter=lfs diff=lfs merge=lfs -text
