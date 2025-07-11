@@ -24,7 +24,6 @@ from omegaconf import DictConfig
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
 from profuse.models.losses.base import BaseObjective
-from profuse.models.losses.classification import BinaryCrossEntropyLoss
 from profuse.data.dataloader import ProteinDataLoader
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback

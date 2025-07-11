@@ -1,5 +1,4 @@
 from .base import BasePooling, MeanPooling, SumPooling, MaxPooling
-from .attention_pool import AttentionPooling
 
 
 def get_pooling_module(pooling_type: str, **kwargs) -> BasePooling:

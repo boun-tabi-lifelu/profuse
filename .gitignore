@@ -166,3 +166,4 @@ cython_debug/
 
 # Ignore test artifacts and local downloads
 .idea/
+cdhit-4.8.1/*
