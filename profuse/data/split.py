@@ -35,7 +35,7 @@ class BaseSplit(ABC):
         val_ratio: The ratio of the dataset to allocate to the validation set.
         seed: The seed to use for the random split.
     """
-    def __init__(self, split_type: SplitType, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, split_type: SplitType, dataset_path: str, output_path: str = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         self.split_type = split_type
         self.dataset_path = Path(dataset_path)
         self.output_path = Path(output_path) if output_path else dataset_path.parent / f"{split_type.value}_split"
@@ -100,7 +100,7 @@ class BaseSplit(ABC):
      
 
 class RandomSplit(BaseSplit):
-    def __init__(self, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, dataset_path: str, output_path: str = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.RANDOM, dataset_path, output_path, test_ratio, val_ratio, seed)
 
 
@@ -116,7 +116,7 @@ class TemporalSplit(BaseSplit):
     The split is based on the temporal order of the datasets.
     newly annotated proteins are in the test set.
     """
-    def __init__(self, dataset_path: Path, dataset_path_2: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, dataset_path: str, dataset_path_2: str, output_path: str = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
         self.dataset_2.load(dataset_path_2)
@@ -136,7 +136,7 @@ class SpeciesSplit(BaseSplit):
     Should support train/test different species.
     Should support train/test different species.
     """
-    def __init__(self, species: str, dataset_path: Path, output_path: Path = None, test_species: List[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, species: str, dataset_path: str, output_path: str = None, test_species: List[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.SPECIES, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.species = species
         self.test_species = test_species
@@ -171,7 +171,7 @@ class SequenceSimilaritySplit(BaseSplit):
     The split is based on the sequence similarity of the proteins.
     The sequence similarity is based on the sequence similarity of the proteins.
     """
-    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, thresholds: List[float], dataset_path: str, output_path: str = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.SEQUENCE_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.thresholds = thresholds
         
@@ -265,7 +265,7 @@ class StructuralSimilaritySplit(BaseSplit):
     The split is based on the structural similarity of the proteins.
     The structural similarity is based on the structural similarity of the proteins.
     """
-    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, thresholds: List[float], dataset_path: str, output_path: str = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.STRUCTURAL_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.thresholds = thresholds
     def split(self):
