@@ -46,9 +46,9 @@ class BaseSplit(ABC):
         self.seed = seed
         self.dataset = ProteinDataset()
         self.dataset.load(dataset_path)
-        self.train_dataset: Optional[ProteinDataset] = None
-        self.test_dataset: Optional[ProteinDataset] = None
-        self.val_dataset: Optional[ProteinDataset] = None
+        self.train_dataset = None
+        self.test_dataset = None
+        self.val_dataset = None
  
 
     @abstractmethod
