@@ -2,9 +2,13 @@ import click
 from typing import List, Optional
 from pathlib import Path
 from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
+from profuse.evaluation.configs import Configs
+from profuse.evaluation.evaluator import Evaluator
 from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
 from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
+from pathlib import Path
+import json
 
 @click.group()
 def cli():
@@ -19,7 +23,7 @@ def cli():
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
-def download_dataset(uniprot_version: Optional[str], go_version: Optional[str], 
+def download_dataset(uniprot_version: Optional[str], go_version: Optional[str],
                      dataset_file: Optional[str], output_dir: str,
                      structure_format: str, max_workers: int, afdb_version: int):
     """
@@ -45,43 +49,43 @@ def download_dataset(uniprot_version: Optional[str], go_version: Optional[str],
     from profuse.schema.core import ProteinDataset
     import json
     import pickle
-    
+
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    
+
     click.echo(f"Downloading data to {output_path}")
-    
+
     # Step 1: Download UniProt data
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
-        
+
         uniprot_dir = output_path / "uniprot"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
-        
+
         uniprot_csv_path = uniprot_downloader.download(
             version=uniprot_version,
             output_filename=f"uniprot_{uniprot_version}.csv"
         )
         click.echo(f"Downloaded UniProt data to {uniprot_csv_path}")
-    
+
     # Step 2: Download GO data
     if go_version:
         click.echo(f"Step 2: Downloading GO data (version {go_version})...")
-        
+
         go_dir = output_path / "go"
         go_downloader = GODownloader(go_dir)
-        
+
         go_csv_path = go_downloader.download_and_extract(go_version)
         click.echo(f"Downloaded GO data to {go_csv_path}")
-    
+
     # Step 3: Download structures from existing dataset
     if dataset_file:
         click.echo(f"Step 3: Loading dataset from {dataset_file}...")
-        
+
         dataset_path = Path(dataset_file)
         if not dataset_path.exists():
             raise click.UsageError(f"Dataset file not found: {dataset_file}")
-        
+
         # Load dataset
         dataset = ProteinDataset()
         if dataset_path.suffix == '.json':
@@ -91,12 +95,12 @@ def download_dataset(uniprot_version: Optional[str], go_version: Optional[str],
                 dataset = pickle.load(f)
         else:
             raise click.UsageError(f"Unsupported dataset format: {dataset_path.suffix}. Use .json or .pkl")
-        
+
         click.echo(f"Loaded dataset with {len(dataset.records)} proteins")
-        
+
         dataset.download_structures(output_path=output_path, format=structure_format, max_workers=max_workers)
         click.echo(f"Downloaded structures to {output_path}")
-    
+
     click.echo("Download completed successfully!")
 
 @cli.command()
@@ -112,10 +116,10 @@ def download_dataset(uniprot_version: Optional[str], go_version: Optional[str],
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
-def create_dataset(uniprot_version: Optional[str], go_version: Optional[str], 
+def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
                    evidence_codes: Optional[str], protein_ids: Optional[str],
-                   output_dir: str, structure_source: Optional[str], extract_pdb_chains: bool, 
-                   download_structures: bool, structure_format: str, max_workers: int, 
+                   output_dir: str, structure_source: Optional[str], extract_pdb_chains: bool,
+                   download_structures: bool, structure_format: str, max_workers: int,
                    afdb_version: int, sequence_only: bool):
     """
     Create a comprehensive protein dataset using the new schema-based system.
@@ -140,65 +144,65 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
     from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
     import json
     import pandas as pd
-    
+
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    
+
     click.echo(f"Creating dataset in {output_path}")
-    
+
     # Initialize dataset
     dataset = ProteinDataset()
-    
+
     # Step 1: Download and process UniProt data
     if uniprot_version or protein_ids:
         click.echo("Step 1: Downloading and processing UniProt data...")
-        
+
         uniprot_dir = output_path / "uniprot"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
-        
+
         # Parse evidence codes
         evidence_codes_list = None
         if evidence_codes:
             evidence_codes_list = [code.strip() for code in evidence_codes.split(',')]
-        
+
         # Download UniProt data
         dataset = uniprot_downloader.download(
             version=uniprot_version,
             evidence_codes=evidence_codes_list,
             extract_pdb_chains=extract_pdb_chains
         )
-        
+
         # If structure source is specified, filter to only that source
         if structure_source:
             click.echo(f"Filtering to {structure_source} structures only...")
             dataset.filter_by_structure_source(structure_source)
-        
+
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
         click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
-    
+
     # Step 2: Download GO data
     if go_version:
         click.echo("Step 2: Downloading GO data...")
-        
+
         go_dir = output_path / "go"
         go_downloader = GODownloader(go_dir)
-        
+
         go_csv_path = go_downloader.download_and_extract(go_version)
         click.echo(f"Downloaded GO data to {go_csv_path}")
-    
+
     # Step 3: Apply dataset curation steps (only if not sequence-only)
     if not sequence_only and dataset.records:
         click.echo("Step 3: Applying dataset curation steps...")
-        
+
         # Select best structure for each protein (if structures exist)
         if any(rec.structures for rec in dataset.records.values()):
             click.echo("  - Selecting best structures...")
             dataset.filter_best_structures()
-        
+
         # Eliminate redundancy in the dataset
         click.echo("  - Eliminating redundant sequences...")
         dataset.filter_redundant_sequences(threshold=0.95)
-        
+
         # Transfer annotations from UniProt if PDB chains are extracted
         if extract_pdb_chains:
             click.echo("  - Transferring annotations from UniProt...")
@@ -209,16 +213,16 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
         click.echo("Step 4: Downloading protein structures...")
         dataset.download_structures(output_path=output_path, format=structure_format, max_workers=max_workers)
         click.echo(f"Downloaded structures to {output_path}")
-        
+
     # Step 5: Save dataset in multiple formats
     click.echo("Step 5: Saving dataset...")
-    
+
     # Save as JSON for human readability
     dataset_json_path = output_path / "dataset.json"
     dataset.save(dataset_json_path)
 
     metadata_path = output_path / "metadata.json"
-    
+
     metadata = {
         "total_proteins": len(dataset.records),
         "total_annotations": sum(len(rec.go_annotations) for rec in dataset.records.values()),
@@ -234,7 +238,7 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
 
     with open(metadata_path, 'w') as f:
         json.dump(metadata, f, indent=2)
-    
+
     # Save summary statistics
     stats_path = output_path / "statistics.txt"
     with open(stats_path, 'w') as f:
@@ -243,29 +247,29 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
         f.write(f"Total proteins: {len(dataset.records)}\n")
         f.write(f"Total GO annotations: {sum(len(rec.go_annotations) for rec in dataset.records.values())}\n")
         f.write(f"Total structures: {sum(len(rec.structures) for rec in dataset.records.values())}\n")
-        
+
         if not sequence_only:
             # Count by structure source
-            pdb_count = sum(1 for rec in dataset.records.values() 
+            pdb_count = sum(1 for rec in dataset.records.values()
                            for struct in rec.structures if struct.source == "pdb")
-            afdb_count = sum(1 for rec in dataset.records.values() 
+            afdb_count = sum(1 for rec in dataset.records.values()
                             for struct in rec.structures if struct.source == "afdb")
             f.write(f"PDB structures: {pdb_count}\n")
             f.write(f"AlphaFold structures: {afdb_count}\n")
         else:
             f.write("Sequence-only dataset (no structures)\n")
-        
+
         # Count by GO aspect
         aspects = {"MFO": 0, "BPO": 0, "CCO": 0}
         for rec in dataset.records.values():
             for ann in rec.go_annotations:
                 if ann.aspect in aspects:
                     aspects[ann.aspect] += 1
-        
+
         f.write(f"Molecular Function annotations: {aspects['MFO']}\n")
         f.write(f"Biological Process annotations: {aspects['BPO']}\n")
         f.write(f"Cellular Component annotations: {aspects['CCO']}\n")
-    
+
     click.echo(f"Dataset created successfully!")
     click.echo(f"  - Dataset file: {dataset_json_path}")
     click.echo(f"  - Metadata: {metadata_path}")
@@ -294,7 +298,7 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
 def create_split(split_type: str, dataset: str, output: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float]):
     """Create dataset splits based on specified criteria."""
     from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
-    
+
     if split_type == 'random':
         RandomSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'sequence_similarity':
@@ -308,8 +312,8 @@ def create_split(split_type: str, dataset: str, output: str, test_ratio: float, 
         SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     else:
         raise ValueError(f"Unknown split type: {split_type}")
-    
-    
+
+
 @cli.group()
 def evaluate():
     """Evaluate protein function prediction models."""
@@ -319,48 +323,27 @@ def evaluate():
 @click.argument("dataset")
 @click.argument("predictions_dir")
 @click.option("--output", "-o", help="Path to save evaluation results")
-def benchmark(dataset: str, predictions_dir: str, output: Optional[str]):
+@click.option("--version","-v", help="Go obo version (default: latest)", default="latest")
+@click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
+@click.option("--cafa-metric", multiple=True, help="CAFA metrics to return (e.g., Fmax, Smin, wFmax, wSmin). Can specify multiple times.")
+@click.option("--cafa-param", multiple=True, help="Extra CAFA evaluator parameters as key=value pairs (can specify multiple times)")
+def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str], go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
+    #todo version acceptance find the appropriate go obo file and download it if not provided
     """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
-    import json
-    from pathlib import Path
-    from profuse.evaluation.data import BenchmarkDataset
-    from profuse.evaluation.metrics import evaluate_predictions
-    from profuse.evaluation.cafa_wrapper import evaluate_with_cafa
 
-    benchmark = BenchmarkDataset(dataset)
-    predictions_dir = Path(predictions_dir)
+    go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
+    validated_cafa_param = Configs.validate_cafa_param(cafa_param) # if cafa_param else {}
+    metrics = list(cafa_metric) if cafa_metric else None
 
-    # Adjust the OBO path to your real layout
-    go_obo = Path(f"data/cafa5/Train/go-basic.obo")
-    if not go_obo.is_file():
-        raise FileNotFoundError(f"OBO file not found: {go_obo}")
+    if not go_obo_path.is_file():
+        raise FileNotFoundError(f"OBO file not found: {go_obo_path}")
 
-    # metric name and the value for each model
-    results: dict[str, dict[str, float]] = {}
+    evaluator = Evaluator(dataset, Path(predictions_dir), go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
+    results = evaluator.evaluate_all_models(metrics=metrics)
+    evaluator.print_results(results)
 
-    for pred_file in predictions_dir.glob("*.csv"):
-        model = pred_file.stem
-        pred_df = BenchmarkDataset.load_predictions(pred_file)
-        gt_df   = benchmark.ground_truth
-
-        profuse_met = evaluate_predictions(pred_df, gt_df)
-        cafa_met    = evaluate_with_cafa(gt_df, pred_df, go_obo, th_step=0.01)
-
-        results[model] = {**profuse_met, **cafa_met}
-
-    #output the results
-    for model, metrics in results.items():
-        print(f"\n{model}:")
-        for k, v in metrics.items():
-            print(f"  {k}: {v:.4f}")
-
-    # Save results to output file if specified
     if output:
-        out_path = Path(output)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        with out_path.open("w") as fh:
-            json.dump(results, fh, indent=2)
-        print(f"\nResults saved to {out_path}")
+        Evaluator.save_results(results, Path(output))
 
 if __name__ == '__main__':
-    cli() 
+    cli()
