@@ -47,6 +47,7 @@ class BaseSplit(ABC):
         self.dataset.load(dataset_path)
         self.train_dataset = None
         self.test_dataset = None
+        self.test_datasets = {}
         self.val_dataset = None
  
 
@@ -62,41 +63,36 @@ class BaseSplit(ABC):
         self.save(protein_ids, annotations, annotation_format, sequences)
 
     def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
-        """"
-        Save the split to a file. PRoteins ? anotations? sequences? 
-        Args:
-            protein_ids (bool): Whether to save the protein IDs.
-            annotations (bool): Whether to save the annotations.
-            sequences (bool): Whether to save the sequences.
-        """
-        # TODO: decide on the annotation save format. json, cafa5, pdbch, etc. 
         if protein_ids:
             self.train_dataset.save_protein_ids(self.output_path / "train.txt")
-            self.test_dataset.save_protein_ids(self.output_path / "test.txt")
             self.val_dataset.save_protein_ids(self.output_path / "val.txt")
+            for name, ds in self.test_datasets.items():
+                ds.save_protein_ids(self.output_path / f"{name}.txt")
 
         if annotations:
             if annotation_format == "json":
                 self.train_dataset.save(self.output_path / "train.json")
-                self.test_dataset.save(self.output_path / "test.json")
                 self.val_dataset.save(self.output_path / "val.json")
+                for name, ds in self.test_datasets.items():
+                    ds.save(self.output_path / f"{name}.json")
             elif annotation_format == "cafa5":
-                # TODO: decide if this is needed. 
                 write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
-                write_cafa5(self.test_dataset, self.output_path / "test.cafa5")
                 write_cafa5(self.val_dataset, self.output_path / "val.cafa5")
+                for name, ds in self.test_datasets.items():
+                    write_cafa5(ds, self.output_path / f"{name}.cafa5")
             elif annotation_format == "pdbch":
-                # TODO: decide if this is needed. 
                 write_pdbch(self.train_dataset, self.output_path / "train.pdbch")
-                write_pdbch(self.test_dataset, self.output_path / "test.pdbch")
                 write_pdbch(self.val_dataset, self.output_path / "val.pdbch")
+                for name, ds in self.test_datasets.items():
+                    write_pdbch(ds, self.output_path / f"{name}.pdbch")
             else:
-                raise ValueError(f"Unsupported annotation format: {annotation_format}")     
-            
+                raise ValueError(f"Unsupported annotation format: {annotation_format}")
+
         if sequences:
             self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
-            self.test_dataset.save_sequences_as_fasta(self.output_path / "test.fasta")
             self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
+            for name, ds in self.test_datasets.items():
+                ds.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
      
 
 class RandomSplit(BaseSplit):
@@ -148,19 +144,19 @@ class SpeciesSplit(BaseSplit):
             self.dataset.filter_by_species(self.species)
             split = RandomSplit(self.dataset, self.output_path, self.test_ratio, self.val_ratio, self.seed)
             split.split()
-            split.save()
+            self.train_dataset = split.train_dataset
+            self.val_dataset = split.val_dataset
+            self.test_datasets = {"test": split.test_dataset}
         else:
             self.train_dataset = self.dataset.filter_by_species(self.species, inplace=False)
-            if type(self.test_species) == str:
-                self.test_dataset = self.dataset.filter_by_species(self.test_species, inplace=False)
-            elif type(self.test_species) == list:
+            self.test_datasets = {}
+            if isinstance(self.test_species, str):
+                self.test_datasets["test"] = self.dataset.filter_by_species(self.test_species, inplace=False)
+            elif isinstance(self.test_species, list):
                 for species in self.test_species:
-                    self.test_dataset = self.dataset.filter_by_species(species, inplace=False)
-                    split = RandomSplit(self.train_dataset, self.output_path, self.test_ratio, self.val_ratio, self.seed)
-                    split.split()
-                    split.save()
-            else:   
-                raise ValueError(f"Test species must be a string or a list of strings. Got {type(self.test_species)}")
+                    self.test_datasets[species] = self.dataset.filter_by_species(species, inplace=False)
+            else:
+                raise ValueError(f"Test species must be a string or list of strings. Got {type(self.test_species)}")
             # TODO: split train into train and val: random, similarity, check related work. 
             raise NotImplementedError("Species split is not implemented yet.")
     
@@ -225,37 +221,37 @@ class SequenceSimilaritySplit(BaseSplit):
 
         self.save()
 
-    def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
-        if protein_ids:
-            self.train_dataset.save_protein_ids(self.output_path / "train.txt")
-            self.val_dataset.save_protein_ids(self.output_path / "val.txt")
-            for name, ds in self.test_datasets.items():
-                ds.save_protein_ids(self.output_path / f"{name}.txt")
+    # def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
+    #     if protein_ids:
+    #         self.train_dataset.save_protein_ids(self.output_path / "train.txt")
+    #         self.val_dataset.save_protein_ids(self.output_path / "val.txt")
+    #         for name, ds in self.test_datasets.items():
+    #             ds.save_protein_ids(self.output_path / f"{name}.txt")
 
-        if annotations:
-            if annotation_format == "json":
-                self.train_dataset.save(self.output_path / "train.json")
-                self.val_dataset.save(self.output_path / "val.json")
-                for name, ds in self.test_datasets.items():
-                    ds.save(self.output_path / f"{name}.json")
-            elif annotation_format == "cafa5":
-                write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
-                write_cafa5(self.val_dataset, self.output_path / "val.cafa5")
-                for name, ds in self.test_datasets.items():
-                    write_cafa5(ds, self.output_path / f"{name}.cafa5")
-            elif annotation_format == "pdbch":
-                write_pdbch(self.train_dataset, self.output_path / "train.pdbch")
-                write_pdbch(self.val_dataset, self.output_path / "val.pdbch")
-                for name, ds in self.test_datasets.items():
-                    write_pdbch(ds, self.output_path / f"{name}.pdbch")
-            else:
-                raise ValueError(f"Unsupported annotation format: {annotation_format}")
+    #     if annotations:
+    #         if annotation_format == "json":
+    #             self.train_dataset.save(self.output_path / "train.json")
+    #             self.val_dataset.save(self.output_path / "val.json")
+    #             for name, ds in self.test_datasets.items():
+    #                 ds.save(self.output_path / f"{name}.json")
+    #         elif annotation_format == "cafa5":
+    #             write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
+    #             write_cafa5(self.val_dataset, self.output_path / "val.cafa5")
+    #             for name, ds in self.test_datasets.items():
+    #                 write_cafa5(ds, self.output_path / f"{name}.cafa5")
+    #         elif annotation_format == "pdbch":
+    #             write_pdbch(self.train_dataset, self.output_path / "train.pdbch")
+    #             write_pdbch(self.val_dataset, self.output_path / "val.pdbch")
+    #             for name, ds in self.test_datasets.items():
+    #                 write_pdbch(ds, self.output_path / f"{name}.pdbch")
+    #         else:
+    #             raise ValueError(f"Unsupported annotation format: {annotation_format}")
 
-        if sequences:
-            self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
-            self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
-            for name, ds in self.test_datasets.items():
-                ds.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
+    #     if sequences:
+    #         self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
+    #         self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
+    #         for name, ds in self.test_datasets.items():
+    #             ds.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
 
 
 class StructuralSimilaritySplit(BaseSplit):

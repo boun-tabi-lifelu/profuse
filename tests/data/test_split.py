@@ -149,13 +149,14 @@ class TestBaseSplit:
             def split(self):
                 # Create dummy splits
                 self.train_dataset = ProteinDataset()
-                self.test_dataset = ProteinDataset()
+                self.test_datasets = {}
                 self.val_dataset = ProteinDataset()
                 
                 # Add some records
                 self.train_dataset.add_record(ProteinRecord(uid="P00533"))
-                self.test_dataset.add_record(ProteinRecord(uid="P12345"))
                 self.val_dataset.add_record(ProteinRecord(uid="Q98765"))
+                self.test_datasets["test"] = ProteinDataset()
+                self.test_datasets["test"].add_record(ProteinRecord(uid="P12345"))
         
         split = TestSplit(SplitType.RANDOM, sample_dataset, output_path=tmp_path)
         split.split()
