@@ -1,3 +1,4 @@
+from pandas.core.base import Self
 import pytest
 import tempfile
 from typing import List
@@ -297,46 +298,47 @@ class TestTemporalSplit:
     ASPECT   = "BPO"
 
     @staticmethod
-    def _make_rec(pid: str, terms: List[str]) -> ProteinRecord:
-        """Utility to create a ProteinRecord with supplied GO terms."""
+    def make_rec(pid: str, terms: List[str]) -> ProteinRecord:
+        """Return a ProteinRecord with the given GO terms (all EXP)."""
         return ProteinRecord(
-            uid        = pid,
-            sequence   = f"SEQ_{pid}",
-            go_annotations=[GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT)
-                            for t in terms],
+            uid         = pid,
+            sequence    = f"SEQ_{pid}",
+            go_annotations=[
+                GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT, evidence_code="EXP")
+                for t in terms
+            ],
         )
 
     @pytest.fixture
     def two_releases(self, tmp_path: Path):
         """
-        Build two miniature releases with three categories of proteins:
+        Build two miniature releases with three protein classes
 
-            unchanged   : A1, A2   (same term set)
-            incremental : I1, I2   (gain NEW_TERM)
-            brand-new   : N1, N2   (only in release-2)
+            unchanged   : A1, A2   (same EXP term set in both releases)
+            incremental : I1, I2   (gain NEW_TERM at t1)
+            brand-new   : N1, N2   (only appear at t1 with EXP term)
         """
         old_ds = ProteinDataset()
         new_ds = ProteinDataset()
 
         # unchanged
         for pid in ("A1", "A2"):
-            old_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
-            new_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
+            old_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM]))
+            new_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM]))
 
-        # incremental
+        # incremental  (I-proteins)
         for pid in ("I1", "I2"):
-            old_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
-            new_ds.add_record(self._make_rec(pid, [self.OLD_TERM, self.NEW_TERM]))
+            old_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM]))
+            new_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM, TestTemporalSplit.NEW_TERM]))   # gains EXP term
 
-        # brand-new
+        # brand-new   (N-proteins)
         for pid in ("N1", "N2"):
-            new_ds.add_record(self._make_rec(pid, [self.OLD_TERM]))
+            new_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.NEW_TERM]))             # EXP term at t1
 
         p_old = tmp_path / "old.json"
         p_new = tmp_path / "new.json"
         old_ds.save(p_old)
         new_ds.save(p_new)
-
         return p_old, p_new
     
     def test_init(self, two_releases):
@@ -344,42 +346,52 @@ class TestTemporalSplit:
 
         p_old, p_new = two_releases
         ts = TemporalSplit(p_old, p_new)
+
         assert ts.split_type == SplitType.TEMPORAL
-        assert len(ts.dataset.records)   == 4      # A1,A2,I1,I2
-        assert len(ts.dataset_2.records) == 6      # +N1,N2
+        assert len(ts.dataset.records)   == 4   # A1,A2,I1,I2
+        assert len(ts.dataset_2.records) == 6   # +N1,N2
     
     def test_split_logic(self, two_releases):
         """Test correct split behavior: sizes, disjoint splits, and annotation trimming for incremental proteins."""
 
         p_old, p_new = two_releases
-        ts = TemporalSplit(p_old, p_new, val_ratio=0.5, seed=0)
+        ts = TemporalSplit(p_old, p_new, val_ratio=0.50, seed=0)
         ts.split()
 
         # sizes
-        assert len(ts.train_dataset.records) == 1          # half of unchanged
+        assert len(ts.train_dataset.records) == 1        # half of unchanged (A1 xor A2)
         assert len(ts.val_dataset.records)   == 1
-        assert len(ts.test_dataset.records)  == 4          # N1,N2,I1,I2
+        assert len(ts.test_dataset.records)  == 4        # N1,N2,I1,I2
 
-        # membership disjointness
-        tri = set(ts.train_dataset.get_protein_ids())
+        # ontology-specific buckets
+        nk_bp = ts.test_nk["BPO"]
+        lk_bp = ts.test_lk["BPO"]
+        assert set(nk_bp.get_protein_ids()) == {"N1", "N2"}
+        assert set(lk_bp.get_protein_ids()) == {"I1", "I2"}
+
+        # disjointness
+        tri  = set(ts.train_dataset.get_protein_ids())
         vali = set(ts.val_dataset.get_protein_ids())
-        testi = set(ts.test_dataset.get_protein_ids())
+        testi= set(ts.test_dataset.get_protein_ids())
         assert tri.isdisjoint(vali | testi)
         assert vali.isdisjoint(testi)
 
-        # annotation-trimming check for an incremental protein
-        inc_rec = ts.test_dataset.records["I1"]
-        assert {ann.term_id for ann in inc_rec.go_annotations} == {self.NEW_TERM}
+        # annotation trimming on incremental protein
+        trimmed = ts.test_dataset.records["I1"]
+        assert {ann.term_id for ann in trimmed.go_annotations} == {TestTemporalSplit.NEW_TERM}
 
     def test_repeatability(self, two_releases):
         """Test that TemporalSplit produces deterministic splits given the same seed and validation ratio."""
         p_old, p_new = two_releases
-        ts1 = TemporalSplit(p_old, p_new, val_ratio=0.5, seed=123)
-        ts2 = TemporalSplit(p_old, p_new, val_ratio=0.5, seed=123)
+        ts1 = TemporalSplit(p_old, p_new, val_ratio=0.3, seed=123)
+        ts2 = TemporalSplit(p_old, p_new, val_ratio=0.3, seed=123)
         ts1.split(); ts2.split()
-        assert sorted(ts1.train_dataset.get_protein_ids()) == sorted(ts2.train_dataset.get_protein_ids())
-        assert sorted(ts1.val_dataset.get_protein_ids())   == sorted(ts2.val_dataset.get_protein_ids())
-    
+
+        assert sorted(ts1.train_dataset.get_protein_ids()) == \
+               sorted(ts2.train_dataset.get_protein_ids())
+        assert sorted(ts1.val_dataset.get_protein_ids())   == \
+               sorted(ts2.val_dataset.get_protein_ids())
+
 class TestSpeciesSplit:
     """Test the SpeciesSplit class."""
     

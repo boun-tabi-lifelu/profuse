@@ -1,8 +1,7 @@
 import logging
 from pathlib import Path
 import pandas as pd
-import pandas as pd
-from typing import Optional
+from typing import Optional, ClassVar
 from enum import Enum
 from abc import ABC, abstractmethod
 from typing import List, Literal, Set
@@ -47,9 +46,9 @@ class BaseSplit(ABC):
         self.seed = seed
         self.dataset = ProteinDataset()
         self.dataset.load(dataset_path)
-        self.train_dataset = None
-        self.test_dataset = None
-        self.val_dataset = None
+        self.train_dataset: Optional[ProteinDataset] = None
+        self.test_dataset: Optional[ProteinDataset] = None
+        self.val_dataset: Optional[ProteinDataset] = None
  
 
     @abstractmethod
@@ -72,37 +71,37 @@ class BaseSplit(ABC):
             sequences (bool): Whether to save the sequences.
         """
         # TODO: decide on the annotation save format. json, cafa5, pdbch, etc. 
-        if protein_ids:
+        if protein_ids and self.train_dataset and self.test_dataset and self.val_dataset:
             self.train_dataset.save_protein_ids(self.output_path / "train.txt")
             self.test_dataset.save_protein_ids(self.output_path / "test.txt")
             self.val_dataset.save_protein_ids(self.output_path / "val.txt")
 
-        if annotations:
+        if annotations and self.train_dataset and self.test_dataset and self.val_dataset:
             if annotation_format == "json":
-                self.train_dataset.save_annotations(self.output_path / "train.json")
-                self.test_dataset.save_annotations(self.output_path / "test.json")
-                self.val_dataset.save_annotations(self.output_path / "val.json")
+                self.train_dataset.save(self.output_path / "train.json")
+                self.test_dataset.save(self.output_path / "test.json")
+                self.val_dataset.save(self.output_path / "val.json")
             elif annotation_format == "cafa5":
                 # TODO: decide if this is needed. 
-                write_cafa5(self.train_dataset, self.output_path / "train.cafa5")
-                write_cafa5(self.test_dataset, self.output_path / "test.cafa5")
-                write_cafa5(self.val_dataset, self.output_path / "val.cafa5")
+                write_cafa5(self.train_dataset, str(self.output_path / "train.cafa5"))
+                write_cafa5(self.test_dataset, str(self.output_path / "test.cafa5"))
+                write_cafa5(self.val_dataset, str(self.output_path / "val.cafa5"))
             elif annotation_format == "pdbch":
                 # TODO: decide if this is needed. 
-                write_pdbch(self.train_dataset, self.output_path / "train.pdbch")
-                write_pdbch(self.test_dataset, self.output_path / "test.pdbch")
-                write_pdbch(self.val_dataset, self.output_path / "val.pdbch")
+                write_pdbch(self.train_dataset, str(self.output_path / "train.pdbch"))
+                write_pdbch(self.test_dataset, str(self.output_path / "test.pdbch"))
+                write_pdbch(self.val_dataset, str(self.output_path / "val.pdbch"))
             else:
                 raise ValueError(f"Unsupported annotation format: {annotation_format}")     
             
-        if sequences:
+        if sequences and self.train_dataset and self.test_dataset and self.val_dataset:
             self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
             self.test_dataset.save_sequences_as_fasta(self.output_path / "test.fasta")
             self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
      
 
 class RandomSplit(BaseSplit):
-    def __init__(self, dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, dataset_path: Path, output_path: Optional[Path] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.RANDOM, dataset_path, output_path, test_ratio, val_ratio, seed)
 
 
@@ -122,79 +121,144 @@ class TemporalSplit(BaseSplit):
     - All remaining proteins from the old release are used for training and validation.
 
     This allows evaluation on genuinely novel annotations, simulating real-world model deployment.
+    After calling ``split()`` the following attributes are populated
+
+    * ``train_dataset``: training proteins (old release, no new terms)
+    * ``val_dataset``: validation slice of the above
+    * ``test_dataset``: union of NK + LK
+    * ``test_nk``: No-Knowledge proteins only
+    * ``test_lk``: Limited-Knowledge proteins only
+
     """
+    EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}          # EXP-class evidences
+    ASPECTS: ClassVar[tuple[str, ...]] = ("MFO", "BPO", "CCO")
+
     def __init__(self, dataset_path: Path, dataset_path_2: Path, output_path: Optional[Path] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
         self.dataset_2.load(dataset_path_2) # new release
 
+        self.train_dataset = ProteinDataset()
+        self.val_dataset = ProteinDataset()
+        self.test_dataset = ProteinDataset()         # NK and LK united
+        self.test_nk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
+        self.test_lk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
+
+
+    def _exp_terms_by_aspect(self,
+                             records: dict[str, ProteinRecord]) -> dict[str, dict[str, set[str]]]:
+        """
+        Return  {uid -> {aspect -> {EXP GO terms}}}  for a release.
+
+        """
+        out: dict[str, dict[str, set[str]]] = {}
+        for uid, rec in records.items():
+            per_aspect: dict[str, set[str]] = {a: set() for a in self.ASPECTS}
+            for ann in rec.go_annotations:
+                if ann.evidence_code in self.EXP_CODES:
+                    per_aspect[ann.aspect].add(ann.term_id)
+            out[uid] = per_aspect
+        return out
+
     def split(self):
         """
-        Populate `self.train_dataset`, `self.val_dataset`, `self.test_dataset`.
+        Populate `self.train_dataset`, `self.val_dataset`, `self.test_dataset`, `self.test_nk`, `self.test_lk`.
         Raises
         ------
         ValueError  If the two releases refer to different organisms or have
                     incompatible schemas.
         """
-        prev_ids: Set[str] = set(self.dataset.get_protein_ids())
-        new_ids:  Set[str] = set(self.dataset_2.get_protein_ids())
+        prev_ids = set(self.dataset.get_protein_ids())
+        new_ids  = set(self.dataset_2.get_protein_ids())
 
-        brand_new_ids = new_ids - prev_ids # proteins that are new in the new release
+        # EXP annotations at t0 and t1
+        exp_prev = self._exp_terms_by_aspect(self.dataset.records)
+        exp_new  = self._exp_terms_by_aspect(self.dataset_2.records)
 
-        incremental_ids: set[str] = set()
-        ann_prev = self.dataset.get_annotations()      # {uid: [GO terms]}
-        ann_new  = self.dataset_2.get_annotations()
+        NK_ids: set[str] = set()      # across all ontologies
+        LK_ids: set[str] = set()
 
-        for pid in new_ids & prev_ids:
-            old_terms = set(ann_prev.get(pid, []))
-            cur_terms = set(ann_new.get(pid, []))
-            if cur_terms - old_terms:          # ≥1 novel GO term
-                incremental_ids.add(pid)
+        # per-ontology classification
+        for aspect in self.ASPECTS:
+            nk_ds = self.test_nk[aspect]
+            lk_ds = self.test_lk[aspect]
 
-        test_ids = brand_new_ids | incremental_ids
-        
-        # Training dataset = everything from the *old* release EXCEPT test_ids
+            # 1. brand-new proteins (absent at t0)
+            for uid in new_ids - prev_ids:
+                # keep only if the new release has ≥1 EXP annotation **in this aspect**
+                if not exp_new[uid][aspect]:
+                    continue                     # nothing new for this ontology → skip
+
+                rec = self.dataset_2.records[uid]
+                nk_ds.add_record(copy.deepcopy(rec))
+                NK_ids.add(uid)
+
+            # 2. proteins present at t0
+            for uid in new_ids & prev_ids:
+                had_exp_here  = bool(exp_prev[uid][aspect])          # EXP in this ontology at t0?
+                had_exp_other = any(exp_prev[uid][a]                 # EXP in other ontology(ies)?
+                                    for a in self.ASPECTS if a != aspect)
+
+                gained_new = bool(exp_new[uid][aspect] -             # new EXP term(s) in this ontology
+                                   exp_prev[uid][aspect])
+
+                if not gained_new:
+                    continue  # nothing new → not part of the test sets
+
+                if not had_exp_here and not had_exp_other:
+                    # no EXP anywhere at t0  → NK for *all* aspects
+                    rec = copy.deepcopy(self.dataset_2.records[uid])
+                    nk_ds.add_record(rec)
+                    NK_ids.add(uid)
+
+                elif not had_exp_here and had_exp_other:
+                    # matches CAFA Limited-Knowledge definition
+                    rec_full = self.dataset_2.records[uid]
+                    # keep only the *new* EXP terms for this aspect
+                    rec_trim = copy.deepcopy(rec_full)
+                    rec_trim.go_annotations = [
+                        ann for ann in rec_full.go_annotations
+                        if ann.aspect == aspect and
+                           ann.evidence_code in self.EXP_CODES and
+                           ann.term_id in (exp_new[uid][aspect] - exp_prev[uid][aspect])
+                    ]
+                    lk_ds.add_record(rec_trim)
+                    LK_ids.add(uid)
+
+        # Merge NK & LK subsets across ontologies into global test_dataset
+        # Duplicates are ignored
+        for aspect in self.ASPECTS:
+            for rec in self.test_nk[aspect].records.values():
+                if rec.uid not in self.test_dataset.records:
+                    self.test_dataset.add_record(copy.deepcopy(rec))
+
+            for rec in self.test_lk[aspect].records.values():
+                if rec.uid not in self.test_dataset.records:
+                    self.test_dataset.add_record(copy.deepcopy(rec))
+
+        #  Train/Val construction (old-release proteins minus all test IDs)
+        test_ids = NK_ids | LK_ids
         self.train_dataset = self.dataset.filter_by_protein_ids(
             list(prev_ids - test_ids), inplace=False
         )
 
-        # Validation dataset = random slice of training
-        tr_ids, val_ids = train_test_split(
+        if len(self.train_dataset.records) > 1 and self.val_ratio > 0:
+            tr_ids, val_ids = train_test_split(
             self.train_dataset.get_protein_ids(),
-            test_size=self.val_ratio,
-            random_state=self.seed,
-        )
-        self.val_dataset   = self.train_dataset.filter_by_protein_ids(val_ids, inplace=False)
-        self.train_dataset = self.train_dataset.filter_by_protein_ids(tr_ids, inplace=False)
+            test_size=self.val_ratio, random_state=self.seed
+            )
+            
+            self.val_dataset   = self.train_dataset.filter_by_protein_ids(val_ids, inplace=False)
+            self.train_dataset = self.train_dataset.filter_by_protein_ids(tr_ids, inplace=False)
 
-        # Test dataset = everything from the *new* release EXCEPT test_ids
-        
-        self.test_dataset = ProteinDataset()
-        
-        for record in self.dataset_2.filter_by_protein_ids(list(brand_new_ids), inplace=False).records.values():
-            self.test_dataset.add_record(record)        
-
-        
-        for pid in incremental_ids:
-            rec_old = self.dataset.records[pid]      # from old release
-            rec_new = self.dataset_2.records[pid]    # from new release
-
-            new_only_terms = set(rec_new.get_go_terms()) - set(rec_old.get_go_terms())
-            if not new_only_terms:                      # safety net
-                continue
-
-            # clone & shrink
-            test_rec = copy.deepcopy(rec_new)
-            test_rec.go_annotations = [
-                    ann for ann in rec_new.go_annotations if ann.term_id in new_only_terms
-                ]
-
-            self.test_dataset.add_record(test_rec)
+        else:
+            self.val_dataset = ProteinDataset()
         
         logger.info(
-            f"Temporal split ready – train:{len(self.train_dataset.records)} "
-            f"val:{len(self.val_dataset.records)} test:{len(self.test_dataset.records)}"
-        )
+            f"[TemporalSplit] train:{len(self.train_dataset.records)} "
+            f"val:{len(self.val_dataset.records)}  "
+            f"test_NKLK:{len(self.test_dataset.records)}"
+        )       
 
 
 class SpeciesSplit(BaseSplit):
@@ -209,7 +273,7 @@ class SpeciesSplit(BaseSplit):
     Should support train/test different species.
     Should support train/test different species.
     """
-    def __init__(self, species: str, dataset_path: Path, output_path: Path = None, test_species: List[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, species: str, dataset_path: Path, output_path: Optional[Path] = None, test_species: Optional[List[str]] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.SPECIES, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.species = species
         self.test_species = test_species
@@ -217,7 +281,10 @@ class SpeciesSplit(BaseSplit):
     def split(self):
         if not self.test_species:
             self.dataset.filter_by_species(self.species)
-            split = RandomSplit(self.dataset, self.output_path, self.test_ratio, self.val_ratio, self.seed)
+            # Create a temporary file to save the filtered dataset
+            temp_path = self.output_path / "temp_filtered.json"
+            self.dataset.save(temp_path)
+            split = RandomSplit(temp_path, self.output_path, self.test_ratio, self.val_ratio, self.seed)
             split.split()
             split.save()
         else:
@@ -227,7 +294,10 @@ class SpeciesSplit(BaseSplit):
             elif type(self.test_species) == list:
                 for species in self.test_species:
                     self.test_dataset = self.dataset.filter_by_species(species, inplace=False)
-                    split = RandomSplit(self.train_dataset, self.output_path, self.test_ratio, self.val_ratio, self.seed)
+                    # Create a temporary file to save the train dataset
+                    temp_path = self.output_path / "temp_train.json"
+                    self.train_dataset.save(temp_path)
+                    split = RandomSplit(temp_path, self.output_path, self.test_ratio, self.val_ratio, self.seed)
                     split.split()
                     split.save()
             else:   
@@ -242,7 +312,7 @@ class SequenceSimilaritySplit(BaseSplit):
     The split is based on the sequence similarity of the proteins.
     The sequence similarity is based on the sequence similarity of the proteins.
     """
-    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Optional[Path] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.SEQUENCE_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.thresholds = thresholds
         
@@ -256,7 +326,7 @@ class SequenceSimilaritySplit(BaseSplit):
 
         sequences = self.dataset.get_sequences()
         ids = list(sequences.keys())
-        pdb2cluster, cluster2pdb = cdhit_wrapper(ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8)
+        pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, threshold=max_thresh, n_jobs=8)
 
         # split train and test
         clusters = list(cluster2pdb.values())
@@ -298,7 +368,7 @@ class StructuralSimilaritySplit(BaseSplit):
     The split is based on the structural similarity of the proteins.
     The structural similarity is based on the structural similarity of the proteins.
     """
-    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Path = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
+    def __init__(self, thresholds: List[float], dataset_path: Path, output_path: Optional[Path] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.STRUCTURAL_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.thresholds = thresholds
     def split(self):
