@@ -1,5 +1,7 @@
 import json
 import logging
+import numpy as np
+from collections import defaultdict
 from typing import Optional, Dict, List, Literal, Union, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -140,6 +142,48 @@ class ProteinDataset:
             Dict[str, List[str]]: Dictionary mapping UniProt IDs to their GO terms.
         """
         return {uid: rec.get_go_terms(aspect) for uid, rec in self.records.items()}
+        
+        
+    def get_class_weights(self) -> Dict[int, float]:
+        """
+        Estimate class weights for multi-label classification using inverse frequency:
+            weight[c] = n_samples / (n_positive[c])
+        
+        Returns:
+            Dict[int, float]: Mapping from class index to weight.
+        """
+        import numpy as np
+        from collections import defaultdict
+
+        # Collect one-hot label vectors
+        label_matrix = []
+        for record in self.records.values():
+            if record.labels is None:
+                continue
+            if all(isinstance(x, (int, float)) for x in record.labels):
+                label_matrix.append(record.labels)
+            else:
+                raise ValueError("Expected labels to be one-hot encoded. Call transform_labels(..., one_hot=True) first.")
+
+        if not label_matrix:
+            raise ValueError("No label data found. Make sure you called transform_labels with one_hot=True.")
+
+        label_matrix = np.array(label_matrix)
+        n_samples, n_classes = label_matrix.shape
+
+        # Count positives per class
+        positives_per_class = np.sum(label_matrix, axis=0)  # shape: [n_classes]
+
+        # Avoid division by zero (e.g., class never appears)
+        weights = {}
+        for c in range(n_classes):
+            if positives_per_class[c] == 0:
+                weights[c] = 0.0
+            else:
+                weights[c] = n_samples / positives_per_class[c]
+
+        return weights
+
 
     def get_preferred_structures(self) -> Dict[str, StructureInfo]:
         """
