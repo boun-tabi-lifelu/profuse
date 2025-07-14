@@ -1,0 +1,77 @@
+defaults:
+  # - model: default_model
+  # - trainer: default
+  # - dataset: cafa5
+  # - _self_
+
+# Inference configuration
+# Supports three modes:
+# 1. Dataset-based inference: Use 'dataset' parameter
+# 2. Sequence-based inference: Use 'sequence' parameter  
+# 3. Structure-based inference: Use 'structure' parameter
+
+# Model configuration
+model:
+  path: null  # Path to saved model checkpoint/directory
+  # Example: "logs/lightning_logs/version_0/checkpoints/last.ckpt"
+
+# Trainer configuration for inference
+trainer:
+  accelerator: cpu  # cpu, gpu, mps
+  devices: 1
+  deterministic: false
+  enable_progress_bar: true
+  enable_model_summary: false
+  enable_checkpointing: false
+
+# Dataset-based inference configuration
+# Uncomment and configure for dataset-based inference
+dataset:
+  # path: /path/to/dataset
+  # format: cafa5  # cafa5, pdbch, json
+  # aspect: MFO    # MFO, BPO, CCO
+  # dataset_type: sequence  # sequence, structure
+  # batch_size: 16
+  # num_workers: 4
+  # report_stats: true
+  # device: null  # Will use trainer.accelerator if null
+
+# Sequence-based inference configuration
+# Uncomment and configure for sequence-based inference
+sequence: null 
+  # List of protein sequences to predict
+  # Example:
+  # - "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"
+  # - "MKLLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI"
+
+# Structure-based inference configuration
+# Uncomment and configure for structure-based inference
+structure: null
+  # List of structure file paths or PDB IDs
+  # Example:
+  # - "/path/to/structure.pdb"
+  # - "1ABC"  # PDB ID
+  # format: pdb  # pdb, mmcif, cif, bcif
+
+go_terms: go_terms_to_ids.json
+  # Path to GO terms file
+  # Example: "go_terms.csv"
+  # format: csv  # csv, tsv
+  # id, name, description
+
+# Output configuration
+output:
+  # Path to save inference results
+  path: "./inference_results"
+  
+  # Output format for predictions
+  format: "json"  # json, csv, tsv
+  
+  # Include confidence scores in output
+  include_scores: true
+  
+  # Include GO term descriptions
+  include_descriptions: true
+  
+  # Threshold for filtering predictions
+  confidence_threshold: 0.5

@@ -86,7 +86,12 @@ class BaseModel(nn.Module, abc.ABC):
 
         return BatchAnnotationOutput(
             logits=torch.cat([annotation.logits for annotation in annotations], dim=1),
+            protein_ids=protein_input.protein_ids, 
         )
+    
+    def predict(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
+        """Predict annotations for a protein."""
+        return self(protein_input, go_input)
     
 
     @classmethod
