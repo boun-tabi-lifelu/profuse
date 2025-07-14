@@ -72,14 +72,14 @@ class BaseSplit(ABC):
             sequences (bool): Whether to save the sequences.
         """
         # TODO: decide on the annotation save format. json, cafa5, pdbch, etc. 
-        if protein_ids and self.train_dataset and self.test_dataset and self.val_dataset:
+        if protein_ids and self.train_dataset and self.test_datasets and self.val_dataset:
 
             self.train_dataset.save_protein_ids(self.output_path / "train.txt")
             self.val_dataset.save_protein_ids(self.output_path / "val.txt")
             for name, ds in self.test_datasets.items():
                 ds.save_protein_ids(self.output_path / f"{name}.txt")
 
-        if annotations and self.train_dataset and self.test_dataset and self.val_dataset:
+        if annotations and self.train_dataset and self.test_datasets and self.val_dataset:
             if annotation_format == "json":
                 self.train_dataset.save(self.output_path / "train.json")
                 self.val_dataset.save(self.output_path / "val.json")
@@ -102,7 +102,7 @@ class BaseSplit(ABC):
             else:
                 raise ValueError(f"Unsupported annotation format: {annotation_format}")     
             
-        if sequences and self.train_dataset and self.test_dataset and self.val_dataset:
+        if sequences and self.train_dataset and self.test_datasets and self.val_dataset:
             self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
             self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
             for name, ds in self.test_datasets.items():
