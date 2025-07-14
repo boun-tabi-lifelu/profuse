@@ -1,23 +1,3 @@
-# import hydra
-# from omegaconf import DictConfig
-# from pytorch_lightning import Trainer
-# from hydra.utils import instantiate
-
-# @hydra.main(config_path="../config", config_name="config", version_base="1.3")
-# def main(cfg: DictConfig):
-#     # Instantiate LightningModule (which contains the model)
-#     lit_module = instantiate(cfg.model)
-
-#     # Instantiate data module if using Lightning's DataModule pattern
-#     datamodule = instantiate(cfg.datamodule)
-
-#     # Instantiate trainer and train
-#     trainer = Trainer(**cfg.trainer)
-#     trainer.fit(lit_module, datamodule=datamodule)
-
-# if __name__ == "__main__":
-#     main()
-
 import hydra
 import logging
 from omegaconf import DictConfig
@@ -28,8 +8,7 @@ from profuse.data.dataloader import ProteinDataLoader
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
 from pytorch_lightning import Trainer
-from hydra.utils import instantiate
-
+from pathlib import Path
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -56,8 +35,9 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer, 
                       callbacks=callbacks, 
                       logger=trainer_logger)
-    
-    loader.save_go_terms_to_ids(cfg.trainer.output_dir / "go_terms_to_ids.json")
+    output_dir = Path(trainer.checkpoint_callback.dirpath)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    loader.save_go_terms_to_ids(output_dir / "go_terms_to_ids.json")
     trainer_logger.log_hyperparams(cfg)
     logger.info("Starting training")
     trainer.fit(lightning_module, loader)
