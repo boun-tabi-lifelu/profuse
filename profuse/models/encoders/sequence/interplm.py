@@ -217,12 +217,12 @@ class InterPLMArchitecture(BaseArchitecture):
     
     # ESM2 model configurations
     ESM_MODEL_CONFIGS = {
-        "esm2-8m": {
+        "ESM2-8M": {
             "model_name": "esm2_t6_8M_UR50D",
             "output_dim": 320,
             "num_layers": 6,
         },
-        "esm2-650m": {
+        "ESM2-650M": {
             "model_name": "esm2_t33_650M_UR50D", 
             "output_dim": 1280,
             "num_layers": 33,
@@ -231,12 +231,12 @@ class InterPLMArchitecture(BaseArchitecture):
     
     # Available layers for each model
     AVAILABLE_LAYERS = {
-        "esm2-8m": [1, 2, 3, 4, 5, 6],
-        "esm2-650m": [1, 9, 18, 24, 30, 33],
+        "ESM2-8M": [1, 2, 3, 4, 5, 6],
+        "ESM2-650M": [1, 9, 18, 24, 30, 33],
     }
     
     def __init__(self, 
-                 plm_model: str = "esm2-650m",
+                 model: str = "ESM2-650M",
                  layer: int = 24,
                  cache_dir: str = "~/.cache/profuse/interplm",
                  finetune: bool = False,
@@ -250,23 +250,23 @@ class InterPLMArchitecture(BaseArchitecture):
             finetune: Whether to finetune the models
             **kwargs: Additional arguments passed to BaseArchitecture
         """
-        if plm_model not in self.ESM_MODEL_CONFIGS:
-            raise ValueError(f"Unknown PLM model: {plm_model}. Available: {list(self.ESM_MODEL_CONFIGS.keys())}")
+        if model not in self.ESM_MODEL_CONFIGS:
+            raise ValueError(f"Unknown PLM model: {model}. Available: {list(self.ESM_MODEL_CONFIGS.keys())}")
         
-        if layer not in self.AVAILABLE_LAYERS[plm_model]:
-            available_layers = self.AVAILABLE_LAYERS[plm_model]
+        if layer not in self.AVAILABLE_LAYERS[model]:
+            available_layers = self.AVAILABLE_LAYERS[model]
             raise ValueError(
-                f"Layer {layer} not available for {plm_model}. Available layers: {available_layers}"
+                f"Layer {layer} not available for {model}. Available layers: {available_layers}"
             )
         
-        esm_config = self.ESM_MODEL_CONFIGS[plm_model]
+        esm_config = self.ESM_MODEL_CONFIGS[model]
         super().__init__(
             input_dim=esm_config["output_dim"],
             output_dim=esm_config["output_dim"],  # SAE output dimension matches input
             **kwargs
         )
         
-        self.plm_model = plm_model
+        self.model = model
         self.layer = layer
         self.cache_dir = cache_dir
         self.finetune = finetune
@@ -325,7 +325,7 @@ class InterPLMArchitecture(BaseArchitecture):
         }
 
 
-class InterPLMProteinEncoder(BaseProteinEncoder):
+class InterPLMEncoder(BaseProteinEncoder):
     """InterPLM encoder for protein representations.
     
     This encoder combines ESM2 embeddings with sparse autoencoders to provide
@@ -333,7 +333,7 @@ class InterPLMProteinEncoder(BaseProteinEncoder):
     """
     
     def __init__(self, 
-                 plm_model: str = "esm2-650m",
+                 model: str = "esm2-650m",
                  layer: int = 24,
                  cache_dir: str = "~/.cache/profuse/interplm",
                  finetune: bool = False,
@@ -350,7 +350,7 @@ class InterPLMProteinEncoder(BaseProteinEncoder):
         super().__init__(**kwargs)
         
         self.architecture = InterPLMArchitecture(
-            plm_model=plm_model,
+            model=model,
             layer=layer,
             cache_dir=cache_dir,
             finetune=finetune,
@@ -440,8 +440,8 @@ if __name__ == "__main__":
     from ...schema.inputs import BatchProteinInput
     
     # Create InterPLM encoder
-    encoder = InterPLMProteinEncoder(
-        plm_model="esm2-650m",
+    encoder = InterPLMEncoder(
+        model="ESM2-650M",
         layer=24,  # Use layer 24 which is available
         finetune=False
     )
