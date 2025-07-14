@@ -334,7 +334,7 @@ class SpeciesSplit(BaseSplit):
                 self.test_datasets["test"] = self.dataset.filter_by_species(self.test_species, inplace=False)
             elif isinstance(self.test_species, list):
                 for species in self.test_species:
-                    self.test_dataset = self.dataset.filter_by_species(species, inplace=False)
+                    self.test_datasets[species] = self.dataset.filter_by_species(species, inplace=False)
                     # Create a temporary file to save the train dataset
                     temp_path = self.output_path / "temp_train.json"
                     self.train_dataset.save(temp_path)
