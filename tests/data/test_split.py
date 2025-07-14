@@ -90,16 +90,17 @@ class TestBaseSplit:
             def split(self):
                 # Create dummy splits
                 self.train_dataset = ProteinDataset()
-                self.test_dataset = ProteinDataset()
                 self.val_dataset = ProteinDataset()
-                
+                self.test_datasets = {"test": ProteinDataset()}
+
                 # Add some records
                 self.train_dataset.add_record(ProteinRecord(uid="P00533"))
-                self.test_dataset.add_record(ProteinRecord(uid="P12345"))
                 self.val_dataset.add_record(ProteinRecord(uid="Q98765"))
+                self.test_datasets["test"].add_record(ProteinRecord(uid="P12345"))
+
         
         split = TestSplit(SplitType.RANDOM, sample_dataset)
-        
+        print(split.test_datasets)
         assert split.split_type == SplitType.RANDOM
         assert split.dataset_path == sample_dataset
         assert split.test_ratio == 0.1
@@ -107,7 +108,7 @@ class TestBaseSplit:
         assert split.seed == 42
         assert split.dataset is not None
         assert split.train_dataset is None
-        assert split.test_dataset is None
+        assert split.test_datasets == {}
         assert split.val_dataset is None
     
     def test_base_split_custom_parameters(self, sample_dataset):
@@ -182,9 +183,9 @@ class TestBaseSplit:
         class TestSplit(BaseSplit):
             def split(self):
                 self.train_dataset = ProteinDataset()
-                self.test_dataset = ProteinDataset()
                 self.val_dataset = ProteinDataset()
-                
+                self.test_datasets = {"test": ProteinDataset()}
+
                 # Add records with annotations
                 record = ProteinRecord(
                     uid="P00533",
@@ -351,13 +352,18 @@ class TestTemporalSplit:
         assert len(ts.dataset.records)   == 4   # A1,A2,I1,I2
         assert len(ts.dataset_2.records) == 6   # +N1,N2
     
+    # TODO: fix this test. it is not working.
     def test_split_logic(self, two_releases):
         """Test correct split behavior: sizes, disjoint splits, and annotation trimming for incremental proteins."""
 
         p_old, p_new = two_releases
         ts = TemporalSplit(p_old, p_new, val_ratio=0.50, seed=0)
         ts.split()
-
+        print(ts.train_dataset.records)
+        print(ts.val_dataset.records)
+        print(ts.test_datasets["nk_lk"].records)
+        print(ts.test_datasets["nk"]["BPO"].records)
+        print(ts.test_datasets["lk"]["BPO"].records)
         # sizes
         assert len(ts.train_dataset.records) == 1        # half of unchanged (A1 xor A2)
         assert len(ts.val_dataset.records)   == 1
