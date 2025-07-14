@@ -283,8 +283,12 @@ class ProteinDataset:
         ids = list(sequences.keys())
         # use cdhit to cluster sequences
         _, cluster2pdb = cdhit_wrapper(ids, sequences.values(), threshold)
+
+        # Get representative protein IDs (first one in each cluster)
+        representatives = set(cluster[0] for cluster in cluster2pdb.values())
         def filter_func(record: ProteinRecord) -> bool:
-            return record.uid == cluster2pdb.values()[0]
+            return record.uid in representatives
+        
         return self._filter_by_func(filter_func, inplace)
     
     def get_split(self, split: Literal["train", "val", "test"]) -> "ProteinDataset":
@@ -404,6 +408,7 @@ class ProteinDataset:
                 if structure.source == "pdb":
                     pdb_codes.append(structure.structure_id.split("_")[0])
                 elif structure.source == "afdb":
+                    # TODO: decide if we want to store the uniprot id this way or not.
                     afdb_codes.append(structure.structure_id)
 
         if not output_path.exists():
@@ -419,12 +424,16 @@ class ProteinDataset:
                 chunksize=chunksize,
             )
         if afdb_codes:
-            download_alphafold_structure(
-                ids=afdb_codes,
-                out_dir=output_path / "afdb",
-                format=format,
-                overwrite=overwrite,
-                max_workers=max_workers,
-                chunksize=chunksize,
-            )
+            # TODO: implement multiprocessing for this.
+            # TODO: take version as an argument.
+            for uniprot_id in afdb_codes:
+                download_alphafold_structure(
+                    uniprot_id=uniprot_id,
+                    out_dir=str(output_path / "afdb"),
+                    version=2,
+                    rename=True,
+                    pdb=format == "pdb",
+                    mmcif=format == "mmcif",
+                    aligned_score=True,
+                )
         return output_path

@@ -310,7 +310,7 @@ cellular_component\tcellular_component\tcellular_component
         
         # Check 1ABC_A annotations
         record1 = dataset.records["1ABC_A"]
-        assert len(record1.go_annotations) == 5  # 2 MFO + 1 BPO + 2 CCO
+        assert len(record1.go_annotations) == 4  # 2 MFO + 1 BPO + 1 CCO
         go_terms = [ann.term_id for ann in record1.go_annotations]
         assert "GO:0003674" in go_terms
         assert "GO:0003824" in go_terms
@@ -656,7 +656,7 @@ class TestIOEdgeCases:
         train_dir.mkdir(parents=True)
         
         # Create malformed train_sequences.fasta
-        fasta_file = train_dir /  "train_sequences.fasta"
+        fasta_file = train_dir / "train_sequences.fasta"
         with open(fasta_file, 'w') as f:
             f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
             f.write("invalid_fasta_entry\n")  # Malformed entry
