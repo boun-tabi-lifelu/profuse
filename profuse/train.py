@@ -56,7 +56,6 @@ def main(cfg: DictConfig):
         loader.device = cfg.trainer.accelerator
     # is setup needed? 
     # loader.setup()
-    logger.info("Callbacks", cfg.callbacks)
     # callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
     callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
     trainer_logger = BaseLogger.from_config(cfg.logger)
