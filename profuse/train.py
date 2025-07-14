@@ -37,11 +37,7 @@ logger = logging.getLogger(__name__)
 @hydra.main(config_path="conf", config_name="config", version_base="1.1")
 def main(cfg: DictConfig):
     logger.info("Hydra config:\n", cfg)
-    # Instantiate model from config
-    # model = BaseModel.from_config(cfg.model)
-    # model.to(cfg.trainer.accelerator)
-    # objective = BaseObjective.from_config(cfg.objective)
-    # objective = BinaryCrossEntropyLoss(num_classes=cfg.dataset.num_classes)
+
     lightning_module = BaseLightningModule(cfg) # model, objective)
     logger.info("Lightning module initialized", lightning_module)
     # Relative path not working
@@ -54,21 +50,18 @@ def main(cfg: DictConfig):
         loader.device = cfg.trainer.accelerator
     # is setup needed? 
     # loader.setup()
-    # callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
     callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
     trainer_logger = BaseLogger.from_config(cfg.logger)
-    #logger = instantiate(cfg.logger)
-    #logger = WandbLogger(**cfg.logger)
-    print(logger)
+
     trainer = Trainer(**cfg.trainer, 
                       callbacks=callbacks, 
                       logger=trainer_logger)
+    
+    loader.save_go_terms_to_ids(cfg.trainer.output_dir / "go_terms_to_ids.json")
     trainer_logger.log_hyperparams(cfg)
     logger.info("Starting training")
     trainer.fit(lightning_module, loader)
-    # Instantiate optimizer from config
-    # Now you can run training, evaluation, etc.
-    print("Model initialized:", model)
+
 
 if __name__ == "__main__":
     main()
