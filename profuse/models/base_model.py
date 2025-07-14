@@ -2,6 +2,7 @@ import abc
 import torch
 import torch.nn as nn
 import logging
+import os
 
 # set logging level to INFO
 logging.basicConfig(level=logging.INFO)
@@ -9,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 from typing import Union, List, Optional, Dict
 from hydra.utils import instantiate
-from omegaconf import ListConfig
+from omegaconf import OmegaConf, DictConfig, ListConfig
 
 from .encoders.base import BaseProteinEncoder, MultiModalEncoder
 from .prediction_heads.base import BasePredictionHead
@@ -86,7 +87,7 @@ class BaseModel(nn.Module, abc.ABC):
         return BatchAnnotationOutput(
             logits=torch.cat([annotation.logits for annotation in annotations], dim=1),
         )
-
+    
 
     @classmethod
     def from_config(cls, config):
@@ -131,10 +132,39 @@ class BaseModel(nn.Module, abc.ABC):
             "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
             "fusions": list(self.fusions.keys()),
         }
+    
+    def save(self, config, save_dir: str, filename: str = "model.pt"):
+        """
+        Save model weights and config.
+        """
+        os.makedirs(save_dir, exist_ok=True)
+        model_path = os.path.join(save_dir, filename)
+        config_path = os.path.join(save_dir, "config.yaml")
+
+        torch.save(self.state_dict(), model_path)
+        OmegaConf.save(config, config_path)
+
+        logger.info(f"Saved model to {model_path}")
+        logger.info(f"Saved config to {config_path}")
+
+    @classmethod
+    def load_from_dir(cls, load_dir: str, filename: str = "model.pt", map_location: str = "cpu") -> "BaseModel":
+        """
+        Load model from directory containing model.pt and config.yaml.
+        """
+        config_path = os.path.join(load_dir, "config.yaml")
+        model_path = os.path.join(load_dir, filename)
+
+        config = OmegaConf.load(config_path)
+        model = cls.from_config(config)
+        model.load_state_dict(torch.load(model_path, map_location=map_location))
+
+        logger.info(f"Loaded model from {model_path}")
+        return model
 
     def __repr__(self):
         return f"{self.__class__.__name__}(config={self.get_config()})"
- 
+
 
 
 if __name__ == "__main__":
