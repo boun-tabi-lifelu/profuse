@@ -32,8 +32,12 @@ class BaseModel(nn.Module, abc.ABC):
         super().__init__()
         self.protein_encoder = protein_encoder
         self.pooling = pooling
-        self.heads = heads
         self.go_encoder = go_encoder
+
+        if isinstance(heads, list):
+            self.heads = nn.ModuleList(heads)
+        else:
+            self.heads = nn.ModuleList([heads])
 
         if isinstance(fusion, dict):
             self.fusions = nn.ModuleDict(fusion)
