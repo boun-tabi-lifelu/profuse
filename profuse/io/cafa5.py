@@ -5,14 +5,19 @@ from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from tqdm import tqdm
 from collections import defaultdict
+from typing import Optional
+from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
 
 def load_cafa5(path: str) -> ProteinDataset:
     """
     Load CAFA5 dataset from a tab-separated file.
+    Handles both headered and headerless files.
+
     CAFA5 dataset is a tab-separated file with the following columns:
     - Entry ID UniProt ID
     - term: GO term ID
     - aspect: Ontology aspect (MFO, BPO, CCO)
+
     Args:
         path (str): Path to the CAFA5 dataset file.
     Returns:

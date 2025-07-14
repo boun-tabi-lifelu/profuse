@@ -1,5 +1,6 @@
 import pytest
 import tempfile
+from typing import List
 import json
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -115,7 +116,7 @@ class TestBaseSplit:
             def split(self):
                 pass
         
-        output_path = Path("/custom/output/path")
+        output_path = Path("/tmp/custom/output/path")
         split = TestSplit(
             SplitType.RANDOM,
             sample_dataset,
@@ -149,13 +150,14 @@ class TestBaseSplit:
             def split(self):
                 # Create dummy splits
                 self.train_dataset = ProteinDataset()
-                self.test_dataset = ProteinDataset()
+                self.test_datasets = {}
                 self.val_dataset = ProteinDataset()
                 
                 # Add some records
                 self.train_dataset.add_record(ProteinRecord(uid="P00533"))
-                self.test_dataset.add_record(ProteinRecord(uid="P12345"))
                 self.val_dataset.add_record(ProteinRecord(uid="Q98765"))
+                self.test_datasets["test"] = ProteinDataset()
+                self.test_datasets["test"].add_record(ProteinRecord(uid="P12345"))
         
         split = TestSplit(SplitType.RANDOM, sample_dataset, output_path=tmp_path)
         split.split()
@@ -228,7 +230,7 @@ class TestBaseSplit:
         assert train_fasta.exists()
         
         # Check content
-        content = train_fasta.read_text()
+        content = train_fasta.read_text().replace("\n", "") # Flatten FASTA lines to match full sequence as a single string
         assert ">P00533" in content
         assert "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG" in content
     
@@ -289,58 +291,107 @@ class TestRandomSplit:
 
 
 class TestTemporalSplit:
-    """Test the TemporalSplit class."""
-    
-    @pytest.fixture
-    def sample_datasets(self, tmp_path):
-        """Create sample datasets for testing."""
-        # Create first dataset (older)
-        dataset1 = ProteinDataset()
-        for i in range(50):
-            record = ProteinRecord(
-                uid=f"P{i:05d}",
-                sequence=f"SEQUENCE{i}",
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
-            )
-            dataset1.add_record(record)
-        
-        # Create second dataset (newer)
-        dataset2 = ProteinDataset()
-        for i in range(50, 100):
-            record = ProteinRecord(
-                uid=f"P{i:05d}",
-                sequence=f"SEQUENCE{i}",
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
-            )
-            dataset2.add_record(record)
-        
-        # Save datasets
-        dataset1_path = tmp_path / "dataset1.json"
-        dataset2_path = tmp_path / "dataset2.json"
-        dataset1.save(dataset1_path)
-        dataset2.save(dataset2_path)
-        
-        return dataset1_path, dataset2_path
-    
-    def test_temporal_split_initialization(self, sample_datasets):
-        """Test TemporalSplit initialization."""
-        dataset1_path, dataset2_path = sample_datasets
-        split = TemporalSplit(dataset1_path, dataset2_path)
-        
-        assert split.split_type == SplitType.TEMPORAL
-        assert split.dataset_path == dataset1_path
-        assert split.dataset_2 is not None
-        assert len(split.dataset.records) == 50
-        assert len(split.dataset_2.records) == 50
-    
-    def test_temporal_split_not_implemented(self, sample_datasets):
-        """Test that TemporalSplit.split() raises NotImplementedError."""
-        dataset1_path, dataset2_path = sample_datasets
-        split = TemporalSplit(dataset1_path, dataset2_path)
-        
-        with pytest.raises(NotImplementedError, match="Temporal split is not implemented yet"):
-            split.split()
+    """Extensive unit-tests for the TemporalSplit implementation."""
 
+    OLD_TERM = "GO:0000001"          # present in both releases
+    NEW_TERM = "GO:0000002"          # appears first in release-2
+    ASPECT   = "BPO"
+
+    @staticmethod
+    def make_rec(pid: str, terms: List[str]) -> ProteinRecord:
+        """Return a ProteinRecord with the given GO terms (all EXP)."""
+        return ProteinRecord(
+            uid         = pid,
+            sequence    = f"SEQ_{pid}",
+            go_annotations=[
+                GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT, evidence_code="EXP")
+                for t in terms
+            ],
+        )
+
+    @pytest.fixture
+    def two_releases(self, tmp_path: Path):
+        """
+        Build two miniature releases with three protein classes
+
+            unchanged   : A1, A2   (same EXP term set in both releases)
+            incremental : I1, I2   (gain NEW_TERM at t1)
+            brand-new   : N1, N2   (only appear at t1 with EXP term)
+        """
+        old_ds = ProteinDataset()
+        new_ds = ProteinDataset()
+
+        # unchanged
+        for pid in ("A1", "A2"):
+            old_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM]))
+            new_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM]))
+
+        # incremental  (I-proteins)
+        for pid in ("I1", "I2"):
+            old_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM]))
+            new_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.OLD_TERM, TestTemporalSplit.NEW_TERM]))   # gains EXP term
+
+        # brand-new   (N-proteins)
+        for pid in ("N1", "N2"):
+            new_ds.add_record(TestTemporalSplit.make_rec(pid, [TestTemporalSplit.NEW_TERM]))             # EXP term at t1
+
+        p_old = tmp_path / "old.json"
+        p_new = tmp_path / "new.json"
+        old_ds.save(p_old)
+        new_ds.save(p_new)
+        return p_old, p_new
+    
+    def test_init(self, two_releases):
+        """Test that TemporalSplit loads datasets correctly and classifies protein counts as expected."""
+
+        p_old, p_new = two_releases
+        ts = TemporalSplit(p_old, p_new)
+
+        assert ts.split_type == SplitType.TEMPORAL
+        assert len(ts.dataset.records)   == 4   # A1,A2,I1,I2
+        assert len(ts.dataset_2.records) == 6   # +N1,N2
+    
+    def test_split_logic(self, two_releases):
+        """Test correct split behavior: sizes, disjoint splits, and annotation trimming for incremental proteins."""
+
+        p_old, p_new = two_releases
+        ts = TemporalSplit(p_old, p_new, val_ratio=0.50, seed=0)
+        ts.split()
+
+        # sizes
+        assert len(ts.train_dataset.records) == 1        # half of unchanged (A1 xor A2)
+        assert len(ts.val_dataset.records)   == 1
+        nk_lk = ts.test_datasets["nk_lk"]
+        assert len(nk_lk.records) == 4        # N1,N2,I1,I2
+
+        # ontology-specific buckets
+        nk_bp = ts.test_datasets["nk"]["BPO"]
+        lk_bp = ts.test_datasets["lk"]["BPO"]
+        assert set(nk_bp.get_protein_ids()) == {"N1", "N2"}
+        assert set(lk_bp.get_protein_ids()) == {"I1", "I2"}
+
+        # disjointness
+        tri  = set(ts.train_dataset.get_protein_ids())
+        vali = set(ts.val_dataset.get_protein_ids())
+        testi= set(ts.test_datasets["nk_lk"].get_protein_ids())
+        assert tri.isdisjoint(vali | testi)
+        assert vali.isdisjoint(testi)
+
+        # annotation trimming on incremental protein
+        trimmed = ts.test_datasets["nk_lk"].records["I1"]
+        assert {ann.term_id for ann in trimmed.go_annotations} == {TestTemporalSplit.NEW_TERM}
+
+    def test_repeatability(self, two_releases):
+        """Test that TemporalSplit produces deterministic splits given the same seed and validation ratio."""
+        p_old, p_new = two_releases
+        ts1 = TemporalSplit(p_old, p_new, val_ratio=0.3, seed=123)
+        ts2 = TemporalSplit(p_old, p_new, val_ratio=0.3, seed=123)
+        ts1.split(); ts2.split()
+
+        assert sorted(ts1.train_dataset.get_protein_ids()) == \
+               sorted(ts2.train_dataset.get_protein_ids())
+        assert sorted(ts1.val_dataset.get_protein_ids())   == \
+               sorted(ts2.val_dataset.get_protein_ids())
 
 class TestSpeciesSplit:
     """Test the SpeciesSplit class."""
@@ -434,10 +485,23 @@ class TestSequenceSimilaritySplit:
         sequences = [
             "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
             "MKLIVTALAGALAGVLA",
+            "MKLIVTALAGALAGVLA",
+            "MKLIVTALAGALAGVLA",
+            "MKRANDOMSEQUENCE",
+            "MKRANDOMSEQUENCE",
             "MKRANDOMSEQUENCE",
             "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",  # Duplicate
+            "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",  # Duplicate
+            "COMPLETELYDIFFERENTSEQUENCE",
+            "COMPLETELYDIFFERENTSEQUENCE",
             "COMPLETELYDIFFERENTSEQUENCE",
             "ANOTHERRANDOMSEQUENCE"
+            "ANOTHERRANDOMSEQUENCE"
+            "ANOTHERRANDOMSEQUENCE"
+            "ANXYZOTHER2XYAAAZ"
+            "ANXYZOTHER2XYAAAZ"
+            "ANXYZOTHER2XYAAAZ"
+            "ANXYZOTHER2XYAAAZ"
         ]
         
         for i, seq in enumerate(sequences):
@@ -461,68 +525,83 @@ class TestSequenceSimilaritySplit:
         
         assert split.split_type == SplitType.SEQUENCE_SIMILARITY
         assert split.thresholds == thresholds
-        assert len(split.dataset.records) == 6
+        assert len(split.dataset.records) == 13
     
-    @patch('profuse.data.sequence_utils.cdhit_wrapper')
-    @patch('profuse.data.sequence_utils.filter_by_similarity')
+    @patch('profuse.data.split.cdhit_wrapper')
+    @patch('profuse.data.split.filter_by_similarity')
     def test_sequence_similarity_split_success(self, mock_filter, mock_cdhit, sample_dataset, tmp_path):
         """Test successful sequence similarity split."""
         # Mock cdhit_wrapper
         mock_cdhit.return_value = (
-            {"P00000": 0, "P00001": 0, "P00002": 1, "P00003": 0, "P00004": 2, "P00005": 3},
-            {0: ["P00000", "P00001", "P00003"], 1: ["P00002"], 2: ["P00004"], 3: ["P00005"]}
+            {
+                "P00000": 0, "P00001": 0, "P00002": 0, "P00003": 0, "P00004": 0,
+                "P00005": 1, "P00006": 1, "P00007": 1, "P00008": 1, "P00009": 1,
+                "P00010": 2, "P00011": 2, "P00012": 2, "P00013": 2, "P00014": 2,
+            },
+            {
+                0: ["P00000", "P00001", "P00002", "P00003", "P00004"],
+                1: ["P00005", "P00006", "P00007", "P00008", "P00009"],
+                2: ["P00010", "P00011", "P00012", "P00013", "P00014"]
+            }
         )
         
-        # Mock filter_by_similarity
-        mock_filter.return_value = ["P00004", "P00005"]
-        
+        mock_filter.return_value = ["P00000", "P00001", "P00002", "P00003", "P00004"]
+
+       
         thresholds = [0.3, 0.5]
-        split = SequenceSimilaritySplit(thresholds, sample_dataset, output_path=tmp_path)
+        split = SequenceSimilaritySplit(
+            thresholds,
+            sample_dataset,
+            output_path=tmp_path,
+            test_ratio=0.3,
+            val_ratio=0.3
+        )
         
         split.split()
         
-        # Verify datasets were created
         assert split.train_dataset is not None
         assert split.val_dataset is not None
         assert split.test_datasets is not None
         assert len(split.test_datasets) == 2
         
-        # Verify test datasets have correct keys
         assert "test_<0.3" in split.test_datasets
         assert "test_<0.5" in split.test_datasets
         
-        # Verify cdhit_wrapper was called
         mock_cdhit.assert_called_once()
-        
-        # Verify filter_by_similarity was called for each threshold
         assert mock_filter.call_count == 2
     
-    def test_sequence_similarity_split_save(self, sample_dataset, tmp_path):
+    @patch('profuse.data.split.cdhit_wrapper')
+    @patch('profuse.data.split.filter_by_similarity')
+    def test_sequence_similarity_split_save(self, mock_filter, mock_cdhit, sample_dataset, tmp_path):
         """Test that split_and_save works correctly."""
-        with patch('profuse.data.sequence_utils.cdhit_wrapper') as mock_cdhit:
-            with patch('profuse.data.sequence_utils.filter_by_similarity') as mock_filter:
-                # Mock cdhit_wrapper
-                mock_cdhit.return_value = (
-                    {"P00000": 0, "P00001": 1, "P00002": 2},
-                    {0: ["P00000"], 1: ["P00001"], 2: ["P00002"]}
-                )
-                
-                # Mock filter_by_similarity
-                mock_filter.return_value = ["P00001", "P00002"]
-                
-                thresholds = [0.3]
-                split = SequenceSimilaritySplit(thresholds, sample_dataset, output_path=tmp_path)
-                
-                split.split_and_save(protein_ids=True, annotations=False, sequences=False)
-                
-                # Check files were created
-                train_file = tmp_path / "train.txt"
-                test_file = tmp_path / "test_<0.3.txt"
-                val_file = tmp_path / "val.txt"
-                
-                assert train_file.exists()
-                assert test_file.exists()
-                assert val_file.exists()
+        mock_cdhit.return_value = (
+            {
+                "P00000": 0, "P00001": 0, "P00002": 0, "P00003": 0, "P00004": 0,
+                "P00005": 1, "P00006": 1, "P00007": 1, "P00008": 1, "P00009": 1,
+                "P00010": 2, "P00011": 2, "P00012": 2, "P00013": 2, "P00014": 2,
+            },
+            {
+                0: ["P00000", "P00001", "P00002", "P00003", "P00004"],
+                1: ["P00005", "P00006", "P00007", "P00008", "P00009"],
+                2: ["P00010", "P00011", "P00012", "P00013", "P00014"]
+            }
+        )
+        
+        mock_filter.return_value = ["P00000", "P00001", "P00002", "P00003", "P00004"]
+        
+        thresholds = [0.3]
+        split = SequenceSimilaritySplit(thresholds, sample_dataset, output_path=tmp_path, test_ratio=0.3, val_ratio=0.3)
+        
+        split.split_and_save(protein_ids=True, annotations=False, sequences=False)
+        
+        # Check files were created
+        train_file = tmp_path / "train.txt"
+        test_file = tmp_path / "test_<0.3.txt"
+        val_file = tmp_path / "val.txt"
+        
+        assert train_file.exists()
+        assert test_file.exists()
+        assert val_file.exists()
 
 
 class TestStructuralSimilaritySplit:

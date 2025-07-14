@@ -68,6 +68,7 @@ class ProteinRecord:
         - UniProt 90% identity is need to be satisfied for transfering the annotions
         If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
         """
+        return None
         pass # TODO: implement this # see issue #31  
 
 def dataclass_to_dict(obj):
@@ -99,7 +100,12 @@ class ProteinDataset:
     """
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
 
-
+    def get_protein_ids(self) -> List[str]:
+        """
+        Get protein IDs for a dataset.
+        """
+        return list(self.records.keys())
+    
     def get_sequences(self) -> Dict[str, str]:
         """
         Get protein sequences for a dataset.
@@ -243,18 +249,26 @@ class ProteinDataset:
         ids = list(sequences.keys())
         # use cdhit to cluster sequences
         _, cluster2pdb = cdhit_wrapper(ids, sequences.values(), threshold)
+
+        # Select the first sequence ID from each cluster as the representative
+        representative_ids = {cluster[0] for cluster in cluster2pdb.values()}
+
         def filter_func(record: ProteinRecord) -> bool:
-            return record.uid == cluster2pdb.values()[0]
+            # Keep only records whose uid is a representative sequence
+            return record.uid in representative_ids
+
         return self._filter_by_func(filter_func, inplace)
     
     def filter_best_structures(self) -> "ProteinDataset":
         """
         Filter the dataset by best structures.
         """
+        return None
         pass # TODO: implement this # see issue #31
     
 
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
+        return None
         pass # TODO: implement this
 
     def save(self, output_path: Path) -> None:
@@ -326,6 +340,7 @@ class ProteinDataset:
         if not output_path.exists():
             output_path.mkdir(parents=True, exist_ok=True)
 
+        # Download PDB structures (multiprocessing)
         if pdb_codes:
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
@@ -335,13 +350,19 @@ class ProteinDataset:
                 max_workers=max_workers,
                 chunksize=chunksize,
             )
+
+        # Download AlphaFold DB structures (one by one)
         if afdb_codes:
-            download_alphafold_structure(
-                ids=afdb_codes,
-                out_dir=output_path / "afdb",
-                format=format,
-                overwrite=overwrite,
-                max_workers=max_workers,
-                chunksize=chunksize,
-            )
+            afdb_out = output_path / "afdb"
+            afdb_out.mkdir(parents=True, exist_ok=True)
+
+            for af_id in afdb_codes:
+                download_alphafold_structure(
+                    uniprot_id=af_id,
+                    out_dir=str(afdb_out),
+                    pdb=(format == "pdb"),
+                    mmcif=(format in ["mmcif", "cif", "bcif"]),
+                    aligned_score=True
+                )
+
         return output_path

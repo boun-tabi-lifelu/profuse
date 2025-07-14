@@ -6,10 +6,12 @@ from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
 from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
 
-@click.group()
-def cli():
+@click.group(invoke_without_command=True)
+@click.pass_context
+def cli(ctx):
     """ProFuSE: A Benchmarking Library for Structure-based Protein Function Prediction"""
-    pass
+    if ctx.invoked_subcommand is None:
+        click.echo(ctx.get_help())
 
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
@@ -17,14 +19,13 @@ def cli():
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
 @click.option('--output-dir', default='data/downloads', help='Output directory for downloads')
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
-@click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
-@click.option('--afdb-version', default=4, help='AlphaFold DB version')
-def download_dataset(uniprot_version: Optional[str], go_version: Optional[str], 
+@click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
+@click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
+@click.pass_context
+def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                      dataset_file: Optional[str], output_dir: str,
                      structure_format: str, max_workers: int, afdb_version: int):
     """
-    Download protein-related datasets using the new schema-based system.
-    
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
     
@@ -45,6 +46,10 @@ def download_dataset(uniprot_version: Optional[str], go_version: Optional[str],
     from profuse.data.dataset import ProteinDataset
     import json
     import pickle
+
+    if not any([uniprot_version, go_version, dataset_file]):
+        click.echo(ctx.get_help())
+        ctx.exit()
     
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
@@ -112,14 +117,13 @@ def download_dataset(uniprot_version: Optional[str], go_version: Optional[str],
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
-def create_dataset(uniprot_version: Optional[str], go_version: Optional[str], 
+@click.pass_context
+def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    evidence_codes: Optional[str], protein_ids: Optional[str],
                    output_dir: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    download_structures: bool, structure_format: str, max_workers: int, 
                    afdb_version: int, sequence_only: bool):
     """
-    Create a comprehensive protein dataset using the new schema-based system.
-    
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses the new ProteinDataset schema for interoperability and provides a unified workflow.
     
@@ -140,6 +144,10 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
     from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
     import json
     import pandas as pd
+
+    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only]):
+        click.echo(ctx.get_help())
+        ctx.exit()
     
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
@@ -284,10 +292,10 @@ def create_dataset(uniprot_version: Optional[str], go_version: Optional[str],
 @click.argument('split_type')
 @click.option('--dataset', required=True, help='Input dataset path')
 @click.option('--output', required=True, help='Output split path')
-@click.option('--test-ratio', default=0.1, help='Test ratio')
-@click.option('--val-ratio', default=0.1, help='Validation ratio')
-@click.option('--seed', default=42, help='Random seed')
-@click.option('--thresholds', default=[0.3, 0.4, 0.7, 0.95], help='Thresholds for sequence similarity split')
+@click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
+@click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
+@click.option('--seed', default=42, type=int, help='Random seed')
+@click.option('--thresholds', default=[0.3, 0.4, 0.7, 0.95], multiple=True, type=float, help='Thresholds for sequence similarity split')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
