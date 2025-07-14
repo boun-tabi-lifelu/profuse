@@ -1,5 +1,6 @@
 import pytorch_lightning as pl
 import torch
+import os
 from .base_model import BaseModel
 from .losses.base import BaseObjective
 from profuse.models.schema.inputs import BatchProteinInput
@@ -54,8 +55,28 @@ class BaseLightningModule(pl.LightningModule):
         # TODO: add go_input to predict_step
         return self(batch)
 
-    def configure_optimizers(self):
-        return torch.optim.Adam(self.parameters(), lr=1e-3)
+    def configure_optimizers(self):  # sourcery skip: extract-method
+        logger.info("Instantiating optimiser...")
+        optimizer = instantiate(self.cfg.optimizer)["optimizer"]
+        logger.info(optimizer)
+        optimizer = optimizer(self.parameters())
+
+        if self.cfg.get("scheduler"):
+            logger.info("Instantiating scheduler...")
+            scheduler = instantiate(
+                self.cfg.scheduler, optimizer
+            )
+            scheduler = OmegaConf.to_container(scheduler)
+            scheduler["scheduler"] = scheduler["scheduler"](
+                optimizer=optimizer
+            )
+            optimizer_config = {
+                "optimizer": optimizer,
+                "lr_scheduler": scheduler,
+            }
+            logger.info(f"Optimiser configuration: {optimizer_config}")
+            return optimizer_config
+        return optimizer
     
     def get_config(self):
         return self.model.get_config()

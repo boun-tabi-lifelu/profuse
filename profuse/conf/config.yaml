@@ -6,6 +6,8 @@ defaults:
   - logger: default
   - callbacks: none
   - env: default
+  - optimizer: adamw
+  - scheduler: none
   - _self_
 
 # Any other global settings (e.g., training loop, dataset)
