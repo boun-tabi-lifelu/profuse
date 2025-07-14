@@ -1,6 +1,7 @@
 import pandas as pd
 import logging
 import torch
+import json
 from pathlib import Path
 from typing import Optional, Dict, List, Union, Literal
 from profuse.data.dataset import ProteinDataset, ProteinRecord, StructureInfo, OntologyAspect
@@ -222,7 +223,13 @@ class ProteinDataLoader(LightningDataModule):
 
         # transform labels 
         self.dataset.transform_labels(self.go_terms_to_ids, one_hot=True)
-
+     
+    def save_go_terms_to_ids(self, path: str):
+        """
+        Save the GO terms to IDs mapping to a file.
+        """
+        with open(path, "w") as f:
+            json.dump(self.go_terms_to_ids, f)
 
     def train_dataloader(self):
         dataset = self.dataset_type_class(self.dataset, split="train", device=self.device)
