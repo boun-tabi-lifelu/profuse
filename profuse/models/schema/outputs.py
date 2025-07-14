@@ -58,6 +58,8 @@ class AnnotationOutput:
     """Raw prediction scores for each GO term (shape: C or (batch, C))."""
     probabilities: Optional[torch.Tensor] = None
     """Optional probability scores (e.g., after sigmoid) for each GO term."""
+    protein_id: Optional[str] = None
+    """Protein identifier"""
 
 from dataclasses import dataclass
 from typing import List, Optional, Union
@@ -116,3 +118,5 @@ class BatchAnnotationOutput:
     """(B, C) raw scores for each protein and GO term."""
     probabilities: Optional[torch.Tensor] = None
     """Optional (B, C) probabilities (e.g., after sigmoid)."""
+    protein_ids: Optional[List[str]] = None
+    """List of protein identifiers"""

@@ -4,6 +4,8 @@ from typing import Optional, List, Any
 @dataclass
 class ProteinInput:
     """Container for protein data across multiple modalities."""
+    protein_id: Optional[str] = None
+    """Protein identifier"""
     sequence: Optional[str] = None
     """Amino acid sequence (string of one-letter codes)"""
     structure: Optional[Any] = None
@@ -31,6 +33,8 @@ from typing import Optional, List, Any, Union
 @dataclass
 class BatchProteinInput:
     """Batched container for protein data across multiple modalities."""
+    protein_ids: Optional[List[str]] = None
+    """List of protein identifiers"""
     sequences: Optional[List[str]] = None
     """List of amino acid sequences"""
     structures: Optional[List[Any]] = None
