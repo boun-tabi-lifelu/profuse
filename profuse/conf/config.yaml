@@ -13,4 +13,3 @@ train:
   batch_size: 16
   max_epochs: 10
 
-device: cpu

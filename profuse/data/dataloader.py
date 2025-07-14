@@ -106,7 +106,7 @@ class ProteinDataLoader(LightningDataModule):
                  batch_size: int = 16, 
                  num_workers: int = 4, 
                  report_stats: bool = False,
-                 device: str = "cpu", 
+                 device: Optional[str] = None,
                  num_classes: int = None
         ):
         """
