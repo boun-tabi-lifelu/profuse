@@ -121,6 +121,8 @@ class ProteinDataLoader(LightningDataModule):
             batch_size: The batch size.
             num_workers: The number of workers.
             report_stats: Whether to report statistics.
+            device: The device to use.
+            num_classes: The number of classes when using one-hot encoding.
         """
         super().__init__()
 
@@ -165,7 +167,8 @@ class ProteinDataLoader(LightningDataModule):
         elif self.format == "pdbch":
             self.dataset = load_pdbch(str(self.path))
         elif self.format == "json":
-            self.dataset = ProteinDataset.load(str(self.path))
+            self.dataset = ProteinDataset()
+            self.dataset.load(str(self.path))
         
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
         self.dataset.filter_by_aspect(self.aspect, inplace=True)
@@ -241,8 +244,8 @@ class ProteinDataLoader(LightningDataModule):
             shuffle=True, 
             collate_fn=dataset.collate_fn, 
             pin_memory=True,
-            persistent_workers=True,
-            prefetch_factor=2,
+            persistent_workers=True if self.num_workers > 0 else False,
+            prefetch_factor=2 if self.num_workers > 0 else None,
         )
 
     def val_dataloader(self):
@@ -254,8 +257,8 @@ class ProteinDataLoader(LightningDataModule):
             num_workers=self.num_workers,
             collate_fn=dataset.collate_fn,
             pin_memory=True,
-            persistent_workers=True,
-            prefetch_factor=2,
+            persistent_workers=True if self.num_workers > 0 else False,
+            prefetch_factor=2 if self.num_workers > 0 else None,
         )
 
     def test_dataloader(self):
@@ -267,8 +270,8 @@ class ProteinDataLoader(LightningDataModule):
             num_workers=self.num_workers,
             collate_fn=dataset.collate_fn,
             pin_memory=True,
-            persistent_workers=True,
-            prefetch_factor=2,
+            persistent_workers=True if self.num_workers > 0 else False,
+            prefetch_factor=2 if self.num_workers > 0 else None,
         )
 
     def get_class_weights(self) -> Dict[str, float]:
