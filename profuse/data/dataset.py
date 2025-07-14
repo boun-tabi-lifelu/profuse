@@ -109,7 +109,12 @@ class ProteinDataset:
     """
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
 
-
+    def get_protein_ids(self) -> List[str]:
+        """
+        Get protein IDs for a dataset.
+        """
+        return list(self.records.keys())
+    
     def get_sequences(self) -> Dict[str, str]:
         """
         Get protein sequences for a dataset.
@@ -152,8 +157,7 @@ class ProteinDataset:
         Returns:
             Dict[int, float]: Mapping from class index to weight.
         """
-        import numpy as np
-        from collections import defaultdict
+  
 
         # Collect one-hot label vectors
         label_matrix = []
