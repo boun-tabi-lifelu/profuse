@@ -4,10 +4,9 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock
 from click.testing import CliRunner
-
+from profuse.data.split import RandomSplit, SpeciesSplit, SequenceSimilaritySplit, StructuralSimilaritySplit
 from profuse.cli import cli
 from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
-
 
 class TestCLIBase:
     """Base class for CLI tests with common setup."""
@@ -32,7 +31,7 @@ class TestDownloadDatasetCommand(TestCLIBase):
         """Test download-dataset help output."""
         result = runner.invoke(cli, ['download-dataset', '--help'])
         assert result.exit_code == 0
-        assert "Download protein-related datasets" in result.output
+        assert "This command downloads data from UniProt, GO, and structures" in result.output
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_download_dataset_uniprot_only(self, mock_uniprot_downloader, runner, tmp_output_dir):
@@ -87,31 +86,32 @@ class TestDownloadDatasetCommand(TestCLIBase):
                 ]
             }
         }
-        
+
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
-        
-        # Mock the dataset class
+
+        # Mock the dataset class instance and its methods
         mock_dataset_instance = Mock()
         mock_dataset_instance.records = {"P00533": Mock()}
+        mock_dataset_instance.download_structures = Mock() 
+
         mock_protein_dataset.return_value = mock_dataset_instance
-        
-        with patch('profuse.schema.core.ProteinDataset.download_structures') as mock_download:
-            result = runner.invoke(cli, [
-                'download-dataset',
-                '--dataset-file', str(dataset_file),
-                '--output-dir', str(tmp_output_dir)
-            ])
-            
-            assert result.exit_code == 0
-            assert "Download completed successfully!" in result.output
-            mock_download.assert_called_once()
+
+        result = runner.invoke(cli, [
+            'download-dataset',
+            '--dataset-file', str(dataset_file),
+            '--output-dir', str(tmp_output_dir)
+        ])
+
+        assert result.exit_code == 0
+        assert "Download completed successfully!" in result.output
+        mock_dataset_instance.download_structures.assert_called_once()
     
     def test_download_dataset_no_options(self, runner):
         """Test download-dataset with no options (should show help)."""
         result = runner.invoke(cli, ['download-dataset'])
         assert result.exit_code == 0
-        assert "Download protein-related datasets" in result.output
+        assert "This command downloads data from UniProt, GO, and structures" in result.output
     
     def test_download_dataset_invalid_dataset_file(self, runner, tmp_output_dir):
         """Test download-dataset with non-existent dataset file."""
@@ -147,7 +147,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset help output."""
         result = runner.invoke(cli, ['create-dataset', '--help'])
         assert result.exit_code == 0
-        assert "Create a comprehensive protein dataset" in result.output
+        assert "This command creates datasets by downloading and processing" in result.output
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_uniprot_only(self, mock_uniprot_downloader, runner, tmp_output_dir):
@@ -226,8 +226,15 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset in sequence-only mode."""
         # Mock the downloader
         mock_downloader_instance = Mock()
+        mock_record = ProteinRecord(
+            uid="P00533",
+            sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+            go_annotations=[],
+            structures=[]
+        )
+
         mock_dataset = ProteinDataset()
-        mock_dataset.records = {"P00533": Mock()}
+        mock_dataset.records = {"P00533": mock_record}
         mock_downloader_instance.download.return_value = mock_dataset
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
@@ -247,8 +254,15 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset with structure source filtering."""
         # Mock the downloader
         mock_downloader_instance = Mock()
+        mock_record = ProteinRecord(
+            uid="P00533",
+            sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+            go_annotations=[],
+            structures=[]
+        )
+
         mock_dataset = ProteinDataset()
-        mock_dataset.records = {"P00533": Mock()}
+        mock_dataset.records = {"P00533": mock_record}
         mock_downloader_instance.download.return_value = mock_dataset
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
@@ -268,8 +282,15 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset with structure download."""
         # Mock the downloader
         mock_downloader_instance = Mock()
+        mock_record = ProteinRecord(
+            uid="P00533",
+            sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+            go_annotations=[],
+            structures=[]
+        )
+
         mock_dataset = ProteinDataset()
-        mock_dataset.records = {"P00533": Mock()}
+        mock_dataset.records = {"P00533": mock_record}
         mock_downloader_instance.download.return_value = mock_dataset
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
@@ -289,7 +310,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         """Test create-dataset with no options (should show help)."""
         result = runner.invoke(cli, ['create-dataset'])
         assert result.exit_code == 0
-        assert "Create a comprehensive protein dataset" in result.output
+        assert "This command creates datasets by downloading and processing" in result.output
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_output_files(self, mock_uniprot_downloader, runner, tmp_output_dir):
@@ -347,7 +368,7 @@ class TestCreateSplitCommand(TestCLIBase):
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
-        with patch('profuse.data.split.create_random_split') as mock_split:
+        with patch('profuse.data.split.RandomSplit.split_and_save') as mock_split:
             result = runner.invoke(cli, [
                 'create-split',
                 'random',
@@ -375,7 +396,7 @@ class TestCreateSplitCommand(TestCLIBase):
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
-        with patch('profuse.data.split.create_species_split') as mock_split:
+        with patch('profuse.data.split.SpeciesSplit.split_and_save') as mock_split:
             result = runner.invoke(cli, [
                 'create-split',
                 'species',
@@ -403,7 +424,7 @@ class TestCreateSplitCommand(TestCLIBase):
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
-        with patch('profuse.data.split.create_sequence_similarity_split') as mock_split:
+        with patch('profuse.data.split.SequenceSimilaritySplit.split_and_save') as mock_split:
             result = runner.invoke(cli, [
                 'create-split',
                 'sequence_similarity',
@@ -431,8 +452,8 @@ class TestCreateSplitCommand(TestCLIBase):
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
-        with patch('profuse.data.structural_utils.check_foldseek') as mock_check:
-            with patch('profuse.data.split.create_structural_similarity_split') as mock_split:
+        with patch('profuse.cli.check_foldseek') as mock_check:
+            with patch('profuse.data.split.StructuralSimilaritySplit.split_and_save') as mock_split:
                 result = runner.invoke(cli, [
                     'create-split',
                     'structural_similarity',
@@ -454,7 +475,7 @@ class TestCreateSplitCommand(TestCLIBase):
         ])
         
         assert result.exit_code != 0
-        assert "Unknown split type" in result.output
+        assert "Unknown split type" in str(result.exception)
     
     def test_create_split_missing_dataset(self, runner, tmp_output_dir):
         """Test create-split with missing dataset file."""
@@ -625,7 +646,7 @@ class TestCLIIntegration(TestCLIBase):
             # Step 2: Create split (if dataset was created successfully)
             dataset_file = tmp_output_dir / "dataset" / "dataset.json"
             if dataset_file.exists():
-                with patch('profuse.data.split.create_random_split') as mock_split:
+                with patch('profuse.data.split.RandomSplit.split_and_save') as mock_split:
                     result2 = runner.invoke(cli, [
                         'create-split',
                         'random',
