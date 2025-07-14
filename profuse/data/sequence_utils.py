@@ -110,6 +110,15 @@ def filter_by_similarity(train_seqs: Dict[str, str], test_seqs: Dict[str, str], 
         >>> filtered_test_ids = filter_by_similarity(train_seqs, test_seqs, threshold, n_jobs)
         >>> print(filtered_test_ids)
     """
+
+    # Return early if no test sequences are provided; nothing to filter
+    if not test_seqs:
+        return []
+    
+    # Return all test sequences if train set is empty — nothing to compare against
+    if not train_seqs:
+        return list(test_seqs.keys())
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = Path(tmpdir)
         all_records = []

@@ -8,7 +8,7 @@ import re
 import gzip
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.schema.core import StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
-from profuse.data.utils import decompress_gz_file
+from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
 from typing import Literal
 from tqdm import tqdm
 
@@ -50,6 +50,9 @@ class UniProtDownloader(BaseDownloader):
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
 
+        # Ensure filtered_dataset is always initialized.
+        filtered_dataset = dataset
+
         if evidence_codes:
             filtered_dataset = dataset.filter_by_evidence(evidence_codes)
         if protein_ids:
@@ -58,7 +61,7 @@ class UniProtDownloader(BaseDownloader):
         output_path = self.output_dir / output_filename
         filtered_dataset.save(output_path)
         logger.info(f"Saved dataset to {output_path}")
-        return filtered_dataset
+        return output_path
 
     def _download_swissprot(self, version) -> Path:
         tar_file_name = f"uniprot_sprot-only{version}.tar.gz"
@@ -70,14 +73,20 @@ class UniProtDownloader(BaseDownloader):
         # Check if file already exists and get full size not decode error 
         if output_path.exists():
             logger.info(f"SwissProt file already exists: {output_path}")
-            # check if incomplete download by reading first 100 bytes
-            with open(output_path, 'rb') as f:
-                # TODO: check the file is complete
-                if f.read(100) != b'':
-                    logger.info(f"File is incomplete, deleting and downloading again")
-                    output_path.unlink()
-                    return self._download_swissprot(version)   
-            return output_path
+            compressed_path = self.output_dir / f"uniprot_sprot_{version}.tar.gz"
+            # Get size from server
+            response = requests.head(url)
+            expected_size = int(response.headers.get('Content-Length', 0))
+
+            actual_size = compressed_path.stat().st_size
+            if actual_size < expected_size:
+                logger.info("File is incomplete, deleting and downloading again")
+                compressed_path.unlink()
+                return self._download_swissprot(version)
+
+            logger.info("File already exists and is complete.")
+            final_dat_path = output_path.parent / "uniprot_sprot.dat"
+            return final_dat_path
         
         logger.info(f"Downloading SwissProt from {url}")
         try:
@@ -91,7 +100,8 @@ class UniProtDownloader(BaseDownloader):
                 for chunk in response.iter_content(chunk_size=block_size):
                     f.write(chunk)
                     bar.update(len(chunk))
-            output_path = decompress_gz_file(output_path)
+            decompressed_path = decompress_gz_file(output_path)
+            output_path = extract_and_decompress_tar_file(decompressed_path)
             return output_path
         except Exception as e:
             logger.error(f"Failed to download SwissProt: {e}")
@@ -304,7 +314,7 @@ class PDBDownloader(BaseDownloader):
         Returns:
             Path: Directory where structures were saved.
         """
-        if ids is None:
+        if ids is None or ids == []:
             logger.warning("No PDB IDs provided for download.")
             return self.output_dir
 

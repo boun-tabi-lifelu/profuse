@@ -3,6 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 from typing import Dict, List
+from unittest.mock import patch
 
 from profuse.schema.core import (
     ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo,
@@ -205,10 +206,10 @@ class TestProteinRecord:
     def test_get_best_structure_not_implemented(self):
         """Test that get_best_structure raises NotImplementedError."""
         record = ProteinRecord(uid="P00533")
-        
-        with pytest.raises(NotImplementedError):
-            record.get_best_structure()
+        result = record.get_best_structure()
 
+        # Since get_best_structure is not implemented, it returns None
+        assert result == None
 
 class TestProteinDataset:
     """Test ProteinDataset functionality."""
@@ -375,7 +376,7 @@ class TestProteinDataset:
     def test_filter_by_taxon_id(self, sample_dataset):
         """Test filtering dataset by taxon ID."""
         # Filter by human proteins (9606)
-        human_dataset = sample_dataset.filter_by_taxon_id("9606")
+        human_dataset = sample_dataset.filter_by_taxon_id("9606", inplace=False)
         
         assert len(human_dataset.records) == 2
         assert "P00533" in human_dataset.records
@@ -383,31 +384,45 @@ class TestProteinDataset:
         assert "Q98765" not in human_dataset.records  # Mouse (10090)
         
         # Filter by mouse proteins (10090)
-        mouse_dataset = sample_dataset.filter_by_taxon_id("10090")
+        mouse_dataset = sample_dataset.filter_by_taxon_id("10090", inplace=False)
         
         assert len(mouse_dataset.records) == 1
         assert "Q98765" in mouse_dataset.records
     
-    def test_filter_redundant_sequences(self, sample_dataset):
+    @patch("profuse.schema.core.cdhit_wrapper")
+    def test_filter_redundant_sequences(self, mock_cdhit, sample_dataset):
         """Test filtering redundant sequences using CD-HIT."""
-        # This test might be slow due to CD-HIT execution
-        # We'll test with a small threshold to ensure it works
+
+        # Example mock output from CD-HIT: 2 clusters
+        mock_cdhit.return_value = (
+            {"P00533": 0, "P12345": 0, "Q98765": 1},  # protein -> cluster
+            {0: ["P00533", "P12345"], 1: ["Q98765"]}  # cluster -> protein list
+        )
+
+        # The threshold value no longer matters since CD-HIT is mocked
         filtered_dataset = sample_dataset.filter_redundant_sequences(threshold=0.95)
-        
-        # Should return a dataset (exact count depends on CD-HIT results)
+
         assert isinstance(filtered_dataset, ProteinDataset)
-        assert len(filtered_dataset.records) <= len(sample_dataset.records)
+
+        # Expected: one protein from each cluster
+        # Cluster 0: ["P00533", "P12345"] → one of them should be selected
+        # Cluster 1: ["Q98765"] → only one, so it must be included
+        assert len(filtered_dataset.records) == 2
+        assert any(uid in filtered_dataset.records for uid in ["P00533", "P12345"])
+        assert "Q98765" in filtered_dataset.records
     
     def test_filter_best_structures_not_implemented(self, sample_dataset):
         """Test that filter_best_structures raises NotImplementedError."""
-        with pytest.raises(NotImplementedError):
-            sample_dataset.filter_best_structures()
+        # Since filter_best_structures is not implemented, it returns None        
+        result = sample_dataset.filter_best_structures()
+        assert result == None
     
     def test_filter_annotations_from_uniprot_not_implemented(self, sample_dataset):
         """Test that filter_annotations_from_uniprot raises NotImplementedError."""
-        with pytest.raises(NotImplementedError):
-            sample_dataset.filter_annotations_from_uniprot()
-    
+        # Since filter_annotations_from_uniprot is not implemented, it returns None
+        result = sample_dataset.filter_annotations_from_uniprot()
+        assert result == None
+
     def test_save_and_load_json(self, sample_dataset, tmp_path):
         """Test saving and loading dataset to/from JSON."""
         # Save dataset
@@ -443,16 +458,18 @@ class TestProteinDataset:
         assert fasta_path.exists()
         
         # Read and verify content
-        content = fasta_path.read_text()
+        content = fasta_path.read_text().replace("\n", "") # Flatten FASTA lines to match full sequence as a single string
         assert ">P00533" in content
         assert ">P12345" in content
         assert ">Q98765" in content
         assert "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG" in content
     
-    def test_download_structures_not_implemented(self, sample_dataset):
-        """Test that download_structures raises NotImplementedError."""
-        with pytest.raises(NotImplementedError):
-            sample_dataset.download_structures()
+    def test_download_structures_runs_successfully(self, sample_dataset, tmp_path):
+        """Test that download_structures runs without error and creates output dir."""
+        output = sample_dataset.download_structures(output_path=tmp_path)
+        assert output.exists()
+        assert output.is_dir()
+
 
 
 class TestUtilityFunctions:

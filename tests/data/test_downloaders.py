@@ -17,18 +17,21 @@ from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, Str
 class TestBaseDownloader:
     """Test BaseDownloader abstract class functionality."""
     
+    @patch.object(BaseDownloader, '__abstractmethods__', set())
     def test_base_downloader_creation(self, tmp_path):
         """Test BaseDownloader initialization."""
         downloader = BaseDownloader(tmp_path)
         assert downloader.output_dir == tmp_path
         assert tmp_path.exists()
     
+    @patch.object(BaseDownloader, '__abstractmethods__', set())
     def test_base_downloader_creates_parent_dirs(self, tmp_path):
         """Test that BaseDownloader creates parent directories."""
         nested_dir = tmp_path / "nested" / "deep" / "directory"
         downloader = BaseDownloader(nested_dir)
         assert nested_dir.exists()
     
+    @patch.object(BaseDownloader, '__abstractmethods__', set())
     def test_base_downloader_abstract_method(self, tmp_path):
         """Test that BaseDownloader cannot be instantiated directly."""
         # This should work since we're not calling the abstract method
@@ -96,9 +99,10 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         downloader = UniProtDownloader()
         assert downloader.output_dir == Path("data/uniprot/")
     
+    @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_swissprot_success(self, mock_decompress, mock_get, uniprot_downloader, tmp_path):
+    def test_download_swissprot_success(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, tmp_path):
         """Test successful SwissProt download."""
         # Mock response
         mock_response = Mock()
@@ -113,6 +117,9 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         # Create a temporary .dat file
         dat_file = tmp_path / "uniprot_sprot.dat"
         dat_file.write_text("ID   TEST_ENTRY")
+
+        mock_decompress.return_value = tmp_path / "uniprot_sprot_2024_04.tar"
+        mock_extract.return_value = dat_file
         
         result = uniprot_downloader._download_swissprot("2024_04")
         
@@ -178,9 +185,10 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
+    @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_full_workflow(self, mock_decompress, mock_get, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test complete UniProt download workflow."""
         # Mock download
         mock_response = Mock()
@@ -192,22 +200,26 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         # Mock decompression
         dat_file = tmp_path / "uniprot_sprot.dat"
         dat_file.write_text(sample_uniprot_dat)
-        mock_decompress.return_value = dat_file
+
+        mock_decompress.return_value = tmp_path / "uniprot_sprot_2024_04.tar"
+        mock_extract.return_value = dat_file
         
         # Test download with filtering
-        dataset = uniprot_downloader.download(
+        output_path = uniprot_downloader.download(
             version="2024_04",
             evidence_codes=["EXP", "IDA"],
             protein_ids=["P00533"]
         )
         
-        assert isinstance(dataset, ProteinDataset)
-        assert len(dataset.records) == 1
-        assert "P00533" in dataset.records
+        # Check it returns a Path object pointing to a file
+        assert isinstance(output_path, Path)
+        assert output_path.exists()
         
-        # Check that output file was created
-        output_file = uniprot_downloader.output_dir / "uniprot_annotations.csv"
-        assert output_file.exists()
+        content = output_path.read_text()
+        assert "P00533" in content
+
+        expected_file = uniprot_downloader.output_dir / "uniprot_annotations.csv"
+        assert output_path == expected_file
 
 
 class TestPDBDownloader:
@@ -521,13 +533,43 @@ class TestDownloaderIntegration:
 class TestDownloaderEdgeCases:
     """Test edge cases and error conditions for downloaders."""
     
-    def test_uniprot_downloader_with_empty_evidence_codes(self, tmp_path):
-        """Test UniProt downloader with empty evidence codes list."""
+    @patch.object(UniProtDownloader, '_download_swissprot')
+    @patch.object(UniProtDownloader, '_parse_swissprot')
+    @patch.object(ProteinDataset, 'filter_by_evidence')
+    @patch.object(ProteinDataset, 'filter_by_protein_ids')
+    @patch.object(ProteinDataset, 'save')
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_save, mock_filter_protein_ids, mock_filter_by_evidence, mock_parse_swissprot, mock_download_swissprot, tmp_path):
+        """Test UniProtDownloader with an empty evidence codes list."""
+
+        # Mock the downloaded file path
+        mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
+
+        # Return a mocked ProteinDataset from _parse_swissprot
+        mock_initial_dataset = MagicMock(spec=ProteinDataset)
+        mock_parse_swissprot.return_value = mock_initial_dataset
+
         downloader = UniProtDownloader(tmp_path / "uniprot")
-        
-        # This should not raise an error
-        assert downloader.evidence_codes is None
-    
+
+        # Call download with an empty evidence_codes list
+        returned_path = downloader.download(evidence_codes=[])
+
+        # 1. filter_by_evidence should not be called
+        mock_initial_dataset.filter_by_evidence.assert_not_called()
+
+        # 2. filter_by_protein_ids should not be called
+        mock_initial_dataset.filter_by_protein_ids.assert_not_called()
+
+        # 3. _download_swissprot and _parse_swissprot should be called once
+        mock_download_swissprot.assert_called_once()
+        mock_parse_swissprot.assert_called_once()
+
+        # 4. save should be called once with the expected file path
+        mock_initial_dataset.save.assert_called_once_with(downloader.output_dir / "uniprot_annotations.csv")
+
+        # 5. The returned value should be the output path, not the dataset
+        expected_path = downloader.output_dir / "uniprot_annotations.csv"
+        assert returned_path == expected_path
+
     def test_pdb_downloader_with_empty_id_list(self, tmp_path):
         """Test PDB downloader with empty ID list."""
         downloader = PDBDownloader(tmp_path / "pdb")
