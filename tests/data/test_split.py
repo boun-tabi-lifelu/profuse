@@ -1,4 +1,3 @@
-from pandas.core.base import Self
 import pytest
 import tempfile
 from typing import List
