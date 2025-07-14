@@ -4,7 +4,7 @@ import pandas as pd
 from typing import Optional, ClassVar
 from enum import Enum
 from abc import ABC, abstractmethod
-from typing import List, Literal, Set
+from typing import List, Literal
 from sklearn.model_selection import train_test_split
 from profuse.schema.core import ProteinDataset, ProteinRecord
 from profuse.io.cafa5 import write_cafa5
