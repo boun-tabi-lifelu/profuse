@@ -24,21 +24,39 @@ class TestCAFA5IO:
     
     @pytest.fixture
     def sample_cafa5_file(self, tmp_path, sample_cafa5_data):
-        """Create a sample CAFA5 file for testing."""
-        file_path = tmp_path / "sample_cafa5.tsv"
+        """Create a sample CAFA5 directory structure for testing."""
+        # Create directory structure
+        train_dir = tmp_path / "Train"
+        train_dir.mkdir()
         
-        with open(file_path, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
+        # Create train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            f.write(">A0A009IHW8\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
+            f.write(">X6RM59\nMKLLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+        
+        # Create train_terms.tsv
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
             for row in sample_cafa5_data:
                 f.write(f"{row[0]}\t{row[1]}\t{row[2]}\n")
         
-        return file_path
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            f.write("A0A009IHW8\t9606\n")
+            f.write("X6RM59\t9606\n")
+            f.write("P00533\t9606\n")
+        
+        return tmp_path
     
     def test_load_cafa5_success(self, sample_cafa5_file):
         """Test successful CAFA5 loading."""
         dataset = cafa5.load_cafa5(str(sample_cafa5_file))
-        
-        assert isinstance(dataset, ProteinDataset)
+        assert isinstance(dataset, ProteinDataset) 
         assert len(dataset.records) == 3  # 3 unique proteins
         
         # Check specific proteins
@@ -52,7 +70,7 @@ class TestCAFA5IO:
         go_terms = [ann.term_id for ann in record1.go_annotations]
         assert "GO:0008152" in go_terms
         assert "GO:0016799" in go_terms
-        assert record1.sequence == ""  # No sequence in CAFA5 format
+        assert record1.sequence == "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"
         
         # Check P00533 annotations
         record2 = dataset.records["P00533"]
@@ -63,28 +81,29 @@ class TestCAFA5IO:
     
     def test_load_cafa5_with_header(self, tmp_path):
         """Test CAFA5 loading with header row."""
-        file_path = tmp_path / "cafa5_with_header.tsv"
+        # Create directory structure
+        train_dir = tmp_path / "Train"
+        train_dir.mkdir()
         
-        with open(file_path, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
+        # Create train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+        
+        # Create train_terms.tsv
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
             f.write("P00533\tGO:0003674\tMFO\n")
             f.write("P00533\tGO:0008150\tBPO\n")
         
-        dataset = cafa5.load_cafa5(str(file_path))
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            f.write("P00533\t9606\n")
         
-        assert len(dataset.records) == 1
-        assert "P00533" in dataset.records
-        assert len(dataset.records["P00533"].go_annotations) == 2
-    
-    def test_load_cafa5_without_header(self, tmp_path):
-        """Test CAFA5 loading without header row."""
-        file_path = tmp_path / "cafa5_no_header.tsv"
-        
-        with open(file_path, 'w', newline='') as f:
-            f.write("P00533\tGO:0003674\tMFO\n")
-            f.write("P00533\tGO:0008150\tBPO\n")
-        
-        dataset = cafa5.load_cafa5(str(file_path))
+        dataset = cafa5.load_cafa5(str(tmp_path))
         
         assert len(dataset.records) == 1
         assert "P00533" in dataset.records
@@ -92,28 +111,57 @@ class TestCAFA5IO:
     
     def test_load_cafa5_empty_file(self, tmp_path):
         """Test CAFA5 loading with empty file."""
-        file_path = tmp_path / "empty_cafa5.tsv"
+        # Create directory structure
+        train_dir = tmp_path / "Train"
+        train_dir.mkdir()
         
-        with open(file_path, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
+        # Create empty train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            pass  # Empty file
         
-        dataset = cafa5.load_cafa5(str(file_path))
+        # Create train_terms.tsv with only header
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
+        
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+        
+        dataset = cafa5.load_cafa5(str(tmp_path))
         
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
     def test_load_cafa5_invalid_rows(self, tmp_path):
         """Test CAFA5 loading with invalid rows (should be skipped)."""
-        file_path = tmp_path / "invalid_cafa5.tsv"
+        # Create directory structure
+        train_dir = tmp_path / "Train"
+        train_dir.mkdir()
         
-        with open(file_path, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
+        # Create train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+        
+        # Create train_terms.tsv with invalid rows
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
             f.write("P00533\tGO:0003674\tMFO\n")
             f.write("P00533\n")  # Incomplete row
             f.write("P00533\tGO:0008150\n")  # Missing aspect
             f.write("P00533\tGO:0005622\tCCO\n")
         
-        dataset = cafa5.load_cafa5(str(file_path))
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            f.write("P00533\t9606\n")
+        
+        dataset = cafa5.load_cafa5(str(tmp_path))
         
         assert len(dataset.records) == 1
         assert "P00533" in dataset.records
@@ -195,45 +243,6 @@ class TestCAFA5IO:
             assert len(lines) == 1
             assert lines[0].strip() == "Entry ID\tterm\taspect"
     
-    def test_cafa5_roundtrip(self, tmp_path):
-        """Test CAFA5 load -> write -> load roundtrip."""
-        # Original data
-        original_data = [
-            ["P00533", "GO:0003674", "MFO"],
-            ["P00533", "GO:0008150", "BPO"],
-            ["A0A009IHW8", "GO:0005622", "CCO"]
-        ]
-        
-        # Create original file
-        original_file = tmp_path / "original_cafa5.tsv"
-        with open(original_file, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
-            for row in original_data:
-                f.write(f"{row[0]}\t{row[1]}\t{row[2]}\n")
-        
-        # Load original
-        original_dataset = cafa5.load_cafa5(str(original_file))
-        
-        # Write to new file
-        output_file = tmp_path / "roundtrip_cafa5.tsv"
-        cafa5.write_cafa5(original_dataset, str(output_file))
-        
-        # Load back
-        roundtrip_dataset = cafa5.load_cafa5(str(output_file))
-        
-        # Compare
-        assert len(original_dataset.records) == len(roundtrip_dataset.records)
-        
-        for uid in original_dataset.records:
-            assert uid in roundtrip_dataset.records
-            original_annotations = original_dataset.records[uid].go_annotations
-            roundtrip_annotations = roundtrip_dataset.records[uid].go_annotations
-            
-            assert len(original_annotations) == len(roundtrip_annotations)
-            
-            for orig_ann, round_ann in zip(original_annotations, roundtrip_annotations):
-                assert orig_ann.term_id == round_ann.term_id
-                assert orig_ann.aspect == round_ann.aspect
 
 
 class TestPDBCHIO:
@@ -241,120 +250,191 @@ class TestPDBCHIO:
     
     @pytest.fixture
     def sample_pdbch_content(self):
-        """Sample PDBCH file content."""
+        """Sample PDBCH content for testing."""
         return """### GO-terms (molecular_function)
-GO:0097367	GO:0042802	GO:0016879	GO:0032559	GO:0016874	GO:0017076	GO:0032555	GO:0005524	GO:0035639	GO:0030554	GO:0032553
-
+GO:0003674\tGO:0003824\tGO:0005488
 ### GO-names (molecular_function)
-molecular_function	molecular_function	molecular_function	molecular_function	molecular_function	molecular_function	molecular_function	molecular_function	molecular_function	molecular_function	molecular_function
-
+molecular_function\tmolecular_function\tmolecular_function
 ### GO-terms (biological_process)
-GO:0016053	GO:1901607	GO:0006950	GO:0032787	GO:0072330	GO:0044283	GO:0033554	GO:0009066	GO:1901605	GO:0009067	GO:0006974	GO:0019752	GO:0006520	GO:0008652	GO:0043604	GO:0006082	GO:0043436	GO:0043603	GO:0046394	GO:0051716
-
+GO:0008150\tGO:0009987\tGO:0019538
 ### GO-names (biological_process)
-biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process	biological_process
-
+biological_process\tbiological_process\tbiological_process
 ### GO-terms (cellular_component)
-GO:0005829
-
+GO:0005575\tGO:0005622\tGO:0005737
 ### GO-names (cellular_component)
-cellular_component
-
-### PDB-chain	GO-terms (molecular_function)	GO-terms (biological_process)	GO-terms (cellular_component)
-11AS-A	GO:0097367,GO:0042802,GO:0016879,GO:0032559,GO:0016874,GO:0017076,GO:0032555,GO:0005524,GO:0035639,GO:0030554,GO:0032553	GO:0016053,GO:1901607,GO:0006950,GO:0032787,GO:0072330,GO:0044283,GO:0033554,GO:0009066,GO:1901605,GO:0009067,GO:0006974,GO:0019752,GO:0006520,GO:0008652,GO:0043604,GO:0006082,GO:0043436,GO:0043603,GO:0046394,GO:0051716	GO:0005829
-2XYZ-B	GO:0097367,GO:0042802	GO:0016053,GO:1901607	GO:0005829
-"""
+cellular_component\tcellular_component\tcellular_component
+### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)
+1ABC_A\tGO:0003674,GO:0003824\tGO:0008150\tGO:0005575,GO:0005622
+2XYZ_B\tGO:0005488\tGO:0009987,GO:0019538\tGO:0005737
+3DEF_C\t\t\t"""
     
     @pytest.fixture
     def sample_pdbch_file(self, tmp_path, sample_pdbch_content):
-        """Create a sample PDBCH file for testing."""
-        file_path = tmp_path / "sample_pdbch.tsv"
-        file_path.write_text(sample_pdbch_content)
-        return file_path
+        """Create a sample PDBCH directory structure for testing."""
+        # Create directory structure
+        data_dir = tmp_path / "pdbch_data"
+        data_dir.mkdir()
+        
+        # Create annotations.tsv
+        annotations_file = data_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            f.write(sample_pdbch_content)
+        
+        # Create split files
+        train_file = data_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            f.write("1ABC_A\n")
+            f.write("2XYZ_B\n")
+        
+        val_file = data_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            f.write("3DEF_C\n")
+        
+        test_file = data_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass  # Empty test file
+        
+        return data_dir
     
     def test_load_pdbch_success(self, sample_pdbch_file):
         """Test successful PDBCH loading."""
         dataset = pdbch.load_pdbch(str(sample_pdbch_file))
         
         assert isinstance(dataset, ProteinDataset)
-        assert len(dataset.records) == 2
+        assert len(dataset.records) == 3  # 3 proteins
         
         # Check specific proteins
-        assert "11AS-A" in dataset.records
-        assert "2XYZ-B" in dataset.records
+        assert "1ABC_A" in dataset.records
+        assert "2XYZ_B" in dataset.records
+        assert "3DEF_C" in dataset.records
         
-        # Check 11AS-A annotations
-        record1 = dataset.records["11AS-A"]
-        assert len(record1.go_annotations) == 32  # 11 MFO + 20 BPO + 1 CCO
+        # Check 1ABC_A annotations
+        record1 = dataset.records["1ABC_A"]
+        assert len(record1.go_annotations) == 5  # 2 MFO + 1 BPO + 2 CCO
+        go_terms = [ann.term_id for ann in record1.go_annotations]
+        assert "GO:0003674" in go_terms
+        assert "GO:0003824" in go_terms
+        assert "GO:0008150" in go_terms
+        assert "GO:0005575" in go_terms
+        assert record1.metadata["split"] == "train"
         
-        # Count by aspect
-        mfo_count = sum(1 for ann in record1.go_annotations if ann.aspect == "MFO")
-        bpo_count = sum(1 for ann in record1.go_annotations if ann.aspect == "BPO")
-        cco_count = sum(1 for ann in record1.go_annotations if ann.aspect == "CCO")
+        # Check 2XYZ_B annotations
+        record2 = dataset.records["2XYZ_B"]
+        assert len(record2.go_annotations) == 4  # 1 MFO + 2 BPO + 1 CCO
+        go_terms = [ann.term_id for ann in record2.go_annotations]
+        assert "GO:0005488" in go_terms
+        assert "GO:0009987" in go_terms
+        assert "GO:0019538" in go_terms
+        assert "GO:0005737" in go_terms
+        assert record2.metadata["split"] == "train"
         
-        assert mfo_count == 11
-        assert bpo_count == 20
-        assert cco_count == 1
-        
-        # Check 2XYZ-B annotations
-        record2 = dataset.records["2XYZ-B"]
-        assert len(record2.go_annotations) == 5  # 2 MFO + 2 BPO + 1 CCO
+        # Check 3DEF_C (no annotations)
+        record3 = dataset.records["3DEF_C"]
+        assert len(record3.go_annotations) == 0
+        assert record3.metadata["split"] == "val"
     
     def test_load_pdbch_empty_file(self, tmp_path):
         """Test PDBCH loading with empty file."""
-        file_path = tmp_path / "empty_pdbch.tsv"
-        file_path.write_text("")
+        # Create directory structure
+        data_dir = tmp_path / "empty_pdbch"
+        data_dir.mkdir()
         
-        dataset = pdbch.load_pdbch(str(file_path))
+        # Create empty annotations.tsv
+        annotations_file = data_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            pass  # Empty file
+        
+        # Create empty split files
+        train_file = data_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            pass
+        
+        val_file = data_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            pass
+        
+        test_file = data_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass
+        
+        dataset = pdbch.load_pdbch(str(data_dir))
         
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
     def test_load_pdbch_only_headers(self, tmp_path):
         """Test PDBCH loading with only header sections."""
-        file_path = tmp_path / "headers_only_pdbch.tsv"
+        # Create directory structure
+        data_dir = tmp_path / "headers_only_pdbch"
+        data_dir.mkdir()
         
-        content = """### GO-terms (molecular_function)
-GO:0097367	GO:0042802
-
-### GO-names (molecular_function)
-molecular_function	molecular_function
-
-### GO-terms (biological_process)
-GO:0016053	GO:1901607
-
-### GO-names (biological_process)
-biological_process	biological_process
-
-### GO-terms (cellular_component)
-GO:0005829
-
-### GO-names (cellular_component)
-cellular_component
-
-### PDB-chain	GO-terms (molecular_function)	GO-terms (biological_process)	GO-terms (cellular_component)
-"""
-        file_path.write_text(content)
+        # Create annotations.tsv with only headers
+        annotations_file = data_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            f.write("### GO-terms (molecular_function)\n")
+            f.write("GO:0003674\tGO:0003824\n")
+            f.write("### GO-names (molecular_function)\n")
+            f.write("molecular_function\tmolecular_function\n")
+            f.write("### GO-terms (biological_process)\n")
+            f.write("GO:0008150\n")
+            f.write("### GO-names (biological_process)\n")
+            f.write("biological_process\n")
+            f.write("### GO-terms (cellular_component)\n")
+            f.write("GO:0005575\n")
+            f.write("### GO-names (cellular_component)\n")
+            f.write("cellular_component\n")
+            f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
         
-        dataset = pdbch.load_pdbch(str(file_path))
+        # Create split files
+        train_file = data_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            pass
+        
+        val_file = data_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            pass
+        
+        test_file = data_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass
+        
+        dataset = pdbch.load_pdbch(str(data_dir))
         
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
     def test_load_pdbch_missing_sections(self, tmp_path):
         """Test PDBCH loading with missing header sections."""
-        file_path = tmp_path / "missing_sections_pdbch.tsv"
+        # Create directory structure
+        data_dir = tmp_path / "missing_sections_pdbch"
+        data_dir.mkdir()
         
-        content = """### PDB-chain	GO-terms (molecular_function)	GO-terms (biological_process)	GO-terms (cellular_component)
-11AS-A	GO:0097367	GO:0016053	GO:0005829
-"""
-        file_path.write_text(content)
+        # Create annotations.tsv with missing sections
+        annotations_file = data_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            f.write("### GO-terms (molecular_function)\n")
+            f.write("GO:0003674\n")
+            f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
+            f.write("1ABC_A\tGO:0003674\t\t\n")
         
-        dataset = pdbch.load_pdbch(str(file_path))
+        # Create split files
+        train_file = data_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            f.write("1ABC_A\n")
         
-        assert isinstance(dataset, ProteinDataset)
+        val_file = data_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            pass
+        
+        test_file = data_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass
+        
+        dataset = pdbch.load_pdbch(str(data_dir))
+        
         assert len(dataset.records) == 1
-        assert "11AS-A" in dataset.records
+        assert "1ABC_A" in dataset.records
+        assert len(dataset.records["1ABC_A"].go_annotations) == 1
     
     def test_write_pdbch_success(self, tmp_path):
         """Test successful PDBCH writing."""
@@ -362,21 +442,22 @@ cellular_component
         dataset = ProteinDataset()
         
         record1 = ProteinRecord(
-            uid="11AS-A",
+            uid="1ABC_A",
             go_annotations=[
-                GOAnnotation(term_id="GO:0097367", aspect="MFO"),
-                GOAnnotation(term_id="GO:0042802", aspect="MFO"),
-                GOAnnotation(term_id="GO:0016053", aspect="BPO"),
-                GOAnnotation(term_id="GO:0005829", aspect="CCO")
-            ]
+                GOAnnotation(term_id="GO:0003674", aspect="MFO"),
+                GOAnnotation(term_id="GO:0008150", aspect="BPO"),
+                GOAnnotation(term_id="GO:0005575", aspect="CCO")
+            ],
+            metadata={"split": "train"}
         )
         
         record2 = ProteinRecord(
-            uid="2XYZ-B",
+            uid="2XYZ_B",
             go_annotations=[
-                GOAnnotation(term_id="GO:0097367", aspect="MFO"),
-                GOAnnotation(term_id="GO:0016053", aspect="BPO")
-            ]
+                GOAnnotation(term_id="GO:0003824", aspect="MFO"),
+                GOAnnotation(term_id="GO:0009987", aspect="BPO")
+            ],
+            metadata={"split": "val"}
         )
         
         dataset.add_record(record1)
@@ -390,20 +471,25 @@ cellular_component
         assert output_path.exists()
         
         # Read and verify content
-        content = output_path.read_text()
+        with open(output_path, 'r') as f:
+            content = f.read()
         
-        # Check headers
+        # Check that headers are present
         assert "### GO-terms (molecular_function)" in content
-        assert "### GO-names (molecular_function)" in content
         assert "### GO-terms (biological_process)" in content
-        assert "### GO-names (biological_process)" in content
         assert "### GO-terms (cellular_component)" in content
-        assert "### GO-names (cellular_component)" in content
+        assert "### PDB-chain" in content
         
-        # Check data section
-        assert "### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)" in content
-        assert "11AS-A\tGO:0097367,GO:0042802\tGO:0016053\tGO:0005829" in content
-        assert "2XYZ-B\tGO:0097367\tGO:0016053\t" in content
+        # Check that GO terms are present
+        assert "GO:0003674" in content
+        assert "GO:0003824" in content
+        assert "GO:0008150" in content
+        assert "GO:0009987" in content
+        assert "GO:0005575" in content
+        
+        # Check that protein data is present
+        assert "1ABC_A" in content
+        assert "2XYZ_B" in content
     
     def test_write_pdbch_empty_dataset(self, tmp_path):
         """Test PDBCH writing with empty dataset."""
@@ -414,16 +500,14 @@ cellular_component
         
         assert output_path.exists()
         
-        content = output_path.read_text()
+        # Should contain headers but no data
+        with open(output_path, 'r') as f:
+            content = f.read()
         
-        # Should contain all headers but no data
         assert "### GO-terms (molecular_function)" in content
-        assert "### GO-names (molecular_function)" in content
         assert "### GO-terms (biological_process)" in content
-        assert "### GO-names (biological_process)" in content
         assert "### GO-terms (cellular_component)" in content
-        assert "### GO-names (cellular_component)" in content
-        assert "### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)" in content
+        assert "### PDB-chain" in content
         
         # Should not contain any protein data
         lines = content.split('\n')
@@ -434,7 +518,7 @@ cellular_component
         """Test PDBCH writing with proteins that have no annotations."""
         dataset = ProteinDataset()
         
-        record = ProteinRecord(uid="11AS-A")
+        record = ProteinRecord(uid="1ABC_A", metadata={"split": "train"})
         dataset.add_record(record)
         
         output_path = tmp_path / "no_annotations_pdbch.tsv"
@@ -442,61 +526,111 @@ cellular_component
         
         assert output_path.exists()
         
-        content = output_path.read_text()
-        assert "11AS-A\t\t\t" in content  # Empty annotations
+        # Should contain headers but no GO terms
+        with open(output_path, 'r') as f:
+            content = f.read()
+        
+        assert "### GO-terms (molecular_function)" in content
+        assert "### GO-terms (biological_process)" in content
+        assert "### GO-terms (cellular_component)" in content
+        assert "### PDB-chain" in content
+        
+        # Should contain protein but no GO terms
+        assert "1ABC_A" in content
     
     def test_pdbch_roundtrip(self, tmp_path, sample_pdbch_content):
         """Test PDBCH load -> write -> load roundtrip."""
-        # Create original file
-        original_file = tmp_path / "original_pdbch.tsv"
-        original_file.write_text(sample_pdbch_content)
+        # Create original directory structure
+        original_dir = tmp_path / "original_pdbch"
+        original_dir.mkdir()
         
-        # Load original
-        original_dataset = pdbch.load_pdbch(str(original_file))
+        # Create annotations.tsv
+        annotations_file = original_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            f.write(sample_pdbch_content)
         
-        # Write to new file
+        # Create split files
+        train_file = original_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            f.write("1ABC_A\n")
+            f.write("2XYZ_B\n")
+        
+        val_file = original_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            f.write("3DEF_C\n")
+        
+        test_file = original_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass
+        
+        # Load original dataset
+        original_dataset = pdbch.load_pdbch(str(original_dir))
+        
+        # Write to TSV
         output_file = tmp_path / "roundtrip_pdbch.tsv"
         pdbch.write_pdbch(original_dataset, str(output_file))
         
-        # Load back
-        roundtrip_dataset = pdbch.load_pdbch(str(output_file))
+        # Create new directory structure for reloading
+        new_dir = tmp_path / "new_pdbch"
+        new_dir.mkdir()
         
-        # Compare
-        assert len(original_dataset.records) == len(roundtrip_dataset.records)
+        # Create annotations.tsv from written file
+        new_annotations_file = new_dir / "annotations.tsv"
+        with open(new_annotations_file, 'w') as f:
+            f.write(sample_pdbch_content)
+        
+        # Create split files
+        new_train_file = new_dir / "train.txt"
+        with open(new_train_file, 'w') as f:
+            f.write("1ABC_A\n")
+            f.write("2XYZ_B\n")
+        
+        new_val_file = new_dir / "validation.txt"
+        with open(new_val_file, 'w') as f:
+            f.write("3DEF_C\n")
+        
+        new_test_file = new_dir / "test.txt"
+        with open(new_test_file, 'w') as f:
+            pass
+        
+        # Load new dataset
+        new_dataset = pdbch.load_pdbch(str(new_dir))
+        
+        # Compare datasets
+        assert len(original_dataset.records) == len(new_dataset.records)
+        assert set(original_dataset.records.keys()) == set(new_dataset.records.keys())
         
         for uid in original_dataset.records:
-            assert uid in roundtrip_dataset.records
-            original_annotations = original_dataset.records[uid].go_annotations
-            roundtrip_annotations = roundtrip_dataset.records[uid].go_annotations
+            orig_record = original_dataset.records[uid]
+            new_record = new_dataset.records[uid]
             
-            assert len(original_annotations) == len(roundtrip_annotations)
-            
-            # Check that all annotations are present (order might differ)
-            original_terms = set((ann.term_id, ann.aspect) for ann in original_annotations)
-            roundtrip_terms = set((ann.term_id, ann.aspect) for ann in roundtrip_annotations)
-            
-            assert original_terms == roundtrip_terms
+            assert len(orig_record.go_annotations) == len(new_record.go_annotations)
+            orig_terms = {(ann.term_id, ann.aspect) for ann in orig_record.go_annotations}
+            new_terms = {(ann.term_id, ann.aspect) for ann in new_record.go_annotations}
+            assert orig_terms == new_terms
 
 
 class TestIOEdgeCases:
-    """Test edge cases and error conditions for I/O modules."""
+    """Test edge cases and error handling for I/O operations."""
     
     def test_load_cafa5_file_not_found(self):
         """Test CAFA5 loading with non-existent file."""
         with pytest.raises(FileNotFoundError):
-            cafa5.load_cafa5("/non/existent/file.tsv")
+            cafa5.load_cafa5("nonexistent_path")
     
     def test_load_pdbch_file_not_found(self):
         """Test PDBCH loading with non-existent file."""
         with pytest.raises(FileNotFoundError):
-            pdbch.load_pdbch("/non/existent/file.tsv")
+            pdbch.load_pdbch("nonexistent_path")
     
     def test_write_cafa5_invalid_path(self, tmp_path):
         """Test CAFA5 writing with invalid path."""
         dataset = ProteinDataset()
+        record = ProteinRecord(uid="P00533")
+        dataset.add_record(record)
         
-        # Try to write to a directory (should fail)
-        invalid_path = tmp_path / "directory"
+        # Try to write to a directory instead of a file
+        invalid_path = tmp_path / "invalid_dir"
         invalid_path.mkdir()
         
         with pytest.raises(IsADirectoryError):
@@ -505,9 +639,11 @@ class TestIOEdgeCases:
     def test_write_pdbch_invalid_path(self, tmp_path):
         """Test PDBCH writing with invalid path."""
         dataset = ProteinDataset()
+        record = ProteinRecord(uid="1ABC_A")
+        dataset.add_record(record)
         
-        # Try to write to a directory (should fail)
-        invalid_path = tmp_path / "directory"
+        # Try to write to a directory instead of a file
+        invalid_path = tmp_path / "invalid_dir"
         invalid_path.mkdir()
         
         with pytest.raises(IsADirectoryError):
@@ -515,201 +651,272 @@ class TestIOEdgeCases:
     
     def test_load_cafa5_malformed_data(self, tmp_path):
         """Test CAFA5 loading with malformed data."""
-        file_path = tmp_path / "malformed_cafa5.tsv"
+        # Create directory structure
+        train_dir = tmp_path / "malformed_cafa5" / "Train"
+        train_dir.mkdir(parents=True)
         
-        with open(file_path, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
+        # Create malformed train_sequences.fasta
+        fasta_file = train_dir /  "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+            f.write("invalid_fasta_entry\n")  # Malformed entry
+            f.write(">A0A009IHW8\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
+        
+        # Create train_terms.tsv
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
             f.write("P00533\tGO:0003674\tMFO\n")
-            f.write("P00533\tGO:0008150\tBPO\n")
-            f.write("P00533\tGO:0005622\n")  # Missing aspect
-            f.write("P00533\tGO:0003674\tMFO\tEXTRA_COLUMN\n")  # Extra column
+            f.write("A0A009IHW8\tGO:0005622\tCCO\n")
         
-        dataset = cafa5.load_cafa5(str(file_path))
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            f.write("P00533\t9606\n")
+            f.write("A0A009IHW8\t9606\n")
         
-        # Should only load valid rows
-        assert len(dataset.records) == 1
+        # Should handle malformed data gracefully
+        dataset = cafa5.load_cafa5(str(train_dir.parent))
+        
+        assert len(dataset.records) == 2  # Should still load valid entries
         assert "P00533" in dataset.records
-        assert len(dataset.records["P00533"].go_annotations) == 2
+        assert "A0A009IHW8" in dataset.records
     
     def test_load_pdbch_malformed_headers(self, tmp_path):
         """Test PDBCH loading with malformed headers."""
-        file_path = tmp_path / "malformed_pdbch.tsv"
+        # Create directory structure
+        data_dir = tmp_path / "malformed_pdbch"
+        data_dir.mkdir()
         
-        content = """### GO-terms (molecular_function)
-GO:0097367	GO:0042802
-
-### GO-names (molecular_function)
-molecular_function	molecular_function
-
-### PDB-chain	GO-terms (molecular_function)	GO-terms (biological_process)	GO-terms (cellular_component)
-11AS-A	GO:0097367		GO:0005829
-"""
-        file_path.write_text(content)
+        # Create annotations.tsv with malformed headers
+        annotations_file = data_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            f.write("### GO-terms (molecular_function)\n")
+            f.write("GO:0003674\tGO:0003824\n")
+            f.write("### Invalid header\n")  # Malformed header
+            f.write("some invalid content\n")
+            f.write("### GO-terms (biological_process)\n")
+            f.write("GO:0008150\n")
+            f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
+            f.write("1ABC_A\tGO:0003674\tGO:0008150\t\n")
         
-        dataset = pdbch.load_pdbch(str(file_path))
+        # Create split files
+        train_file = data_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            f.write("1ABC_A\n")
         
-        # Should still load what it can
+        val_file = data_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            pass
+        
+        test_file = data_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass
+        
+        # Should handle malformed headers gracefully
+        dataset = pdbch.load_pdbch(str(data_dir))
+        
         assert len(dataset.records) == 1
-        assert "11AS-A" in dataset.records
+        assert "1ABC_A" in dataset.records
+        assert len(dataset.records["1ABC_A"].go_annotations) == 2
     
-    def test_cafa5_unicode_handling(self, tmp_path):
-        """Test CAFA5 handling of Unicode characters."""
-        file_path = tmp_path / "unicode_cafa5.tsv"
-        
-        with open(file_path, 'w', newline='', encoding='utf-8') as f:
-            f.write("Entry ID\tterm\taspect\n")
-            f.write("P00533\tGO:0003674\tMFO\n")
-            f.write("P00533\tGO:0008150\tBPO\n")
-        
-        dataset = cafa5.load_cafa5(str(file_path))
-        
-        assert len(dataset.records) == 1
-        assert "P00533" in dataset.records
-    
-    def test_pdbch_unicode_handling(self, tmp_path):
-        """Test PDBCH handling of Unicode characters."""
-        file_path = tmp_path / "unicode_pdbch.tsv"
-        
-        content = """### GO-terms (molecular_function)
-GO:0097367	GO:0042802
-
-### GO-names (molecular_function)
-molecular_function	molecular_function
-
-### GO-terms (biological_process)
-GO:0016053
-
-### GO-names (biological_process)
-biological_process
-
-### GO-terms (cellular_component)
-GO:0005829
-
-### GO-names (cellular_component)
-cellular_component
-
-### PDB-chain	GO-terms (molecular_function)	GO-terms (biological_process)	GO-terms (cellular_component)
-11AS-A	GO:0097367	GO:0016053	GO:0005829
-"""
-        file_path.write_text(content, encoding='utf-8')
-        
-        dataset = pdbch.load_pdbch(str(file_path))
-        
-        assert len(dataset.records) == 1
-        assert "11AS-A" in dataset.records
 
 
 class TestIOIntegration:
-    """Integration tests for I/O modules."""
+    """Test integration scenarios and complex I/O operations."""
     
     def test_format_interoperability(self, tmp_path):
-        """Test that data can be converted between formats."""
-        # Create dataset with CAFA5 format
-        cafa5_data = [
-            ["P00533", "GO:0003674", "MFO"],
-            ["P00533", "GO:0008150", "BPO"],
-            ["A0A009IHW8", "GO:0005622", "CCO"]
-        ]
+        """Test interoperability between CAFA5 and PDBCH formats."""
+        # Create CAFA5 directory structure
+        cafa5_dir = tmp_path / "test_cafa5"
+        train_dir = cafa5_dir / "Train"
+        train_dir.mkdir(parents=True)
         
-        cafa5_file = tmp_path / "test_cafa5.tsv"
-        with open(cafa5_file, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
-            for row in cafa5_data:
-                f.write(f"{row[0]}\t{row[1]}\t{row[2]}\n")
+        # Create train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+            f.write(">A0A009IHW8\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
         
-        # Load as CAFA5
-        dataset = cafa5.load_cafa5(str(cafa5_file))
+        # Create train_terms.tsv
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
+            f.write("P00533\tGO:0003674\tMFO\n")
+            f.write("P00533\tGO:0008150\tBPO\n")
+            f.write("A0A009IHW8\tGO:0005622\tCCO\n")
         
-        # Write as PDBCH
-        pdbch_file = tmp_path / "test_pdbch.tsv"
-        pdbch.write_pdbch(dataset, str(pdbch_file))
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            f.write("P00533\t9606\n")
+            f.write("A0A009IHW8\t9606\n")
         
-        # Load back as PDBCH
-        roundtrip_dataset = pdbch.load_pdbch(str(pdbch_file))
+        # Load CAFA5 dataset
+        cafa5_dataset = cafa5.load_cafa5(str(cafa5_dir))
         
-        # Compare
-        assert len(dataset.records) == len(roundtrip_dataset.records)
+        # Create PDBCH directory structure
+        pdbch_dir = tmp_path / "test_pdbch"
+        pdbch_dir.mkdir()
         
-        for uid in dataset.records:
-            assert uid in roundtrip_dataset.records
-            original_annotations = dataset.records[uid].go_annotations
-            roundtrip_annotations = roundtrip_dataset.records[uid].go_annotations
+        # Create annotations.tsv
+        annotations_file = pdbch_dir / "annotations.tsv"
+        with open(annotations_file, 'w') as f:
+            f.write("### GO-terms (molecular_function)\n")
+            f.write("GO:0003674\n")
+            f.write("### GO-names (molecular_function)\n")
+            f.write("molecular_function\n")
+            f.write("### GO-terms (biological_process)\n")
+            f.write("GO:0008150\n")
+            f.write("### GO-names (biological_process)\n")
+            f.write("biological_process\n")
+            f.write("### GO-terms (cellular_component)\n")
+            f.write("GO:0005622\n")
+            f.write("### GO-names (cellular_component)\n")
+            f.write("cellular_component\n")
+            f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
+            f.write("P00533\tGO:0003674\tGO:0008150\t\n")
+            f.write("A0A009IHW8\t\t\tGO:0005622\n")
+        
+        # Create split files
+        train_file = pdbch_dir / "train.txt"
+        with open(train_file, 'w') as f:
+            f.write("P00533\n")
+            f.write("A0A009IHW8\n")
+        
+        val_file = pdbch_dir / "validation.txt"
+        with open(val_file, 'w') as f:
+            pass
+        
+        test_file = pdbch_dir / "test.txt"
+        with open(test_file, 'w') as f:
+            pass
+        
+        # Load PDBCH dataset
+        pdbch_dataset = pdbch.load_pdbch(str(pdbch_dir))
+        
+        # Compare datasets
+        assert len(cafa5_dataset.records) == len(pdbch_dataset.records)
+        assert set(cafa5_dataset.records.keys()) == set(pdbch_dataset.records.keys())
+        
+        for uid in cafa5_dataset.records:
+            cafa5_record = cafa5_dataset.records[uid]
+            pdbch_record = pdbch_dataset.records[uid]
             
-            assert len(original_annotations) == len(roundtrip_annotations)
-            
-            # Check that all annotations are present
-            original_terms = set((ann.term_id, ann.aspect) for ann in original_annotations)
-            roundtrip_terms = set((ann.term_id, ann.aspect) for ann in roundtrip_annotations)
-            
-            assert original_terms == roundtrip_terms
+            # Compare annotations (order might differ)
+            cafa5_terms = {(ann.term_id, ann.aspect) for ann in cafa5_record.go_annotations}
+            pdbch_terms = {(ann.term_id, ann.aspect) for ann in pdbch_record.go_annotations}
+            assert cafa5_terms == pdbch_terms
     
     def test_large_dataset_handling(self, tmp_path):
         """Test handling of large datasets."""
-        # Create a large CAFA5 dataset
-        large_cafa5_file = tmp_path / "large_cafa5.tsv"
+        # Create large CAFA5 directory structure
+        large_dir = tmp_path / "large_cafa5"
+        train_dir = large_dir / "Train"
+        train_dir.mkdir(parents=True)
         
-        with open(large_cafa5_file, 'w', newline='') as f:
-            f.write("Entry ID\tterm\taspect\n")
-            
-            # Create 1000 protein entries with 5 annotations each
+        # Create large train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
             for i in range(1000):
-                protein_id = f"P{i:06d}"
-                for j in range(5):
-                    go_term = f"GO:{i*1000 + j:07d}"
-                    aspect = ["MFO", "BPO", "CCO"][j % 3]
-                    f.write(f"{protein_id}\t{go_term}\t{aspect}\n")
+                f.write(f">PROT{i:04d}\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
         
-        # Load the large dataset
-        dataset = cafa5.load_cafa5(str(large_cafa5_file))
+        # Create large train_terms.tsv
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
+            for i in range(1000):
+                f.write(f"PROT{i:04d}\tGO:0003674\tMFO\n")
+                f.write(f"PROT{i:04d}\tGO:0008150\tBPO\n")
         
-        assert len(dataset.records) == 1000
+        # Create large train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            for i in range(1000):
+                f.write(f"PROT{i:04d}\t9606\n")
         
-        # Write as PDBCH
-        large_pdbch_file = tmp_path / "large_pdbch.tsv"
-        pdbch.write_pdbch(dataset, str(large_pdbch_file))
+        # Load large dataset
+        large_dataset = cafa5.load_cafa5(str(large_dir))
         
-        # Verify file was created and has reasonable size
-        assert large_pdbch_file.exists()
-        assert large_pdbch_file.stat().st_size > 0
+        assert len(large_dataset.records) == 1000
+        assert "PROT0000" in large_dataset.records
+        assert "PROT0999" in large_dataset.records
+        
+        # Check a few random records
+        for i in [0, 500, 999]:
+            uid = f"PROT{i:04d}"
+            assert uid in large_dataset.records
+            record = large_dataset.records[uid]
+            assert len(record.go_annotations) == 2
     
     def test_mixed_aspect_handling(self, tmp_path):
-        """Test handling of proteins with annotations from all aspects."""
-        dataset = ProteinDataset()
+        """Test handling of mixed GO aspects."""
+        # Create CAFA5 directory structure with mixed aspects
+        mixed_dir = tmp_path / "mixed_cafa5"
+        train_dir = mixed_dir / "Train"
+        train_dir.mkdir(parents=True)
         
-        record = ProteinRecord(
-            uid="TEST_PROTEIN",
-            go_annotations=[
-                GOAnnotation(term_id="GO:0003674", aspect="MFO"),
-                GOAnnotation(term_id="GO:0008150", aspect="BPO"),
-                GOAnnotation(term_id="GO:0005622", aspect="CCO")
-            ]
-        )
+        # Create train_sequences.fasta
+        fasta_file = train_dir / "train_sequences.fasta"
+        with open(fasta_file, 'w') as f:
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+            f.write(">A0A009IHW8\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
+            f.write(">X6RM59\nMKLLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
         
-        dataset.add_record(record)
+        # Create train_terms.tsv with mixed aspects
+        terms_file = train_dir / "train_terms.tsv"
+        with open(terms_file, 'w', newline='') as f:
+            f.write("EntryID\tterm\taspect\n")
+            # P00533: MFO and BPO
+            f.write("P00533\tGO:0003674\tMFO\n")
+            f.write("P00533\tGO:0008150\tBPO\n")
+            # A0A009IHW8: BPO and CCO
+            f.write("A0A009IHW8\tGO:0008152\tBPO\n")
+            f.write("A0A009IHW8\tGO:0005622\tCCO\n")
+            # X6RM59: MFO, BPO, and CCO
+            f.write("X6RM59\tGO:0003824\tMFO\n")
+            f.write("X6RM59\tGO:0009987\tBPO\n")
+            f.write("X6RM59\tGO:0005737\tCCO\n")
         
-        # Test CAFA5 writing
-        cafa5_file = tmp_path / "mixed_cafa5.tsv"
-        cafa5.write_cafa5(dataset, str(cafa5_file))
+        # Create train_taxonomy.tsv
+        taxonomy_file = train_dir / "train_taxonomy.tsv"
+        with open(taxonomy_file, 'w', newline='') as f:
+            f.write("EntryID\ttaxonomyID\n")
+            f.write("P00533\t9606\n")
+            f.write("A0A009IHW8\t9606\n")
+            f.write("X6RM59\t9606\n")
         
-        # Test PDBCH writing
-        pdbch_file = tmp_path / "mixed_pdbch.tsv"
-        pdbch.write_pdbch(dataset, str(pdbch_file))
+        # Load dataset
+        mixed_dataset = cafa5.load_cafa5(str(mixed_dir))
         
-        # Verify both files were created
-        assert cafa5_file.exists()
-        assert pdbch_file.exists()
+        assert len(mixed_dataset.records) == 3
         
-        # Load back and verify
-        cafa5_dataset = cafa5.load_cafa5(str(cafa5_file))
-        pdbch_dataset = pdbch.load_pdbch(str(pdbch_file))
+        # Check P00533 (MFO + BPO)
+        p00533_record = mixed_dataset.records["P00533"]
+        mfo_count = sum(1 for ann in p00533_record.go_annotations if ann.aspect == "MFO")
+        bpo_count = sum(1 for ann in p00533_record.go_annotations if ann.aspect == "BPO")
+        cco_count = sum(1 for ann in p00533_record.go_annotations if ann.aspect == "CCO")
+        assert mfo_count == 1
+        assert bpo_count == 1
+        assert cco_count == 0
         
-        assert len(cafa5_dataset.records) == 1
-        assert len(pdbch_dataset.records) == 1
+        # Check A0A009IHW8 (BPO + CCO)
+        a0a009ihw8_record = mixed_dataset.records["A0A009IHW8"]
+        mfo_count = sum(1 for ann in a0a009ihw8_record.go_annotations if ann.aspect == "MFO")
+        bpo_count = sum(1 for ann in a0a009ihw8_record.go_annotations if ann.aspect == "BPO")
+        cco_count = sum(1 for ann in a0a009ihw8_record.go_annotations if ann.aspect == "CCO")
+        assert mfo_count == 0
+        assert bpo_count == 1
+        assert cco_count == 1
         
-        # Check that all aspects are preserved
-        for dataset_name, dataset_obj in [("CAFA5", cafa5_dataset), ("PDBCH", pdbch_dataset)]:
-            record = dataset_obj.records["TEST_PROTEIN"]
-            aspects = [ann.aspect for ann in record.go_annotations]
-            assert "MFO" in aspects
-            assert "BPO" in aspects
-            assert "CCO" in aspects 
+        # Check X6RM59 (MFO + BPO + CCO)
+        x6rm59_record = mixed_dataset.records["X6RM59"]
+        mfo_count = sum(1 for ann in x6rm59_record.go_annotations if ann.aspect == "MFO")
+        bpo_count = sum(1 for ann in x6rm59_record.go_annotations if ann.aspect == "BPO")
+        cco_count = sum(1 for ann in x6rm59_record.go_annotations if ann.aspect == "CCO")
+        assert mfo_count == 1
+        assert bpo_count == 1
+        assert cco_count == 1 

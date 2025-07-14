@@ -6,7 +6,7 @@ from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from tqdm import tqdm
 from collections import defaultdict
 from typing import Optional
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 
 def load_cafa5(path: str) -> ProteinDataset:
     """
@@ -38,7 +38,10 @@ def load_cafa5(path: str) -> ProteinDataset:
 
     uid_to_go = defaultdict(list)
     for uid, term, aspect in tqdm(zip(terms_df["EntryID"], terms_df["term"], terms_df["aspect"]), desc="Building GO annotations"):
-        uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=aspect))
+        if isinstance(term, str) and term.startswith("GO:") and aspect in ["MFO", "BPO", "CCO"]:
+            uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=aspect))
+        else: 
+            print(f"Skipping row: {uid}, {term}, {aspect}")
 
     uid_to_tax = dict(zip(taxonomy_df["EntryID"], zip(taxonomy_df["taxonomyID"])))
 
