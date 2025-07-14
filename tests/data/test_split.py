@@ -362,23 +362,24 @@ class TestTemporalSplit:
         # sizes
         assert len(ts.train_dataset.records) == 1        # half of unchanged (A1 xor A2)
         assert len(ts.val_dataset.records)   == 1
-        assert len(ts.test_dataset.records)  == 4        # N1,N2,I1,I2
+        nk_lk = ts.test_datasets["nk_lk"]
+        assert len(nk_lk.records) == 4        # N1,N2,I1,I2
 
         # ontology-specific buckets
-        nk_bp = ts.test_nk["BPO"]
-        lk_bp = ts.test_lk["BPO"]
+        nk_bp = ts.test_datasets["nk"]["BPO"]
+        lk_bp = ts.test_datasets["lk"]["BPO"]
         assert set(nk_bp.get_protein_ids()) == {"N1", "N2"}
         assert set(lk_bp.get_protein_ids()) == {"I1", "I2"}
 
         # disjointness
         tri  = set(ts.train_dataset.get_protein_ids())
         vali = set(ts.val_dataset.get_protein_ids())
-        testi= set(ts.test_dataset.get_protein_ids())
+        testi= set(ts.test_datasets["nk_lk"].get_protein_ids())
         assert tri.isdisjoint(vali | testi)
         assert vali.isdisjoint(testi)
 
         # annotation trimming on incremental protein
-        trimmed = ts.test_dataset.records["I1"]
+        trimmed = ts.test_datasets["nk_lk"].records["I1"]
         assert {ann.term_id for ann in trimmed.go_annotations} == {TestTemporalSplit.NEW_TERM}
 
     def test_repeatability(self, two_releases):

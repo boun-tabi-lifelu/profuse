@@ -40,13 +40,13 @@ class BaseSplit(ABC):
 
         self.split_type = split_type
         self.dataset_path = Path(dataset_path)
-        self.output_path = Path(output_path) if output_path else dataset_path.parent / f"{split_type.value}_split"
+        self.output_path = Path(output_path) if output_path else self.dataset_path.parent / f"{split_type.value}_split"
         self.output_path.mkdir(parents=True, exist_ok=True)
         self.test_ratio = test_ratio
         self.val_ratio = val_ratio
         self.seed = seed
         self.dataset = ProteinDataset()
-        self.dataset.load(dataset_path)
+        self.dataset.load(self.dataset_path)
         self.train_dataset = None
         self.test_datasets = {}
         self.val_dataset = None
@@ -125,33 +125,43 @@ class TemporalSplit(BaseSplit):
     and the second (`dataset_path_2`) is the more recent release.
 
     The splitting strategy is as follows:
-    - Proteins that are entirely new in the recent release (i.e., not in the old release) are added to the test set.
-    - Proteins that gained new GO terms in the new release are also added to the test set (only the new terms are retained).
-    - All remaining proteins from the old release are used for training and validation.
+
+    For every protein we compare its annotations at t₀ and t₁.
+
+    * No-Knowledge (NK) brand-new UniProt IDs that acquire ≥ 1 EXP‐evidence
+    annotation in any ontology between t₀→t₁.
+    * Limited-Knowledge (LK) IDs that already had EXP evidence in one or two
+    ontologies at t₀ but none in the evaluated ontology, and that gain at
+    least one new EXP term in that ontology by t₁.
+    * All other proteins (no new EXP evidence in the evaluated ontology) remain in
+    the training pool.
+
+    This reproduces the CAFA benchmark protocol: models train on everything known
+    at t₀ and are evaluated only on genuinely *novel* evidence accumulated between
+    t₀ and t₁.
 
     This allows evaluation on genuinely novel annotations, simulating real-world model deployment.
     After calling ``split()`` the following attributes are populated
 
     * ``train_dataset``: training proteins (old release, no new terms)
     * ``val_dataset``: validation slice of the above
-    * ``test_dataset``: union of NK + LK
-    * ``test_nk``: No-Knowledge proteins only
-    * ``test_lk``: Limited-Knowledge proteins only
-
+    * ``test_datasets``: dictionary of test datasets. 
+    * ``test_datasets['nk_lk']``: union of NK + LK
+    * ``test_datasets['nk']``: NK datasets, keyed by the aspect. e.g. ``test_datasets['nk']['MFO']``
+    * ``test_datasets['lk']``: LK datasets, keyed by the aspect. e.g. ``test_datasets['lk']['MFO']``    
     """
+
     EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}          # EXP-class evidences
     ASPECTS: ClassVar[tuple[str, ...]] = ("MFO", "BPO", "CCO")
+    
     def __init__(self, dataset_path: str, dataset_path_2: str, output_path: Optional[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
 
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
-        self.dataset_2.load(dataset_path_2) # new release
+        self.dataset_2.load(Path(dataset_path_2)) # new release
 
         self.train_dataset = ProteinDataset()
         self.val_dataset = ProteinDataset()
-        self.test_dataset = ProteinDataset()         # NK and LK united
-        self.test_nk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
-        self.test_lk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
 
 
     def _exp_terms_by_aspect(self,
@@ -177,6 +187,12 @@ class TemporalSplit(BaseSplit):
         ValueError  If the two releases refer to different organisms or have
                     incompatible schemas.
         """
+
+        test_nk_lk = ProteinDataset()         # NK and LK united
+        test_nk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
+        test_lk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
+
+
         prev_ids = set(self.dataset.get_protein_ids())
         new_ids  = set(self.dataset_2.get_protein_ids())
 
@@ -189,8 +205,8 @@ class TemporalSplit(BaseSplit):
 
         # per-ontology classification
         for aspect in self.ASPECTS:
-            nk_ds = self.test_nk[aspect]
-            lk_ds = self.test_lk[aspect]
+            nk_ds = test_nk[aspect]
+            lk_ds = test_lk[aspect]
 
             # 1. brand-new proteins (absent at t0)
             for uid in new_ids - prev_ids:
@@ -237,13 +253,13 @@ class TemporalSplit(BaseSplit):
         # Merge NK & LK subsets across ontologies into global test_dataset
         # Duplicates are ignored
         for aspect in self.ASPECTS:
-            for rec in self.test_nk[aspect].records.values():
-                if rec.uid not in self.test_dataset.records:
-                    self.test_dataset.add_record(copy.deepcopy(rec))
+            for rec in test_nk[aspect].records.values():
+                if rec.uid not in test_nk_lk.records:
+                    test_nk_lk.add_record(copy.deepcopy(rec))
 
-            for rec in self.test_lk[aspect].records.values():
-                if rec.uid not in self.test_dataset.records:
-                    self.test_dataset.add_record(copy.deepcopy(rec))
+            for rec in test_lk[aspect].records.values():
+                if rec.uid not in test_nk_lk.records:
+                    test_nk_lk.add_record(copy.deepcopy(rec))
 
         #  Train/Val construction (old-release proteins minus all test IDs)
         test_ids = NK_ids | LK_ids
@@ -263,10 +279,22 @@ class TemporalSplit(BaseSplit):
         else:
             self.val_dataset = ProteinDataset()
         
+        self.test_datasets = {
+            "nk_lk": test_nk_lk,
+            "nk": test_nk,
+            "lk": test_lk
+        }
+
         logger.info(
             f"[TemporalSplit] train:{len(self.train_dataset.records)} "
             f"val:{len(self.val_dataset.records)}  "
-            f"test_NKLK:{len(self.test_dataset.records)}"
+            f"test_NKLK:{len(self.test_datasets['nk_lk'].records)}"
+            f"test_nk_MFO:{len(self.test_datasets['nk']['MFO'].records)}"
+            f"test_nk_BPO:{len(self.test_datasets['nk']['BPO'].records)}"
+            f"test_nk_CCO:{len(self.test_datasets['nk']['CCO'].records)}"
+            f"test_lk_MFO:{len(self.test_datasets['lk']['MFO'].records)}"
+            f"test_lk_BPO:{len(self.test_datasets['lk']['BPO'].records)}"
+            f"test_lk_CCO:{len(self.test_datasets['lk']['CCO'].records)}"
         )       
 
 
