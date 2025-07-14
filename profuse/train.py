@@ -35,9 +35,13 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer, 
                       callbacks=callbacks, 
                       logger=trainer_logger)
-    output_dir = Path(trainer.checkpoint_callback.dirpath)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    loader.save_go_terms_to_ids(output_dir / "go_terms_to_ids.json")
+    
+    if trainer.checkpoint_callback.dirpath is not None:
+        logger.info(f"Saving go_terms_to_ids.json to {trainer.checkpoint_callback.dirpath}")
+        output_dir = Path(trainer.checkpoint_callback.dirpath)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        loader.save_go_terms_to_ids(output_dir / "go_terms_to_ids.json")
+
     trainer_logger.log_hyperparams(cfg)
     logger.info("Starting training")
     trainer.fit(lightning_module, loader)
