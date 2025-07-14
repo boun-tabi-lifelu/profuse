@@ -43,7 +43,7 @@ dependencies = [
     "accelerate",
     "safetensors",
     "wandb",
-    "fair-esm', 
+    "fair-esm", 
     "huggingface-hub",
     "pytorch-lightning",
     "torch-geometric",
