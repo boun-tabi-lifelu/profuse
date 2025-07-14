@@ -38,13 +38,11 @@ logger = logging.getLogger(__name__)
 def main(cfg: DictConfig):
     logger.info("Hydra config:\n", cfg)
     # Instantiate model from config
-    model = BaseModel.from_config(cfg.model)
-    model.to(cfg.trainer.accelerator)
-    logger.info("Model initialized", model)
-    objective = BaseObjective.from_config(cfg.objective)
-    logger.info("Objective initialized", objective)
+    # model = BaseModel.from_config(cfg.model)
+    # model.to(cfg.trainer.accelerator)
+    # objective = BaseObjective.from_config(cfg.objective)
     # objective = BinaryCrossEntropyLoss(num_classes=cfg.dataset.num_classes)
-    lightning_module = BaseLightningModule(model, objective)
+    lightning_module = BaseLightningModule(cfg) # model, objective)
     logger.info("Lightning module initialized", lightning_module)
     # Relative path not working
     # path = "/Users/curiousspeck/profuse/data/cafa5" # "data/cafa5"
