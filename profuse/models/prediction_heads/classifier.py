@@ -1,0 +1,55 @@
+from ..prediction_heads.base import BasePredictionHead
+from ..architectures.mlp import MLPArchitecture
+import torch
+from typing import Dict, Any, List
+from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
+
+class FunctionPredictionHead(BasePredictionHead):
+    """Function prediction head."""
+    
+    def __init__(self, input_dim: int, output_dim: int, 
+                 hidden_dims: List[int], dropout: float = 0.1,
+                 activation: str = "relu", **kwargs):
+        super().__init__()
+        self.architecture = MLPArchitecture(input_dim, output_dim, hidden_dims, dropout, activation, **kwargs)
+        self.config = self.architecture.get_config()
+    
+    def forward(self, embeddings: BatchEmbeddingOutput) -> BatchAnnotationOutput:
+        if isinstance(embeddings.embeddings, torch.Tensor):
+            return BatchAnnotationOutput(
+                logits=self.architecture(embeddings.embeddings),
+            )
+        else:
+            raise ValueError("BatchEmbeddingOutput must contain a single tensor.")
+    
+    def get_config(self) -> Dict[str, Any]:
+        return self.architecture.get_config()
+    
+if __name__ == "__main__":
+    from ..schema.inputs import ProteinInput, BatchProteinInput
+    from ..schema.outputs import BatchResidueEmbeddingOutput
+    from ..encoders.sequence.esm import ESMProteinEncoder
+    from ..architectures.pooling.base import MeanPooling
+
+    encoder = ESMProteinEncoder(path="~/.cache/profuse/esm", model="ESM-2-8M")
+    protein_input = ProteinInput(sequence="MALWMRLLPLLALLALWGPDPAAA")
+    residue_embeddings = encoder(protein_input)
+    print(residue_embeddings.embeddings.shape)
+    pooling = MeanPooling()
+    protein_embeddings = pooling(residue_embeddings)
+    print(protein_embeddings.embeddings.shape)
+    head = FunctionPredictionHead(input_dim=protein_embeddings.embeddings.shape[-1], output_dim=10, hidden_dims=[100, 100])
+    print(head.get_config())
+    annotations = head(protein_embeddings)
+    print(annotations.logits.shape)
+    print(annotations.logits)
+    protein_input = BatchProteinInput(
+        sequences=["MALWMRLLPLLALLALWGPDPAAA", "MALWMRLLPLLALLALWGPDPAAA"]
+    )
+    residue_embeddings = encoder(protein_input)
+    print(residue_embeddings.embeddings.shape)
+    protein_embeddings = pooling(residue_embeddings)
+    print(protein_embeddings.embeddings.shape)
+    annotations = head(protein_embeddings)
+    print(annotations.scores.shape)
+    # run python -m profuse.models.prediction_heads.classifier

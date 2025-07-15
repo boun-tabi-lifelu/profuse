@@ -2,7 +2,7 @@ import click
 from typing import List, Optional
 from pathlib import Path
 from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
 from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
 
@@ -43,7 +43,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/2024_04/dataset.json
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-    from profuse.schema.core import ProteinDataset
+    from profuse.data.dataset import ProteinDataset
     import json
     import pickle
 
@@ -141,7 +141,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-    from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+    from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
     import json
     import pandas as pd
 

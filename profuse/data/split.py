@@ -6,7 +6,7 @@ from enum import Enum
 from abc import ABC, abstractmethod
 from typing import List, Literal
 from sklearn.model_selection import train_test_split
-from profuse.schema.core import ProteinDataset, ProteinRecord
+from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.io.cafa5 import write_cafa5
 from profuse.io.pdbch import write_pdbch
 from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
@@ -72,41 +72,31 @@ class BaseSplit(ABC):
             sequences (bool): Whether to save the sequences.
         """
         # TODO: decide on the annotation save format. json, cafa5, pdbch, etc. 
-        if protein_ids and self.train_dataset and self.test_datasets and self.val_dataset:
+        self.output_path = Path(self.output_path)
+        self.output_path.mkdir(parents=True, exist_ok=True)
 
-            self.train_dataset.save_protein_ids(self.output_path / "train.txt")
-            self.val_dataset.save_protein_ids(self.output_path / "val.txt")
-            for name, ds in self.test_datasets.items():
-                ds.save_protein_ids(self.output_path / f"{name}.txt")
+        def save_part(name: str, dataset):
+            if protein_ids:
+                dataset.save_protein_ids(self.output_path / f"{name}.txt")
+            if annotations:
+                if annotation_format == "json":
+                    dataset.save(self.output_path / f"{name}.json")
+                elif annotation_format == "cafa5":
+                    write_cafa5(dataset, str(self.output_path / f"{name}.tsv"))
+                elif annotation_format == "pdbch":
+                    write_pdbch(dataset, str(self.output_path / f"{name}.tsv"))
+                else:
+                    raise ValueError(f"Unsupported annotation format: {annotation_format}")
+            if sequences:
+                dataset.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
 
-        if annotations and self.train_dataset and self.test_datasets and self.val_dataset:
-            if annotation_format == "json":
-                self.train_dataset.save(self.output_path / "train.json")
-                self.val_dataset.save(self.output_path / "val.json")
-                for name, ds in self.test_datasets.items():
-                    ds.save(self.output_path / f"{name}.json")
-            elif annotation_format == "cafa5":
-                # TODO: decide if this is needed. 
-                write_cafa5(self.train_dataset, str(self.output_path / "train.tsv"))
-                write_cafa5(self.val_dataset, str(self.output_path / "val.tsv"))
-                for name, ds in self.test_datasets.items():
-                    write_cafa5(ds, self.output_path / f"{name}.tsv")
-
-            elif annotation_format == "pdbch":
-                # TODO: decide if this is needed. 
-                write_pdbch(self.train_dataset, str(self.output_path / "train.tsv"))
-                write_pdbch(self.val_dataset, str(self.output_path / "val.tsv"))
-                for name, ds in self.test_datasets.items():
-                    write_pdbch(ds, self.output_path / f"{name}.tsv")
-
-            else:
-                raise ValueError(f"Unsupported annotation format: {annotation_format}")     
-            
-        if sequences and self.train_dataset and self.test_datasets and self.val_dataset:
-            self.train_dataset.save_sequences_as_fasta(self.output_path / "train.fasta")
-            self.val_dataset.save_sequences_as_fasta(self.output_path / "val.fasta")
-            for name, ds in self.test_datasets.items():
-                ds.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
+        if self.train_dataset:
+            save_part("train", self.train_dataset)
+        if self.val_dataset:
+            save_part("val", self.val_dataset)
+        for name, dataset in self.test_datasets.items():
+            if dataset:
+                save_part(name, dataset)
      
 
 class RandomSplit(BaseSplit):

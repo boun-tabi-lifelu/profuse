@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch, MagicMock
 from click.testing import CliRunner
 from profuse.data.split import RandomSplit, SpeciesSplit, SequenceSimilaritySplit, StructuralSimilaritySplit
 from profuse.cli import cli
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 class TestCLIBase:
     """Base class for CLI tests with common setup."""

@@ -1,6 +1,7 @@
 import csv
 from typing import List, Dict, Set
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+from pathlib import Path
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 
 def load_pdbch(path: str) -> ProteinDataset:
     """
@@ -24,8 +25,24 @@ def load_pdbch(path: str) -> ProteinDataset:
     # Parse header sections to get GO term mappings
     go_terms = {"MFO": [], "BPO": [], "CCO": []}
     go_names = {"MFO": [], "BPO": [], "CCO": []}
-    
-    with open(path, "r") as f:
+
+    data_dir = Path(path)
+
+    split_files = {
+        "train": data_dir / "train.txt",
+        "val": data_dir / "validation.txt",
+        "test": data_dir / "test.txt"
+    }
+
+    # Read split membership
+    uid_to_split = {}
+    for split, path in split_files.items():
+        with open(path) as f:
+            for line in f:
+                uid = line.strip()
+                uid_to_split[uid] = split
+
+    with open(data_dir / "annotations.tsv", "r") as f:
         lines = f.readlines()
     
     current_section = None
@@ -91,7 +108,8 @@ def load_pdbch(path: str) -> ProteinDataset:
                     for term in term_list:
                         annotations.append(GOAnnotation(term_id=term, aspect=aspect))
             
-            dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations))
+            dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, metadata={"split": uid_to_split[uid]}))
+
     return dataset
 
 def write_pdbch(dataset: ProteinDataset, path: str):

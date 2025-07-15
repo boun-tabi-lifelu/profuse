@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Union
 from abc import ABC, abstractmethod
 import re
-import gzip
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
-from profuse.schema.core import StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
+from profuse.data.dataset import StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
 from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
 from typing import Literal
 from tqdm import tqdm
