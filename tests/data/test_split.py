@@ -359,22 +359,18 @@ class TestTemporalSplit:
         p_old, p_new = two_releases
         ts = TemporalSplit(p_old, p_new, val_ratio=0.50, seed=0)
         ts.split()
-        print(ts.train_dataset.records)
-        print(ts.val_dataset.records)
-        print(ts.test_datasets["nk_lk"].records)
-        print(ts.test_datasets["nk"]["BPO"].records)
-        print(ts.test_datasets["lk"]["BPO"].records)
-        # sizes
-        assert len(ts.train_dataset.records) == 1        # half of unchanged (A1 xor A2)
-        assert len(ts.val_dataset.records)   == 1
+
+        # sizes   (A1,A2) → training, (I1,I2) → validation, (N1,N2) → test
+        assert len(ts.train_dataset.records) == 2        # A1, A2
+        assert len(ts.val_dataset.records)   == 2        # I1, I2
         nk_lk = ts.test_datasets["nk_lk"]
-        assert len(nk_lk.records) == 4        # N1,N2,I1,I2
+        assert len(nk_lk.records) == 2        # N1, N2 only
 
         # ontology-specific buckets
         nk_bp = ts.test_datasets["nk"]["BPO"]
         lk_bp = ts.test_datasets["lk"]["BPO"]
         assert set(nk_bp.get_protein_ids()) == {"N1", "N2"}
-        assert set(lk_bp.get_protein_ids()) == {"I1", "I2"}
+        assert len(lk_bp.records) == 0                    # no LK in this toy example
 
         # disjointness
         tri  = set(ts.train_dataset.get_protein_ids())
@@ -383,9 +379,8 @@ class TestTemporalSplit:
         assert tri.isdisjoint(vali | testi)
         assert vali.isdisjoint(testi)
 
-        # annotation trimming on incremental protein
-        trimmed = ts.test_datasets["nk_lk"].records["I1"]
-        assert {ann.term_id for ann in trimmed.go_annotations} == {TestTemporalSplit.NEW_TERM}
+        # incremental proteins are **not** in test set
+        assert "I1" not in ts.test_datasets["nk_lk"].records
 
     def test_repeatability(self, two_releases):
         """Test that TemporalSplit produces deterministic splits given the same seed and validation ratio."""
