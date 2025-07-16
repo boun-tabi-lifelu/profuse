@@ -389,7 +389,7 @@ class TestProteinDataset:
         assert len(mouse_dataset.records) == 1
         assert "Q98765" in mouse_dataset.records
     
-    @patch("profuse.data.sequence_utils.cdhit_wrapper")
+    @patch("profuse.data.dataset.cdhit_wrapper")
     def test_filter_redundant_sequences(self, mock_cdhit, sample_dataset):
         """Test filtering redundant sequences using CD-HIT."""
        
