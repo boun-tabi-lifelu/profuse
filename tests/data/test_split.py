@@ -1,6 +1,6 @@
 import pytest
 import tempfile
-from typing import List
+from typing import List, cast
 import json
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -13,7 +13,7 @@ from profuse.data.split import (
     SequenceSimilaritySplit,
     StructuralSimilaritySplit
 )
-from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.dataset import OntologyAspect, ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 
 class TestSplitType:
@@ -298,6 +298,13 @@ class TestTemporalSplit:
     NEW_TERM = "GO:0000002"          # appears first in release-2
     ASPECT   = "BPO"
 
+    # Two aspects so we can create an LK example
+    TERM_MFO_OLD = "GO:0100001"   # EXP at t0 in MFO
+    TERM_BPO_NEW = "GO:0200002"   # gains EXP at t1 in BPO
+    ASPECT_MFO   = "MFO"
+    ASPECT_BPO   = "BPO"
+
+
     @staticmethod
     def make_rec(pid: str, terms: List[str]) -> ProteinRecord:
         """Return a ProteinRecord with the given GO terms (all EXP)."""
@@ -307,6 +314,23 @@ class TestTemporalSplit:
             go_annotations=[
                 GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT, evidence_code="EXP")
                 for t in terms
+            ],
+        )
+
+    @staticmethod
+    def make_rec_mult(pid: str,
+                      anns: List[tuple[str, str]]) -> ProteinRecord:
+        """
+        Build a ProteinRecord with arbitrary (term, aspect) EXP annotations.
+        """
+        return ProteinRecord(
+            uid        = pid,
+            sequence   = f"SEQ_{pid}",
+            go_annotations=[
+                GOAnnotation(term_id=tid,
+                             aspect=cast(OntologyAspect, asp),
+                             evidence_code="EXP")
+                for tid, asp in anns
             ],
         )
 
@@ -342,6 +366,32 @@ class TestTemporalSplit:
         new_ds.save(p_new)
         return p_old, p_new
     
+    @pytest.fixture
+    def lk_releases(self, tmp_path: Path):
+        """
+        old:  L1 has EXP only in *MFO*
+        new:  L1 keeps MFO term + gains EXP in *BPO*   → LK for BPO
+        """
+        old_ds = ProteinDataset()
+        new_ds = ProteinDataset()
+
+        # one limited-knowledge protein
+        old_ds.add_record(
+            self.make_rec_mult("L1",
+                               [(self.TERM_MFO_OLD, self.ASPECT_MFO)])
+        )
+        new_ds.add_record(
+            self.make_rec_mult("L1",
+                               [(self.TERM_MFO_OLD, self.ASPECT_MFO),
+                                (self.TERM_BPO_NEW, self.ASPECT_BPO)])
+        )
+
+        p_old = tmp_path / "old_lk.json"
+        p_new = tmp_path / "new_lk.json"
+        old_ds.save(p_old)
+        new_ds.save(p_new)
+        return p_old, p_new
+
     def test_init(self, two_releases):
         """Test that TemporalSplit loads datasets correctly and classifies protein counts as expected."""
 
@@ -359,22 +409,18 @@ class TestTemporalSplit:
         p_old, p_new = two_releases
         ts = TemporalSplit(p_old, p_new, val_ratio=0.50, seed=0)
         ts.split()
-        print(ts.train_dataset.records)
-        print(ts.val_dataset.records)
-        print(ts.test_datasets["nk_lk"].records)
-        print(ts.test_datasets["nk"]["BPO"].records)
-        print(ts.test_datasets["lk"]["BPO"].records)
-        # sizes
-        assert len(ts.train_dataset.records) == 1        # half of unchanged (A1 xor A2)
-        assert len(ts.val_dataset.records)   == 1
+
+        # sizes   (A1,A2) → training, (I1,I2) → validation, (N1,N2) → test
+        assert len(ts.train_dataset.records) == 2        # A1, A2
+        assert len(ts.val_dataset.records)   == 2        # I1, I2
         nk_lk = ts.test_datasets["nk_lk"]
-        assert len(nk_lk.records) == 4        # N1,N2,I1,I2
+        assert len(nk_lk.records) == 2        # N1, N2 only
 
         # ontology-specific buckets
         nk_bp = ts.test_datasets["nk"]["BPO"]
         lk_bp = ts.test_datasets["lk"]["BPO"]
         assert set(nk_bp.get_protein_ids()) == {"N1", "N2"}
-        assert set(lk_bp.get_protein_ids()) == {"I1", "I2"}
+        assert len(lk_bp.records) == 0                    # no LK in this toy example
 
         # disjointness
         tri  = set(ts.train_dataset.get_protein_ids())
@@ -383,9 +429,8 @@ class TestTemporalSplit:
         assert tri.isdisjoint(vali | testi)
         assert vali.isdisjoint(testi)
 
-        # annotation trimming on incremental protein
-        trimmed = ts.test_datasets["nk_lk"].records["I1"]
-        assert {ann.term_id for ann in trimmed.go_annotations} == {TestTemporalSplit.NEW_TERM}
+        # incremental proteins are **not** in test set
+        assert "I1" not in ts.test_datasets["nk_lk"].records
 
     def test_repeatability(self, two_releases):
         """Test that TemporalSplit produces deterministic splits given the same seed and validation ratio."""
@@ -398,6 +443,26 @@ class TestTemporalSplit:
                sorted(ts2.train_dataset.get_protein_ids())
         assert sorted(ts1.val_dataset.get_protein_ids())   == \
                sorted(ts2.val_dataset.get_protein_ids())
+
+    def test_lk_assignment(self, lk_releases):
+        """
+        Ensure LK protein is routed to the correct ontology-specific LK bucket
+        and trimmed to *only* the new BPO term.
+        """
+        p_old, p_new = lk_releases
+        ts = TemporalSplit(p_old, p_new, val_ratio=0.0, seed=1)  # no val split needed
+        ts.split()
+
+        # Must be absent from NK bucket and present in LK[BPO]
+        assert "L1" not in ts.test_datasets["nk"]["BPO"].get_protein_ids()
+        assert "L1"     in ts.test_datasets["lk"]["BPO"].get_protein_ids()
+
+        # The LK record should contain only the newly gained BPO term
+        lk_rec = ts.test_datasets["lk"]["BPO"].records["L1"]
+        assert {ann.term_id for ann in lk_rec.go_annotations} == {self.TERM_BPO_NEW}
+
+        # Still only one global test protein
+        assert set(ts.test_datasets["nk_lk"].get_protein_ids()) == {"L1"}
 
 class TestSpeciesSplit:
     """Test the SpeciesSplit class."""
