@@ -319,7 +319,7 @@ class TestTemporalSplit:
 
     @staticmethod
     def make_rec_mult(pid: str,
-                      anns: list[tuple[str, str]]) -> ProteinRecord:
+                      anns: List[tuple[str, str]]) -> ProteinRecord:
         """
         Build a ProteinRecord with arbitrary (term, aspect) EXP annotations.
         """
