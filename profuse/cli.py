@@ -5,6 +5,7 @@ from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownl
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
 from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
+from profuse.data.utils import get_data_root
 
 @click.group(invoke_without_command=True)
 @click.pass_context
@@ -17,7 +18,13 @@ def cli(ctx):
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
-@click.option('--output-dir', default='data/downloads', help='Output directory for downloads')
+@click.option(
+    "--output-dir",
+    type=click.Path(path_type=Path, file_okay=False),
+    default=lambda: get_data_root() / "raw",
+    show_default="data/raw (or $PROFUSE_DATA_DIR/raw if set)",
+    help="Where raw downloads will be stored.",
+)
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
@@ -60,14 +67,14 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
         
-        uniprot_dir = output_path / "uniprot"
+        uniprot_dir = output_path / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
         
-        uniprot_csv_path = uniprot_downloader.download(
+        uniprot_json_path = uniprot_downloader.download(
             version=uniprot_version,
-            output_filename=f"uniprot_{uniprot_version}.csv"
-        )
-        click.echo(f"Downloaded UniProt data to {uniprot_csv_path}")
+            output_filename=f"uniprot_{uniprot_version}"
+        )[0]
+        click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
     
     # Step 2: Download GO data
     if go_version:
@@ -109,7 +116,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--protein-ids', help='Specific protein IDs to include (comma-separated)')
-@click.option('--output-dir', default='data/datasets', help='Output directory for dataset')
+@click.option(
+    "--output-dir",
+    type=click.Path(path_type=Path, file_okay=False),
+    default=lambda: get_data_root(),
+    show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
+    help="Where files will be stored.",
+)
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='Structure source for dataset (optional - omit for sequence-only dataset)')
 @click.option('--extract-pdb-chains', is_flag=True, help='Extract PDB chain sequences (optional)')
 @click.option('--download-structures', is_flag=True, help='Download PDB and AlphaFold structures (optional)')
@@ -117,10 +130,11 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
+@click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    evidence_codes: Optional[str], protein_ids: Optional[str],
-                   output_dir: str, structure_source: Optional[str], extract_pdb_chains: bool, 
+                   output_dir: str, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    download_structures: bool, structure_format: str, max_workers: int, 
                    afdb_version: int, sequence_only: bool):
     """
@@ -145,15 +159,17 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     import json
     import pandas as pd
 
-    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only]):
+    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only, name]):
         click.echo(ctx.get_help())
         ctx.exit()
     
-    output_path = Path(output_dir)
+    root_path = Path(output_dir)
+    output_path = root_path / "benchmarks" / name
+
     output_path.mkdir(parents=True, exist_ok=True)
-    
+        
     click.echo(f"Creating dataset in {output_path}")
-    
+
     # Initialize dataset
     dataset = ProteinDataset()
     
@@ -161,7 +177,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     if uniprot_version or protein_ids:
         click.echo("Step 1: Downloading and processing UniProt data...")
         
-        uniprot_dir = output_path / "uniprot"
+        uniprot_dir = root_path / "raw" / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
         
         # Parse evidence codes
@@ -173,8 +189,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         dataset = uniprot_downloader.download(
             version=uniprot_version,
             evidence_codes=evidence_codes_list,
+            dataset_name=name, 
             extract_pdb_chains=extract_pdb_chains
-        )
+        )[1]
         
         # If structure source is specified, filter to only that source
         if structure_source:
@@ -182,13 +199,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             dataset.filter_by_structure_source(structure_source)
         
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
-        click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
+        #click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
     
     # Step 2: Download GO data
     if go_version:
         click.echo("Step 2: Downloading GO data...")
         
-        go_dir = output_path / "go"
+        go_dir = root_path / "raw" / "go"
         go_downloader = GODownloader(go_dir)
         
         go_csv_path = go_downloader.download_and_extract(go_version)
