@@ -308,6 +308,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @cli.command()
 @click.argument('split_type')
 @click.option('--dataset', required=True, help='Input dataset path')
+@click.option("--dataset-2", "dataset2", type=click.Path(exists=True),
+    help="Second-release dataset (required for temporal split)",
+)
 @click.option('--output', required=True, help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -316,7 +319,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float]):
+def create_split(split_type: str, dataset: str, output: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
     """Create dataset splits based on specified criteria."""
     from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
     
@@ -328,6 +331,11 @@ def create_split(split_type: str, dataset: str, output: str, test_ratio: float, 
         check_foldseek()
         StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
+        if dataset2 is None:
+            raise click.BadParameter(
+                "You must supply --dataset-2 when using the temporal split.",
+                param_hint="--dataset-2",
+            )
         TemporalSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'species':
         SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
