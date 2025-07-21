@@ -307,11 +307,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
 @cli.command()
 @click.argument('split_type')
-@click.option('--dataset', required=True, help='Input dataset path')
-@click.option("--dataset-2", "dataset2", type=click.Path(exists=True),
-    help="Second-release dataset (required for temporal split)",
+@click.option('--dataset', required=True, help='Dataset name, dataset should be under ./data/benchmarks')
+@click.option("--dataset-2", "dataset2", 
+    help="Second-release dataset name (required for temporal split)",
 )
-@click.option('--output', required=True, help='Output split path')
+@click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
@@ -319,26 +319,44 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
+def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
     """Create dataset splits based on specified criteria."""
+
     from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
     
+    root_path = get_data_root() / "benchmarks" / dataset
+    if (output_path is None):
+        output_path = root_path / f"{split_type}_split"
+    else:
+        output_path = Path(output_path)
+        
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    dataset_file_path = root_path / "dataset.json"
+    if not dataset_file_path.exists():
+        raise click.UsageError(f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path.")
+    
     if split_type == 'random':
-        RandomSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        RandomSplit(dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'sequence_similarity':
-        SequenceSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        SequenceSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'structural_similarity':
         check_foldseek()
-        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
         if dataset2 is None:
             raise click.BadParameter(
                 "You must supply --dataset-2 when using the temporal split.",
                 param_hint="--dataset-2",
             )
-        TemporalSplit(dataset_path=dataset, dataset_path_2=dataset2, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        dataset2_file_path = get_data_root() / "benchmarks" / dataset2 / "dataset.json"
+        if not dataset2_file_path.exists():
+            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
+        
+        TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
+                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'species':
-        SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     else:
         raise ValueError(f"Unknown split type: {split_type}")
     

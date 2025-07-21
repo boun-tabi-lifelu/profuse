@@ -149,7 +149,7 @@ class TemporalSplit(BaseSplit):
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
         self.dataset_2.load(Path(dataset_path_2)) # new release
-
+        
         self.train_dataset = ProteinDataset()
         self.val_dataset = ProteinDataset()
 
