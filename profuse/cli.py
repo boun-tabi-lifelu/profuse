@@ -336,7 +336,7 @@ def create_split(split_type: str, dataset: str, output: str, test_ratio: float, 
                 "You must supply --dataset-2 when using the temporal split.",
                 param_hint="--dataset-2",
             )
-        TemporalSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        TemporalSplit(dataset_path=dataset, dataset_path_2=dataset2, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'species':
         SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     else:
