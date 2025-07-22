@@ -3,15 +3,20 @@
 #SBATCH --mail-type=ALL
 #SBATCH --output=outs/%j.log
 #SBATCH --time=7-00:00:00
-#SBATCH --container-image gokceuludogan/profuse:latest-cpu
-##SBATCH --container-image gokceuludogan/profuse:latest-gpu
+#SBATCH --container-image gokceuludogan/profuse:latest-gpu
 ##SBATCH --gpus=1
 ##SBATCH --cpus-per-gpu=8
 ##SBATCH --mem-per-gpu=40G
 
-profuse --help
-rm -rf foldseek
+pip install -e . 
 
+python profuse/train.py model=interplm_classifier trainer.max_epochs=20 dataset.batch_size=32 
+
+
+profuse --help
+
+rm -rf foldseek
+pip install 
 
 export PATH="/usr/local/foldseek/bin:${PATH}"
 echo $PATH
