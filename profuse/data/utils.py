@@ -2,6 +2,7 @@ from pathlib import Path
 import gzip
 import shutil
 import tarfile
+import os
 
 def decompress_gz_file(gz_path):
     gz_path = Path(gz_path)
@@ -37,3 +38,8 @@ def extract_and_decompress_tar_file(tar_path: Path) -> Path:
                 return dat_path
 
     raise FileNotFoundError("No .dat.gz file found in tar archive")
+
+
+def get_data_root() -> Path:
+    """Return the canonical data directory (env-var override)."""
+    return Path(os.getenv("PROFUSE_DATA_DIR", "./data")).expanduser().resolve()

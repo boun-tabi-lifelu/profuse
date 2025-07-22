@@ -1,8 +1,9 @@
 import json
 import logging
 import numpy as np
+import pandas as pd
 from collections import defaultdict
-from typing import Optional, Dict, List, Literal, Union, Callable
+from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any
 from dataclasses import dataclass, field
 from pathlib import Path
 from dataclasses import asdict, is_dataclass
@@ -41,7 +42,7 @@ class GOAnnotation:
     GO annotation for a protein.
     """
     term_id: str
-    aspect: OntologyAspect
+    aspect: Optional[OntologyAspect] = None
     evidence_code: Optional[str] = None
 
 @dataclass
@@ -115,13 +116,13 @@ class ProteinDataset:
         """
         return list(self.records.keys())
     
-    def get_sequences(self) -> Dict[str, str]:
+    def get_sequences(self) -> Dict[str, str | None]:
         """
-        Get protein sequences for a dataset.
+        Get protein sequences for a dataset.    
         Args:
             None
         Returns:
-            Dict[str, str]: Dictionary mapping UniProt IDs to their protein sequences.
+            Dict[str, str | None]: Dictionary mapping UniProt IDs to their protein sequences.
         """
         return {uid: rec.sequence for uid, rec in self.records.items()}
     
@@ -189,7 +190,7 @@ class ProteinDataset:
         return weights
 
 
-    def get_preferred_structures(self) -> Dict[str, StructureInfo]:
+    def get_preferred_structures(self) -> Dict[str, StructureInfo | None]:
         """
         Get the preferred structures for a dataset.
         Args:
@@ -355,30 +356,51 @@ class ProteinDataset:
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
         pass # TODO: implement this
 
-    def save(self, output_path: Path) -> None:
+    def _as_rows(self) -> Iterator[Dict[str, Any]]:
+        """Yield one flat dict per protein record (for CSV export)."""
+        for rec in self.records.values():
+            # helper generators that return only real str values
+            go_ids   = (a.term_id            for a in rec.go_annotations if a.term_id)
+            go_codes = (a.evidence_code      for a in rec.go_annotations if a.evidence_code)
+            structs  = (f"{s.source}:{s.structure_id}"
+                        for s in rec.structures if s.source and s.structure_id)
+
+            yield {
+                "uid":        rec.uid,
+                "sequence":   rec.sequence,
+                "taxon_id":   rec.taxon_id,
+                "go_terms":   ";".join(go_ids),       
+                "go_codes":   ";".join(go_codes),     
+                "structures": ";".join(structs),      
+            }
+    
+
+    def save(self, output_path: Path, *, fmt: Literal["json", "csv"] = "json") -> None:
         """
-        Save the dataset to a JSON file.
+        Save the dataset to a JSON file or CSV file.
         Args:
             output_path (Path): Path to the output file.
         Raises:
             ValueError: If the format is not supported
         """
     
-
         output_path = Path(output_path)     
         logger.info(f"Saving dataset to {output_path}")
-        
-        try:
-            with open(output_path, "w") as f:
-                json.dump(
-                    {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
-                    f, indent=2
-                )
-            logger.info(f"Successfully saved dataset to {output_path}")
-            
-        except Exception as e:
-            logger.error(f"Error saving dataset: {e}")
-            raise Exception(f"Error saving dataset: {e}")
+        if fmt == "csv":
+            df = pd.DataFrame(list(self._as_rows()))
+            df.to_csv(output_path, index=False)
+        else:
+            try:
+                with open(output_path, "w") as f:
+                    json.dump(
+                        {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
+                        f, indent=2
+                    )
+                logger.info(f"Successfully saved dataset to {output_path}")
+                
+            except Exception as e:
+                logger.error(f"Error saving dataset: {e}")
+                raise Exception(f"Error saving dataset: {e}")
 
     def load(self, input_path: Path) -> None:
         """
@@ -433,7 +455,8 @@ class ProteinDataset:
             else:
                 record.labels = label_ids
     
-    def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False, max_workers: int = 8, chunksize: int = 16) -> None:
+    def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False,
+                            max_workers: int = 8, chunksize: int = 16) -> Path:
         """
         Download structures for the dataset.
         Args:
