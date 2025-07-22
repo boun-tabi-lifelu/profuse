@@ -8,7 +8,7 @@ protein_encoder:
   finetune: false
 
 pooling:
-  _target_: profuse.models.architectures.pooling.base.MeanPooling
+  _target_: profuse.models.pooling.base.MeanPooling
 
 heads:
   - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
