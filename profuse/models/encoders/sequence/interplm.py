@@ -244,7 +244,7 @@ class InterPLMArchitecture(BaseArchitecture):
         """Initialize InterPLM architecture.
         
         Args:
-            plm_model: Name of the PLM model to use ("esm2-8m" or "esm2-650m")
+            model: Name of the PLM model to use ("esm2-8m" or "esm2-650m")
             layer: ESM2 layer to extract embeddings from (must be available for the model)
             cache_dir: Directory to cache model weights
             finetune: Whether to finetune the models
@@ -295,7 +295,7 @@ class InterPLMArchitecture(BaseArchitecture):
     
     def _load_sae_model(self) -> AutoEncoder:
         """Load sparse autoencoder model from HuggingFace."""
-        return load_sae_from_hf(self.plm_model, str(self.layer))
+        return load_sae_from_hf(self.model, str(self.layer))
     
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward pass through InterPLM architecture.
@@ -316,12 +316,12 @@ class InterPLMArchitecture(BaseArchitecture):
     def get_config(self) -> Dict[str, Any]:
         """Get the configuration of the InterPLM architecture."""
         return {
-            "plm_model": self.plm_model,
+            "model": self.model,
             "layer": self.layer,
             "cache_dir": self.cache_dir,
             "finetune": self.finetune,
             "esm_config": self.esm_config,
-            "available_layers": self.AVAILABLE_LAYERS[self.plm_model],
+            "available_layers": self.AVAILABLE_LAYERS[self.model],
         }
 
 
@@ -341,7 +341,7 @@ class InterPLMEncoder(BaseProteinEncoder):
         """Initialize InterPLM protein encoder.
         
         Args:
-            plm_model: Name of the PLM model to use ("esm2-8m" or "esm2-650m")
+            model: Name of the PLM model to use ("esm2-8m" or "esm2-650m")
             layer: ESM2 layer to extract embeddings from (must be available for the model)
             cache_dir: Directory to cache model weights
             finetune: Whether to finetune the models
@@ -402,7 +402,7 @@ class InterPLMEncoder(BaseProteinEncoder):
         
         return BatchResidueEmbeddingOutput(
             embeddings=sae_acts,
-            sources=[f"InterPLM-{self.architecture.plm_model}-L{self.layer}"]
+            sources=[f"InterPLM-{self.architecture.model}-L{self.layer}"]
         )
     
     def forward(self, protein_input: Union[ProteinInput, BatchProteinInput], **kwargs) -> BatchResidueEmbeddingOutput:
