@@ -95,7 +95,13 @@ class BaseSplit(ABC):
         if self.val_dataset:
             save_part("val", self.val_dataset)
         for name, dataset in self.test_datasets.items():
-            if dataset:
+            if isinstance(dataset, dict):
+                # Handle nested dictionaries (like nk/lk with aspects)
+                for aspect, aspect_dataset in dataset.items():
+                    if aspect_dataset:
+                        save_part(f"{name}_{aspect}", aspect_dataset)
+            elif dataset:
+                # Handle regular ProteinDataset objects
                 save_part(name, dataset)
      
 
@@ -164,6 +170,9 @@ class TemporalSplit(BaseSplit):
         for uid, rec in records.items():
             per_aspect: dict[str, set[str]] = {a: set() for a in self.ASPECTS}
             for ann in rec.go_annotations:
+                # Skip annotations with None aspect or aspect not in our expected aspects
+                if ann.aspect is None or ann.aspect not in self.ASPECTS:
+                    continue
                 if ann.evidence_code in self.EXP_CODES:
                     per_aspect[ann.aspect].add(ann.term_id)
             out[uid] = per_aspect
@@ -276,14 +285,14 @@ class TemporalSplit(BaseSplit):
         }
 
         logger.info(
-            f"[TemporalSplit] train:{len(self.train_dataset.records)} "
-            f"val:{len(self.val_dataset.records)}  "
-            f"test_NKLK:{len(self.test_datasets['nk_lk'].records)}"
-            f"test_nk_MFO:{len(self.test_datasets['nk']['MFO'].records)}"
-            f"test_nk_BPO:{len(self.test_datasets['nk']['BPO'].records)}"
-            f"test_nk_CCO:{len(self.test_datasets['nk']['CCO'].records)}"
-            f"test_lk_MFO:{len(self.test_datasets['lk']['MFO'].records)}"
-            f"test_lk_BPO:{len(self.test_datasets['lk']['BPO'].records)}"
+            f"[TemporalSplit] train:{len(self.train_dataset.records)}\n"
+            f"val:{len(self.val_dataset.records)}\n"
+            f"test_NKLK:{len(self.test_datasets['nk_lk'].records)}\n"
+            f"test_nk_MFO:{len(self.test_datasets['nk']['MFO'].records)} \n"
+            f"test_nk_BPO:{len(self.test_datasets['nk']['BPO'].records)} \n"
+            f"test_nk_CCO:{len(self.test_datasets['nk']['CCO'].records)} \n"
+            f"test_lk_MFO:{len(self.test_datasets['lk']['MFO'].records)} \n"
+            f"test_lk_BPO:{len(self.test_datasets['lk']['BPO'].records)} \n"
             f"test_lk_CCO:{len(self.test_datasets['lk']['CCO'].records)}"
         )       
 
