@@ -48,7 +48,11 @@ class UniProtDownloader(BaseDownloader):
                  evidence_codes: Optional[List[str]] = None,
                  output_filename: str = "uniprot_annotations",
                  dataset_name : Optional[str] = None, 
-                 extract_pdb_chains: bool = False) -> Tuple[Path, ProteinDataset]:
+                 extract_pdb_chains: bool = False,
+                 aspect_source: str = "uniprot",       # 'uniprot' | 'go' | 'none'
+                 go_csv_path: Optional[Path] = None
+                 ) -> Tuple[Path, ProteinDataset]:
+        
         logger.info(f"Starting UniProt download to {self.output_dir}")
         swissprot_path, is_complete = self._download_swissprot(version)
         

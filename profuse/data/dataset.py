@@ -3,7 +3,7 @@ import logging
 import numpy as np
 import pandas as pd
 from collections import defaultdict
-from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any
+from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from dataclasses import asdict, is_dataclass
@@ -246,6 +246,28 @@ class ProteinDataset:
             return bool(record.go_annotations)  # Only keep if there is at least one
 
         return self._filter_by_func(filter_func, inplace)
+
+    def filter_by_aspects(self, aspects: Iterable[str], inplace: bool = True) -> "ProteinDataset":
+        wanted = set(aspects)
+        def filter_func(record: ProteinRecord) -> bool:
+            # keep only annotations in wanted; drop others
+            record.go_annotations = [a for a in record.go_annotations if a.aspect in wanted]
+            return bool(record.go_annotations)
+        return self._filter_by_func(filter_func, inplace)
+
+    def apply_aspects_from_map(self, go2aspect: Dict[str, str]) -> int:
+        """
+        Fill/overwrite annotation.aspect using a GO_ID -> aspect map.
+        Returns the number of annotations updated.
+        """
+        updated = 0
+        for rec in self.records.values():
+            for ann in rec.go_annotations:
+                asp = go2aspect.get(ann.term_id)
+                if asp and ann.aspect != asp:
+                    ann.aspect = asp
+                    updated += 1
+        return updated
     
     def filter_by_go_terms(self, go_terms: List[str], inplace: bool = True) -> "ProteinDataset":
         """

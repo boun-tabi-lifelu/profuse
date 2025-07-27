@@ -211,6 +211,54 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         go_csv_path = go_downloader.download_and_extract(go_version)
         click.echo(f"Downloaded GO data to {go_csv_path}")
     
+    # Step 2.5: Map GO terms to aspects from the GO CSV
+    if go_version and dataset.records:
+        click.echo("Step 2.5: Mapping GO terms to aspects...")
+
+        # go_csv_path should be what GODownloader.download_and_extract(...) returned above
+        if go_csv_path and go_csv_path.exists():
+            import pandas as pd
+
+            go_df = pd.read_csv(go_csv_path)
+
+            # Detect column names robustly
+            col_id = "GO_ID" if "GO_ID" in go_df.columns else ("id" if "id" in go_df.columns else None)
+            col_ns = "Namespace" if "Namespace" in go_df.columns else ("namespace" if "namespace" in go_df.columns else None)
+
+            if not col_id or not col_ns:
+                click.echo(f"  - Warning: GO CSV missing required columns. Found: {list(go_df.columns)}")
+            else:
+                ns2aspect = {
+                    "molecular_function": "MFO",
+                    "biological_process": "BPO",
+                    "cellular_component": "CCO",
+                    # be tolerant to common variants
+                    "mf": "MFO", "bp": "BPO", "cc": "CCO",
+                    "MF": "MFO", "BP": "BPO", "CC": "CCO",
+                }
+
+                # Build GO_ID -> aspect map
+                go_to_aspect = {}
+                for _, row in go_df.iterrows():
+                    go_id = str(row[col_id]).strip()
+                    ns    = str(row[col_ns]).strip()
+                    asp   = ns2aspect.get(ns.lower())
+                    if asp:
+                        go_to_aspect[go_id] = asp
+
+                # Update dataset annotations
+                updated = 0
+                for record in dataset.records.values():
+                    for ann in record.go_annotations:
+                        asp = go_to_aspect.get(ann.term_id)
+                        if asp and ann.aspect != asp:
+                            ann.aspect = asp
+                            updated += 1
+
+                click.echo(f"  - Updated {updated} GO annotations with aspects")
+        else:
+            click.echo(f"  - Warning: GO CSV file not found at {go_csv_path}")
+
     # Step 3: Apply dataset curation steps (only if not sequence-only)
     if not sequence_only and dataset.records:
         click.echo("Step 3: Applying dataset curation steps...")
