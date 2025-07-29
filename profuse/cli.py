@@ -454,12 +454,77 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
-@click.option('--thresholds', default=[0.3, 0.4, 0.7, 0.95], multiple=True, type=float, help='Thresholds for sequence similarity split')
+@click.option('--thresholds', default=[0.4, 0.5, 0.7, 0.95], multiple=True, type=float, help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
 def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
-    """Create dataset splits based on specified criteria."""
+    """
+    Create dataset splits based on specified criteria.
+    
+    Parameters:
+        split_type (argument)
+            One of:
+            - random                 : random train/val/test split
+            - sequence_similarity    : split using sequence identity thresholds (e.g., 0.3, 0.4, 0.7, 0.95)
+            - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
+            - temporal               : split by time using two dataset releases (needs --dataset-2)
+            - species                : split by species (needs --species and --test-species)
+
+        --dataset TEXT (required)
+            Name of the dataset folder under <data_root>/benchmarks/ that contains dataset.json.
+
+        --dataset-2 TEXT
+            Name of the second dataset folder under <data_root>/benchmarks/ (required for temporal split).
+
+        --output PATH
+            Output directory for the split. Defaults to <data_root>/benchmarks/<dataset>/<split_type>_split.
+
+        --test-ratio FLOAT
+            Fraction of samples for the test set. Default: 0.1.
+
+        --val-ratio FLOAT
+            Fraction of samples for the validation set. Default: 0.1.
+
+        --seed INTEGER
+            Random seed. Default: 42.
+
+        --thresholds FLOAT (multiple)
+            Similarity thresholds for the sequence or structure similarity splits. 
+            You can pass multiple values, e.g.:
+            --thresholds 0.4 --thresholds 0.5 --thresholds 0.6
+            Default: 0.4, 0.5, 0.7, 0.95
+            0.4 is the minimum for protein CD-HIT, and 1.0 is the maximum.
+
+        --species TEXT
+            Species name (or taxon) for the species split (train/val source).
+
+        --test-species TEXT
+            Species name (or taxon) for the species split (test target).
+
+        Notes:
+            - structural_similarity: requires Foldseek installed and accessible (and structures present).
+            - temporal: requires --dataset-2, which should be another dataset folder with its own dataset.json.
+
+    Examples:
+        - Random split (uses defaults: 10% test, 10% val)
+        profuse create-split random --dataset exp_seq_only
+        # NOT IMPLEMENTED
+
+        - Sequence-similarity split with custom thresholds
+        profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6 --thresholds 0.5 --thresholds 0.9
+
+        - Structural-similarity split (requires structures + Foldseek)
+        profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6 --thresholds 0.5 --thresholds 0.9
+        # NOT IMPLEMENTED
+
+        - Temporal split between two releases
+        profuse create-split temporal --dataset exp_seq_only --dataset-2 exp_seq_only_next
+
+        - Species split (train on one species, test on another)
+        profuse create-split species --dataset exp_seq_only --species "Homo sapiens" --test-species "Mus musculus"
+        # NOT IMPLEMENTED
+    """
 
     from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
     
@@ -475,6 +540,11 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
     if not dataset_file_path.exists():
         raise click.UsageError(f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path.")
     
+    for t in thresholds:
+        if t < 0.4 or t > 1.0:
+            raise click.BadParameter("For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds")
+
+
     if split_type == 'random':
         RandomSplit(dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'sequence_similarity':
