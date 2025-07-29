@@ -36,18 +36,48 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
     
+    You can selectively download:
+    - UniProt data (SwissProt .dat files)
+    - GO ontology terms (to be used for annotation aspect inference)
+    - Protein structures for an existing dataset (PDB or AlphaFold)
+
+    Parameters:
+        --uniprot-version TEXT
+            UniProt release version, e.g., '2024_04'.
+            Downloads SwissProt `.dat` files containing protein sequence and annotation data.
+
+        --go-version TEXT
+            Gene Ontology release version, e.g., '2024-11-03'.
+            Downloads ontology structure and term definitions used to classify protein function.
+
+        --dataset-file TEXT
+            Path to an existing protein dataset (JSON or pickle format) containing protein records.
+            Structures will be downloaded for the proteins in this dataset if provided.
+
+        --output-dir PATH
+            Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
+
+        --structure-format [pdb|mmcif|cif|bcif]
+            Format to use when downloading PDB structures. Defaults to 'pdb'.
+
+        --max-workers INTEGER
+            Number of parallel workers for downloading structures. Default: 8.
+
+        --afdb-version INTEGER
+            Version of AlphaFold DB to use (currently fixed at v4 for most applications).
+
     Examples:
-        # Download UniProt data
+        - Download UniProt data
         profuse download-dataset --uniprot-version 2024_04
         
-        # Download GO data
+        - Download GO data
         profuse download-dataset --go-version 2024-11-03
+
+        - Download structures from existing dataset
+        profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
         
-        # Download structures from existing dataset
-        profuse download-dataset --dataset-file data/datasets/dataset.json --download-structures
-        
-        # Download everything
-        profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/2024_04/dataset.json
+        - Download everything
+        profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
     from profuse.data.dataset import ProteinDataset
@@ -139,20 +169,64 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    afdb_version: int, sequence_only: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
-    It uses the new ProteinDataset schema for interoperability and provides a unified workflow.
+    It uses the new ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
     
+    Parameters:
+        --name TEXT (required)
+            Output dataset name. A folder with this name will be created under <output-dir>/benchmarks/ (./data/benchmarks/<name>/).
+
+        --output-dir PATH
+            Base directory to store all files. Defaults to 'data/' or '$PROFUSE_DATA_DIR/' if set.
+
+        --uniprot-version TEXT
+            UniProt release version (e.g., '2024_04'). If provided, UniProt data will be downloaded and parsed.
+
+        --go-version TEXT
+            Gene Ontology release date (e.g., '2024-11-03'). If provided, GO ontology CSV will be downloaded and
+            used to map GO terms to aspects (MFO/BPO/CCO).
+
+        --evidence-codes TEXT
+            Comma-separated GO evidence codes to include (e.g., 'EXP,IDA,IPI'). Applies during UniProt parsing.
+
+        --protein-ids TEXT
+            Comma-separated UniProt accessions to include (e.g., 'P69905,P68871'). If provided, the resulting
+            dataset will be filtered down to these IDs after loading UniProt data.
+
+        --structure-source [pdb|afdb]
+            If set, keep only structures from the chosen source. Omit for mixed or sequence-only datasets.
+
+        --extract-pdb-chains
+            If set, extract chain-level sequences for PDB entries during UniProt parsing.
+            NOTE: This is only meaningful with PDB data.
+
+        --download-structures
+            If set (and not sequence-only), download structures referenced by the dataset to <output-dir>/benchmarks/<name>/.
+
+        --structure-format [pdb|mmcif|cif|bcif]
+            Structure format for PDB downloads. Default: 'pdb'.
+
+        --max-workers INTEGER
+            Parallel workers for structure downloads. Default: 8.
+
+        --afdb-version INTEGER
+            AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
+
+        --sequence-only
+            Create a sequence-only dataset (skip structure-specific steps and downloads).
+
+        
     Examples:
-        # Create a sequence-only dataset with experimental evidence codes
-        profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --sequence-only
-        
-        # Create a PDB structure dataset
-        profuse create-dataset --uniprot-version 2024_04 --structure-source pdb --download-structures
-        
-        # Create an AlphaFold structure dataset
-        profuse create-dataset --uniprot-version 2024_04 --structure-source afdb --download-structures
-        
-        # Create full dataset with all features
-        profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+        - Sequence-only dataset with experimental evidence codes
+        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --sequence-only
+
+        - PDB-only structure dataset (downloads structures)
+        profuse create-dataset --name pdb_only --uniprot-version 2024_04 --structure-source pdb --download-structures
+
+        - AlphaFold-only structure dataset (downloads structures)
+        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures
+
+        - Full dataset with GO mapping, structure download, chain extraction
+        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
     from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
@@ -185,22 +259,39 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if evidence_codes:
             evidence_codes_list = [code.strip() for code in evidence_codes.split(',')]
         
+        # Parse protein IDs
+        protein_ids_list: Optional[list[str]] = None
+        if protein_ids:
+            protein_ids_list = [pid.strip() for pid in protein_ids.split(',') if pid.strip()]
+
+
         # Download UniProt data
         dataset = uniprot_downloader.download(
             version=uniprot_version,
             evidence_codes=evidence_codes_list,
             dataset_name=name, 
+            output_filename=f"uniprot_{uniprot_version}",
             extract_pdb_chains=extract_pdb_chains
         )[1]
         
+        # If protein IDs are specified, filter the dataset
+        if protein_ids_list:
+            keep = set(protein_ids_list)
+            before = len(dataset.records)
+            dataset.records = {k: v for k, v in dataset.records.items() if k in keep}
+            click.echo(f"  - Filtered by protein IDs: kept {len(dataset.records)}/{before} records")
+
+
         # If structure source is specified, filter to only that source
         if structure_source:
             click.echo(f"Filtering to {structure_source} structures only...")
+            click.echo(f"  - Before filtering: {len(dataset.records)} proteins")
             dataset.filter_by_structure_source(structure_source)
+            click.echo(f"  - After filtering by {structure_source}: {len(dataset.records)} proteins")
         
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
-        #click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
-    
+        click.echo(f"Loaded {len(dataset.records.items())} protein records from UniProt")
+
     # Step 2: Download GO data
     if go_version:
         click.echo("Step 2: Downloading GO data...")

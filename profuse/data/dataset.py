@@ -323,8 +323,9 @@ class ProteinDataset:
         Returns:
             ProteinDataset: Filtered dataset.
         """
+        want = str(structure_source).strip().lower()
         def filter_func(record: ProteinRecord) -> bool:
-            return any(s.source == structure_source for s in record.structures)
+            return any(str(s.source).strip().lower() == want for s in record.structures)
         return self._filter_by_func(filter_func, inplace)
        
     def filter_by_taxon_id(self, taxon_id: str, inplace: bool = True) -> "ProteinDataset":
