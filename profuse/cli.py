@@ -169,7 +169,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    afdb_version: int, sequence_only: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
-    It uses the new ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
+    It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
     
     Parameters:
         --name TEXT (required)
