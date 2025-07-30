@@ -4,7 +4,7 @@ import tempfile
 import pandas as pd
 import json
 
-from profuse.evaluation.configs import Defaults, Configs
+from profuse.evaluation.cafa_configs import Defaults, Configs
 from profuse.evaluation.metrics import evaluate_predictions
 from profuse.evaluation.data import BenchmarkDataset
 from cafaeval.evaluation import cafa_eval
@@ -126,11 +126,6 @@ class Evaluator:
         if metrics is None:
             metrics = ["Fmax", "Smin"]
 
-        for metric in metrics:
-            if metric not in Configs.METRIC_CHOICES:
-                raise ValueError(
-                    f"Unsupported CAFA metric: {metric}. Choose from {list(Configs.METRIC_CHOICES.keys())}")
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             gt_tsv = tmp / "ground_truth.tsv"
@@ -140,6 +135,7 @@ class Evaluator:
             Evaluator._write_gt_to_cafa(gt_df, gt_tsv)
             Evaluator._write_pred_to_cafa(pred_df, pred_dir / "model.tsv")
 
+            # Cafa eval calculates all metrics as default, but we only return the requested ones
             _all_df, best = cafa_eval(
                 obo_file=str(self.go_obo),
                 pred_dir=str(pred_dir),
@@ -205,3 +201,4 @@ class Evaluator:
         with out_path.open("w") as fh:
             json.dump(results, fh, indent=2)
         print(f"\nResults saved to {out_path}")
+

@@ -2,7 +2,7 @@ import click
 from typing import List, Optional
 from pathlib import Path
 from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-from profuse.evaluation.configs import Configs
+from profuse.evaluation.cafa_configs import Cafa_configs
 from profuse.evaluation.evaluator import Evaluator
 from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
@@ -344,18 +344,40 @@ def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version
     """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
 
     go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
-    validated_cafa_param = Configs.validate_cafa_param(cafa_param) # if cafa_param else {}
+    validated_cafa_param = Cafa_configs.validate_cafa_param(cafa_param)
+    # if no cafa_param then it is an empty dict
     metrics = list(cafa_metric) if cafa_metric else None
+    # Check if metrics are valid CAFA metrics else throw an error
+    Cafa_configs.validate_cafa_param(cafa_param, metrics=metrics)
 
+    if not Path(dataset).is_file():
+        raise FileNotFoundError(f"Dataset file not found: {dataset}")
+
+    dataset = ProteinDataset.load(Path(dataset))
+
+    if not dataset.records:
+        raise ValueError("Dataset is empty. Ensure it contains protein records.")
+
+    if not predictions_dir or not Path(predictions_dir).is_dir():
+        raise ValueError(f"Predictions directory does not exist: {predictions_dir}")
+
+    if go_obo and not Path(go_obo).is_file():
+        raise FileNotFoundError(f"Custom GO OBO file not found: {go_obo}")
+
+    # Validate GO OBO path
     if not go_obo_path.is_file():
         raise FileNotFoundError(f"OBO file not found: {go_obo_path}")
 
-    evaluator = Evaluator(dataset, Path(predictions_dir), go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
-    results = evaluator.evaluate_all_models(metrics=metrics)
-    evaluator.print_results(results)
+    try:
+        evaluator = Evaluator(dataset, Path(predictions_dir), go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
+        results = evaluator.evaluate_all_models(metrics=metrics)
+        evaluator.print_results(results)
 
-    if output:
-        Evaluator.save_results(results, Path(output))
+        if output:
+            Evaluator.save_results(results, Path(output))
+
+    except Exception as e:
+        raise click.ClickException(f"Error during evaluation: {e}")
 
 if __name__ == '__main__':
     cli()
