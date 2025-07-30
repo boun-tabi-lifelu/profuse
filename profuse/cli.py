@@ -158,23 +158,27 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
     help="Where files will be stored.",
 )
-@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='Structure source for dataset (optional - omit for sequence-only dataset)')
-@click.option('--extract-pdb-chains', is_flag=True, help='Extract PDB chain sequences (optional)')
-@click.option('--download-structures', is_flag=True, help='Download PDB and AlphaFold structures (optional)')
-@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']),
+            help='If set, keep only structures from this source; omit for sequence-only.')
+@click.option('--extract-pdb-chains', is_flag=True,
+            help='Extract chain-level sequences for PDB entries (ignored unless structures are used).')
+@click.option('--download-structures', is_flag=True,
+            help='Download PDB/AFDB structures referenced by the dataset.')
+@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']),
+            help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
-@click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
-                   output_dir: str, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
-                   download_structures: bool, structure_format: str, max_workers: int, 
-                   afdb_version: int, sequence_only: bool):
-    """
+                   output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
+                   structure_format: str, max_workers: int, afdb_version: int,
+                   download_structures: bool):
+    """"
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
+    Sequence-only datasets can be created by skipping structure-related steps. (default behavior)
     
     Parameters:
         --name TEXT (required)
@@ -216,14 +220,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         --afdb-version INTEGER
             AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
-
-        --sequence-only
-            Create a sequence-only dataset (skip structure-specific steps and downloads).
-
         
     Examples:
         - Sequence-only dataset with experimental evidence codes
-        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --sequence-only
+        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI
 
         - PDB-only structure dataset (downloads structures)
         profuse create-dataset --name pdb_only --uniprot-version 2024_04 --structure-source pdb --download-structures
@@ -239,7 +239,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     import json
     import pandas as pd
 
-    if not any([uniprot_version, go_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures, sequence_only, name]):
+    if not any([uniprot_version, go_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures, name]):
         click.echo(ctx.get_help())
         ctx.exit()
     
@@ -249,6 +249,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     output_path.mkdir(parents=True, exist_ok=True)
         
     click.echo(f"Creating dataset in {output_path}")
+
+    sequence_only = (
+        structure_source is None
+        and not extract_pdb_chains
+        and not download_structures
+    )
 
     # Initialize dataset
     dataset = ProteinDataset()
@@ -478,11 +484,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
-@click.option('--thresholds', default=[0.4, 0.5, 0.7, 0.95], multiple=True, type=float, help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
+@click.option('--thresholds', default="0.4,0.5,0.7,0.95", type=str,
+               help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
+def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None):
     """
     Create dataset splits based on specified criteria.
     
@@ -511,13 +518,13 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
             Fraction of samples for the validation set. Default: 0.1.
 
         --seed INTEGER
-            Random seed. Default: 42.
+            Random seed. Default: 42."
 
-        --thresholds FLOAT (multiple)
+        --thresholds COMMA_SEPARATED_STRING
             Similarity thresholds for the sequence or structure similarity splits. 
-            You can pass multiple values, e.g.:
-            --thresholds 0.4 --thresholds 0.5 --thresholds 0.6
-            Default: 0.4, 0.5, 0.7, 0.95
+            You can pass multiple comma-separated values, e.g.:
+            --thresholds 0.4,0.5,0.6
+            Default: 0.4,0.5,0.7,0.95
             0.4 is the minimum for protein CD-HIT, and 1.0 is the maximum.
 
         --species TEXT
@@ -536,17 +543,18 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         # NOT IMPLEMENTED
 
         - Sequence-similarity split with custom thresholds
-        profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6 --thresholds 0.5 --thresholds 0.9
+        profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
 
         - Structural-similarity split (requires structures + Foldseek)
-        profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6 --thresholds 0.5 --thresholds 0.9
+        profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6,0.5,0.9
         # NOT IMPLEMENTED
 
         - Temporal split between two releases
         profuse create-split temporal --dataset exp_seq_only --dataset-2 exp_seq_only_next
 
         - Species split (train on one species, test on another)
-        profuse create-split species --dataset exp_seq_only --species "Homo sapiens" --test-species "Mus musculus"
+        profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
+        Note: Species split is currently under development. Supported species will be listed in the documentation.
         # NOT IMPLEMENTED
     """
 
@@ -563,7 +571,9 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
     dataset_file_path = root_path / "dataset.json"
     if not dataset_file_path.exists():
         raise click.UsageError(f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path.")
-    
+
+    thresholds: List[float] = [float(t.strip()) for t in thresholds.split(",")]
+
     for t in thresholds:
         if t < 0.4 or t > 1.0:
             raise click.BadParameter("For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds")
