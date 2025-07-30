@@ -175,7 +175,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,
                    download_structures: bool):
-    """"
+    """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
     Sequence-only datasets can be created by skipping structure-related steps. (default behavior)
@@ -518,7 +518,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
             Fraction of samples for the validation set. Default: 0.1.
 
         --seed INTEGER
-            Random seed. Default: 42."
+            Random seed. Default: 42.
 
         --thresholds COMMA_SEPARATED_STRING
             Similarity thresholds for the sequence or structure similarity splits. 
@@ -572,9 +572,9 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
     if not dataset_file_path.exists():
         raise click.UsageError(f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path.")
 
-    thresholds: List[float] = [float(t.strip()) for t in thresholds.split(",")]
+    processed_thresholds: List[float] = [float(t.strip()) for t in thresholds.split(",")]
 
-    for t in thresholds:
+    for t in processed_thresholds:
         if t < 0.4 or t > 1.0:
             raise click.BadParameter("For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds")
 
