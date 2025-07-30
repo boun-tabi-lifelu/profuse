@@ -145,7 +145,12 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
-@click.option('--protein-ids', help='Specific protein IDs to include (comma-separated)')
+@click.option('--protein-ids-file',
+              type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+              help='Path to a file containing UniProt accessions. '
+                   'Text: one ID per line (comments starting with # are ignored). '
+                   'CSV: must contain a "uid" column.'
+              )
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
@@ -163,7 +168,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   evidence_codes: Optional[str], protein_ids: Optional[str],
+                   evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: str, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    download_structures: bool, structure_format: str, max_workers: int, 
                    afdb_version: int, sequence_only: bool):
@@ -188,9 +193,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --evidence-codes TEXT
             Comma-separated GO evidence codes to include (e.g., 'EXP,IDA,IPI'). Applies during UniProt parsing.
 
-        --protein-ids TEXT
-            Comma-separated UniProt accessions to include (e.g., 'P69905,P68871'). If provided, the resulting
-            dataset will be filtered down to these IDs after loading UniProt data.
+        --protein-ids-file PATH
+            File with accessions for large sets.
+            - TXT: one accession per line (lines starting with '#' are ignored).
+            - CSV: include a 'uid' column.
 
         --structure-source [pdb|afdb]
             If set, keep only structures from the chosen source. Omit for mixed or sequence-only datasets.
@@ -233,7 +239,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     import json
     import pandas as pd
 
-    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only, name]):
+    if not any([uniprot_version, go_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures, sequence_only, name]):
         click.echo(ctx.get_help())
         ctx.exit()
     
@@ -248,7 +254,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     dataset = ProteinDataset()
     
     # Step 1: Download and process UniProt data
-    if uniprot_version or protein_ids:
+    if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
         
         uniprot_dir = root_path / "raw" / "uniprot" / f"release_{uniprot_version}"
@@ -258,11 +264,29 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         evidence_codes_list = None
         if evidence_codes:
             evidence_codes_list = [code.strip() for code in evidence_codes.split(',')]
+
+        def _read_ids_file(p: Path) -> list[str]:
+            ids: list[str] = []
+            if p.suffix.lower() == ".csv":
+                df = pd.read_csv(p)
+                col = "uid" if "uid" in df.columns else None
+                if not col:
+                    raise click.UsageError(f"{p} is CSV but has no 'uid' column.")
+                ids = [str(x).strip() for x in df[col].dropna().tolist()]
+            else:
+                with p.open() as f:
+                    for line in f:
+                        s = line.strip()
+                        if not s or s.startswith("#"):
+                            continue
+                        ids.append(s)
+            return ids
+
         
         # Parse protein IDs
-        protein_ids_list: Optional[list[str]] = None
-        if protein_ids:
-            protein_ids_list = [pid.strip() for pid in protein_ids.split(',') if pid.strip()]
+        ids_from_file: list[str] = []
+        if protein_ids_file:
+            ids_from_file = _read_ids_file(protein_ids_file)
 
 
         # Download UniProt data
@@ -275,8 +299,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         )[1]
         
         # If protein IDs are specified, filter the dataset
-        if protein_ids_list:
-            keep = set(protein_ids_list)
+        if ids_from_file:
+            keep = set(ids_from_file)
             before = len(dataset.records)
             dataset.records = {k: v for k, v in dataset.records.items() if k in keep}
             click.echo(f"  - Filtered by protein IDs: kept {len(dataset.records)}/{before} records")
