@@ -1,16 +1,18 @@
+from importlib.abc import PathEntryFinder
 import logging
+from click import Option
 import requests
 import pandas as pd
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Union, Literal, Tuple
 from abc import ABC, abstractmethod
 import re
-import gzip
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
-from profuse.schema.core import StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
+from profuse.data.dataset import OntologyAspect, StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
 from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
 from typing import Literal
 from tqdm import tqdm
+from profuse.data.utils import get_data_root
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ class BaseDownloader(ABC):
         pass
 
 class UniProtDownloader(BaseDownloader):
-    def __init__(self, output_dir: Path = "data/uniprot/"):
+    def __init__(self, output_dir: Path):
         super().__init__(output_dir)
         self.base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
 
@@ -44,26 +46,34 @@ class UniProtDownloader(BaseDownloader):
     def download(self, protein_ids: Optional[List[str]] = None, 
                  version: Optional[str] = None,
                  evidence_codes: Optional[List[str]] = None,
-                 output_filename: str = "uniprot_annotations.csv",
-                 extract_pdb_chains: bool = False) -> ProteinDataset:
+                 output_filename: str = "uniprot_annotations",
+                 dataset_name : Optional[str] = None, 
+                 extract_pdb_chains: bool = False) -> Tuple[Path, ProteinDataset]:
         logger.info(f"Starting UniProt download to {self.output_dir}")
-        swissprot_path = self._download_swissprot(version)
-        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
-
-        # Ensure filtered_dataset is always initialized.
-        filtered_dataset = dataset
-
-        if evidence_codes:
-            filtered_dataset = dataset.filter_by_evidence(evidence_codes)
-        if protein_ids:
-            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
-
+        swissprot_path, is_complete = self._download_swissprot(version)
+        
         output_path = self.output_dir / output_filename
-        filtered_dataset.save(output_path)
-        logger.info(f"Saved dataset to {output_path}")
-        return output_path
+        dataset = ProteinDataset()
 
-    def _download_swissprot(self, version) -> Path:
+        if (not is_complete or evidence_codes is not None or protein_ids is not None):
+            dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+
+            # Ensure filtered_dataset is always initialized.
+            filtered_dataset = dataset
+
+            if evidence_codes:
+                filtered_dataset = dataset.filter_by_evidence(evidence_codes)
+                output_path = get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
+                
+            if protein_ids:
+                filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+
+            filtered_dataset.save(output_path.with_suffix(".csv"), fmt="csv")
+            filtered_dataset.save(output_path.with_suffix(".json"), fmt="json")
+
+        return (output_path, dataset)
+
+    def _download_swissprot(self, version) -> tuple[Path, bool]:
         tar_file_name = f"uniprot_sprot-only{version}.tar.gz"
         url = f"{self.base_url}{version}/knowledgebase/{tar_file_name}"
         filename = f"uniprot_sprot_{version}.tar.gz" if version else "uniprot_sprot.tar.gz"
@@ -86,7 +96,7 @@ class UniProtDownloader(BaseDownloader):
 
             logger.info("File already exists and is complete.")
             final_dat_path = output_path.parent / "uniprot_sprot.dat"
-            return final_dat_path
+            return (final_dat_path, True)
         
         logger.info(f"Downloading SwissProt from {url}")
         try:
@@ -102,12 +112,12 @@ class UniProtDownloader(BaseDownloader):
                     bar.update(len(chunk))
             decompressed_path = decompress_gz_file(output_path)
             output_path = extract_and_decompress_tar_file(decompressed_path)
-            return output_path
+            return (output_path, False)
         except Exception as e:
             logger.error(f"Failed to download SwissProt: {e}")
             raise Exception(f"Failed to download SwissProt: {e}")
 
-    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> List[ProteinRecord]:
+    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
         logger.info(f"Parsing SwissProt file: {swissprot_path}")
         dataset = ProteinDataset()
         pdb_chain_data = {}  # Store PDB chain mapping for extraction
@@ -200,7 +210,7 @@ class UniProtDownloader(BaseDownloader):
             # Process last entry
             if entry_id:
                 go_annotations = [
-                    GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
+                    GOAnnotation(term_id=go, aspect = None, evidence_code=ev)
                     for go, ev in zip(go_annotation_list, evidence_code_list)
                 ]
                 record = ProteinRecord(
@@ -428,7 +438,7 @@ class GODownloader(BaseDownloader):
             Path: Path to the downloaded `go-basic.obo` file.
         """
         url = f"{self.go_base_url}/{go_version}/ontology/go-basic.obo"
-        release_dir = self.output_dir / f"go_{go_version}"
+        release_dir = self.output_dir / go_version
         release_dir.mkdir(parents=True, exist_ok=True)
         file_path = release_dir / "go-basic.obo"
 
@@ -493,8 +503,8 @@ class GODownloader(BaseDownloader):
                         go_namespace = line[10:].strip()
 
             if in_term_block and go_id and go_name and go_namespace:
-                terms.append([go_id, go_name, go_namespace])
-
+                terms.append([go_id, go_name, go_namespace]) 
+                           
             df = pd.DataFrame(terms, columns=["GO_ID", "Name", "Namespace"])
             csv_out = file_path.with_suffix(".csv")
             df.to_csv(csv_out, index=False)

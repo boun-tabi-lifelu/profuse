@@ -4,11 +4,12 @@ from pathlib import Path
 from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
 from profuse.evaluation.cafa_configs import Cafa_configs
 from profuse.evaluation.evaluator import Evaluator
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+import json
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
 from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
-from pathlib import Path
-import json
+from profuse.data.utils import get_data_root
+
 
 @click.group(invoke_without_command=True)
 @click.pass_context
@@ -21,7 +22,13 @@ def cli(ctx):
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
-@click.option('--output-dir', default='data/downloads', help='Output directory for downloads')
+@click.option(
+    "--output-dir",
+    type=click.Path(path_type=Path, file_okay=False),
+    default=lambda: get_data_root() / "raw",
+    show_default="data/raw (or $PROFUSE_DATA_DIR/raw if set)",
+    help="Where raw downloads will be stored.",
+)
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
@@ -48,7 +55,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/2024_04/dataset.json
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-    from profuse.schema.core import ProteinDataset
+    from profuse.data.dataset import ProteinDataset
     import json
     import pickle
 
@@ -66,15 +73,15 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
 
-        uniprot_dir = output_path / "uniprot"
+        uniprot_dir = output_path / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
-
-        uniprot_csv_path = uniprot_downloader.download(
+        
+        uniprot_json_path = uniprot_downloader.download(
             version=uniprot_version,
-            output_filename=f"uniprot_{uniprot_version}.csv"
-        )
-        click.echo(f"Downloaded UniProt data to {uniprot_csv_path}")
-
+            output_filename=f"uniprot_{uniprot_version}"
+        )[0]
+        click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
+    
     # Step 2: Download GO data
     if go_version:
         click.echo(f"Step 2: Downloading GO data (version {go_version})...")
@@ -115,7 +122,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--protein-ids', help='Specific protein IDs to include (comma-separated)')
-@click.option('--output-dir', default='data/datasets', help='Output directory for dataset')
+@click.option(
+    "--output-dir",
+    type=click.Path(path_type=Path, file_okay=False),
+    default=lambda: get_data_root(),
+    show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
+    help="Where files will be stored.",
+)
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='Structure source for dataset (optional - omit for sequence-only dataset)')
 @click.option('--extract-pdb-chains', is_flag=True, help='Extract PDB chain sequences (optional)')
 @click.option('--download-structures', is_flag=True, help='Download PDB and AlphaFold structures (optional)')
@@ -123,11 +136,12 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
+@click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    evidence_codes: Optional[str], protein_ids: Optional[str],
-                   output_dir: str, structure_source: Optional[str], extract_pdb_chains: bool,
-                   download_structures: bool, structure_format: str, max_workers: int,
+                   output_dir: str, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
+                   download_structures: bool, structure_format: str, max_workers: int, 
                    afdb_version: int, sequence_only: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
@@ -147,19 +161,19 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-    from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation
+    from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
     import json
     import pandas as pd
 
-
-    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only]):
+    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only, name]):
         click.echo(ctx.get_help())
         ctx.exit()
     
+    root_path = Path(output_dir)
+    output_path = root_path / "benchmarks" / name
 
-    output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-
+        
     click.echo(f"Creating dataset in {output_path}")
 
     # Initialize dataset
@@ -168,8 +182,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     # Step 1: Download and process UniProt data
     if uniprot_version or protein_ids:
         click.echo("Step 1: Downloading and processing UniProt data...")
-
-        uniprot_dir = output_path / "uniprot"
+        
+        uniprot_dir = root_path / "raw" / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
 
         # Parse evidence codes
@@ -181,22 +195,23 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         dataset = uniprot_downloader.download(
             version=uniprot_version,
             evidence_codes=evidence_codes_list,
+            dataset_name=name, 
             extract_pdb_chains=extract_pdb_chains
-        )
-
+        )[1]
+        
         # If structure source is specified, filter to only that source
         if structure_source:
             click.echo(f"Filtering to {structure_source} structures only...")
             dataset.filter_by_structure_source(structure_source)
 
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
-        click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
-
+        #click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
+    
     # Step 2: Download GO data
     if go_version:
         click.echo("Step 2: Downloading GO data...")
-
-        go_dir = output_path / "go"
+        
+        go_dir = root_path / "raw" / "go"
         go_downloader = GODownloader(go_dir)
 
         go_csv_path = go_downloader.download_and_extract(go_version)
@@ -298,8 +313,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
 @cli.command()
 @click.argument('split_type')
-@click.option('--dataset', required=True, help='Input dataset path')
-@click.option('--output', required=True, help='Output split path')
+@click.option('--dataset', required=True, help='Dataset name, dataset should be under ./data/benchmarks')
+@click.option("--dataset-2", "dataset2", 
+    help="Second-release dataset name (required for temporal split)",
+)
+@click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
@@ -307,21 +325,43 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float]):
+def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
     """Create dataset splits based on specified criteria."""
+
     from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
+    root_path = get_data_root() / "benchmarks" / dataset
+    if (output_path is None):
+        output_path = root_path / f"{split_type}_split"
+    else:
+        output_path = Path(output_path)
+        
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    dataset_file_path = root_path / "dataset.json"
+    if not dataset_file_path.exists():
+        raise click.UsageError(f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path.")
 
     if split_type == 'random':
-        RandomSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        RandomSplit(dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'sequence_similarity':
-        SequenceSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        SequenceSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'structural_similarity':
         check_foldseek()
-        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
-        TemporalSplit(dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        if dataset2 is None:
+            raise click.BadParameter(
+                "You must supply --dataset-2 when using the temporal split.",
+                param_hint="--dataset-2",
+            )
+        dataset2_file_path = get_data_root() / "benchmarks" / dataset2 / "dataset.json"
+        if not dataset2_file_path.exists():
+            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
+        
+        TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
+                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'species':
-        SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset, output_path=output, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     else:
         raise ValueError(f"Unknown split type: {split_type}")
 

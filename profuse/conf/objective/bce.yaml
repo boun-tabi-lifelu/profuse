@@ -1,0 +1,3 @@
+_target_: profuse.models.losses.classification.BinaryCrossEntropyLoss
+
+num_classes: ${dataset.num_classes}

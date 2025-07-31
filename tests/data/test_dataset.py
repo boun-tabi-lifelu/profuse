@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, List
 from unittest.mock import patch
 
-from profuse.schema.core import (
+from profuse.data.dataset import (
     ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo,
     OntologyAspect, StructureSource, dataclass_to_dict, dict_to_protein_record
 )
@@ -389,16 +389,18 @@ class TestProteinDataset:
         assert len(mouse_dataset.records) == 1
         assert "Q98765" in mouse_dataset.records
     
-    @patch("profuse.schema.core.cdhit_wrapper")
+    @patch("profuse.data.dataset.cdhit_wrapper")
     def test_filter_redundant_sequences(self, mock_cdhit, sample_dataset):
         """Test filtering redundant sequences using CD-HIT."""
+       
+        # TODO: check if this is correct. it returns three clusters, with each protein in a different cluster
 
         # Example mock output from CD-HIT: 2 clusters
         mock_cdhit.return_value = (
             {"P00533": 0, "P12345": 0, "Q98765": 1},  # protein -> cluster
             {0: ["P00533", "P12345"], 1: ["Q98765"]}  # cluster -> protein list
         )
-
+      
         # The threshold value no longer matters since CD-HIT is mocked
         filtered_dataset = sample_dataset.filter_redundant_sequences(threshold=0.95)
 

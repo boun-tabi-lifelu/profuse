@@ -29,7 +29,15 @@
     - [Download Dataset](#1-download-dataset)
     - [Create Dataset](#2-create-dataset)
     - [Create Split](#3-create-split)
-    - [Evaluate Predictions](#4-evaluate-predictions)
+    - [Train a Model](#4-train-a-model)
+    - [Evaluate Predictions](#5-evaluate-predictions)
+- [Model Architecture](#model-architecture)
+    - [Core Components](#core-components)
+    - [Available Encoders](#available-encoders)
+    - [Available Pooling Methods](#available-pooling-methods)
+    - [Available Prediction Heads](#available-prediction-heads)
+    - [Training Configuration](#training-configuration)
+    - [Training Examples](#training-examples)
 
 ## Overview
 
@@ -40,6 +48,7 @@ ProFuse provides a standardized framework for:
 - Creating curated datasets for function prediction tasks.
 - Splitting datasets (random, temporal, species-based, sequence similarity, structural similarity) for fair and
   reproducible benchmarking.
+- Training and evaluating protein function prediction models with flexible architectures.
 - Evaluating model performance with multiple metrics (Fmax, Smin, AUPR, AUC, etc.).
 
 The goal is to streamline and unify the process of benchmarking structure-based protein function prediction methods,
@@ -368,7 +377,45 @@ profuse create-split random \
     --output splits/random_split.json
 ```
 
-#### 4. Evaluate Predictions
+#### 4. Train a Model
+
+ProFuSE provides a flexible model architecture for protein function prediction. You can train models using the provided training script:
+
+```bash
+python -m profuse.train
+```
+
+The training uses Hydra for configuration management. You can customize the training by modifying the configuration files in `profuse/conf/`.
+
+**Basic Training:**
+
+```bash
+# Train with default configuration
+python -m profuse.train
+
+# Train with custom configuration
+python -m profuse.train model=interplm_classifier trainer.max_epochs=20 dataset.batch_size=32
+```
+
+**Training with Custom Dataset:**
+
+```bash
+python -m profuse.train dataset.path=/path/to/your/dataset.json dataset.format=json dataset.aspect=MFO
+```
+
+**Training with GPU:**
+
+```bash
+python -m profuse.train trainer.accelerator=gpu trainer.devices=1
+```
+
+**Training with Multiple GPUs:**
+
+```bash
+python -m profuse.train trainer.accelerator=gpu trainer.devices=4 trainer.strategy=ddp
+```
+
+#### 5. Evaluate Predictions
 
 Evaluate model predictions against benchmark datasets:
 
@@ -476,6 +523,310 @@ Below is a simplified representation of the ProFuse data flow:
 5. **Evaluation**
     - Evaluate predictions with metrics like Fmax, Smin, AUPR, AUC, etc.
 
+
+## Model Architecture
+
+ProFuSE provides a modular and extensible model architecture for protein function prediction. The architecture consists of several key components that can be mixed and matched to create custom models.
+
+### Core Components
+
+The model architecture is built around these core components:
+
+1. **Protein Encoder**: Encodes protein sequences or structures into embeddings
+2. **Pooling**: Aggregates residue-level embeddings to protein-level representations
+3. **Prediction Head**: Maps protein embeddings to function predictions
+4. **GO Encoder** (Optional): Encodes GO terms for multi-modal learning
+5. **Fusion** (Optional): Combines different modalities
+
+### Available Encoders
+
+#### Sequence Encoders
+
+- **ESM Protein Encoder**: Uses ESM-2 models for sequence encoding
+  ```yaml
+  protein_encoder:
+    _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+    model: ESM-2-8M  # or ESM-2-35M, ESM-2-150M
+    path: ~/.cache/profuse/esm
+  ```
+
+- **InterPLM Encoder**: Uses InterPLM for sequence encoding
+  ```yaml
+  protein_encoder:
+    _target_: profuse.models.encoders.sequence.interplm.InterPLMEncoder
+    model: ESM2-650M
+    layer: 24
+    path: ~/.cache/profuse/interplm
+  ```
+
+#### Structure Encoders
+
+
+### Available Pooling Methods
+
+- **Mean Pooling**: Simple mean aggregation
+  ```yaml
+  pooling:
+    _target_: profuse.models.pooling.base.MeanPooling
+  ```
+
+- **Max Pooling**: Maximum value aggregation
+  ```yaml
+  pooling:
+    _target_: profuse.models.pooling.base.MaxPooling
+  ```
+
+
+### Available Prediction Heads
+
+- **Function Prediction Head**: Standard classification head
+  ```yaml
+  heads:
+    - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+      input_dim: 320
+      output_dim: ${dataset.num_classes}
+      hidden_dims: [100, 100]
+      dropout: 0.1
+      activation: relu
+  ```
+
+
+### Training Configuration
+
+ProFuSE uses Hydra for configuration management. The main configuration files are located in `profuse/conf/`:
+
+#### Model Configuration
+
+```yaml
+# profuse/conf/model/default_model.yaml
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+  model: ESM-2-8M
+  path: ~/.cache/profuse/esm
+ 
+pooling:
+  _target_: profuse.models.pooling.base.MeanPooling
+
+heads:
+  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: 320
+    output_dim: ${dataset.num_classes}
+    hidden_dims: [100, 100]
+
+go_encoder: null 
+fusion: null
+```
+
+#### Dataset Configuration
+
+```yaml
+# profuse/conf/dataset/cafa5.yaml
+path: data/cafa5
+format: cafa5
+aspect: MFO
+dataset_type: sequence
+batch_size: 16
+num_workers: 4
+report_stats: true
+device: null
+num_classes: null
+```
+
+#### Trainer Configuration
+
+```yaml
+# profuse/conf/trainer/default.yaml
+default_root_dir: logs
+min_epochs: 1 # prevents early stopping
+max_epochs: 10
+accelerator: cpu
+check_val_every_n_epoch: 1
+deterministic: False
+num_sanity_val_steps: 2
+```
+
+#### Optimizer Configuration
+
+```yaml
+# profuse/conf/optimizer/adamw.yaml
+_target_: torch.optim.AdamW
+lr: 0.001
+weight_decay: 0.01
+betas: [0.9, 0.999]
+```
+
+
+
+### Training Examples
+
+#### Example 1: Basic ESM Model Training
+
+```bash
+# Train a basic ESM model on CAFA5 MFO data
+python -m profuse.train \
+  model=default_model \
+  dataset.path=data/cafa5 \
+  dataset.aspect=MFO \
+  trainer.max_epochs=20 \
+  trainer.accelerator=gpu
+```
+
+#### Example 2: Multi-Modal Training with GO Encoder
+
+```yaml
+# Custom configuration for multi-modal training
+model:
+  _target_: profuse.models.base_model.BaseModel
+  
+  protein_encoder:
+    _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+    model: ESM-2-8M
+    path: ~/.cache/profuse/esm
+  
+  pooling:
+    _target_: profuse.models.pooling.base.MeanPooling
+  
+  go_encoder:
+    _target_: profuse.models.encoders.go.ESMGOEncoder
+    model: ESM-2-8M
+    path: ~/.cache/profuse/esm
+  
+  fusion:
+    crossmodal:
+      _target_: profuse.models.fusion.cross_attention.CrossAttentionFusion
+      hidden_dim: 320
+      num_heads: 8
+  
+  heads:
+    - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+      input_dim: 320
+      output_dim: ${dataset.num_classes}
+      hidden_dims: [100, 100]
+```
+
+```bash
+# Train with custom configuration
+python -m profuse.train --config-path custom_config.yaml
+```
+
+
+### Model Checkpointing and Loading
+
+#### Saving Models
+
+Models are automatically saved during training. You can also save models manually:
+
+```python
+from profuse.models.base_model import BaseModel
+
+# Save model
+model.save(config, "checkpoints/my_model/", "model.pt")
+```
+
+#### Loading Models
+
+```python
+from profuse.models.base_model import BaseModel
+
+# Load model
+model = BaseModel.load_from_dir("checkpoints/my_model/", "model.pt")
+```
+
+#### Loading for Inference
+
+```python
+from profuse.models.lightning_module import BaseLightningModule
+
+# Load trained model
+module = BaseLightningModule.load_from_dir("checkpoints/my_model/")
+
+# Make predictions
+predictions = module.predict_step(batch, batch_idx=0)
+```
+
+### Advanced Training Features
+
+#### Learning Rate Scheduling
+
+```yaml
+# profuse/conf/scheduler/cosine.yaml
+_target_: torch.optim.lr_scheduler.CosineAnnealingLR
+T_max: ${trainer.max_epochs}
+eta_min: 0.0001
+```
+
+```bash
+python -m profuse.train scheduler=cosine
+```
+
+#### Multi-GPU Training
+
+```bash
+python -m profuse.train trainer.accelerator=gpu trainer.devices=4 trainer.strategy=ddp
+```
+
+#### Custom Callbacks
+
+```yaml
+# profuse/conf/callbacks/early_stopping.yaml
+_target_: pytorch_lightning.callbacks.EarlyStopping
+monitor: val_loss
+patience: 5
+mode: min
+```
+
+```bash
+python -m profuse.train callbacks=early_stopping
+```
+
+### Model Evaluation
+
+Note: This is not implemented yet. It will be implemented and revised accordingly. 
+After training, you can evaluate your model:
+
+
+```bash
+# Evaluate on test set
+python -m profuse.train trainer.test_only=true
+
+# Generate predictions
+python -m profuse.inference --model-path checkpoints/my_model/ --dataset-path data/test_dataset.json
+```
+
+### Custom Model Development
+
+To create custom models, inherit from the base classes:
+
+```python
+from profuse.models.base_model import BaseModel
+from profuse.models.encoders.base import BaseProteinEncoder
+
+class CustomEncoder(BaseProteinEncoder):
+    def __init__(self, input_dim, hidden_dim):
+        super().__init__()
+        self.encoder = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim)
+        )
+    
+    def forward(self, batch_input):
+        # Custom encoding logic
+        return encoded_output
+
+# Use in configuration
+model:
+  protein_encoder:
+    _target_: my_module.CustomEncoder
+    input_dim: 128
+    hidden_dim: 256
+```
+
+This modular architecture allows you to easily experiment with different combinations of encoders, pooling methods, and prediction heads to find the best approach for your specific protein function prediction task.
+
+
 ### Evaluation Metrics
 
 ProFuse supports multiple metrics commonly used in protein function prediction:
@@ -558,6 +909,7 @@ pytest --cov=profuse tests/
 ProFuse is released under the MIT License, making it freely available for academic and commercial use. We encourage
 contributions from the community to expand and refine the library.
 
+
 ## Reference
 
 If you use this repository, please cite the following related [paper]():
@@ -571,4 +923,3 @@ If you use this repository, please cite the following related [paper]():
   publisher={}
 }
 ```
-

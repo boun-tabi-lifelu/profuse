@@ -1,0 +1,4 @@
+paths:
+  output_dir: /Users/curiousspeck/profuse/logs
+WANDB_ENTITY: gokceuludogan
+WANDB_PROJECT: profuse
