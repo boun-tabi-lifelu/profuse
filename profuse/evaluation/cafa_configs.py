@@ -1,24 +1,26 @@
 from pathlib import Path
-
+from dataclasses import dataclass
 from typing import List
 
 
-class Defaults:
-    CAFA_TH_STEP = 0.01
-    # Default path to the Gene Ontology OBO file
-    GO_OBO_PATH = Path("data/cafa5/Train/go-basic.obo")
+@dataclass
+class CAFA_DEFAULTS:
+    CAFA_TH_STEP = 0.001                             # Default threshold step for CAFA metrics
+    GO_OBO_PATH = Path("data/cafa5/go-basic.obo")    # Default path to the Gene Ontology OBO file
+    IA_PATH = Path("data/cafa5/IA.txt")              # Default path to the Information Accretion (IA) file
 
 
-class Cafa_configs:
+@dataclass
+class CAFA_CONFIGS:
     CAFA_PARAM_TYPES = {
-        "out_dir": str,  # Default: 'results'
-        "ia": str,  # Default: None (optional)
-        "no_orphans": bool,  # Default: False
-        "norm": str,  # Default: 'cafa' (options: 'cafa', 'pred', 'gt')
-        "prop": str,  # Default: 'max' (options: 'max', 'fill')
-        "th_step": float,  # Default: 0.01
-        "max_terms": int,  # Default: None (optional)
-        "threads": int,  # Default: 4 (0 means use all cores)
+        "out_dir": str,     # Output directory for CAFA results
+        "ia": str,          # Path to the Information Accretion (IA) file
+        "no_orphans": bool, # Whether to ignore orphan terms
+        "norm": str,        # Normalization method for CAFA metrics (options: 'cafa', 'pred', 'gt')
+        "prop": str,        # Propagation method for CAFA metrics (options: 'max', 'fill')
+        "th_step": float,   # Threshold step for CAFA metrics
+        "max_terms": int,   # Maximum number of terms to evaluate
+        "threads": int,     # Number of threads to use for CAFA evaluation (0 means use all cores)
     }
 
     VALID_CHOICES = {
@@ -28,20 +30,30 @@ class Cafa_configs:
     }
 
     CAFA_METRIC_CHOICES = {
-        "Fmax": ("f", "f"),  # Standard Fmax
-        "Smin": ("s", "s"),  # Semantic Smin (requires IA)
-        "wFmax": ("wf", "wf"),  # Weighted Fmax
-        "wSmin": ("ws", "ws"),  # Weighted Smin (requires IA)
-        "nAUROC": ("nauc", "nauc"),  # Normalized Area Under ROC
-        "AUPR": ("aupr", "aupr"),  # Area Under PR curve
-        "Coverage": ("cov", "cov"),  # Coverage
+        "Fmax": ("f", "f"),         # Standard Fmax
+        "Smin": ("s", "s"),         # Semantic Distance Smin (requires IA)
+        "Fmicro": ("f_micro", "f_micro"), # Micro F-score
+        "wFmax": ("f", "f_w"),      # Weighted Fmax
+        "wSmin": ("s", "s_w"),      # Weighted Semantic Distance Smin (requires IA)
+        "nAUROC": ("nauc", "nauc"), # Normalized Area Under ROC
+        "AUPR": ("aupr", "aupr"),   # Area Under PR curve
+        "Coverage": ("cov", "cov"), # Coverage
         "Threshold": ("th", "th"),  # Threshold at which best score is achieved
     }
 
     @staticmethod
     def validate_cafa_param(param_list, metrics=None):
-        """ Validates and processes CAFA parameters from a list of strings.Also checks
-        if Smin or wSmin metrics are requested and if IA file is provided. """
+        """
+        Validates and processes CAFA parameters from a list of strings.
+        Also checks if Smin or wSmin metrics are requested and if IA file is provided.
+        Args:
+            param_list: List of CAFA parameters in the format "key=value"
+            metrics: List of CAFA metrics to evaluate
+        Returns:
+            Dictionary of validated CAFA parameters
+        Raises:
+            ValueError: If any parameter is not recognized or if IA file is missing for Smin/wSmin.
+        """
         result = {}
         for kv in param_list:
             if '=' not in kv:
@@ -60,8 +72,8 @@ class Cafa_configs:
             except Exception:
                 raise ValueError(f"Could not convert '{val}' to expected type for '{key}'")
 
-            if key in Cafa_configs.VALID_CHOICES and val not in Cafa_configs.VALID_CHOICES[key]:
-                raise ValueError(f"Invalid value for '{key}'. Must be one of: {Cafa_configs.VALID_CHOICES[key]}")
+            if key in CAFA_CONFIGS.VALID_CHOICES and val not in CAFA_CONFIGS.VALID_CHOICES[key]:
+                raise ValueError(f"Invalid value for '{key}'. Must be one of: {CAFA_CONFIGS.VALID_CHOICES[key]}")
 
             result[key] = val
 
@@ -72,6 +84,13 @@ class Cafa_configs:
         """
         Checks if Smin or wSmin is requested in metrics and if so, ensures 'ia' is present in cafa_param.
         Raises ValueError if required IA file is not provided.
+        Args:
+            metrics: List of CAFA metrics to evaluate
+            cafa_param: Dictionary of CAFA parameters
+        Returns:
+            None
+        Raises:
+            ValueError: If Smin or wSmin is requested in metrics and if so, ensures 'ia' is present in cafa_param.
         """
         if metrics and any(m.lower() == "smin" or m.lower() == "wsmin" for m in metrics):
             ia_given = False
@@ -89,11 +108,18 @@ class Cafa_configs:
         Validates the provided CAFA metrics against the defined choices.
         Also checks if Smin or wSmin requires an IA file.
         Raises ValueError if any metric is not recognized or if IA file is missing for Smin/wSmin.
+        Args:
+            metrics: List of CAFA metrics to evaluate
+            cafa_param: Dictionary of CAFA parameters
+        Returns:
+            None
+        Raises:
+            ValueError: If any metric is not recognized or if IA file is missing for Smin/wSmin.
         """
         if not metrics:
             return
         for metric in metrics:
-            if metric not in Cafa_configs.CAFA_METRIC_CHOICES:
-                raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(Cafa_configs.CAFA_METRIC_CHOICES.keys())}")
+            if metric not in CAFA_CONFIGS.CAFA_METRIC_CHOICES:
+                raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(CAFA_CONFIGS.CAFA_METRIC_CHOICES.keys())}")
 
-        Cafa_configs.check_smin_requires_ia(metrics, cafa_param)
+        CAFA_CONFIGS.check_smin_requires_ia(metrics, cafa_param)
