@@ -4,27 +4,38 @@ import tempfile
 import pandas as pd
 import json
 
-from profuse.evaluation.cafa_configs import Defaults, Configs
+from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CAFA_CONFIGS
 from profuse.evaluation.metrics import evaluate_predictions
 from profuse.evaluation.data import BenchmarkDataset
 from cafaeval.evaluation import cafa_eval
 
 
-# todo : add cafa_eval import from cafaeval package can not do it here due to git lsf issues
-
-
 class Evaluator:
     def __init__(self,
-                 dataset,
-                 predictions_dir,
-                 go_obo: Optional[Path] = Defaults.GO_OBO_PATH,
+                 predictions_dir: str,
+                 ground_truth_file: str = None, 
+                 ground_truth_dataset: str = None,
+                 go_obo: Optional[Path] = CAFA_DEFAULTS.GO_OBO_PATH,
                  cafa_kwargs: Optional[Dict] = None):
         """
-        Initialize the Evaluator with a dataset and predictions directory.
+        Initialize the Evaluator with predictions directory, ground truth file, dataset name, GO OBO file, and CAFA evaluator parameters.
+        Args:
+            predictions_dir: Path to the predictions directory.
+            ground_truth_file: Path to the ground truth file. If not provided, the ground truth will be loaded from the dataset.
+            ground_truth_dataset: Name of the dataset. If not provided, the ground truth will be loaded from the file.
+            go_obo: Path to the GO OBO file. If not provided, the default GO OBO file, used in CAFA5, will be used .
+            cafa_kwargs: Dictionary of CAFA evaluator parameters. If not provided, the default CAFA evaluator parameters will be used see CAFA_CONFIGS for more details.
         """
-        self.benchmark = BenchmarkDataset(dataset)
+        if ground_truth_file is not None:
+            self.ground_truth = Evaluator._load_file_with_extension(Path(ground_truth_file))
+
+        elif ground_truth_dataset is not None:
+            self.ground_truth = BenchmarkDataset(ground_truth_dataset).ground_truth
+        else:
+            raise ValueError("Either ground_truth_file or ground_truth_dataset must be provided")
+        
         self.predictions_dir = Path(predictions_dir)
-        self.go_obo = Path(go_obo) if go_obo is not None else Defaults.GO_OBO_PATH
+        self.go_obo = Path(go_obo) if go_obo is not None else CAFA_DEFAULTS.GO_OBO_PATH
         self.cafa_kwargs = cafa_kwargs or {}  # Default to an empty dict if None is provided
 
     @staticmethod
@@ -40,26 +51,6 @@ class Evaluator:
         else:
             raise ValueError(f"Unsupported file extension: {suffix}. Use .csv or .tsv")
 
-    @staticmethod
-    def _validate_columns(df: pd.DataFrame, required: list[str], context: str):
-        """
-        Check that all required columns are present in the DataFrame.
-        Extra columns are allowed. Raise ValueError if any required column is missing.
-
-        Parameters:
-            df (pd.DataFrame): The DataFrame to check.
-            required (list[str]): List of required column names.
-            context (str): Description of the source (e.g., 'prediction file') for error messages.
-
-        Returns:
-            None
-        """
-        missing = [col for col in required if col not in df.columns]
-        if missing:
-            raise ValueError(
-                f"Missing required column(s) in {context}: {missing}. "
-                f"Available columns are: {list(df.columns)}"
-            )
 
     @staticmethod
     def _write_pred_to_cafa(pred_df: pd.DataFrame, out_tsv: Path) -> None:
@@ -79,7 +70,11 @@ class Evaluator:
         Returns:
             None
         """
-        pred_df[['protein_id', 'go_term_id', 'probability']].to_csv(
+        assert pred_df.shape[1] == 3, "Prediction DataFrame must have 3 columns: protein_id, go_term_id, probability"
+        assert pred_df.shape[0] > 0, "Prediction DataFrame must have at least one row"
+        assert pred_df.isna().any().any() == False, "Prediction DataFrame must not have any missing values"
+        
+        pred_df.to_csv(
             out_tsv, sep="\t", header=False, index=False
         )
 
@@ -103,17 +98,21 @@ class Evaluator:
         Returns:
         None
         """
-        gt_df[['protein_id', 'go_term_id']].drop_duplicates().to_csv(
+        assert gt_df.shape[1] == 2, "Ground Truth DataFrame must have 2 columns: protein_id, go_term_id"
+        assert gt_df.shape[0] > 0, "Ground Truth DataFrame must have at least one row"
+        assert gt_df.isna().any().any() == False, "Ground Truth DataFrame must not have any missing values"
+
+        gt_df.drop_duplicates().to_csv(
             out_tsv, sep="\t", header=False, index=False
         )
 
-    def _evaluate_with_cafa(self, pred_df: pd.DataFrame, gt_df: pd.DataFrame, metrics: list[str] = None) -> dict[
+    def _evaluate_with_cafa(self, pred_df: pd.DataFrame, gt_df: pd.DataFrame, metrics: list[str] = None, output_dir: str = None) -> dict[
         str, float]:
         """
         Evaluate a single prediction file using CAFA metrics.
         Allows selection of which metrics to return (e.g., Fmax, Smin, wFmax, wSmin).
 
-        Parameters:
+        Args:
             pred_df (pd.DataFrame): DataFrame containing prediction data. It must have
                 columns 'protein_id', 'go_term_id', and 'probability'.
             gt_df (pd.DataFrame): DataFrame containing ground truth data. This DataFrame should include
@@ -125,29 +124,39 @@ class Evaluator:
         """
         if metrics is None:
             metrics = ["Fmax", "Smin"]
+            
+        # Use a user-provided or temporary output directory
+        if output_dir is not None:
+            out_dir = Path(output_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            temp_dir = tempfile.TemporaryDirectory()
+            out_dir = Path(temp_dir.name)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            gt_tsv = tmp / "ground_truth.tsv"
-            pred_dir = tmp / "preds"
-            pred_dir.mkdir()
+        gt_tsv = out_dir / "ground_truth.tsv"
+        pred_dir = out_dir / "preds"
+        pred_dir.mkdir(parents=True, exist_ok=True)
 
-            Evaluator._write_gt_to_cafa(gt_df, gt_tsv)
-            Evaluator._write_pred_to_cafa(pred_df, pred_dir / "model.tsv")
+        self._write_gt_to_cafa(gt_df, gt_tsv)
+        self._write_pred_to_cafa(pred_df, pred_dir / "model.tsv")
 
-            # Cafa eval calculates all metrics as default, but we only return the requested ones
-            _all_df, best = cafa_eval(
-                obo_file=str(self.go_obo),
-                pred_dir=str(pred_dir),
-                gt_file=str(gt_tsv),
-                **self.cafa_kwargs
-            )
+        # Compute CAFA metrics
+        _all_df, best = cafa_eval(
+            obo_file=str(self.go_obo),
+            pred_dir=str(pred_dir),
+            gt_file=str(gt_tsv),
+            **self.cafa_kwargs
+        )
 
-            result = {}
-            for metric in metrics:
-                key, col = Configs.METRIC_CHOICES[metric]
-                result[metric] = float(best[key].iloc[0][col])
-            return result
+        result = {}
+        for metric in metrics:
+            key, col = CAFA_CONFIGS.CAFA_METRIC_CHOICES[metric]
+            result[metric] = float(best[key].iloc[0][col])
+
+        if output_dir is None:
+            temp_dir.cleanup()  # manually clean up if used
+        return result
+
 
     def evaluate_all_models(self, metrics: Optional[List[str]] = None) -> Dict[str, Dict[str, float]]:
         """
@@ -170,13 +179,9 @@ class Evaluator:
         for pred_file in list(self.predictions_dir.glob("*.csv")) + list(self.predictions_dir.glob("*.tsv")):
             model = pred_file.stem
             pred_df = self._load_file_with_extension(pred_file)
-            self._validate_columns(pred_df, ["protein_id", "go_term_id", "probability"],
-                                   f"prediction file {pred_file.name}")
-            gt_df = self.benchmark.ground_truth
-            self._validate_columns(gt_df, ["protein_id", "go_term_id"], "ground truth")
-
-            profuse_met = evaluate_predictions(pred_df, gt_df)
-            cafa_met = self._evaluate_with_cafa(pred_df, gt_df, metrics=metrics)
+      
+            profuse_met = evaluate_predictions(pred_df, self.ground_truth)
+            cafa_met = self._evaluate_with_cafa(pred_df, self.ground_truth, metrics=metrics)
 
             results[model] = {**profuse_met, **cafa_met}
         return results
