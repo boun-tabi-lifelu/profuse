@@ -331,7 +331,7 @@ def evaluate():
     """Evaluate protein function prediction models."""
     pass
 
-@evaluate.command()
+@cli.command()
 @click.argument("dataset")
 @click.argument("predictions_dir")
 @click.option("--output", "-o", help="Path to save evaluation results")
