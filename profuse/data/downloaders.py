@@ -48,28 +48,30 @@ class UniProtDownloader(BaseDownloader):
                  evidence_codes: Optional[List[str]] = None,
                  output_filename: str = "uniprot_annotations",
                  dataset_name : Optional[str] = None, 
-                 extract_pdb_chains: bool = False) -> Tuple[Path, ProteinDataset]:
+                 extract_pdb_chains: bool = False,
+                 aspect_source: str = "uniprot",       # 'uniprot' | 'go' | 'none'
+                 go_csv_path: Optional[Path] = None
+                 ) -> Tuple[Path, ProteinDataset]:
+        
         logger.info(f"Starting UniProt download to {self.output_dir}")
         swissprot_path, is_complete = self._download_swissprot(version)
         
         output_path = self.output_dir / output_filename
-        dataset = ProteinDataset()
 
-        if (not is_complete or evidence_codes is not None or protein_ids is not None):
-            dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
 
-            # Ensure filtered_dataset is always initialized.
-            filtered_dataset = dataset
+        # Ensure filtered_dataset is always initialized.
+        filtered_dataset = dataset
 
-            if evidence_codes:
-                filtered_dataset = dataset.filter_by_evidence(evidence_codes)
-                output_path = get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
+        if evidence_codes:
+            filtered_dataset = dataset.filter_by_evidence(evidence_codes)
+            output_path = get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
                 
-            if protein_ids:
-                filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+        if protein_ids:
+            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
 
-            filtered_dataset.save(output_path.with_suffix(".csv"), fmt="csv")
-            filtered_dataset.save(output_path.with_suffix(".json"), fmt="json")
+        filtered_dataset.save(output_path.with_suffix(".csv"), fmt="csv")
+        filtered_dataset.save(output_path.with_suffix(".json"), fmt="json")
 
         return (output_path, dataset)
 

@@ -41,18 +41,48 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
     
+    You can selectively download:
+    - UniProt data (SwissProt .dat files)
+    - GO ontology terms (to be used for annotation aspect inference)
+    - Protein structures for an existing dataset (PDB or AlphaFold)
+
+    Parameters:
+        --uniprot-version TEXT
+            UniProt release version, e.g., '2024_04'.
+            Downloads SwissProt `.dat` files containing protein sequence and annotation data.
+
+        --go-version TEXT
+            Gene Ontology release version, e.g., '2024-11-03'.
+            Downloads ontology structure and term definitions used to classify protein function.
+
+        --dataset-file TEXT
+            Path to an existing protein dataset (JSON or pickle format) containing protein records.
+            Structures will be downloaded for the proteins in this dataset if provided.
+
+        --output-dir PATH
+            Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
+
+        --structure-format [pdb|mmcif|cif|bcif]
+            Format to use when downloading PDB structures. Defaults to 'pdb'.
+
+        --max-workers INTEGER
+            Number of parallel workers for downloading structures. Default: 8.
+
+        --afdb-version INTEGER
+            Version of AlphaFold DB to use (currently fixed at v4 for most applications).
+
     Examples:
-        # Download UniProt data
+        - Download UniProt data
         profuse download-dataset --uniprot-version 2024_04
         
-        # Download GO data
+        - Download GO data
         profuse download-dataset --go-version 2024-11-03
+
+        - Download structures from existing dataset
+        profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
         
-        # Download structures from existing dataset
-        profuse download-dataset --dataset-file data/datasets/dataset.json --download-structures
-        
-        # Download everything
-        profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/2024_04/dataset.json
+        - Download everything
+        profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
     from profuse.data.dataset import ProteinDataset
@@ -121,7 +151,12 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
-@click.option('--protein-ids', help='Specific protein IDs to include (comma-separated)')
+@click.option('--protein-ids-file',
+              type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+              help='Path to a file containing UniProt accessions. '
+                   'Text: one ID per line (comments starting with # are ignored). '
+                   'CSV: must contain a "uid" column.'
+              )
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
@@ -129,43 +164,88 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
     help="Where files will be stored.",
 )
-@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='Structure source for dataset (optional - omit for sequence-only dataset)')
-@click.option('--extract-pdb-chains', is_flag=True, help='Extract PDB chain sequences (optional)')
-@click.option('--download-structures', is_flag=True, help='Download PDB and AlphaFold structures (optional)')
-@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']),
+            help='If set, keep only structures from this source; omit for sequence-only.')
+@click.option('--extract-pdb-chains', is_flag=True,
+            help='Extract chain-level sequences for PDB entries (ignored unless structures are used).')
+@click.option('--download-structures', is_flag=True,
+            help='Download PDB/AFDB structures referenced by the dataset.')
+@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']),
+            help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
-@click.option('--sequence-only', is_flag=True, help='Create sequence-only dataset (no structures)')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   evidence_codes: Optional[str], protein_ids: Optional[str],
-                   output_dir: str, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
-                   download_structures: bool, structure_format: str, max_workers: int, 
-                   afdb_version: int, sequence_only: bool):
+                   evidence_codes: Optional[str], protein_ids_file: Optional[Path],
+                   output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
+                   structure_format: str, max_workers: int, afdb_version: int,
+                   download_structures: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
-    It uses the new ProteinDataset schema for interoperability and provides a unified workflow.
+    It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
+    Sequence-only datasets can be created by skipping structure-related steps. (default behavior)
     
+    Parameters:
+        --name TEXT (required)
+            Output dataset name. A folder with this name will be created under <output-dir>/benchmarks/ (./data/benchmarks/<name>/).
+
+        --output-dir PATH
+            Base directory to store all files. Defaults to 'data/' or '$PROFUSE_DATA_DIR/' if set.
+
+        --uniprot-version TEXT
+            UniProt release version (e.g., '2024_04'). If provided, UniProt data will be downloaded and parsed.
+
+        --go-version TEXT
+            Gene Ontology release date (e.g., '2024-11-03'). If provided, GO ontology CSV will be downloaded and
+            used to map GO terms to aspects (MFO/BPO/CCO).
+
+        --evidence-codes TEXT
+            Comma-separated GO evidence codes to include (e.g., 'EXP,IDA,IPI'). Applies during UniProt parsing.
+
+        --protein-ids-file PATH
+            File with accessions for large sets.
+            - TXT: one accession per line (lines starting with '#' are ignored).
+            - CSV: include a 'uid' column.
+
+        --structure-source [pdb|afdb]
+            If set, keep only structures from the chosen source. Omit for mixed or sequence-only datasets.
+
+        --extract-pdb-chains
+            If set, extract chain-level sequences for PDB entries during UniProt parsing.
+            NOTE: This is only meaningful with PDB data.
+
+        --download-structures
+            If set (and not sequence-only), download structures referenced by the dataset to <output-dir>/benchmarks/<name>/.
+
+        --structure-format [pdb|mmcif|cif|bcif]
+            Structure format for PDB downloads. Default: 'pdb'.
+
+        --max-workers INTEGER
+            Parallel workers for structure downloads. Default: 8.
+
+        --afdb-version INTEGER
+            AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
+        
     Examples:
-        # Create a sequence-only dataset with experimental evidence codes
-        profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --sequence-only
-        
-        # Create a PDB structure dataset
-        profuse create-dataset --uniprot-version 2024_04 --structure-source pdb --download-structures
-        
-        # Create an AlphaFold structure dataset
-        profuse create-dataset --uniprot-version 2024_04 --structure-source afdb --download-structures
-        
-        # Create full dataset with all features
-        profuse create-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+        - Sequence-only dataset with experimental evidence codes
+        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI
+
+        - PDB-only structure dataset (downloads structures)
+        profuse create-dataset --name pdb_only --uniprot-version 2024_04 --structure-source pdb --download-structures
+
+        - AlphaFold-only structure dataset (downloads structures)
+        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures
+
+        - Full dataset with GO mapping, structure download, chain extraction
+        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
     """
     from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
     from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
     import json
     import pandas as pd
 
-    if not any([uniprot_version, go_version, evidence_codes, protein_ids, structure_source, extract_pdb_chains, download_structures, sequence_only, name]):
+    if not any([uniprot_version, go_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures, name]):
         click.echo(ctx.get_help())
         ctx.exit()
     
@@ -176,11 +256,17 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
     click.echo(f"Creating dataset in {output_path}")
 
+    sequence_only = (
+        structure_source is None
+        and not extract_pdb_chains
+        and not download_structures
+    )
+
     # Initialize dataset
     dataset = ProteinDataset()
 
     # Step 1: Download and process UniProt data
-    if uniprot_version or protein_ids:
+    if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
         
         uniprot_dir = root_path / "raw" / "uniprot" / f"release_{uniprot_version}"
@@ -191,22 +277,59 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if evidence_codes:
             evidence_codes_list = [code.strip() for code in evidence_codes.split(',')]
 
+
+        def _read_ids_file(p: Path) -> list[str]:
+            ids: list[str] = []
+            if p.suffix.lower() == ".csv":
+                df = pd.read_csv(p)
+                col = "uid" if "uid" in df.columns else None
+                if not col:
+                    raise click.UsageError(f"{p} is CSV but has no 'uid' column.")
+                ids = [str(x).strip() for x in df[col].dropna().tolist()]
+            else:
+                with p.open() as f:
+                    for line in f:
+                        s = line.strip()
+                        if not s or s.startswith("#"):
+                            continue
+                        ids.append(s)
+            return ids
+
+        
+        # Parse protein IDs
+        ids_from_file: list[str] = []
+        if protein_ids_file:
+            ids_from_file = _read_ids_file(protein_ids_file)
+
+
         # Download UniProt data
         dataset = uniprot_downloader.download(
             version=uniprot_version,
             evidence_codes=evidence_codes_list,
             dataset_name=name, 
+            output_filename=f"uniprot_{uniprot_version}",
             extract_pdb_chains=extract_pdb_chains
         )[1]
         
+        # If protein IDs are specified, filter the dataset
+        if ids_from_file:
+            keep = set(ids_from_file)
+            before = len(dataset.records)
+            dataset.records = {k: v for k, v in dataset.records.items() if k in keep}
+            click.echo(f"  - Filtered by protein IDs: kept {len(dataset.records)}/{before} records")
+
+
         # If structure source is specified, filter to only that source
         if structure_source:
             click.echo(f"Filtering to {structure_source} structures only...")
+            click.echo(f"  - Before filtering: {len(dataset.records)} proteins")
             dataset.filter_by_structure_source(structure_source)
+            click.echo(f"  - After filtering by {structure_source}: {len(dataset.records)} proteins")
+        
 
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
-        #click.echo(f"Loaded {len(dataset.records)} protein records from UniProt")
-    
+        click.echo(f"Loaded {len(dataset.records.items())} protein records from UniProt")
+
     # Step 2: Download GO data
     if go_version:
         click.echo("Step 2: Downloading GO data...")
@@ -216,6 +339,55 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         go_csv_path = go_downloader.download_and_extract(go_version)
         click.echo(f"Downloaded GO data to {go_csv_path}")
+    
+    # Step 2.5: Map GO terms to aspects from the GO CSV
+    if go_version and dataset.records:
+        click.echo("Step 2.5: Mapping GO terms to aspects...")
+
+        # go_csv_path should be what GODownloader.download_and_extract(...) returned above
+        if go_csv_path and go_csv_path.exists():
+            import pandas as pd
+
+            go_df = pd.read_csv(go_csv_path)
+
+            # Detect column names robustly
+            col_id = "GO_ID" if "GO_ID" in go_df.columns else ("id" if "id" in go_df.columns else None)
+            col_ns = "Namespace" if "Namespace" in go_df.columns else ("namespace" if "namespace" in go_df.columns else None)
+
+            if not col_id or not col_ns:
+                click.echo(f"  - Warning: GO CSV missing required columns. Found: {list(go_df.columns)}")
+            else:
+                ns2aspect = {
+                    "molecular_function": "MFO",
+                    "biological_process": "BPO",
+                    "cellular_component": "CCO",
+                    # be tolerant to common variants
+                    "mf": "MFO", "bp": "BPO", "cc": "CCO",
+                    "MF": "MFO", "BP": "BPO", "CC": "CCO",
+                }
+
+                # Build GO_ID -> aspect map
+                go_to_aspect = {}
+                for _, row in go_df.iterrows():
+                    go_id = str(row[col_id]).strip()
+                    ns    = str(row[col_ns]).strip()
+                    asp   = ns2aspect.get(ns.lower())
+                    if asp:
+                        go_to_aspect[go_id] = asp
+
+                # Update dataset annotations
+                updated = 0
+                for record in dataset.records.values():
+                    for ann in record.go_annotations:
+                        asp = go_to_aspect.get(ann.term_id)
+                        if asp and ann.aspect != asp:
+                            ann.aspect = asp
+                            updated += 1
+
+                click.echo(f"  - Updated {updated} GO annotations with aspects")
+        else:
+            click.echo(f"  - Warning: GO CSV file not found at {go_csv_path}")
+
 
     # Step 3: Apply dataset curation steps (only if not sequence-only)
     if not sequence_only and dataset.records:
@@ -321,12 +493,79 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
-@click.option('--thresholds', default=[0.3, 0.4, 0.7, 0.95], multiple=True, type=float, help='Thresholds for sequence similarity split')
+@click.option('--thresholds', default="0.4,0.5,0.7,0.95", type=str,
+               help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: List[float], dataset2: str = None):
-    """Create dataset splits based on specified criteria."""
+def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None):
+    """
+    Create dataset splits based on specified criteria.
+    
+    Parameters:
+        split_type (argument)
+            One of:
+            - random                 : random train/val/test split
+            - sequence_similarity    : split using sequence identity thresholds (e.g., 0.3, 0.4, 0.7, 0.95)
+            - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
+            - temporal               : split by time using two dataset releases (needs --dataset-2)
+            - species                : split by species (needs --species and --test-species)
+
+        --dataset TEXT (required)
+            Name of the dataset folder under <data_root>/benchmarks/ that contains dataset.json.
+
+        --dataset-2 TEXT
+            Name of the second dataset folder under <data_root>/benchmarks/ (required for temporal split).
+
+        --output PATH
+            Output directory for the split. Defaults to <data_root>/benchmarks/<dataset>/<split_type>_split.
+
+        --test-ratio FLOAT
+            Fraction of samples for the test set. Default: 0.1.
+
+        --val-ratio FLOAT
+            Fraction of samples for the validation set. Default: 0.1.
+
+        --seed INTEGER
+            Random seed. Default: 42.
+
+        --thresholds COMMA_SEPARATED_STRING
+            Similarity thresholds for the sequence or structure similarity splits. 
+            You can pass multiple comma-separated values, e.g.:
+            --thresholds 0.4,0.5,0.6
+            Default: 0.4,0.5,0.7,0.95
+            0.4 is the minimum for protein CD-HIT, and 1.0 is the maximum.
+
+        --species TEXT
+            Species name (or taxon) for the species split (train/val source).
+
+        --test-species TEXT
+            Species name (or taxon) for the species split (test target).
+
+        Notes:
+            - structural_similarity: requires Foldseek installed and accessible (and structures present).
+            - temporal: requires --dataset-2, which should be another dataset folder with its own dataset.json.
+
+    Examples:
+        - Random split (uses defaults: 10% test, 10% val)
+        profuse create-split random --dataset exp_seq_only
+        # NOT IMPLEMENTED
+
+        - Sequence-similarity split with custom thresholds
+        profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
+
+        - Structural-similarity split (requires structures + Foldseek)
+        profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6,0.5,0.9
+        # NOT IMPLEMENTED
+
+        - Temporal split between two releases
+        profuse create-split temporal --dataset exp_seq_only --dataset-2 exp_seq_only_next
+
+        - Species split (train on one species, test on another)
+        profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
+        Note: Species split is currently under development. Supported species will be listed in the documentation.
+        # NOT IMPLEMENTED
+    """
 
     from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
     root_path = get_data_root() / "benchmarks" / dataset
@@ -340,6 +579,14 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
     dataset_file_path = root_path / "dataset.json"
     if not dataset_file_path.exists():
         raise click.UsageError(f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path.")
+
+    processed_thresholds: List[float] = [float(t.strip()) for t in thresholds.split(",")]
+
+    for t in processed_thresholds:
+        if t < 0.4 or t > 1.0:
+            raise click.BadParameter("For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds")
+
+
 
     if split_type == 'random':
         RandomSplit(dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()

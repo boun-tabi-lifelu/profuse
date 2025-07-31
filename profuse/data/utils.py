@@ -3,6 +3,8 @@ import gzip
 import shutil
 import tarfile
 import os
+from typing import Optional, Dict
+import pandas as pd
 
 def decompress_gz_file(gz_path):
     gz_path = Path(gz_path)
@@ -43,3 +45,44 @@ def extract_and_decompress_tar_file(tar_path: Path) -> Path:
 def get_data_root() -> Path:
     """Return the canonical data directory (env-var override)."""
     return Path(os.getenv("PROFUSE_DATA_DIR", "./data")).expanduser().resolve()
+
+# Map UniProt category letters to our aspects
+UNIPROT_CAT_MAP = {"F": "MFO", "P": "BPO", "C": "CCO"}
+
+def aspect_from_uniprot_field(field: str) -> Optional[str]:
+    """
+    UniProt DR GO field looks like 'F:protein binding' or 'P:...' or 'C:...'.
+    Returns 'MFO'/'BPO'/'CCO' or None if not recognized.
+    """
+    if not field or len(field) < 2 or field[1] != ":":
+        return None
+    return UNIPROT_CAT_MAP.get(field[0].upper())
+
+def load_go_csv_to_aspect_map(csv_path: Path) -> Dict[str, str]:
+    """
+    Build GO_ID -> aspect map from a GO terms CSV. Handles common column name variants.
+    """
+    df = pd.read_csv(csv_path)
+
+    # Robust column detection
+    col_id = "GO_ID" if "GO_ID" in df.columns else ("id" if "id" in df.columns else None)
+    col_ns = "Namespace" if "Namespace" in df.columns else ("namespace" if "namespace" in df.columns else None)
+    if not col_id or not col_ns:
+        raise ValueError(f"GO CSV must have GO_ID/id and Namespace/namespace columns. Found: {list(df.columns)}")
+
+    ns_map = {
+        "molecular_function": "MFO",
+        "biological_process": "BPO",
+        "cellular_component": "CCO",
+        # be tolerant to variants
+        "mf": "MFO", "bp": "BPO", "cc": "CCO",
+        "MF": "MFO", "BP": "BPO", "CC": "CCO",
+    }
+
+    go2aspect: Dict[str, str] = {}
+    for _, row in df.iterrows():
+        ns = str(row[col_ns]).strip()
+        key = ns_map.get(ns.lower())
+        if key:
+            go2aspect[str(row[col_id]).strip()] = key
+    return go2aspect
