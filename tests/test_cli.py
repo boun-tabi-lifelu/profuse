@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch, MagicMock
 from click.testing import CliRunner
 from profuse.data.split import RandomSplit, SpeciesSplit, SequenceSimilaritySplit, StructuralSimilaritySplit
 from profuse.cli import cli
-from profuse.schema.core import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 class TestCLIBase:
     """Base class for CLI tests with common setup."""
@@ -69,7 +69,7 @@ class TestDownloadDatasetCommand(TestCLIBase):
         assert "Download completed successfully!" in result.output
         mock_go_downloader.assert_called_once()
     
-    @patch('profuse.schema.core.ProteinDataset')
+    @patch('profuse.data.dataset.ProteinDataset')
     def test_download_dataset_from_file(self, mock_protein_dataset, runner, tmp_output_dir):
         """Test download-dataset with existing dataset file."""
         # Create a mock dataset file
@@ -294,7 +294,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         mock_downloader_instance.download.return_value = mock_dataset
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
-        with patch('profuse.schema.core.ProteinDataset.download_structures') as mock_download:
+        with patch('profuse.data.dataset.ProteinDataset.download_structures') as mock_download:
             result = runner.invoke(cli, [
                 'create-dataset',
                 '--uniprot-version', '2024_04',
