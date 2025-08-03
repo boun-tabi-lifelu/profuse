@@ -4,6 +4,7 @@ import tempfile
 import json
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock
+from profuse.evaluation.data import BenchmarkDataset
 
 from profuse.evaluation.evaluator import Evaluator
 from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CafaConfigs
@@ -22,14 +23,6 @@ class TestEvaluator:
         })
     
     @pytest.fixture
-    def sample_ground_truth(self):
-        """Sample ground truth data."""
-        return pd.DataFrame({
-            'protein_id': ['P00533', 'P00533', 'A0A009IHW8'],
-            'go_term_id': ['GO:0003674', 'GO:0008150', 'GO:0005622']
-        })
-    
-    @pytest.fixture
     def temp_predictions_dir(self, tmp_path, sample_predictions):
         """Create a temporary predictions directory with sample data."""
         pred_dir = tmp_path / "predictions"
@@ -44,13 +37,6 @@ class TestEvaluator:
         sample_predictions.to_csv(tsv_file, sep='\t', index=False)
         
         return pred_dir
-    
-    @pytest.fixture
-    def temp_ground_truth_file(self, tmp_path, sample_ground_truth):
-        """Create a temporary ground truth file."""
-        gt_file = tmp_path / "ground_truth.csv"
-        sample_ground_truth.to_csv(gt_file, index=False)
-        return gt_file
     
     def test_evaluator_init_with_ground_truth_file(self, temp_predictions_dir, temp_ground_truth_file):
         """Test Evaluator initialization with ground truth file."""
@@ -67,22 +53,27 @@ class TestEvaluator:
     
     def test_evaluator_init_with_dataset(self, temp_predictions_dir):
         """Test Evaluator initialization with dataset name."""
-        with patch('profuse.evaluation.data.BenchmarkDataset') as mock_dataset:
-            mock_instance = Mock()
-            mock_instance.ground_truth = pd.DataFrame({
+        with patch('profuse.evaluation.data.BenchmarkDataset.__init__', return_value=None):
+            # Create the instance and set ground_truth manually
+            mock_gt = pd.DataFrame({
                 'protein_id': ['P00533'],
                 'go_term_id': ['GO:0003674']
             })
-            mock_dataset.return_value = mock_instance
-            
-            evaluator = Evaluator(
-                predictions_dir=str(temp_predictions_dir),
-                ground_truth_dataset="pdbch"
-            )
-            
-            assert evaluator.ground_truth is not None
-            mock_dataset.assert_called_once_with("pdbch")
-    
+            # Patch Evaluator to use our instance
+            with patch('profuse.evaluation.evaluator.BenchmarkDataset', autospec=True) as mock_cls:
+                instance = BenchmarkDataset('pdbch')
+                instance.ground_truth = mock_gt
+                mock_cls.return_value = instance
+                evaluator = Evaluator(
+                    predictions_dir=str(temp_predictions_dir),
+                    ground_truth_dataset="pdbch"
+                )
+                assert evaluator.predictions_dir == temp_predictions_dir
+                assert evaluator.ground_truth is not None
+                assert len(evaluator.ground_truth) == 1
+                assert evaluator.go_obo == CAFA_DEFAULTS.GO_OBO_PATH
+                assert evaluator.cafa_kwargs == {}
+
     def test_evaluator_init_missing_ground_truth(self, temp_predictions_dir):
         """Test Evaluator initialization without ground truth raises error."""
         with pytest.raises(ValueError, match="Either ground_truth_file or ground_truth_dataset must be provided"):
@@ -186,14 +177,13 @@ class TestEvaluator:
     def test_write_gt_to_cafa_valid(self, tmp_path, sample_ground_truth):
         """Test writing ground truth to CAFA format with valid data."""
         output_file = tmp_path / "ground_truth.tsv"
-        
-        Evaluator._write_gt_to_cafa(sample_ground_truth, output_file)
-        
+        gt_df = pd.read_csv(sample_ground_truth, sep='\t')
+        Evaluator._write_gt_to_cafa(gt_df, output_file)
         assert output_file.exists()
         # Check that file was written without header and duplicates removed
         content = output_file.read_text()
         lines = content.strip().split('\n')
-        assert len(lines) == 3  # 3 unique data rows
+        assert len(lines) == 2  # 2 unique data rows
         assert not lines[0].startswith('protein_id')  # No header
     
     def test_write_gt_to_cafa_invalid_columns(self, tmp_path):
@@ -246,8 +236,8 @@ class TestEvaluator:
             predictions_dir=str(temp_predictions_dir),
             ground_truth_file=str(temp_ground_truth_file)
         )
-        
-        result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth)
+        gt_df = pd.read_csv(sample_ground_truth, sep='\t')
+        result = evaluator._evaluate_with_cafa(sample_predictions, gt_df)
 
         assert 'Fmax' in result
         assert result['Fmax'] == {('biological_process', 0.01): 0.5, ('cellular_component', 0.01): 0.5,
@@ -283,43 +273,45 @@ class TestEvaluator:
             's': mock_df_w_s
         }
         mock_cafa_eval.return_value = (None, mock_best)
-        
         evaluator = Evaluator(
             predictions_dir=str(temp_predictions_dir),
             ground_truth_file=str(temp_ground_truth_file), 
             cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": "../../data/cafa5/IA.txt"}
         )
-        
-        result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth, metrics=['wFmax', 'wSmin'])
+        gt_df = pd.read_csv(sample_ground_truth, sep='\t')
+        result = evaluator._evaluate_with_cafa(sample_predictions, gt_df, metrics=['wFmax', 'wSmin'])
 
         assert 'wFmax' in result
         assert result['wFmax'] == {('biological_process', 0.01): 0.5, ('cellular_component', 0.01): 1.0, ('molecular_function', 0.01): 0.5}
         assert 'wSmin' in result
         assert result['wSmin'] == {('biological_process', 0.01): 0.08, ('cellular_component', 0.01): 0.08, ('molecular_function', 0.01): 0.04}
 
-    
-    @patch('cafaeval.evaluation.cafa_eval')
+    @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_with_cafa_custom_output_dir(self, mock_cafa_eval, tmp_path, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
         """Test CAFA evaluation with custom output directory."""
         # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({'f': [0.85]})
+        index = pd.MultiIndex.from_tuples([
+            ('model.tsv', 'biological_process', 0.01),
+            ('model.tsv', 'cellular_component', 0.01),
+            ('model.tsv', 'molecular_function', 0.01)
+        ], names=['filename', 'ns', 'tau'])
+        mock_df_f = pd.DataFrame({'f': [0.85, 0.85, 0.85]}, index=index)
+        mock_df_s = pd.DataFrame({'s': [0.0, 0.0, 0.0]}, index=index)
+        mock_best = {'f': mock_df_f, 's': mock_df_s}
         mock_cafa_eval.return_value = (None, mock_best)
-        
         custom_output_dir = tmp_path / "cafa_output"
-        
         evaluator = Evaluator(
             predictions_dir=str(temp_predictions_dir),
             ground_truth_file=str(temp_ground_truth_file)
         )
-        
-        result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth, output_dir=str(custom_output_dir))
-        
+        gt_df = pd.read_csv(sample_ground_truth, sep='\t')
+        result = evaluator._evaluate_with_cafa(sample_predictions, gt_df, output_dir=str(custom_output_dir))
         assert custom_output_dir.exists()
         assert (custom_output_dir / "ground_truth.tsv").exists()
         assert (custom_output_dir / "preds" / "model.tsv").exists()
     
     @patch('profuse.evaluation.metrics.evaluate_predictions')
-    @patch('cafaeval.evaluation.cafa_eval')
+    @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_all_models_success(self, mock_cafa_eval, mock_profuse_eval, temp_predictions_dir, temp_ground_truth_file):
         """Test evaluating all models successfully."""
         # Mock Profuse evaluation results
@@ -330,7 +322,17 @@ class TestEvaluator:
         }
         
         # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({'f': [0.87], 's': [0.15]})
+        index = pd.MultiIndex.from_tuples([
+            ('model1.csv', 'biological_process', 0.01),
+            ('model1.csv', 'cellular_component', 0.01),
+            ('model1.csv', 'molecular_function', 0.01),
+            ('model2.tsv', 'biological_process', 0.01),
+            ('model2.tsv', 'cellular_component', 0.01),
+            ('model2.tsv', 'molecular_function', 0.01)
+        ], names=['filename', 'ns', 'tau'])
+        mock_df_f = pd.DataFrame({'f': [0.87, 0.87, 0.87, 0.87, 0.87, 0.87]}, index=index)
+        mock_df_s = pd.DataFrame({'s': [0.15, 0.15, 0.15, 0.15, 0.15, 0.15]}, index=index)
+        mock_best = {'f': mock_df_f, 's': mock_df_s}
         mock_cafa_eval.return_value = (None, mock_best)
         
         evaluator = Evaluator(
@@ -350,20 +352,27 @@ class TestEvaluator:
         assert 'Smin' in model1_results  # CAFA metric
     
     @patch('profuse.evaluation.metrics.evaluate_predictions')
-    @patch('cafaeval.evaluation.cafa_eval')
+    @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_all_models_custom_metrics(self, mock_cafa_eval, mock_profuse_eval, temp_predictions_dir, temp_ground_truth_file):
         """Test evaluating all models with custom CAFA metrics."""
         # Mock Profuse evaluation results
         mock_profuse_eval.return_value = {'fmax': 0.85}
         
         # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({'wf': [0.90], 'ws': [0.08]})
+        index = pd.MultiIndex.from_tuples([
+            ('model1.csv', 'biological_process', 0.01),
+            ('model1.csv', 'cellular_component', 0.01),
+            ('model1.csv', 'molecular_function', 0.01)
+        ], names=['filename', 'ns', 'tau'])
+        mock_df_w_f = pd.DataFrame({'f_w': [0.90, 0.90, 0.90]}, index=index)
+        mock_df_w_s = pd.DataFrame({'s_w': [0.08, 0.08, 0.08]}, index=index)
+        mock_best = {'f': mock_df_w_f, 's': mock_df_w_s}
         mock_cafa_eval.return_value = (None, mock_best)
         
         evaluator = Evaluator(
             predictions_dir=str(temp_predictions_dir),
             ground_truth_file=str(temp_ground_truth_file), 
-            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": "data/cafa5/IA.txt"}
+            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": CAFA_DEFAULTS.IA_PATH}
         )
         
         results = evaluator.evaluate_all_models(metrics=['wFmax', 'wSmin'])
@@ -537,3 +546,74 @@ class TestEvaluatorEdgeCases:
         # Should handle duplicates gracefully
         assert len(evaluator.ground_truth) == 3  # Original data
         # The _write_gt_to_cafa method should remove duplicates
+        out_tsv = tmp_path / "gt.tsv"
+        Evaluator._write_gt_to_cafa(gt_data, out_tsv)
+        with open(out_tsv) as f:
+            content = f.read()
+        lines = content.strip().split('\n')
+        assert len(lines) == 2  # 2 unique data rows
+        assert lines[0] == "P00533\tGO:0003674"
+        assert lines[1] == "A0A009IHW8\tGO:0005622"
+
+
+    def test_evaluate_with_cafa_empty_predictions(self, temp_ground_truth_file):
+        """Test CAFA evaluation with empty predictions (should raise)."""
+        evaluator = Evaluator(
+            predictions_dir="/tmp",  # Not used
+            ground_truth_file=str(temp_ground_truth_file)
+        )
+        empty_pred = pd.DataFrame(columns=['protein_id', 'go_term_id', 'probability'])
+        gt = evaluator.ground_truth
+        with pytest.raises(AssertionError, match="at least one row"):
+            evaluator._write_pred_to_cafa(empty_pred, Path("/tmp/pred.tsv"))
+
+    def test_evaluate_with_cafa_perfect_match(self, temp_ground_truth_file):
+        """Test CAFA evaluation with perfect match predictions."""
+        evaluator = Evaluator(
+            predictions_dir="/tmp",  # Not used
+            ground_truth_file=str(temp_ground_truth_file)
+        )
+        gt = evaluator.ground_truth
+        # Create perfect predictions (all ground truth, probability=1)
+        perfect_pred = gt.copy()
+        perfect_pred['probability'] = 1.0
+        # Patch cafa_eval to return perfect scores
+        with patch('profuse.evaluation.evaluator.cafa_eval') as mock_cafa_eval:
+            index = pd.MultiIndex.from_tuples([
+                ('model.tsv', 'biological_process', 0.01),
+                ('model.tsv', 'cellular_component', 0.01),
+                ('model.tsv', 'molecular_function', 0.01)
+            ], names=['filename', 'ns', 'tau'])
+            f_df = pd.DataFrame({'f': [1.0, 1.0, 1.0]}, index=index)
+            s_df = pd.DataFrame({'s': [0.0, 0.0, 0.0]}, index=index)
+            mock_best = {'f': f_df, 's': s_df}
+            mock_cafa_eval.return_value = (None, mock_best)
+            result = evaluator._evaluate_with_cafa(perfect_pred, gt)
+            assert all(v == 1.0 for v in result['Fmax'].values())
+            assert all(v == 0.0 for v in result['Smin'].values())
+
+    def test_evaluate_with_cafa_random_predictions(self, temp_ground_truth_file):
+        """Test CAFA evaluation with random predictions."""
+        evaluator = Evaluator(
+            predictions_dir="/tmp",  # Not used
+            ground_truth_file=str(temp_ground_truth_file)
+        )
+        gt = evaluator.ground_truth
+        import numpy as np
+        # Create random predictions
+        random_pred = gt.copy()
+        random_pred['probability'] = np.random.rand(len(gt))
+        # Patch cafa_eval to return random scores
+        with patch('profuse.evaluation.evaluator.cafa_eval') as mock_cafa_eval:
+            index = pd.MultiIndex.from_tuples([
+                ('model.tsv', 'biological_process', 0.01),
+                ('model.tsv', 'cellular_component', 0.01),
+                ('model.tsv', 'molecular_function', 0.01)
+            ], names=['filename', 'ns', 'tau'])
+            f_df = pd.DataFrame({'f': [0.5, 0.6, 0.4]}, index=index)
+            s_df = pd.DataFrame({'s': [0.2, 0.3, 0.1]}, index=index)
+            mock_best = {'f': f_df, 's': s_df}
+            mock_cafa_eval.return_value = (None, mock_best)
+            result = evaluator._evaluate_with_cafa(random_pred, gt)
+            assert set(result['Fmax'].values()) == {0.5, 0.6, 0.4}
+            assert set(result['Smin'].values()) == {0.2, 0.3, 0.1}

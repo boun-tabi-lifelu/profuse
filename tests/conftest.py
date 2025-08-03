@@ -110,3 +110,26 @@ def sample_pdbch_tsv(tmp_path):
     
     return file_path
 
+@pytest.fixture
+def sample_ground_truth(tmp_path):
+    """Fixture providing a sample ground truth file for CAFA evaluation tests."""
+    import pandas as pd
+    data = {
+        'Protein': ['P12345', 'Q67890'],
+        'GO': ['GO:0008150', 'GO:0003674']
+    }
+    df = pd.DataFrame(data)
+    file_path = tmp_path / "sample_ground_truth.tsv"
+    df.to_csv(file_path, sep='\t', index=False)
+    return file_path
+
+@pytest.fixture
+def temp_ground_truth_file(tmp_path):
+    """Create a temporary ground truth file."""
+    sample_ground_truth = pd.DataFrame({
+        'protein_id': ['P00533', 'P00533', 'A0A009IHW8'],
+        'go_term_id': ['GO:0003674', 'GO:0008150', 'GO:0005622']
+    })
+    gt_file = tmp_path / "ground_truth.csv"
+    sample_ground_truth.to_csv(gt_file, index=False)
+    return gt_file

@@ -7,7 +7,7 @@ from typing import List
 class CAFA_DEFAULTS:
     CAFA_TH_STEP = 0.001                             # Default threshold step for CAFA metrics
     GO_OBO_PATH = Path("../../data/cafa5/go-basic.obo")    # Default path to the Gene Ontology OBO file
-    IA_PATH = Path("data/cafa5/IA.txt")              # Default path to the Information Accretion (IA) file
+    IA_PATH = Path("../../data/cafa5/IA.txt")              # Default path to the Information Accretion (IA) file
 
 
 @dataclass
@@ -42,17 +42,15 @@ class CafaConfigs:
     }
 
     @staticmethod
-    def validate_cafa_param(param_list, metrics=None):
+    def validate_cafa_param(param_list):
         """
         Validates and processes CAFA parameters from a list of strings.
-        Also checks if Smin or wSmin metrics are requested and if IA file is provided.
         Args:
             param_list: List of CAFA parameters in the format "key=value"
-            metrics: List of CAFA metrics to evaluate
         Returns:
             Dictionary of validated CAFA parameters
         Raises:
-            ValueError: If any parameter is not recognized or if IA file is missing for Smin/wSmin.
+            ValueError: If any parameter is not recognized
         """
         result = {}
         for kv in param_list:
@@ -80,9 +78,9 @@ class CafaConfigs:
         return result
 
     @staticmethod
-    def check_smin_requires_ia(metrics : List[str], cafa_param=None):
+    def check_weighted_s_metrics_requires_ia(metrics : List[str], cafa_param={}):
         """
-        Checks if Smin or wSmin is requested in metrics and if so, ensures 'ia' is present in cafa_param.
+        Checks if IA file is present when weighted or s metrics are requested
         Raises ValueError if required IA file is not provided.
         Args:
             metrics: List of CAFA metrics to evaluate
@@ -90,9 +88,9 @@ class CafaConfigs:
         Returns:
             None
         Raises:
-            ValueError: If Smin or wSmin is requested in metrics and if so, ensures 'ia' is present in cafa_param.
+            ValueError: If s or weighted metrics are requested but IA file is not provided.
         """
-        if metrics and any(m.lower() == "smin" or m.lower() == "wsmin" for m in metrics):
+        if metrics and any(m.lower() == "smin" or m.lower() == "wsmin" or m.lower() == "wfmax" for  m in metrics):
             ia_given = False
             for param in cafa_param:
                 if param.strip().split("=")[0] == "ia":
@@ -100,10 +98,10 @@ class CafaConfigs:
                     break
             if not ia_given:
                 raise ValueError(
-                    "Smin or wSmin metric requires an Information Accretion (IA) file. Please provide it with --cafa-param ia=PATH_TO_IA_FILE.")
-
+                    "'w'(wFmax etc.)  and 's'(smin etc.) metrics require an IA file. Please provide the 'IA' file parameter in CAFA parameters."
+                )
     @staticmethod
-    def validate_cafa_metrics(metrics: List[str], cafa_param=None):
+    def validate_cafa_metrics(metrics: List[str], cafa_param={}):
         """
         Validates the provided CAFA metrics against the defined choices.
         Also checks if Smin or wSmin requires an IA file.
@@ -114,7 +112,7 @@ class CafaConfigs:
         Returns:
             None
         Raises:
-            ValueError: If any metric is not recognized or if IA file is missing for Smin/wSmin.
+            ValueError: If any metric is not recognized or if IA file is missing for weighted or s metrics.
         """
         if not metrics:
             return
@@ -122,4 +120,4 @@ class CafaConfigs:
             if metric not in CafaConfigs.CAFA_METRIC_CHOICES:
                 raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(CafaConfigs.CAFA_METRIC_CHOICES.keys())}")
 
-        CafaConfigs.check_smin_requires_ia(metrics, cafa_param)
+        CafaConfigs.check_weighted_s_metrics_requires_ia(metrics, cafa_param)

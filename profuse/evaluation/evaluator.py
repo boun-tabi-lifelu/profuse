@@ -152,8 +152,6 @@ class Evaluator:
         for metric in metrics:
             key, col = CafaConfigs.CAFA_METRIC_CHOICES[metric]
 
-            a = best[key][col].to_dict()
-            b = best[key][col].to_dict().items()
             result[metric] = {
                 (ns, tau): value
                 for (model_name, ns, tau), value in best[key][col].to_dict().items()

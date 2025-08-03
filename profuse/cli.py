@@ -632,10 +632,9 @@ def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version
 
     go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
     validated_cafa_param = CafaConfigs.validate_cafa_param(cafa_param)
-    # if no cafa_param then it is an empty dict
+
     metrics = list(cafa_metric) if cafa_metric else None
-    # Check if metrics are valid CAFA metrics else throw an error
-    CafaConfigs.validate_cafa_param(cafa_param, metrics=metrics)
+    CafaConfigs.validate_cafa_metrics(metrics,validated_cafa_param)
 
     if not Path(dataset).is_file():
         raise FileNotFoundError(f"Dataset file not found: {dataset}")
