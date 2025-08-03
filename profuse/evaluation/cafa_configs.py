@@ -6,12 +6,12 @@ from typing import List
 @dataclass
 class CAFA_DEFAULTS:
     CAFA_TH_STEP = 0.001                             # Default threshold step for CAFA metrics
-    GO_OBO_PATH = Path("data/cafa5/go-basic.obo")    # Default path to the Gene Ontology OBO file
+    GO_OBO_PATH = Path("../../data/cafa5/go-basic.obo")    # Default path to the Gene Ontology OBO file
     IA_PATH = Path("data/cafa5/IA.txt")              # Default path to the Information Accretion (IA) file
 
 
 @dataclass
-class CAFA_CONFIGS:
+class CafaConfigs:
     CAFA_PARAM_TYPES = {
         "out_dir": str,     # Output directory for CAFA results
         "ia": str,          # Path to the Information Accretion (IA) file
@@ -63,17 +63,17 @@ class CAFA_CONFIGS:
             key = key.strip()
             val = val.strip()
 
-            if key not in Cafa_configs.CAFA_PARAM_TYPES:
+            if key not in CafaConfigs.CAFA_PARAM_TYPES:
                 raise ValueError(f"Unsupported CAFA parameter: '{key}'")
 
-            cast = Cafa_configs.CAFA_PARAM_TYPES[key]
+            cast = CafaConfigs.CAFA_PARAM_TYPES[key]
             try:
                 val = cast(val)
             except Exception:
                 raise ValueError(f"Could not convert '{val}' to expected type for '{key}'")
 
-            if key in CAFA_CONFIGS.VALID_CHOICES and val not in CAFA_CONFIGS.VALID_CHOICES[key]:
-                raise ValueError(f"Invalid value for '{key}'. Must be one of: {CAFA_CONFIGS.VALID_CHOICES[key]}")
+            if key in CafaConfigs.VALID_CHOICES and val not in CafaConfigs.VALID_CHOICES[key]:
+                raise ValueError(f"Invalid value for '{key}'. Must be one of: {CafaConfigs.VALID_CHOICES[key]}")
 
             result[key] = val
 
@@ -119,7 +119,7 @@ class CAFA_CONFIGS:
         if not metrics:
             return
         for metric in metrics:
-            if metric not in CAFA_CONFIGS.CAFA_METRIC_CHOICES:
-                raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(CAFA_CONFIGS.CAFA_METRIC_CHOICES.keys())}")
+            if metric not in CafaConfigs.CAFA_METRIC_CHOICES:
+                raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(CafaConfigs.CAFA_METRIC_CHOICES.keys())}")
 
-        CAFA_CONFIGS.check_smin_requires_ia(metrics, cafa_param)
+        CafaConfigs.check_smin_requires_ia(metrics, cafa_param)

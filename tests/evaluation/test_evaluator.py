@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock
 
 from profuse.evaluation.evaluator import Evaluator
-from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CAFA_CONFIGS
+from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CafaConfigs
 
 
 class TestEvaluator:
@@ -215,28 +215,48 @@ class TestEvaluator:
         
         with pytest.raises(AssertionError, match="Ground Truth DataFrame must have at least one row"):
             Evaluator._write_gt_to_cafa(empty_df, output_file)
-    
-    @patch('cafaeval.evaluation.cafa_eval')
+
+    """@patch('cafaeval.evaluation.cafa_eval')"""
+    @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_with_cafa_success(self, mock_cafa_eval, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
         """Test CAFA evaluation with successful results."""
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({
-            'f': [0.5],
-            's': [0.0]
+
+        mock_df_f = pd.DataFrame({
+            'f': [0.5, 0.5, 0.5]
         })
+
+        index = pd.MultiIndex.from_tuples([
+            ('model.tsv', 'biological_process',0.01),
+            ('model.tsv', 'cellular_component',0.01),
+            ('model.tsv', 'molecular_function',0.01)
+        ], names=['filename', 'ns','tau'])
+        mock_df_f.index = index
+
+        mock_df_s = pd.DataFrame({
+            's': [0.0, 0.0, 0.0]
+        })
+        mock_df_s.index = index
+
+        mock_best = {
+            'f': mock_df_f,
+            's': mock_df_s
+        }
         mock_cafa_eval.return_value = (None, mock_best)
-        
+
         evaluator = Evaluator(
             predictions_dir=str(temp_predictions_dir),
             ground_truth_file=str(temp_ground_truth_file)
         )
         
         result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth)
-        
+
         assert 'Fmax' in result
+        assert result['Fmax'] == {('biological_process', 0.01): 0.5, ('cellular_component', 0.01): 0.5,
+                                  ('molecular_function', 0.01): 0.5}
+
         assert 'Smin' in result
-        assert result['Fmax'] == 0.5
-        assert result['Smin'] == 0.0
+        assert result['Smin'] == {('biological_process', 0.01): 0.0, ('cellular_component', 0.01): 0.0,
+                                  ('molecular_function', 0.01): 0.0}
         mock_cafa_eval.assert_called_once()
     
     @patch('cafaeval.evaluation.cafa_eval')
@@ -500,4 +520,4 @@ class TestEvaluatorEdgeCases:
         
         # Should handle duplicates gracefully
         assert len(evaluator.ground_truth) == 3  # Original data
-        # The _write_gt_to_cafa method should remove duplicates 
+        # The _write_gt_to_cafa method should remove duplicates

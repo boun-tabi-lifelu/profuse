@@ -4,7 +4,7 @@ import tempfile
 import pandas as pd
 import json
 
-from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CAFA_CONFIGS
+from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CafaConfigs
 from profuse.evaluation.metrics import evaluate_predictions
 from profuse.evaluation.data import BenchmarkDataset
 from cafaeval.evaluation import cafa_eval
@@ -106,8 +106,8 @@ class Evaluator:
             out_tsv, sep="\t", header=False, index=False
         )
 
-    def _evaluate_with_cafa(self, pred_df: pd.DataFrame, gt_df: pd.DataFrame, metrics: list[str] = None, output_dir: str = None) -> dict[
-        str, float]:
+    def _evaluate_with_cafa(self, pred_df: pd.DataFrame, gt_df: pd.DataFrame, metrics: list[str] = None,
+                            output_dir: str = None) -> dict[str, dict[str, float]]:
         """
         Evaluate a single prediction file using CAFA metrics.
         Allows selection of which metrics to return (e.g., Fmax, Smin, wFmax, wSmin).
@@ -150,8 +150,14 @@ class Evaluator:
 
         result = {}
         for metric in metrics:
-            key, col = CAFA_CONFIGS.CAFA_METRIC_CHOICES[metric]
-            result[metric] = float(best[key].iloc[0][col])
+            key, col = CafaConfigs.CAFA_METRIC_CHOICES[metric]
+
+            a = best[key][col].to_dict()
+            b = best[key][col].to_dict().items()
+            result[metric] = {
+                (ns, tau): value
+                for (model_name, ns, tau), value in best[key][col].to_dict().items()
+            }
 
         if output_dir is None:
             temp_dir.cleanup()  # manually clean up if used

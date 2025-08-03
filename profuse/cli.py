@@ -2,7 +2,7 @@ import click
 from typing import List, Optional
 from pathlib import Path
 from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-from profuse.evaluation.cafa_configs import Cafa_configs
+from profuse.evaluation.cafa_configs import CafaConfigs
 from profuse.evaluation.evaluator import Evaluator
 import json
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
@@ -631,11 +631,11 @@ def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version
     """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
 
     go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
-    validated_cafa_param = Cafa_configs.validate_cafa_param(cafa_param)
+    validated_cafa_param = CafaConfigs.validate_cafa_param(cafa_param)
     # if no cafa_param then it is an empty dict
     metrics = list(cafa_metric) if cafa_metric else None
     # Check if metrics are valid CAFA metrics else throw an error
-    Cafa_configs.validate_cafa_param(cafa_param, metrics=metrics)
+    CafaConfigs.validate_cafa_param(cafa_param, metrics=metrics)
 
     if not Path(dataset).is_file():
         raise FileNotFoundError(f"Dataset file not found: {dataset}")
