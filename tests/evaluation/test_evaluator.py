@@ -216,7 +216,6 @@ class TestEvaluator:
         with pytest.raises(AssertionError, match="Ground Truth DataFrame must have at least one row"):
             Evaluator._write_gt_to_cafa(empty_df, output_file)
 
-    """@patch('cafaeval.evaluation.cafa_eval')"""
     @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_with_cafa_success(self, mock_cafa_eval, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
         """Test CAFA evaluation with successful results."""
@@ -258,29 +257,46 @@ class TestEvaluator:
         assert result['Smin'] == {('biological_process', 0.01): 0.0, ('cellular_component', 0.01): 0.0,
                                   ('molecular_function', 0.01): 0.0}
         mock_cafa_eval.assert_called_once()
-    
-    @patch('cafaeval.evaluation.cafa_eval')
+
+    @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_with_cafa_custom_metrics(self, mock_cafa_eval, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
         """Test CAFA evaluation with custom metrics."""
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({
-            'wf': [0.5],
-            'ws': [0.08]
+
+        mock_df_w_f = pd.DataFrame({
+            'f_w': [0.5, 1.0, 0.5]
         })
+
+        index = pd.MultiIndex.from_tuples([
+            ('model.tsv', 'biological_process', 0.01),
+            ('model.tsv', 'cellular_component', 0.01),
+            ('model.tsv', 'molecular_function', 0.01)
+        ], names=['filename', 'ns', 'tau'])
+        mock_df_w_f.index = index
+
+        mock_df_w_s = pd.DataFrame({
+            's_w': [0.08, 0.08, 0.04]
+        })
+        mock_df_w_s.index = index
+
+        mock_best = {
+            'f': mock_df_w_f,
+            's': mock_df_w_s
+        }
         mock_cafa_eval.return_value = (None, mock_best)
         
         evaluator = Evaluator(
             predictions_dir=str(temp_predictions_dir),
             ground_truth_file=str(temp_ground_truth_file), 
-            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": "data/cafa5/IA.txt"}
+            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": "../../data/cafa5/IA.txt"}
         )
         
         result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth, metrics=['wFmax', 'wSmin'])
-        
+
         assert 'wFmax' in result
+        assert result['wFmax'] == {('biological_process', 0.01): 0.5, ('cellular_component', 0.01): 1.0, ('molecular_function', 0.01): 0.5}
         assert 'wSmin' in result
-        assert result['wFmax'] == 0.0
-        assert result['wSmin'] == 0.08
+        assert result['wSmin'] == {('biological_process', 0.01): 0.08, ('cellular_component', 0.01): 0.08, ('molecular_function', 0.01): 0.04}
+
     
     @patch('cafaeval.evaluation.cafa_eval')
     def test_evaluate_with_cafa_custom_output_dir(self, mock_cafa_eval, tmp_path, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
