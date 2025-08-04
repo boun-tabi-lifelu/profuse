@@ -61,8 +61,8 @@ class TestCafaConfigs:
             CafaConfigs.validate_cafa_param(param_list)
 
     @pytest.mark.parametrize("param_list, expected_msg", [
-        (["norm=invalid"], f"Invalid value for 'norm'. Must be one of: {CafaConfigs.VALID_CHOICES["norm"]}"),
-        (["prop=unknown"], f"Invalid value for 'prop'. Must be one of: {CafaConfigs.VALID_CHOICES["prop"]}"),
+        (["norm=invalid"], f"Invalid value for 'norm'. Must be one of: {CafaConfigs.VALID_CHOICES['norm']}"),
+        (["prop=unknown"], f"Invalid value for 'prop'. Must be one of: {CafaConfigs.VALID_CHOICES['prop']}"),
     ])
     def test_validate_cafa_param_invalid_value(self, param_list, expected_msg):
         with pytest.raises(ValueError, match=expected_msg):
