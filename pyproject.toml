@@ -44,6 +44,7 @@ dependencies = [
     "safetensors",
     "wandb",
     "fair-esm", 
+    "cafaeval",
     "huggingface-hub",
     "pytorch-lightning",
     "torch-geometric",
