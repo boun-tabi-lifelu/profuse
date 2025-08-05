@@ -533,3 +533,169 @@ class GODownloader(BaseDownloader):
         """
         obo_path = self.download(go_version)
         return self.extract_terms(obo_path)
+
+class GOADownloader(BaseDownloader):
+    """
+    Downloader for Gene Ontology Annotation (GOA) files from UniProt.
+    Downloads goa_uniprot_all.gaf files which contain GO annotations for all UniProt entries.
+    """
+    
+    def __init__(self, output_dir: Path):
+        super().__init__(output_dir)
+        self.base_url = "http://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf."
+    
+    def download(self, version: str) -> Path:
+        """
+        Download the GOA UniProt file for a specific version.
+
+        Args:
+            version: Optional version date (e.g., '2024-01-01').
+        Returns:
+            Path to the downloaded GAF file
+        """
+        extracted_path: Path = self._download(version)
+        logger.info(f"GOA file downloaded and extracted to {extracted_path}")
+        return None
+
+        
+    def _download(self, version: str) -> Path:
+        """
+        Download GOA UniProt file.
+        
+        Args:
+            version: Optional version date (e.g., '2024-01-01'). If None, downloads latest.
+            output_filename: Name for the output file (without extension)
+            
+        Returns:
+            Path to the downloaded GAF file
+        """
+        logger.info(f"Starting GOA download to {self.output_dir}")
+
+        output_path = self.output_dir / f"goa_uniprot_all-{version}.gaf.gz"
+
+        version_date_to_number = {
+            "2016-06-08": 156,
+            "2016-07-05": 157,
+            "2016-09-16": 158,
+            "2016-10-04": 159,
+            "2016-11-01": 160,
+            "2016-11-29": 161,
+            "2017-01-17": 162,
+            "2017-02-14": 163,
+            "2017-03-15": 164,
+            "2017-04-11": 165,
+            "2017-05-08": 166,
+            "2017-06-05": 167,
+            "2017-07-04": 168,
+            "2017-08-29": 169,
+            "2017-09-25": 170,
+            "2017-10-24": 171,
+            "2017-11-22": 172,
+            "2017-12-20": 173,
+            "2018-01-31": 174,
+            "2018-02-27": 175,
+            "2018-03-27": 176,
+            "2018-04-24": 177,
+            "2018-06-05": 178,
+            "2018-06-21": 179,
+            "2018-07-16": 180,
+            "2018-09-10": 181,
+            "2018-10-11": 182,
+            "2018-11-07": 183,
+            "2018-12-03": 184,
+            "2019-01-14": 185,
+            "2019-02-14": 186,
+            "2019-04-08": 187,
+            "2019-05-09": 188,
+            "2019-06-04": 189,
+            "2019-07-02": 190,
+            "2019-07-30": 191,
+            "2019-10-17": 192,
+            "2019-10-17": 193,
+            "2019-11-12": 194,
+            "2019-12-17": 195,
+            "2020-03-13": 196,
+            "2020-04-22": 197,
+            "2020-06-17": 198,
+            "2020-08-13": 199,
+            "2020-10-07": 200,
+            "2020-12-08": 201,
+            "2021-02-17": 202,
+            "2021-04-12": 203,
+            "2021-06-17": 204,
+            "2021-11-09": 205,
+            "2022-09-16": 211,
+            "2022-11-17": 212,
+            "2023-02-02": 213,
+            "2023-03-16": 214,
+            "2023-05-18": 215,
+            "2023-07-12": 216,
+            "2023-09-21": 217,
+            "2023-12-04": 218,
+            "2024-02-09": 219,
+            "2024-04-16": 220,
+            "2024-06-14": 221,
+            "2024-08-01": 222,
+            "2024-10-21": 223,
+            "2024-12-21": 224,
+            "2025-03-08": 225
+        }
+        
+        url = f"{self.base_url}{version_date_to_number[version]}.gz"
+        
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        logger.info(f"Downloading GOA from {url}")
+
+        if output_path.exists():
+            logger.info(f"GOA file already exists: {output_path}")
+            try:
+                response = requests.head(url)
+                expected_size = int(response.headers.get('Content-Length', 0))
+                
+                actual_size = output_path.stat().st_size
+                if actual_size < expected_size:
+                    logger.info("File is incomplete, deleting and downloading again")
+                    output_path.unlink()
+                    return self.download(version)  # Recursive call to retry
+                
+                logger.info("File already exists and is complete.")
+                # Extract if it's still compressed
+                extracted_path = output_path.with_suffix('')  # Remove .gz
+                if not extracted_path.exists():
+                    logger.info("Extracting existing GOA file...")
+                    decompress_gz_file(output_path)
+                return extracted_path
+            
+            except requests.RequestException as e:
+                logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
+                # Extract if it's still compressed
+                extracted_path = output_path.with_suffix('')
+                if not extracted_path.exists():
+                    logger.info("Extracting existing GOA file...")
+                    decompress_gz_file(output_path)
+                return extracted_path
+        
+        
+        logger.info(f"Downloading GOA from {url}")
+        try:
+            response = requests.get(url, stream=True)
+            total_size = int(response.headers.get('Content-Length', 0))
+            response.raise_for_status()
+            block_size = 1024 * 256
+            
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, unit='B', unit_scale=True, desc="Downloading GOA", ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    f.write(chunk)
+                    bar.update(len(chunk))
+            
+            # Extract the gzipped file
+            extracted_path = decompress_gz_file(output_path)
+            logger.info(f"Downloaded and extracted GOA to {extracted_path}")
+            return extracted_path
+            
+        except Exception as e:
+            logger.error(f"Failed to download GOA: {e}")
+            raise Exception(f"Failed to download GOA: {e}")

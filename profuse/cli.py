@@ -1,9 +1,9 @@
 import click
 from typing import List, Optional
 from pathlib import Path
-from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-from profuse.evaluation.cafa_configs import Cafa_configs
-from profuse.evaluation.evaluator import Evaluator
+from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader, GOADownloader
+#from profuse.evaluation.cafa_configs import Cafa_configs
+#from profuse.evaluation.evaluator import Evaluator
 import json
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from profuse.data.structural_utils import check_foldseek
@@ -21,6 +21,7 @@ def cli(ctx):
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
+@click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
 @click.option(
     "--output-dir",
@@ -33,8 +34,7 @@ def cli(ctx):
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.pass_context
-def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-
+def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
                      dataset_file: Optional[str], output_dir: str,
                      structure_format: str, max_workers: int, afdb_version: int):
     """
@@ -54,6 +54,10 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --go-version TEXT
             Gene Ontology release version, e.g., '2024-11-03'.
             Downloads ontology structure and term definitions used to classify protein function.
+
+        --goa-version TEXT
+            Gene Ontology Annotation release version, e.g., '2023-12-04'.
+            Downloads GOA files that provide functional annotations for proteins.
 
         --dataset-file TEXT
             Path to an existing protein dataset (JSON or pickle format) containing protein records.
@@ -78,6 +82,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download GO data
         profuse download-dataset --go-version 2024-11-03
 
+        - Download GOA data
+        profuse download-dataset --goa-version 2023-12-04
+
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
         
@@ -90,7 +97,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     import pickle
 
 
-    if not any([uniprot_version, go_version, dataset_file]):
+    if not any([uniprot_version, go_version, dataset_file, goa_version]):
         click.echo(ctx.get_help())
         ctx.exit()
 
@@ -112,6 +119,14 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         )[0]
         click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
     
+    if goa_version:
+        click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
+
+        goa_dir = output_path / "goa" / f"release_{goa_version}"
+        goa_downloader = GOADownloader(goa_dir)
+
+        goa_csv_path = goa_downloader.download(goa_version)
+        click.echo(f"Downloaded GOA data to {goa_csv_path}")
     # Step 2: Download GO data
     if go_version:
         click.echo(f"Step 2: Downloading GO data (version {go_version})...")
@@ -618,6 +633,7 @@ def evaluate():
     """Evaluate protein function prediction models."""
     pass
 
+"""
 @cli.command()
 @click.argument("dataset")
 @click.argument("predictions_dir")
@@ -628,7 +644,7 @@ def evaluate():
 @click.option("--cafa-param", multiple=True, help="Extra CAFA evaluator parameters as key=value pairs (can specify multiple times)")
 def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str], go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
     #todo version acceptance find the appropriate go obo file and download it if not provided
-    """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
+    """"""Evaluate model predictions on benchmark datasets (Profuse + CAFA).""""""
 
     go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
     validated_cafa_param = Cafa_configs.validate_cafa_param(cafa_param)
@@ -665,6 +681,6 @@ def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version
 
     except Exception as e:
         raise click.ClickException(f"Error during evaluation: {e}")
-
+"""
 if __name__ == '__main__':
     cli()
