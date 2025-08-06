@@ -5,6 +5,10 @@ import tarfile
 import os
 from typing import Optional, Dict
 import pandas as pd
+import zipfile
+import logging
+
+logger = logging.getLogger(__name__)
 
 def decompress_gz_file(gz_path):
     gz_path = Path(gz_path)
@@ -16,6 +20,48 @@ def decompress_gz_file(gz_path):
 
     return output_path
 
+
+def extract_zip(zip_path: Path, extract_to: Path) -> Path:
+    """
+    Decompresses a .zip file and returns the path to the decompressed file.
+    Args:
+        zip_path (Path): Path to the .zip file.
+        extract_to (Path): Directory to extract the contents to.
+
+    Returns:
+        Path to the extracted directory.
+    """
+    
+    logger.info(f"Extracting {zip_path} to {extract_to}")
+            
+    try:
+        with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+            for member in zip_ref.namelist():
+                if "MACOSX" not in member:
+                    # Extract only if it's not a macOS metadata file
+                    zip_ref.extract(member, extract_to)
+
+        # Find what was actually extracted
+        extracted_items = list(extract_to.iterdir())
+        
+        if not extracted_items:
+            raise Exception("No files were extracted from the zip archive")
+        
+        # If there's only one item extracted (common case), return that
+        if len(extracted_items) == 1:
+            return extracted_items[0]
+        
+        # If multiple items, return the extraction directory
+        return extract_to
+    
+    except zipfile.BadZipFile as e:
+        logger.error(f"Invalid zip file: {zip_path}")
+        raise Exception(f"Invalid zip file: {zip_path}")
+    
+    except Exception as e:
+        logger.error(f"Failed to extract zip file: {e}")
+        raise Exception(f"Failed to extract zip file: {e}")
+    
 def extract_and_decompress_tar_file(tar_path: Path) -> Path:
     """
     Extracts the .dat.gz file from a UniProt tar archive and decompresses it.

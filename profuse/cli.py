@@ -1,7 +1,7 @@
 import click
 from typing import List, Optional
 from pathlib import Path
-from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader, GOADownloader
+from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader, GOADownloader, CAFA5Downloader, BlastKNNDownloader
 #from profuse.evaluation.cafa_configs import Cafa_configs
 #from profuse.evaluation.evaluator import Evaluator
 import json
@@ -23,6 +23,8 @@ def cli(ctx):
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
+@click.option('--cafa5', is_flag=True, help='Download CAFA5 dataset')
+@click.option('--blast-knn', is_flag=True, help='Download BlastKNN dataset') 
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
@@ -35,7 +37,7 @@ def cli(ctx):
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
-                     dataset_file: Optional[str], output_dir: str,
+                     dataset_file: Optional[str], output_dir: str, cafa5: bool, blast_knn: bool,
                      structure_format: str, max_workers: int, afdb_version: int):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
@@ -58,6 +60,12 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --goa-version TEXT
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
+
+        --cafa5
+            Downloads the CAFA5 benchmark dataset.
+
+        --blast-knn
+            Downloads the BlastKNN dataset.
 
         --dataset-file TEXT
             Path to an existing protein dataset (JSON or pickle format) containing protein records.
@@ -85,6 +93,12 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download GOA data
         profuse download-dataset --goa-version 2023-12-04
 
+        - Download CAFA5 dataset
+        profuse download-dataset --cafa5
+
+        - Download BLAST KNN dataset
+        profuse download-dataset --blast-knn
+
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
         
@@ -96,8 +110,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     import json
     import pickle
 
-
-    if not any([uniprot_version, go_version, dataset_file, goa_version]):
+    if not any([uniprot_version, go_version, dataset_file, goa_version, cafa5, blast_knn]):
         click.echo(ctx.get_help())
         ctx.exit()
 
@@ -106,7 +119,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
     click.echo(f"Downloading data to {output_path}")
 
-    # Step 1: Download UniProt data
+    # Step 1: - Download required data
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
 
@@ -127,6 +140,25 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
         goa_csv_path = goa_downloader.download(goa_version)
         click.echo(f"Downloaded GOA data to {goa_csv_path}")
+
+    if cafa5:
+        click.echo("Step 1: Downloading CAFA5 dataset...")
+
+        cafa5_dir = output_path.parent / "benchmarks" / "cafa5"
+        cafa5_downloader = CAFA5Downloader(cafa5_dir)
+
+        cafa5_json_path = cafa5_downloader.download()
+        click.echo(f"Downloaded CAFA5 data to {cafa5_json_path}")
+
+    if blast_knn:
+        click.echo("Step 1: Downloading BlastKNN dataset...")
+
+        blast_knn_dir = output_path.parent / "benchmarks" / "blast_knn"
+        blast_knn_downloader = BlastKNNDownloader(blast_knn_dir)
+
+        blast_knn_json_path = blast_knn_downloader.download()
+        click.echo(f"Downloaded BlastKNN data to {blast_knn_json_path}")
+
     # Step 2: Download GO data
     if go_version:
         click.echo(f"Step 2: Downloading GO data (version {go_version})...")
