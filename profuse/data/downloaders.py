@@ -445,7 +445,19 @@ class GODownloader(BaseDownloader):
         file_path = release_dir / "go-basic.obo"
 
         logger.info(f"Downloading GO file from {url} ...")
-
+        
+        if file_path.exists():
+            response = requests.head(url)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            if actual_size < expected_size:
+                logger.info("File is incomplete, deleting and downloading again")
+                file_path.unlink()
+                return self.download(go_version)  # Recursive call to retry
+            else:
+                logger.info(f"GO file already exists: {file_path}")
+                return file_path
+        
         try:
             response = requests.get(url, stream=True)
             response.raise_for_status()
@@ -480,6 +492,10 @@ class GODownloader(BaseDownloader):
         go_id = go_name = go_namespace = None
         in_term_block = False
 
+        if file_path.with_suffix(".csv").exists():
+            logger.info(f"GO terms CSV already exists: {file_path.with_suffix('.csv')}")
+            return file_path.with_suffix(".csv")
+        
         logger.info(f"Parsing GO terms from {file_path} ...")
 
         try:
@@ -652,6 +668,7 @@ class GOADownloader(BaseDownloader):
                 expected_size = int(response.headers.get('Content-Length', 0))
                 
                 actual_size = output_path.stat().st_size
+
                 if actual_size < expected_size:
                     logger.info("File is incomplete, deleting and downloading again")
                     output_path.unlink()
