@@ -1,8 +1,9 @@
 import click
 from typing import List, Optional
 from pathlib import Path
-from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-from profuse.evaluation.cafa_configs import CafaConfigs
+#from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
+from profuse.evaluation import CafaConfigs
+from profuse.evaluation.data import BenchmarkDataset
 from profuse.evaluation.evaluator import Evaluator
 import json
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
@@ -619,30 +620,51 @@ def evaluate():
     pass
 
 @cli.command()
-@click.argument("dataset")
+@click.argument("benchmark_dataset")
 @click.argument("predictions_dir")
 @click.option("--output", "-o", help="Path to save evaluation results")
 @click.option("--version","-v", help="Go obo version (default: latest)", default="latest")
 @click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
 @click.option("--cafa-metric", multiple=True, help="CAFA metrics to return (e.g., Fmax, Smin, wFmax, wSmin). Can specify multiple times.")
 @click.option("--cafa-param", multiple=True, help="Extra CAFA evaluator parameters as key=value pairs (can specify multiple times)")
-def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str], go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
-    #todo version acceptance find the appropriate go obo file and download it if not provided
-    """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
+def benchmark(benchmark_dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str],
+              go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
+    """
+    Evaluate model predictions on benchmark datasets using Profuse and CAFA metrics.
 
-    go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
+    This command evaluates the predictions of protein function prediction models against a reference dataset.
+    It supports both Profuse and CAFA evaluation metrics, allowing for comprehensive benchmarking of model performance.
+
+    Arguments:
+        BENCHMARK_DATASET  Name of the benchmark dataset (should be under ./data/benchmarks/datasets).
+        PREDICTIONS_DIR   Path to the directory containing model prediction files (CSV/TSV format).
+
+    Options:
+        --output, -o PATH         Path to save the evaluation results as a JSON file.
+        --version, -v TEXT        GO OBO version to use (default: latest).
+        --go-obo PATH             Path to a custom GO OBO file (overrides --version).
+        --cafa-metric TEXT        CAFA metrics to return (e.g., Fmax, Smin, wFmax, wSmin). Can be specified multiple times.
+        --cafa-param TEXT         Extra CAFA evaluator parameters as key=value pairs. Can be specified multiple times.
+
+    Example:
+        profuse evaluate benchmark dataset.json predictions_dir/ --cafa-metric Fmax --cafa-metric Smin --output results.json
+
+    The command will print evaluation results to the console and optionally save them to a file if --output is provided.
+    """
+    #todo version acceptance find the appropriate go obo file and download it if not provided
+
+    go_obo_path = Path(go_obo) if go_obo else Path(f"data/{benchmark_dataset}/go-basic.obo")
     validated_cafa_param = CafaConfigs.validate_cafa_param(cafa_param)
 
     metrics = list(cafa_metric) if cafa_metric else None
     CafaConfigs.validate_cafa_metrics(metrics,validated_cafa_param)
 
-    if not Path(dataset).is_file():
-        raise FileNotFoundError(f"Dataset file not found: {dataset}")
+    if not Path(f"./data/{benchmark_dataset}").is_dir():
+        raise click.UsageError(f"Benchmark dataset directory not found: {benchmark_dataset}. under ./data ")
 
-    dataset = ProteinDataset.load(Path(dataset))
-
-    if not dataset.records:
-        raise ValueError("Dataset is empty. Ensure it contains protein records.")
+    benchmark_dataset = benchmark_dataset.lower()
+    dataset = BenchmarkDataset(benchmark_dataset)
+    ground_truth = dataset.ground_truth
 
     if not predictions_dir or not Path(predictions_dir).is_dir():
         raise ValueError(f"Predictions directory does not exist: {predictions_dir}")
@@ -652,10 +674,10 @@ def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version
 
     # Validate GO OBO path
     if not go_obo_path.is_file():
-        raise FileNotFoundError(f"OBO file not found: {go_obo_path}")
+        raise FileNotFoundError(f"GO OBO file not found at: {go_obo_path}")
 
     try:
-        evaluator = Evaluator(dataset, Path(predictions_dir), go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
+        evaluator = Evaluator(predictions_dir ,ground_truth ,go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
         results = evaluator.evaluate_all_models(metrics=metrics)
         evaluator.print_results(results)
 

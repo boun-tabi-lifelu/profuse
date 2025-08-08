@@ -91,3 +91,9 @@ class TestCafaConfigs:
         # Should not raise
         CafaConfigs.validate_cafa_metrics([], cafa_param={})
 
+    def test_validate_all_cafa_metrics_supported(self):
+        """Test that all supported CAFA metrics are validated without error when required parameters are present."""
+        metrics = list(CafaConfigs.CAFA_METRIC_CHOICES.keys())
+        # Provide IA file for weighted metrics
+        cafa_param = {"ia": str(CAFA_DEFAULTS.IA_PATH)}
+        CafaConfigs.validate_cafa_metrics(metrics, cafa_param=cafa_param)

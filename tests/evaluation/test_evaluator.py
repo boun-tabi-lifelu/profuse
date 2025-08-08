@@ -1,3 +1,6 @@
+from os import path
+
+import cafaeval
 import pytest
 import pandas as pd
 import tempfile
@@ -12,7 +15,19 @@ from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CafaConfigs
 
 class TestEvaluator:
     """Test the Evaluator class functionality."""
-    
+
+    def test_cafa(self, sample_predictions, temp_ground_truth_file):
+        evaluator = Evaluator(
+            predictions_dir="aaa",
+            ground_truth_file="/Users/Lenovo/Desktop/lab/profuse/data/cafa5/ground_truth.tsv",
+            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": CAFA_DEFAULTS.IA_PATH}
+        )
+        pa = Path("/Users/Lenovo/Desktop/lab/profuse/data/cafa5/predictions.tsv")
+        df = evaluator._load_file_with_extension(pa)
+        evaluator._evaluate_with_cafa(df, evaluator.ground_truth,metrics=['Fmax', 'AUPR', 'FTau'])
+
+
+
     @pytest.fixture
     def sample_predictions(self):
         """Sample prediction data."""
@@ -89,7 +104,7 @@ class TestEvaluator:
         )
         
         assert evaluator.go_obo == custom_obo
-    
+
     def test_evaluator_init_with_cafa_kwargs(self, temp_predictions_dir, temp_ground_truth_file):
         """Test Evaluator initialization with CAFA kwargs."""
         cafa_kwargs = {"th_step": 0.01, "norm": "cafa"}
@@ -285,6 +300,25 @@ class TestEvaluator:
         assert result['wFmax'] == {('biological_process', 0.01): 0.5, ('cellular_component', 0.01): 1.0, ('molecular_function', 0.01): 0.5}
         assert 'wSmin' in result
         assert result['wSmin'] == {('biological_process', 0.01): 0.08, ('cellular_component', 0.01): 0.08, ('molecular_function', 0.01): 0.04}
+
+    def test_evaluate_with_all_cafa_metrics_real(self, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
+        """Test Evaluator with all CAFA metrics from CafaConfigs.CAFA_METRIC_CHOICES using the real function (no patch)."""
+        all_metrics = list(CafaConfigs.CAFA_METRIC_CHOICES.keys())
+        evaluator = Evaluator(
+            predictions_dir=str(temp_predictions_dir),
+            ground_truth_file=str(temp_ground_truth_file),
+            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": CAFA_DEFAULTS.IA_PATH}
+        )
+        gt_df = pd.read_csv(sample_ground_truth, sep='\t')
+        # This will run the real CAFA evaluation function
+        try:
+            result = evaluator._evaluate_with_cafa(sample_predictions, gt_df, metrics=all_metrics)
+        except Exception as e:
+            pytest.fail(f"CAFA evaluation failed for one or more metrics: {e}")
+        # Check that all metric keys are present in the result
+        for metric in all_metrics:
+            assert metric in result, f"Missing metric: {metric}"
+
 
     @patch('profuse.evaluation.evaluator.cafa_eval')
     def test_evaluate_with_cafa_custom_output_dir(self, mock_cafa_eval, tmp_path, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):

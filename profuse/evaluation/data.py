@@ -26,8 +26,8 @@ class BenchmarkDataset:
     """
     
     DATASETS = {
-        'pdbch': 'data/benchmarks/pdbch/ground_truth.csv',
-        'afch': 'data/benchmarks/afch/ground_truth.csv'
+        'pdbch': 'data/pdbch/ground_truth.csv',
+        'afch': 'data/afch/ground_truth.csv'
     }
     
     def __init__(self, dataset_name: str):

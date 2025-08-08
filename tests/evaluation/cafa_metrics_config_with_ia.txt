@@ -1,0 +1,25 @@
+f:
+                                        n        tp        fp        fn        pr        rc       cov        mi        ru         f         s  pr_micro  rc_micro   f_micro     n_w       tp_w      fp_w       fn_w      pr_w     rc_w     cov_w      mi_w       ru_w       f_w        s_w  pr_micro_w  rc_micro_w  f_micro_w  cov_max
+filename  ns                 tau                                                                                                                                                                                                                                                                                                      
+model.tsv molecular_function 0.13  1692.0  8.886364  5.150932  5.708042  0.653 976  0.632885  0.986014  5.150932  5.708042  0.643258  7.688553  0.633054  0.608888  0.620736  1692.0  12.359475  9.823176  11.580741  0.587567  0.55057  0.986014  9.823176  11.580741  0.568467  15.185794    0.557169    0.516264   0.535937      1.0
+
+f_w:
+                                        n        tp        fp        fn        pr        rc       cov        mi        ru         f         s  pr_micro  rc_micro   f_micro     n_w       tp_w      fp_w       fn_w      pr_w     rc_w     cov_w      mi_w       ru_w       f_w        s_w  pr_micro_w  rc_micro_w  f_micro_w  cov_max
+filename  ns                 tau                                                                                                                                                                                                                                                                                                      
+model.tsv molecular_function 0.13  1692.0  8.886364  5.150932  5.708042  0.653976  0.632885  0.986014  5.150932  5.708042  0.643258  7.688553  0.633054  0.608888  0.620736  1692.0  12.359475  9.823176  11.580741  0.587567  0.55057  0.986014  9.823176  11.580741  0.568467  15.185794    0.557169    0.516264   0.535937      1.0
+
+s:
+                                        n        tp        fp        fn        pr        rc       cov        mi        ru         f         s  pr_micro  rc_micro   f_micro     n_w       tp_w      fp_w       fn_w     pr_w      rc_w     cov_w      mi_w       ru_w       f_w        s_w  pr_micro_w  rc_micro_w  f_micro_w  cov_max
+filename  ns                 tau                                                                                                                                                                                                                                                                                                      
+model.tsv molecular_function 0.22  1644.0  8.043124  3.068182  6.551282  0.726677  0.569881  0.958042  3.068182  6.551282  0.638798  7.234158  0.723868   0.55111  0.625785  1644.0  11.033398  5.674695  12.906819  0.65669  0.489232  0.958042  5.674695  12.906819  0.560725  14.099224    0.660362    0.460873   0.542871      1.0
+
+f_micro:
+                                        n        tp        fp        fn        pr        rc       cov        mi        ru         f         s  pr_micro  rc_micro   f_micro     n_w       tp_w      fp_w       fn_w      pr_w      rc_w     cov_w      mi_w       ru_w      f_w        s_w  pr_micro_w  rc_micro_w  f_micro_w  cov_max
+filename  ns                 tau                                                                                                                                                                                                                                                                                                      
+model.tsv molecular_function 0.18  1673.0  8.388112  3.814103  6.206294  0.694358  0.596891  0.974942  3.814103  6.206294  0.641946  7.284604  0.687425  0.574748  0.626057  1673.0  11.564083  7.112887  12.376134  0.627783  0.514774  0.974942  7.112887  12.376134  0.56569  14.274518    0.619163     0.48304   0.542696      1.0
+
+f_micro_w:
+                                        n        tp        fp        fn        pr        rc       cov        mi        ru         f         s  pr_micro  rc_micro   f_micro     n_w       tp_w      fp_w       fn_w      pr_w      rc_w     cov_w      mi_w       ru_w       f_w        s_w  pr_micro_w  rc_micro_w  f_micro_w  cov_max
+filename  ns                 tau                                                                                                                                                                                                                                                                                                       
+model.tsv molecular_function 0.25  1621.0  7.853147  2.647436  6.741259  0.747356  0.555593  0.944639  2.647436  6.741259  0.637363  7.242478  0.747877  0.538093  0.625874  1621.0  10.777623  4.874942  13.162593  0.678314  0.477305  0.944639  4.874942  13.162593  0.560328  14.036342    0.688553    0.450189   0.544424      1.0
+

@@ -12,6 +12,9 @@ class CAFA_DEFAULTS:
 
 @dataclass
 class CafaConfigs:
+    """ Configuration class for CAFA evaluation parameters and metrics."""
+
+    # Default parameters for CAFA evaluation
     CAFA_PARAM_TYPES = {
         "out_dir": str,     # Output directory for CAFA results
         "ia": str,          # Path to the Information Accretion (IA) file
@@ -23,23 +26,58 @@ class CafaConfigs:
         "threads": int,     # Number of threads to use for CAFA evaluation (0 means use all cores)
     }
 
+
     VALID_CHOICES = {
-        # Only restrict norm and prop, which are valid CAFA params
+        # Only restricts norm and prop, which are valid CAFA params
         "norm": {"cafa", "pred", "gt"},
         "prop": {"max", "fill"},
     }
 
     CAFA_METRIC_CHOICES = {
-        "Fmax": ("f", "f"),         # Standard Fmax
-        "Smin": ("s", "s"),         # Semantic Distance Smin (requires IA)
-        "Fmicro": ("f_micro", "f_micro"), # Micro F-score
-        "wFmax": ("f", "f_w"),      # Weighted Fmax
-        "wSmin": ("s", "s_w"),      # Weighted Semantic Distance Smin (requires IA)
-        "nAUROC": ("nauc", "nauc"), # Normalized Area Under ROC
-        "AUPR": ("aupr", "aupr"),   # Area Under PR curve
-        "Coverage": ("cov", "cov"), # Coverage
-        "Threshold": ("th", "th"),  # Threshold at which best score is achieved
+        "Fmax",
+        "Smin",
+        "Fmicro",
+        "wFmax",
+        "wSmin",
+        "FCoverage",
+        "SCoverage",
+        "FmicroCoverage",
+        "FmicroWCoverage",
+        "FTau",
+        "STau",
+        "FmicroTau",
+        "FmicroWTau",
+        "AUPR",
+        "AUPRmicro"
     }
+
+    """ CAFA metric choices with their corresponding keys and values. They are just extracted from 
+    cafaeval's best DataFrame"""
+    CAFA_READY_METRIC_CHOICES = {
+        "Fmax": ("f", "f"),  # Standard Fmax
+        "Smin": ("s", "s"),  # Semantic Distance Smin (requires IA)
+        "Fmicro": ("f_micro", "f_micro"),  # Micro F-score
+        "wFmax": ("f", "f_w"),  # Weighted Fmax
+        "wSmin": ("s", "s_w"),  # Weighted Semantic Distance Smin (requires IA)
+        "FCov": ("f", "cov"),  # F-score Coverage or weighted F-score Coverage both are same
+        "SCov": ("s", "cov"),  # Semantic Distance Coverage
+        "FmicroCov": ("f_micro","cov"),  # Micro F-score Coverage
+        "FmicroWCov": ("f_micro_w", "cov")  # Weighted Micro F-score Coverage
+    }
+
+    CAFA_TAU_METRICS = {
+        "FTau": "f",  # F-score threshold at which best score is achieved
+        "STau": "s",  # Semantic Distance threshold at which best score is achieved
+        "FmicroTau": "f_micro",  # Micro F-score threshold at which best score is achieved
+        "FmicroWTau": "f_micro_w"  # Weighted Micro F-score threshold at which best score is achieved
+    }
+
+
+    CAFA_METRIC_CHOICES_TO_CALCULATE = {
+        "AUPR",
+        "AUPRmicro"
+    }
+
 
     @staticmethod
     def validate_cafa_param(param_list):
@@ -84,18 +122,14 @@ class CafaConfigs:
         Raises ValueError if required IA file is not provided.
         Args:
             metrics: List of CAFA metrics to evaluate
-            cafa_param: Dictionary of CAFA parameters
+            cafa_param: Dictionary of validated CAFA parameters
         Returns:
             None
         Raises:
             ValueError: If s or weighted metrics are requested but IA file is not provided.
         """
-        if metrics and any(m.lower() == "smin" or m.lower() == "wsmin" or m.lower() == "wfmax" for  m in metrics):
-            ia_given = False
-            for param in cafa_param:
-                if param.strip().split("=")[0] == "ia":
-                    ia_given = True
-                    break
+        if metrics and any(("w" in m.lower() or "s" in m.lower()) for m in metrics):
+            ia_given = "ia" in cafa_param
             if not ia_given:
                 raise ValueError(
                     "'w'(wFmax etc.)  and 's'(smin etc.) metrics require an IA file. Please provide the 'IA' file parameter in CAFA parameters."
@@ -108,7 +142,7 @@ class CafaConfigs:
         Raises ValueError if any metric is not recognized or if IA file is missing for Smin/wSmin.
         Args:
             metrics: List of CAFA metrics to evaluate
-            cafa_param: Dictionary of CAFA parameters
+            cafa_param: Dictionary of validated CAFA parameters
         Returns:
             None
         Raises:
@@ -118,6 +152,6 @@ class CafaConfigs:
             return
         for metric in metrics:
             if metric not in CafaConfigs.CAFA_METRIC_CHOICES:
-                raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(CafaConfigs.CAFA_METRIC_CHOICES.keys())}")
+                raise ValueError(f"Unsupported CAFA metric: '{metric}'. Valid options are: {list(CafaConfigs.CAFA_METRIC_CHOICES)}")
 
         CafaConfigs.check_weighted_s_metrics_requires_ia(metrics, cafa_param)
