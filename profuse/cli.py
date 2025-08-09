@@ -26,11 +26,12 @@ def cli(ctx):
 )
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
+@click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
                      dataset_file: Optional[str], output_dir: str, cafa5: bool, blast_knn: bool,
-                     structure_format: str, max_workers: int, afdb_version: int):
+                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
@@ -126,8 +127,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         from profuse.data.downloaders import GOADownloader
         goa_dir = output_path / "goa" / f"release_{goa_version}"
         goa_downloader = GOADownloader(goa_dir)
+        
+        evidence_codes_list = None
+        if evidence_codes:
+            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
 
-        goa_csv_path = goa_downloader.download(goa_version)
+
+        goa_csv_path = goa_downloader.download(version=goa_version, evidence_codes=evidence_codes_list)
         click.echo(f"Downloaded GOA data to {goa_csv_path}")
 
     if cafa5:

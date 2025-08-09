@@ -559,8 +559,8 @@ class GOADownloader(BaseDownloader):
     def __init__(self, output_dir: Path):
         super().__init__(output_dir)
         self.base_url = "http://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf."
-    
-    def download(self, version: str) -> Path:
+
+    def download(self, version: str, evidence_codes: Optional[list[str]]) -> Path:
         """
         Download the GOA UniProt file for a specific version.
 
@@ -569,12 +569,22 @@ class GOADownloader(BaseDownloader):
         Returns:
             Path to the downloaded GAF file
         """
-        extracted_path: Path = self._download(version)
-        logger.info(f"GOA file downloaded and extracted to {extracted_path}")
-        return None
+        raw_path: Path = self._download_raw(version)
+
+        # If no filtering requested, return raw file
+        if not evidence_codes:
+            logger.info(f"No evidence code filtering requested. Raw GOA file: {raw_path}")
+            return raw_path
+        
+        # Filter by evidence codes using bash streaming
+        filtered_path = self._filter_by_evidence_codes_bash_streaming(
+            raw_path, evidence_codes, version
+        )
+        logger.info(f"GOA file filtered by evidence codes {evidence_codes}: {filtered_path}")
+        return filtered_path
 
         
-    def _download(self, version: str) -> Path:
+    def _download_raw(self, version: str) -> Path:
         """
         Download GOA UniProt file.
         
@@ -657,6 +667,10 @@ class GOADownloader(BaseDownloader):
             "2025-03-08": 225
         }
         
+        if version not in version_date_to_number:
+            logger.error(f"Unknown GOA version: {version}, available versions are: {list(version_date_to_number.keys())}")
+            raise ValueError(f"Unknown GOA version: {version}")
+
         url = f"{self.base_url}{version_date_to_number[version]}.gz"
         
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -675,21 +689,11 @@ class GOADownloader(BaseDownloader):
                     return self.download(version)  # Recursive call to retry
                 
                 logger.info("File already exists and is complete.")
-                # Extract if it's still compressed
-                extracted_path = output_path.with_suffix('')  # Remove .gz
-                if not extracted_path.exists():
-                    logger.info("Extracting existing GOA file...")
-                    decompress_gz_file(output_path)
-                return extracted_path
+                return output_path
             
             except requests.RequestException as e:
                 logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
-                # Extract if it's still compressed
-                extracted_path = output_path.with_suffix('')
-                if not extracted_path.exists():
-                    logger.info("Extracting existing GOA file...")
-                    decompress_gz_file(output_path)
-                return extracted_path
+                return output_path
         
         
         logger.info(f"Downloading GOA from {url}")
@@ -706,14 +710,62 @@ class GOADownloader(BaseDownloader):
                     f.write(chunk)
                     bar.update(len(chunk))
             
-            # Extract the gzipped file
-            extracted_path = decompress_gz_file(output_path)
-            logger.info(f"Downloaded and extracted GOA to {extracted_path}")
-            return extracted_path
-            
+            logger.info(f"Downloaded GOA to {output_path}")
+            return output_path
+
         except Exception as e:
             logger.error(f"Failed to download GOA: {e}")
             raise Exception(f"Failed to download GOA: {e}")
+
+    def _filter_by_evidence_codes_bash_streaming(self, input_path: Path, evidence_codes: List[str], version: str) -> Path:
+        """
+        Use bash streaming pipeline for maximum performance.
+        Equivalent to: zcat file.gz | grep "^UniProtKB" | grep -P "(\\tEXP\\t)|(\\tIDA\\t)" > output.gaf
+        """
+        output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered.gaf"
+        
+        if output_path.exists():
+            logger.info(f"Filtered GOA file already exists: {output_path}")
+            #if input_path.exists():
+            #    input_path.unlink()  # Remove the original gz file to save space
+            return output_path
+        
+        if not evidence_codes:
+            raise ValueError("No evidence codes provided for filtering. Please provide at least one evidence code.")
+        
+        evidence_patterns = []
+        for code in evidence_codes:
+            evidence_patterns.append(f"(\\t{code}\\t)")
+        pattern = "|".join(evidence_patterns)
+        
+        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E "{pattern}" > "{output_path}"'''
+        
+        logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
+        logger.info(f"Command: {bash_command}")
+        
+        import subprocess
+        try:
+            result = subprocess.run(
+                bash_command,
+                shell=True,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=3600
+            )
+            
+            # Count lines in output for logging
+            line_count = sum(1 for _ in open(output_path))
+            logger.info(f"Bash streaming filter complete: {line_count} annotations kept")
+
+            """ if input_path.exists():
+                input_path.unlink()  # Remove the original gz file to save space """
+
+            return output_path
+            
+        except subprocess.CalledProcessError as e:
+            logger.error(f"Bash filtering failed: {e.stderr}")
+            raise RuntimeError(f"GOA filtering failed: {e.stderr}")
 
 
 class CAFA5Downloader(BaseDownloader):
