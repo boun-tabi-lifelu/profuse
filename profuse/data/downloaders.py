@@ -53,71 +53,177 @@ class UniProtDownloader(BaseDownloader):
                  go_csv_path: Optional[Path] = None
                  ) -> Tuple[Path, ProteinDataset]:
         
-        logger.info(f"Starting UniProt download to {self.output_dir}")
-        swissprot_path, is_complete = self._download_swissprot(version)
+        """
+        Download and process UniProt SwissProt data.
         
-        output_path = self.output_dir / output_filename
-
+        Args:
+            protein_ids: List of specific protein IDs to filter
+            version: UniProt release version (e.g., '2024_04')
+            evidence_codes: GO evidence codes to filter
+            output_filename: Base name for output files
+            dataset_name: Name for dataset-specific output directory
+            extract_pdb_chains: Whether to extract PDB chain-level sequences
+            aspect_source: Source for GO aspect mapping ('uniprot' | 'go' | 'none')
+            go_csv_path: Path to GO CSV file for aspect mapping
+            
+        Returns:
+            Tuple of (output_path, original_dataset)
+        """
+        
+        logger.info(f"Starting UniProt download to {self.output_dir}")
+        
+        # Download and parse SwissProt data
+        swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+        
+        filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
 
-        # Ensure filtered_dataset is always initialized.
-        filtered_dataset = dataset
-
+        filter: str = None
         if evidence_codes:
-            filtered_dataset = dataset.filter_by_evidence(evidence_codes)
-            output_path = get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
-                
-        if protein_ids:
-            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+            filter = f"{','.join(evidence_codes)}"
+        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", dataset_name, evidence_codes is not None)
 
-        filtered_dataset.save(output_path.with_suffix(".csv"), fmt="csv")
-        filtered_dataset.save(output_path.with_suffix(".json"), fmt="json")
-
+        # Save results
+        self._save_dataset(filtered_dataset, output_path)
+        
         return (output_path, dataset)
+    
+    def _download_swissprot(self, version) -> Path:
+        """Download SwissProt .dat file for the specified version."""
 
-    def _download_swissprot(self, version) -> tuple[Path, bool]:
+        if not version:
+            raise ValueError("Version must be specified for UniProt download")
+        
         tar_file_name = f"uniprot_sprot-only{version}.tar.gz"
         url = f"{self.base_url}{version}/knowledgebase/{tar_file_name}"
-        filename = f"uniprot_sprot_{version}.tar.gz" if version else "uniprot_sprot.tar.gz"
-        
-        output_path = self.output_dir / filename
+        compressed_path = self.output_dir / f"uniprot_sprot_{version}.tar.gz"
+        final_dat_path = self.output_dir / "uniprot_sprot.dat"
 
-        # Check if file already exists and get full size not decode error 
-        if output_path.exists():
-            logger.info(f"SwissProt file already exists: {output_path}")
-            compressed_path = self.output_dir / f"uniprot_sprot_{version}.tar.gz"
-            # Get size from server
-            response = requests.head(url)
-            expected_size = int(response.headers.get('Content-Length', 0))
+        # Check if final .dat file already exists
+        if final_dat_path.exists():
+            logger.info(f"SwissProt .dat file already exists: {final_dat_path}")
+            return final_dat_path
 
-            actual_size = compressed_path.stat().st_size
-            if actual_size < expected_size:
-                logger.info("File is incomplete, deleting and downloading again")
+        # Check if compressed file exists and is complete
+        if compressed_path.exists():
+            if self._is_file_complete(compressed_path, url):
+                logger.info("Compressed file is complete, extracting...")
+                return self._extract_swissprot(compressed_path)
+            else:
+                logger.info("Compressed file is incomplete, re-downloading...")
                 compressed_path.unlink()
-                return self._download_swissprot(version)
-
-            logger.info("File already exists and is complete.")
-            final_dat_path = output_path.parent / "uniprot_sprot.dat"
-            return (final_dat_path, True)
         
+        # Download the file
         logger.info(f"Downloading SwissProt from {url}")
+        self._download_file(url, compressed_path, "Downloading SwissProt")
+        
+        # Extract and return path to .dat file
+        return self._extract_swissprot(compressed_path)
+        
+    def _is_file_complete(self, file_path: Path, url: str) -> bool:
+        """Check if downloaded file is complete by comparing sizes."""
         try:
-            response = requests.get(url, stream=True)
-            total_size = int(response.headers.get('Content-Length', 0))
+            response = requests.head(url, timeout=30)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            return actual_size >= expected_size
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file size: {e}. Assuming file is complete.")
+            return True
+        
+    def _download_file(self, url: str, output_path: Path, description: str) -> None:
+        """Download a file with progress bar."""
+        try:
+            response = requests.get(url, stream=True, timeout=30)
             response.raise_for_status()
-            block_size = 1024 * 256
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
+            
             with open(output_path, 'wb') as f, tqdm(
-                total=total_size, unit='B', unit_scale=True, desc="Downloading SwissProt", ncols=80
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc=description, 
+                ncols=80
             ) as bar:
                 for chunk in response.iter_content(chunk_size=block_size):
-                    f.write(chunk)
-                    bar.update(len(chunk))
-            decompressed_path = decompress_gz_file(output_path)
-            output_path = extract_and_decompress_tar_file(decompressed_path)
-            return (output_path, False)
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
+                        
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise
+
+    def _extract_swissprot(self, compressed_path: Path) -> Path:
+        """Extract SwissProt data from compressed archive."""
+        try:
+            # First decompress .gz if needed
+            if compressed_path.suffix == '.gz':
+                decompressed_path = decompress_gz_file(compressed_path)
+            else:
+                decompressed_path = compressed_path
+
+            # Then extract .tar if needed
+            if decompressed_path.suffix == '.tar':
+                extracted_path = extract_and_decompress_tar_file(decompressed_path)
+            else:
+                extracted_path = decompressed_path
+                
+            logger.info(f"Extracted SwissProt to {extracted_path}")
+
+            # Clean up the intermediate files
+            compressed_path.unlink(missing_ok=True)
+            decompressed_path.unlink(missing_ok=True)
+            extracted_path.with_suffix('.dat.gz').unlink(missing_ok=True)
+            return extracted_path
+            
         except Exception as e:
-            logger.error(f"Failed to download SwissProt: {e}")
-            raise Exception(f"Failed to download SwissProt: {e}")
+            logger.error(f"Failed to extract SwissProt archive: {e}")
+            raise
+
+    def _apply_filters(self, dataset: ProteinDataset, 
+                      evidence_codes: Optional[List[str]], 
+                      protein_ids: Optional[List[str]]) -> ProteinDataset:
+        """Apply evidence code and protein ID filters to the dataset."""
+        filtered_dataset = dataset
+        
+        if evidence_codes:
+            logger.info(f"Filtering by evidence codes: {evidence_codes}")
+            filtered_dataset = filtered_dataset.filter_by_evidence(evidence_codes)
+            
+        if protein_ids:
+            logger.info(f"Filtering by {len(protein_ids)} protein IDs")
+            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+            
+        return filtered_dataset
+
+    def _get_output_path(self, output_filename: str, dataset_name: Optional[str], 
+                        is_filtered: bool) -> Path:
+        """Determine the appropriate output path based on filtering and dataset name."""
+        if is_filtered and dataset_name:
+            return get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
+        else:
+            return self.output_dir / output_filename
+        
+    def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
+        """Save dataset in both CSV and JSON formats."""
+        # Ensure output directory exists
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # Save in both formats
+        csv_path = output_path.with_suffix(".csv")
+        json_path = output_path.with_suffix(".json")
+        
+        dataset.save(csv_path, fmt="csv")
+        dataset.save(json_path, fmt="json")
+        
+        logger.info(f"Saved dataset with {len(dataset.records)} records:")
+        logger.info(f"  - CSV: {csv_path}")
+        logger.info(f"  - JSON: {json_path}")
 
     def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
         logger.info(f"Parsing SwissProt file: {swissprot_path}")
@@ -236,6 +342,7 @@ class UniProtDownloader(BaseDownloader):
         if extract_pdb_chains and pdb_chain_data:
             self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
 
+        logger.info(f"Parsed {len(dataset.records)} protein records")
         return dataset
 
     def _generate_pdb_chain_dataset(self,

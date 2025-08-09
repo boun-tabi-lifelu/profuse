@@ -115,9 +115,14 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         uniprot_dir = output_path / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
         
+        evidence_codes_list = None
+        if evidence_codes:
+            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
+
         uniprot_json_path = uniprot_downloader.download(
             version=uniprot_version,
-            output_filename=f"uniprot_{uniprot_version}"
+            output_filename=f"uniprot",
+            evidence_codes=evidence_codes_list
         )[0]
         click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
     
