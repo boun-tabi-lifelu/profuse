@@ -842,7 +842,7 @@ class GOADownloader(BaseDownloader):
                 if actual_size < expected_size:
                     logger.info("File is incomplete, deleting and downloading again")
                     output_path.unlink()
-                    return self.download(version)  # Recursive call to retry
+                    return self._download_raw(version)  # Recursive call to retry
                 
                 logger.info("File already exists and is complete.")
                 return output_path
