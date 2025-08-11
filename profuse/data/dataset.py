@@ -10,6 +10,7 @@ from dataclasses import asdict, is_dataclass
 from Bio.SeqRecord import SeqRecord
 from Bio.Seq import Seq
 from Bio import SeqIO
+import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
 
@@ -284,9 +285,29 @@ class ProteinDataset:
         Returns:
             ProteinDataset: Filtered dataset.
         """        
-        def filter_func(record: ProteinRecord) -> bool:
-            return any(a.evidence_code in evidence_codes for a in record.go_annotations)
-        return self._filter_by_func(filter_func, inplace)
+        allowed_codes = [code.upper() for code in evidence_codes]
+        def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
+            out = {}
+            for uid, record in records.items():
+                kept = [a for a in record.go_annotations
+                        if (a.evidence_code or "").upper() in allowed_codes]
+                if not kept:
+                    continue  # drop this protein
+                if inplace:
+                    record.go_annotations = kept
+                    out[uid] = record
+                else:
+                    r = copy.deepcopy(record)
+                    r.go_annotations = kept
+                    out[uid] = r
+            return out
+
+        if inplace:
+            self.records = process(self.records)
+            return self
+        else:
+            return ProteinDataset(process(self.records))
+        
     
     def filter_by_protein_ids(self, protein_ids: List[str], inplace: bool = True) -> "ProteinDataset":
         """
