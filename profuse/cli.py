@@ -28,10 +28,11 @@ def cli(ctx):
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
+@click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
                      dataset_file: Optional[str], output_dir: str, cafa5: bool, blast_knn: bool,
-                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str]):
+                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], dataset_name: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
@@ -67,6 +68,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --output-dir PATH
             Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
 
+        --dataset-name TEXT
+            Name for the dataset (used to store filtered annotations for profuse create_dataset).
+
         --structure-format [pdb|mmcif|cif|bcif]
             Format to use when downloading PDB structures. Defaults to 'pdb'.
 
@@ -94,7 +98,10 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
-        
+
+        - Download UniProt data, filter by evidence codes, store the filtered annotations in the dataset for future use
+        profuse download-dataset --uniprot-version 2024_04 --evidence-codes "EXP,IDA" --dataset-name my_dataset
+
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
@@ -120,6 +127,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
 
         uniprot_json_path = uniprot_downloader.download(
+            dataset_name=dataset_name,
             version=uniprot_version,
             output_filename=f"uniprot",
             evidence_codes=evidence_codes_list

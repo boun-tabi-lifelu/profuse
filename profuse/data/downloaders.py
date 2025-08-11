@@ -71,6 +71,20 @@ class UniProtDownloader(BaseDownloader):
         """
         
         logger.info(f"Starting UniProt download to {self.output_dir}")
+
+        # Check if we can reuse existing filtered dataset
+        if evidence_codes and dataset_name and not extract_pdb_chains:
+            existing_dataset_path = self._check_existing_filtered_dataset(
+                dataset_name, evidence_codes
+            )
+            print(f"Existing dataset path: {existing_dataset_path}")
+            if existing_dataset_path:
+                logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
+                
+                # Load the existing dataset
+                dataset = ProteinDataset()
+                dataset.load(input_path=existing_dataset_path)                
+                return (existing_dataset_path, dataset)
         
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
@@ -80,7 +94,7 @@ class UniProtDownloader(BaseDownloader):
 
         filter: str = None
         if evidence_codes:
-            filter = f"{','.join(evidence_codes)}"
+            filter = f"{','.join(sorted(evidence_codes))}"
         output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", dataset_name, evidence_codes is not None)
 
         # Save results
@@ -205,7 +219,7 @@ class UniProtDownloader(BaseDownloader):
                         is_filtered: bool) -> Path:
         """Determine the appropriate output path based on filtering and dataset name."""
         if is_filtered and dataset_name:
-            return get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
+            return get_data_root() / "benchmarks" / dataset_name / output_filename
         else:
             return self.output_dir / output_filename
         
@@ -224,6 +238,41 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"Saved dataset with {len(dataset.records)} records:")
         logger.info(f"  - CSV: {csv_path}")
         logger.info(f"  - JSON: {json_path}")
+    
+    def _check_existing_filtered_dataset(self, dataset_name: str, 
+                                   evidence_codes: List[str]) -> Optional[Path]:
+        """
+        Check if a filtered dataset already exists for the given parameters.
+        
+        Args:
+            dataset_name: Name of the dataset
+            evidence_codes: List of evidence codes used for filtering
+            
+        Returns:
+            Path to existing dataset if found, None otherwise
+        """
+        expected_path: Path = get_data_root() / "benchmarks" / dataset_name / f"uniprot-filtered-by-{','.join(sorted(evidence_codes))}.json"
+        
+        if not expected_path.exists():
+            logger.debug(f"No existing filtered dataset found at: {expected_path}")
+            return None
+        
+        # Check if the dataset metadata matches our requirements
+        try:
+            dataset = ProteinDataset()
+            dataset.load(input_path=expected_path)
+            
+            # Check if dataset has records
+            if len(dataset.records) == 0:
+                logger.warning(f"Existing dataset is empty: {expected_path}")
+                return None
+
+            logger.info(f"Found compatible existing filtered dataset with {len(dataset.records)} records")
+            return expected_path
+            
+        except Exception as e:
+            logger.warning(f"Could not load existing dataset {expected_path}: {e}")
+            return None
 
     def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
         logger.info(f"Parsing SwissProt file: {swissprot_path}")
