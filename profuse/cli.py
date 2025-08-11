@@ -152,22 +152,22 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     if cafa5:
         click.echo("Step 1: Downloading CAFA5 dataset...")
 
-        from profuse.data.downloaders import CAFA5Downloader
-        cafa5_dir = output_path.parent / "benchmarks" / "cafa5"
-        cafa5_downloader = CAFA5Downloader(cafa5_dir)
+        from profuse.data.downloaders import BenchmarkDownloader
+        benchmark_dir = output_path.parent / "benchmarks"
+        benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
 
-        cafa5_json_path = cafa5_downloader.download()
-        click.echo(f"Downloaded CAFA5 data to {cafa5_json_path}")
+        cafa5_path = benchmark_downloader.download("cafa5")
+        click.echo(f"Downloaded CAFA5 data to {cafa5_path}")
 
     if blast_knn:
         click.echo("Step 1: Downloading BlastKNN dataset...")
 
-        from profuse.data.downloaders import BlastKNNDownloader
-        blast_knn_dir = output_path.parent / "benchmarks" / "blast_knn"
-        blast_knn_downloader = BlastKNNDownloader(blast_knn_dir)
+        from profuse.data.downloaders import BenchmarkDownloader
+        benchmark_dir = output_path.parent / "benchmarks"
+        benchmark_downloader = BenchmarkDownloader(benchmark_dir / "blast_knn")
 
-        blast_knn_json_path = blast_knn_downloader.download()
-        click.echo(f"Downloaded BlastKNN data to {blast_knn_json_path}")
+        blast_knn_path = benchmark_downloader.download("blast_knn")
+        click.echo(f"Downloaded BlastKNN data to {blast_knn_path}")
 
     # Step 2: Download GO data
     if go_version:

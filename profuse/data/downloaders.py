@@ -923,209 +923,121 @@ class GOADownloader(BaseDownloader):
             logger.error(f"Bash filtering failed: {e.stderr}")
             raise RuntimeError(f"GOA filtering failed: {e.stderr}")
 
-
-class CAFA5Downloader(BaseDownloader):
+class BenchmarkDownloader(BaseDownloader):
     """
-    Downloader for CAFA5 benchmark data.
-    Downloads the CAFA5 benchmark dataset from the official CAFA website.
+    Unified downloader for benchmark datasets (CAFA5, BlastKNN, etc.).
+    Handles ZIP file downloads, extraction, and validation for various benchmark datasets.
     """
-
+    
     def __init__(self, output_dir: Path):
         super().__init__(output_dir)
-        self.base_url = "https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip"
-
-    def download(self) -> Path:
-        """
-        Download the CAFA5 benchmark dataset.
-
-        Args:
-            version (str): Version of the CAFA5 dataset to download. Default is "latest".
-
-        Returns:
-            Path: Path to the downloaded CAFA5 dataset.
-        """
-        extracted_dir: Path = self._download()
-        logger.info(f"CAFA5 file downloaded and extracted to {extracted_dir}")
-        return extracted_dir
+        
+        # Dataset configurations
+        self.datasets = {
+            "cafa5": {
+                "url": "https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip",
+                "expected_size": 110 * 1024 * 1024,  # 110 MB
+                "extracted_dir": "cafa-5-protein-function-prediction",
+                "description": "CAFA5 benchmark dataset"
+            },
+            "blast_knn": {
+                "url": "https://github.com/ozanmart/profuse-datasets/releases/latest/download/blast-knn-benchmark.zip",
+                "expected_size": 45 * 1024 * 1024,  # 45 MB estimate
+                "extracted_dir": "sequence",
+                "description": "BlastKNN dataset"
+            }
+            # Add more datasets here as needed
+        }
     
-    def _download(self) -> Path:
+    def download(self, dataset_name: str) -> Path:
         """
-        Download and extract CAFA5 benchmark dataset.
+        Download and extract a benchmark dataset.
         
         Args:
-            version: Version of the CAFA5 dataset to download.
+            dataset_name: Name of the dataset ('cafa5', 'blast_knn', etc.)
             
         Returns:
-            Path to the extracted dataset directory.
+            Path to the extracted dataset directory
         """
-        logger.info(f"Starting CAFA5 download to {self.output_dir}")
-
-        output_path = self.output_dir / f"cafa-5.zip"
-        extracted_dir = self.output_dir / "cafa-5-protein-function-prediction"
+        if dataset_name not in self.datasets:
+            available = list(self.datasets.keys())
+            raise ValueError(f"Unknown dataset: {dataset_name}. Available: {available}")
         
-        url = self.base_url
+        config = self.datasets[dataset_name]
+        logger.info(f"Starting {config['description']} download to {self.output_dir}")
+        
+        # Download and extract
+        extracted_dir = self._download_and_extract(dataset_name, config)
+        
+        logger.info(f"Successfully downloaded {dataset_name}: {extracted_dir}")
+        return extracted_dir
+    
+    def _download_and_extract(self, dataset_name: str, config: dict) -> Path:
+        """Download and extract dataset."""
+        zip_path = self.output_dir / f"{dataset_name}.zip"
+        extracted_dir = self.output_dir / config["extracted_dir"]
+        url = config["url"]
+        expected_size = config["expected_size"]
         
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # Check if already extracted
         if extracted_dir.exists() and any(extracted_dir.iterdir()):
-            logger.info(f"CAFA5 dataset already exists and extracted: {extracted_dir}")
+            logger.info(f"{dataset_name} dataset already exists and extracted: {extracted_dir}")
             return extracted_dir
         
         # Check if zip file already exists and validate completeness
-        if output_path.exists():
-            logger.info(f"CAFA5 zip file already exists: {output_path}")
-            try:
-                #response = requests.head(url)
-                #expected_size = int(response.headers.get('Content-Length', 0))
-                # there is no Content-Length header for this URL, so we cannot check size
-                expected_size =  110 * 1024 * 1024 # 110 MB as an expected size
-                actual_size = output_path.stat().st_size
-
-                if actual_size < expected_size:
-                    logger.info("File is incomplete, deleting and downloading again")
-                    output_path.unlink()
-                    return self._download()  # Recursive call to retry
-                
-                logger.info("File already exists and is complete.")
-                
-                # Extract if not already extracted
-                if not extracted_dir.exists() or not any(extracted_dir.iterdir()):
-                    logger.info("Extracting existing CAFA5 zip file...")
-                    extract_zip(output_path, extracted_dir.parent)
-                return extracted_dir
-                
-            except requests.RequestException as e:
-                logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
-                
-                # Extract if not already extracted
-                if not extracted_dir.exists() or not any(extracted_dir.iterdir()):
-                    logger.info("Extracting existing CAFA5 zip file...")
-                    extract_zip(output_path, extracted_dir.parent)
-                return extracted_dir
+        if zip_path.exists():
+            logger.info(f"{dataset_name} zip file already exists: {zip_path}")
+            
+            actual_size = zip_path.stat().st_size
+            if actual_size < expected_size:
+                logger.info("File is incomplete, deleting and downloading again")
+                zip_path.unlink()
+                return self._download_and_extract(dataset_name, config)  # Retry
+            
+            logger.info("File already exists and is complete.")
+            
+            # Extract if not already extracted
+            if not extracted_dir.exists() or not any(extracted_dir.iterdir()):
+                logger.info(f"Extracting existing {dataset_name} zip file...")
+                extract_zip(zip_path, extracted_dir.parent)
+            return extracted_dir
         
-        logger.info(f"Downloading CAFA5 from {url}")
-
+        # Download the file
+        logger.info(f"Downloading {dataset_name} from {url}")
+        self._download_file(url, zip_path, f"Downloading {dataset_name}")
+        
+        # Extract the zip file
+        extracted_path = extract_zip(zip_path, extracted_dir.parent)
+        logger.info(f"Downloaded and extracted {dataset_name} to {extracted_path}")
+        
+        return extracted_path
+    
+    def _download_file(self, url: str, output_path: Path, description: str) -> None:
+        """Download a file with progress bar."""
         try:
-            response = requests.get(url, stream=True)
-            total_size = int(response.headers.get('Content-Length', 0))
+            response = requests.get(url, stream=True, timeout=30)
             response.raise_for_status()
-            block_size = 1024 * 256
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
             
             with open(output_path, 'wb') as f, tqdm(
-                total=total_size, unit='B', unit_scale=True, desc="Downloading CAFA5", ncols=80
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc=description, 
+                ncols=80
             ) as bar:
                 for chunk in response.iter_content(chunk_size=block_size):
-                    f.write(chunk)
-                    bar.update(len(chunk))
-            
-            # Extract the zip file
-            extracted_path = extract_zip(output_path, extracted_dir.parent)
-            logger.info(f"Downloaded and extracted CAFA5 to {extracted_path}")
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
                         
-            return extracted_path
-            
-        except Exception as e:
-            logger.error(f"Failed to download CAFA5: {e}")
-            raise Exception(f"Failed to download CAFA5: {e}")
-    
-
-class BlastKNNDownloader(BaseDownloader):
-    """
-    Downloader for BLAST KNN benchmark data.
-    Downloads the BLAST KNN benchmark dataset from the official BLAST repo.
-    """
-
-    def __init__(self, output_dir: Path):
-        super().__init__(output_dir)
-        self.base_url = "https://github.com/ozanmart/profuse-datasets/releases/latest/download/blast-knn-benchmark.zip"
-
-    def download(self) -> Path:
-        """
-        Download the BLAST KNN benchmark dataset.
-
-        Returns:
-            Path to the downloaded and extracted dataset.
-        """
-        extracted_dir: Path = self._download()
-        logger.info(f"BlastKNN file downloaded and extracted to {extracted_dir}")
-
-        return extracted_dir
-
-    def _download(self) -> Path:
-        """
-        Download and extract BLAST KNN benchmark dataset.
-        
-        Returns:
-            Path to the extracted dataset directory.
-        """
-        logger.info(f"Starting BLAST KNN download to {self.output_dir}")
-
-        output_path = self.output_dir / "blast-knn-benchmark.zip"
-        extracted_dir = self.output_dir / "blast-knn-benchmark"
-        
-        url = self.base_url
-        
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Check if already extracted
-        if extracted_dir.exists() and any(extracted_dir.iterdir()):
-            logger.info(f"BLAST KNN dataset already exists and extracted: {extracted_dir}")
-            return extracted_dir
-        
-        # Check if zip file already exists and validate completeness
-        if output_path.exists():
-            logger.info(f"BLAST KNN zip file already exists: {output_path}")
-            try:
-                #response = requests.head(url)
-                #expected_size = int(response.headers.get('Content-Length', 0))
-                # there is no Content-Length header for this URL, so we cannot check size
-                expected_size =  45 * 1024 * 1024 # 45 MB as an expected size
-                actual_size = output_path.stat().st_size
-
-                if actual_size < expected_size:
-                    logger.info("File is incomplete, deleting and downloading again")
-                    output_path.unlink()
-                    return self._download()  # Recursive call to retry
-                
-                logger.info("File already exists and is complete.")
-                
-                # Extract if not already extracted
-                if not extracted_dir.exists() or not any(extracted_dir.iterdir()):
-                    logger.info("Extracting existing BLAST KNN zip file...")
-                    extract_zip(output_path, extracted_dir.parent)
-                return extracted_dir
-                
-            except requests.RequestException as e:
-                logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
-                
-                # Extract if not already extracted
-                if not extracted_dir.exists() or not any(extracted_dir.iterdir()):
-                    logger.info("Extracting existing BLAST KNN zip file...")
-                    extract_zip(output_path, extracted_dir.parent)
-                return extracted_dir
-        
-        logger.info(f"Downloading BlastKNN from {url}")
-
-        try:
-            response = requests.get(url, stream=True)
-            total_size = int(response.headers.get('Content-Length', 0))
-            response.raise_for_status()
-            block_size = 1024 * 256
-            
-            with open(output_path, 'wb') as f, tqdm(
-                total=total_size, unit='B', unit_scale=True, desc="Downloading BlastKNN", ncols=80
-            ) as bar:
-                for chunk in response.iter_content(chunk_size=block_size):
-                    f.write(chunk)
-                    bar.update(len(chunk))
-            
-            # Extract the zip file
-            extracted_path = extract_zip(output_path, extracted_dir.parent)
-            logger.info(f"Downloaded and extracted BlastKNN to {extracted_path}")
-
-            return extracted_path
-            
-        except Exception as e:
-            logger.error(f"Failed to download BlastKNN: {e}")
-            raise Exception(f"Failed to download BlastKNN: {e}")
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise Exception(f"Failed to download from {url}: {e}")
+  
