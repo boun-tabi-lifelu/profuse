@@ -44,9 +44,9 @@ class BenchmarkDownloader(BaseDownloader):
     def _download_and_extract(self, dataset_name: str, config: dict) -> Path:
         """Download and extract dataset."""
         zip_path = self.output_dir / f"{dataset_name}.zip"
-        extracted_dir = self.output_dir / config["extracted_dir"]
-        url = config["url"]
-        expected_size = config["expected_size"]
+        extracted_dir = self.output_dir / config.extracted_dir
+        url = config.url
+        expected_size = config.expected_size
         
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
@@ -129,3 +129,7 @@ benchmark_registry.register(BenchmarkSpec(
     description="BlastKNN dataset",
     format="cafa5",  # if it reuses the CAFA5 loader; adjust if different
 ))
+
+if __name__ == "__main__":
+    downloader = BenchmarkDownloader(Path("/cta/users/guludogan/profuse/data/benchmarks"))
+    downloader.download("cafa5")
