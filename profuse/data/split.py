@@ -7,8 +7,8 @@ from abc import ABC, abstractmethod
 from typing import List, Literal
 from sklearn.model_selection import train_test_split
 from profuse.data.dataset import ProteinDataset, ProteinRecord
-from profuse.io.cafa5 import write_cafa5
-from profuse.io.pdbch import write_pdbch
+from profuse.data.io.cafa5 import write_cafa5
+from profuse.data.io.pdbch import write_pdbch
 from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
 import copy
 
