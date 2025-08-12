@@ -101,7 +101,7 @@ class ProteinDatasetManager:
     def get_ids_and_labels(self, split: Literal["train","val","test"]) -> Tuple[List[str], torch.Tensor]:
         self.ensure_ready()
         recs = self.get_split_records(split)
-        ids = [r.protein_id for r in recs]
+        ids = [r.uid for r in recs]
         labels = torch.tensor([r.labels for r in recs], dtype=torch.float32)
         return ids, labels
 
