@@ -94,7 +94,7 @@ class TestBenchmarkDownloader:
         zip_path.write_bytes(b"incomplete_content")
         
         # Expected size is much larger, so it should trigger retry
-        config = benchmark_downloader.datasets["cafa5"]
+        config = benchmark_registry.get("cafa5")
         
         with patch.object(benchmark_downloader, '_download_file') as mock_download:
             with patch('profuse.data.downloaders.extract_zip') as mock_extract:
