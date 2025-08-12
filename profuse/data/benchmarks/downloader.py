@@ -46,7 +46,12 @@ class BenchmarkDownloader(BaseDownloader):
         zip_path = self.output_dir / f"{dataset_name}.zip"
         extracted_dir = self.output_dir / config["extracted_dir"]
         url = config["url"]
-        expected_size = config["expected_size"]
+    def _download_and_extract(self, dataset_name: str, config: BenchmarkSpec) -> Path:
+        """Download and extract dataset."""
+        zip_path = self.output_dir / f"{dataset_name}.zip"
+        extracted_dir = self.output_dir / config.extracted_dir
+        url = config.url
+        expected_size = config.expected_size
         
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
