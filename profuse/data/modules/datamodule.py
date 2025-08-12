@@ -30,7 +30,7 @@ class TorchProteinDataset(Dataset):
         return self.records[idx]
 
 
-class _SequenceDataset(TorchProteinDataset):
+class SequenceDataset(TorchProteinDataset):
     
     def __init__(self, records: List[ProteinRecord], device: str = "cpu", **kwargs):
         super().__init__(records, **kwargs)
@@ -45,14 +45,14 @@ class _SequenceDataset(TorchProteinDataset):
         }
 
     def collate_fn(self, batch: List[Dict]) -> BatchProteinInput:
-        labels = torch.tensor([item["labels"] for item in batch], dtype=torch.float32, device=self.device)
+        labels = torch.tensor([item["labels"] for item in batch], dtype=torch.float32) #, device=self.device)
         return BatchProteinInput(
             protein_ids=[item['protein_id'] for item in batch],
             sequences=[item['sequence'] for item in batch],  # raw strings
             labels=labels
         )
 
-class _StructureDataset(TorchProteinDataset):
+class StructureDataset(TorchProteinDataset):
     def __init__(self, records: List[ProteinRecord], device: str = "cpu", **kwargs):
         super().__init__(records, **kwargs)
         self.device = device
@@ -68,7 +68,7 @@ class _StructureDataset(TorchProteinDataset):
         }
     
     def collate_fn(self, batch: List[Dict]) -> BatchProteinInput:
-        labels = torch.tensor([item["labels"] for item in batch], dtype=torch.float32, device=self.device)
+        labels = torch.tensor([item["labels"] for item in batch], dtype=torch.float32) #, device=self.device)
         return BatchProteinInput(
             protein_ids=[item['protein_id'] for item in batch],
             structures=[item['structure'] for item in batch],
@@ -77,8 +77,8 @@ class _StructureDataset(TorchProteinDataset):
 
 DatasetType = Literal["sequence", "structure"]
 DATASET_BY_TYPE: Dict[DatasetType, type] = {
-    "sequence": _SequenceDataset,
-    "structure": _StructureDataset,
+    "sequence": SequenceDataset,
+    "structure": StructureDataset,
 }
 
 class ProteinDataModule(LightningDataModule):
