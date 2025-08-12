@@ -1,0 +1,174 @@
+from __future__ import annotations
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Literal, Optional, Tuple
+import json
+import torch
+from torch.utils.data import Dataset, DataLoader
+
+from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
+from profuse.data.io import load_cafa5, load_pdbch
+from profuse.data.benchmarks.downloader import BenchmarkDownloader  
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+logger = logging.getLogger(__name__)
+
+DatasetFormat = Literal["cafa5", "pdbch", "json"]
+
+# =============================
+# Manager: owns data lifecycle
+# =============================
+class ProteinDatasetManager:
+    """Owns dataset lifecycle (download → load → filter → label mapping).
+
+    Parameters
+    ----------
+    source : Path | str
+        Either a local directory with the dataset, or a base directory where
+        the dataset will be downloaded/extracted.
+    format : {"cafa5","pdbch","json"}
+        Dataset format loader to use.
+    aspect : {"MFO","BPO","CCO"}
+        GO aspect filter applied after loading.
+    dataset_name : Optional[str]
+        If provided and `source` is empty/missing, use `BenchmarkDownloader` to
+        fetch this dataset name (e.g., "cafa5", "blast_knn"). The dataset will
+        be extracted under `source` and then loaded.
+    download_if_missing : bool
+        If True and dataset is missing locally, triggers download automatically
+        using `BenchmarkDownloader`.
+    transform_labels : bool
+        Transform labels to vectors in aspect label space.
+    num_classes : Optional[int]
+        If provided, validates the discovered label space size.
+    """
+
+    def __init__(
+        self,
+        source: Path | str,
+        format: DatasetFormat,
+        aspect: OntologyAspect,
+        dataset_name: Optional[str] = None,
+        download_if_missing: bool = True,
+        transform_labels: bool = True,
+        num_classes: Optional[int] = None,
+        report_stats: bool = False,
+    ) -> None:
+        self.root = Path(source)
+        self.format = format
+        self.aspect = aspect
+        self.dataset_name = dataset_name
+        self.download_if_missing = download_if_missing
+        self.transform_labels = transform_labels
+        self.num_classes = num_classes
+        self.report_stats = report_stats
+  
+
+        self.dataset: ProteinDataset = ProteinDataset()
+        self.go_terms_to_ids: Dict[str, int] = {}
+        self._loaded = False
+
+
+    def ensure_ready(self) -> None:
+        if self._loaded:
+            return
+
+        if not self._exists_locally():
+            if not self.download_if_missing or not self.dataset_name:
+                raise FileNotFoundError(
+                    f"Dataset not found at {self.root}. "
+                    f"Set download_if_missing=True and provide dataset_name to auto-fetch."
+                )
+            logger.info("Dataset not found at %s — invoking BenchmarkDownloader('%s')", self.root, self.dataset_name)
+            dl = BenchmarkDownloader(self.root)
+            extracted = dl.download(self.dataset_name)
+            # align root to extracted dataset directory if needed
+            self.root = extracted
+
+        self._load()
+        self._loaded = True
+
+    def get_split_records(self, split: Literal["train", "val", "test"]) -> List[ProteinRecord]:
+        self.ensure_ready()
+        return [r for r in self.dataset.records.values() if r.metadata.get("split") == split]
+
+    # TODO: check if this is needed
+    def get_ids_and_labels(self, split: Literal["train","val","test"]) -> Tuple[List[str], torch.Tensor]:
+        self.ensure_ready()
+        recs = self.get_split_records(split)
+        ids = [r.protein_id for r in recs]
+        labels = torch.tensor([r.labels for r in recs], dtype=torch.float32)
+        return ids, labels
+
+    def id_mapping(self) -> Dict[str, int]:
+        self.ensure_ready()
+        return dict(self.go_terms_to_ids)
+
+    # ---------- Internals ----------
+    def _exists_locally(self) -> bool:
+        return self.root.exists() and any(self.root.iterdir())
+
+    def _load(self) -> None:
+        logger.info("Loading dataset '%s' from %s", self.format, self.root)
+        # TODO: add a loader registry
+        # this can be used to load any dataset format
+        # loader = get_loader(self.format)       
+        # self.dataset = loader(str(self.root))
+        if self.format == "cafa5":
+            self.dataset = load_cafa5(str(self.root))
+        elif self.format == "pdbch":
+            self.dataset = load_pdbch(str(self.root))
+        elif self.format == "json":
+            self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
+        else:
+            raise ValueError(f"Unsupported format: {self.format}")
+
+        # Filter by aspect and build label space mapping
+        logger.info(f"Filtering dataset by aspect: {self.aspect}")
+        self.dataset.filter_by_aspect(self.aspect, inplace=True)
+        
+        logger.info(f"Transforming labels")
+        self.go_terms_to_ids = {t: i for i, t in enumerate(self.dataset.get_go_terms(self.aspect))}
+
+        if self.num_classes is not None and self.num_classes != len(self.go_terms_to_ids):
+            raise ValueError(
+                f"num_classes={self.num_classes} != aspect label space size {len(self.go_terms_to_ids)}"
+            )
+        else:
+            self.num_classes = len(self.go_terms_to_ids)
+            logger.info(f"Number of classes, setting to: {self.num_classes}")
+
+        if self.transform_labels:
+            self.dataset.transform_labels(self.go_terms_to_ids, multi_hot=True)
+        
+        if self.report_stats:
+            self.dataset._log_statistics()
+
+    def save_go_terms_to_ids(self, path: str):
+        """
+        Save the GO terms to IDs mapping to a file.
+        """
+        with open(path, "w") as f:
+            json.dump(self.go_terms_to_ids, f)
+
+
+if __name__ == "__main__":
+    for aspect in ["MFO", "BPO", "CCO"]:
+        print(f"Aspect: {aspect}")
+        manager = ProteinDatasetManager(
+            source="data/cafa5",
+            format="cafa5",
+            aspect=aspect,
+            dataset_name="cafa5",
+            download_if_missing=True,
+            transform_labels=True,
+            report_stats=True,
+        )
+
+        manager.ensure_ready()
+
