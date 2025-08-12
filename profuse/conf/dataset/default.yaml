@@ -1,7 +1,12 @@
-_target_: profuse.data.dataloader.ProteinDataLoader
-path: null
-format: json
-aspect: MFO
+_target_: profuse.data.modules.datamodule.ProteinDataModule
+source: null
+format: null
+aspect: null
+dataset_name: null
+download_if_missing: null
+transform_labels: null
+num_classes: null
+report_stats: null
 dataset_type: sequence
 batch_size: 16
 num_workers: 4
