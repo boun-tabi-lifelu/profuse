@@ -1,11 +1,11 @@
 import torch 
-
+from pathlib import Path
 from typing import Dict, List, Optional, Literal, Union
 from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset import ProteinRecord
-from profuse.data.dataset_manager import ProteinDatasetManager
+from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
 from profuse.models.schema.inputs import BatchProteinInput
-
+from pytorch_lightning import LightningDataModule
 # ======================================
 # Lightning-friendly DataModule (thin)
 # ======================================
@@ -81,27 +81,70 @@ DATASET_BY_TYPE: Dict[DatasetType, type] = {
     "structure": _StructureDataset,
 }
 
-class ProteinDataModule:
+class ProteinDataModule(LightningDataModule):
     """A thin wrapper around the manager to provide DataLoaders for training.
-    Subclass LightningDataModule in your training project if needed.
     """
     def __init__(
         self,
         # TODO: support datasets as input directly without manager
-        manager: ProteinDatasetManager,
+        # Either pass a ready manager
+        manager: Optional[ProteinDatasetManager] = None,
+        # or pass params to construct a manager internally
+        source: Optional[Path | str] = None,
+        format: Optional[DatasetFormat] = None,
+        aspect: Optional[OntologyAspect] = None,
+        dataset_name: Optional[str] = None,
+        download_if_missing: Optional[bool] = None,
+        transform_labels: Optional[bool] = None,
+        num_classes: Optional[int] = None,
+        report_stats: Optional[bool] = None,
+         
+        # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
         batch_size: int = 16,
         num_workers: int = 4,
         pin_memory: bool = True,
         shuffle_train: bool = True,
+        device: Optional[str] = None,
     ) -> None:
-        self.mgr = manager
+        """
+        Args:
+            source: Path to the dataset directory.
+            format: Dataset format.
+            aspect: GO aspect.
+            dataset_name: Name of the dataset.
+            download_if_missing: If True, download the dataset if it is not found.
+            transform_labels: If True, transform the labels to vectors in aspect label space.
+            num_classes: Number of classes.
+            report_stats: If True, report statistics about the dataset.
+            manager: ProteinDatasetManager instance.
+            dataset_type: Type of the dataset.
+            batch_size: Batch size.
+            num_workers: Number of workers.
+            pin_memory: If True, pin memory.
+            shuffle_train: If True, shuffle the training data.
+        """
+        super().__init__()
+        # TODO: support datasets as input directly without manager
+        if manager is None:
+            self.mgr = ProteinDatasetManager(
+                source=source,
+                format=format,
+                aspect=aspect,
+                dataset_name=dataset_name,
+                download_if_missing=download_if_missing,
+                transform_labels=transform_labels,
+                num_classes=num_classes,
+                report_stats=report_stats,
+            )
+        else:
+            self.mgr = manager
         self.dataset_type = dataset_type
         self.batch_size = batch_size
         self.num_workers = num_workers
         self.pin_memory = pin_memory
         self.shuffle_train = shuffle_train
-
+        self.device = device
         self._train = self._val = self._test = None
 
 
@@ -118,9 +161,9 @@ class ProteinDataModule:
             self.dataset_type = self.dataset_type.lower()
         
         ds_cls = DATASET_BY_TYPE[self.dataset_type]
-        self._train = ds_cls(self.mgr.get_split_records("train"))
-        self._val   = ds_cls(self.mgr.get_split_records("val"))
-        self._test  = ds_cls(self.mgr.get_split_records("test"))
+        self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device)
+        self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device)
+        self._test  = ds_cls(self.mgr.get_split_records("test"), device=self.device)
 
         self.class_weights = self.mgr.dataset.get_class_weights()
 
@@ -129,7 +172,7 @@ class ProteinDataModule:
         return DataLoader(
             self._train, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=self.shuffle_train, collate_fn=self._train.collate_fn,
-            persistent_workers=self.num_workers > 0, prefetch_factor=2 if self.num_workers > 0 else None,
+            persistent_workers=self.num_workers > 0, prefetch_factor=2 if self.num_workers > 0 else None, 
         )
 
     def val_dataloader(self) -> DataLoader:
