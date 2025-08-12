@@ -4,7 +4,7 @@ from omegaconf import DictConfig
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
 from profuse.models.losses.base import BaseObjective
-from profuse.data.dataloader import ProteinDataLoader
+from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
 from pytorch_lightning import Trainer
@@ -21,10 +21,10 @@ def main(cfg: DictConfig):
     logger.info("Lightning module initialized", lightning_module)
     # Relative path not working
     # path = "/Users/curiousspeck/profuse/data/cafa5" # "data/cafa5"
-    # loader = ProteinDataLoader( 
+    # loader = ProteinDataModule( 
     #     path=path, format="cafa5", aspect="MFO", dataset_type="sequence", batch_size=16, num_workers=4, report_stats=True, device=cfg.trainer.accelerator)
     logger.info("Loading dataset", cfg.dataset)
-    loader = ProteinDataLoader(**cfg.dataset)
+    loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
     # is setup needed? 
