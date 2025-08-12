@@ -1,42 +1,38 @@
 import click
 from typing import List, Optional
 from pathlib import Path
-from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-from profuse.evaluation.cafa_configs import Cafa_configs
-from profuse.evaluation.evaluator import Evaluator
-import json
-from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
-from profuse.data.structural_utils import check_foldseek
-from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
-from profuse.data.utils import get_data_root
-
 
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx):
     """ProFuSE: A Benchmarking Library for Structure-based Protein Function Prediction"""
     if ctx.invoked_subcommand is None:
-        click.echo(ctx.get_help())
+        click.echo("ProFuSE v1.0 - Use 'profuse --help' for commands")
+        ctx.exit()
 
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
+@click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
+@click.option('--cafa5', is_flag=True, help='Download CAFA5 dataset')
+@click.option('--blast-knn', is_flag=True, help='Download BlastKNN dataset') 
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
-    default=lambda: get_data_root() / "raw",
+    default=lambda: _get_data_root() / "raw",
     show_default="data/raw (or $PROFUSE_DATA_DIR/raw if set)",
     help="Where raw downloads will be stored.",
 )
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
+@click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
+@click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
 @click.pass_context
-def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-
-                     dataset_file: Optional[str], output_dir: str,
-                     structure_format: str, max_workers: int, afdb_version: int):
+def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
+                     dataset_file: Optional[str], output_dir: str, cafa5: bool, blast_knn: bool,
+                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], dataset_name: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the new ProteinDataset schema for interoperability.
@@ -55,12 +51,25 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             Gene Ontology release version, e.g., '2024-11-03'.
             Downloads ontology structure and term definitions used to classify protein function.
 
+        --goa-version TEXT
+            Gene Ontology Annotation release version, e.g., '2023-12-04'.
+            Downloads GOA files that provide functional annotations for proteins.
+
+        --cafa5
+            Downloads the CAFA5 benchmark dataset.
+
+        --blast-knn
+            Downloads the BlastKNN dataset.
+
         --dataset-file TEXT
             Path to an existing protein dataset (JSON or pickle format) containing protein records.
             Structures will be downloaded for the proteins in this dataset if provided.
 
         --output-dir PATH
             Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
+
+        --dataset-name TEXT
+            Name for the dataset (used to store filtered annotations for profuse create_dataset).
 
         --structure-format [pdb|mmcif|cif|bcif]
             Format to use when downloading PDB structures. Defaults to 'pdb'.
@@ -78,19 +87,25 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download GO data
         profuse download-dataset --go-version 2024-11-03
 
+        - Download GOA data
+        profuse download-dataset --goa-version 2023-12-04
+
+        - Download CAFA5 dataset
+        profuse download-dataset --cafa5
+
+        - Download BLAST KNN dataset
+        profuse download-dataset --blast-knn
+
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
-        
+
+        - Download UniProt data, filter by evidence codes, store the filtered annotations in the dataset for future use
+        profuse download-dataset --uniprot-version 2024_04 --evidence-codes "EXP,IDA" --dataset-name my_dataset
+
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
-    from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-    from profuse.data.dataset import ProteinDataset
-    import json
-    import pickle
-
-
-    if not any([uniprot_version, go_version, dataset_file]):
+    if not any([uniprot_version, go_version, dataset_file, goa_version, cafa5, blast_knn]):
         click.echo(ctx.get_help())
         ctx.exit()
 
@@ -99,23 +114,66 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
     click.echo(f"Downloading data to {output_path}")
 
-    # Step 1: Download UniProt data
+    # Step 1: - Download required data
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
-
+        
+        from profuse.data.downloaders import UniProtDownloader
         uniprot_dir = output_path / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
         
+        evidence_codes_list = None
+        if evidence_codes:
+            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
+
         uniprot_json_path = uniprot_downloader.download(
+            dataset_name=dataset_name,
             version=uniprot_version,
-            output_filename=f"uniprot_{uniprot_version}"
+            output_filename=f"uniprot",
+            evidence_codes=evidence_codes_list
         )[0]
         click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
     
+    if goa_version:
+        click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
+
+        from profuse.data.downloaders import GOADownloader
+        goa_dir = output_path / "goa" / f"release_{goa_version}"
+        goa_downloader = GOADownloader(goa_dir)
+        
+        evidence_codes_list = None
+        if evidence_codes:
+            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
+
+
+        goa_csv_path = goa_downloader.download(version=goa_version, evidence_codes=evidence_codes_list)
+        click.echo(f"Downloaded GOA data to {goa_csv_path}")
+
+    if cafa5:
+        click.echo("Step 1: Downloading CAFA5 dataset...")
+
+        from profuse.data.downloaders import BenchmarkDownloader
+        benchmark_dir = output_path.parent / "benchmarks"
+        benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
+
+        cafa5_path = benchmark_downloader.download("cafa5")
+        click.echo(f"Downloaded CAFA5 data to {cafa5_path}")
+
+    if blast_knn:
+        click.echo("Step 1: Downloading BlastKNN dataset...")
+
+        from profuse.data.downloaders import BenchmarkDownloader
+        benchmark_dir = output_path.parent / "benchmarks"
+        benchmark_downloader = BenchmarkDownloader(benchmark_dir / "blast_knn")
+
+        blast_knn_path = benchmark_downloader.download("blast_knn")
+        click.echo(f"Downloaded BlastKNN data to {blast_knn_path}")
+
     # Step 2: Download GO data
     if go_version:
         click.echo(f"Step 2: Downloading GO data (version {go_version})...")
 
+        from profuse.data.downloaders import GODownloader
         go_dir = output_path / "go"
         go_downloader = GODownloader(go_dir)
 
@@ -125,6 +183,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     # Step 3: Download structures from existing dataset
     if dataset_file:
         click.echo(f"Step 3: Loading dataset from {dataset_file}...")
+
+        from profuse.data.dataset import ProteinDataset
+        import pickle
 
         dataset_path = Path(dataset_file)
         if not dataset_path.exists():
@@ -160,7 +221,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
-    default=lambda: get_data_root(),
+    default=lambda: _get_data_root(),
     show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
     help="Where files will be stored.",
 )
@@ -240,10 +301,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         - Full dataset with GO mapping, structure download, chain extraction
         profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
     """
-    from profuse.data.downloaders import UniProtDownloader, PDBDownloader, AFDBDownloader, GODownloader
-    from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
-    import json
-    import pandas as pd
 
     if not any([uniprot_version, go_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures, name]):
         click.echo(ctx.get_help())
@@ -262,6 +319,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         and not download_structures
     )
 
+    from profuse.data.dataset import ProteinDataset
     # Initialize dataset
     dataset = ProteinDataset()
 
@@ -269,6 +327,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
         
+        from profuse.data.downloaders import UniProtDownloader
         uniprot_dir = root_path / "raw" / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
 
@@ -281,6 +340,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         def _read_ids_file(p: Path) -> list[str]:
             ids: list[str] = []
             if p.suffix.lower() == ".csv":
+                import pandas as pd
                 df = pd.read_csv(p)
                 col = "uid" if "uid" in df.columns else None
                 if not col:
@@ -334,6 +394,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     if go_version:
         click.echo("Step 2: Downloading GO data...")
         
+        from profuse.data.downloaders import GODownloader
         go_dir = root_path / "raw" / "go"
         go_downloader = GODownloader(go_dir)
 
@@ -415,6 +476,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     # Step 5: Save dataset in multiple formats
     click.echo("Step 5: Saving dataset...")
+    import json
 
     # Save as JSON for human readability
     dataset_json_path = output_path / "dataset.json"
@@ -567,8 +629,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         # NOT IMPLEMENTED
     """
 
-    from profuse.data.split import StructuralSimilaritySplit, RandomSplit, SpeciesSplit, SequenceSimilaritySplit, TemporalSplit
-    root_path = get_data_root() / "benchmarks" / dataset
+    root_path = _get_data_root() / "benchmarks" / dataset
     if (output_path is None):
         output_path = root_path / f"{split_type}_split"
     else:
@@ -589,10 +650,14 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 
 
     if split_type == 'random':
+        from profuse.data.split import RandomSplit
         RandomSplit(dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'sequence_similarity':
+        from profuse.data.split import SequenceSimilaritySplit
         SequenceSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'structural_similarity':
+        from profuse.data.structural_utils import check_foldseek
+        from profuse.data.split import StructuralSimilaritySplit
         check_foldseek()
         StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
@@ -601,13 +666,14 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
                 "You must supply --dataset-2 when using the temporal split.",
                 param_hint="--dataset-2",
             )
-        dataset2_file_path = get_data_root() / "benchmarks" / dataset2 / "dataset.json"
+        dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
         if not dataset2_file_path.exists():
             raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
-        
+        from profuse.data.split import TemporalSplit
         TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
                       , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'species':
+        from profuse.data.split import SpeciesSplit
         SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     else:
         raise ValueError(f"Unknown split type: {split_type}")
@@ -618,6 +684,7 @@ def evaluate():
     """Evaluate protein function prediction models."""
     pass
 
+"""
 @cli.command()
 @click.argument("dataset")
 @click.argument("predictions_dir")
@@ -628,7 +695,9 @@ def evaluate():
 @click.option("--cafa-param", multiple=True, help="Extra CAFA evaluator parameters as key=value pairs (can specify multiple times)")
 def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str], go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
     #todo version acceptance find the appropriate go obo file and download it if not provided
-    """Evaluate model predictions on benchmark datasets (Profuse + CAFA)."""
+    """"""Evaluate model predictions on benchmark datasets (Profuse + CAFA).""""""
+    #from profuse.evaluation.cafa_configs import Cafa_configs
+    #from profuse.evaluation.evaluator import Evaluator
 
     go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
     validated_cafa_param = Cafa_configs.validate_cafa_param(cafa_param)
@@ -665,6 +734,13 @@ def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version
 
     except Exception as e:
         raise click.ClickException(f"Error during evaluation: {e}")
+"""
+
+
+def _get_data_root():
+    """Lazy import helper for get_data_root"""
+    from profuse.data.utils import get_data_root
+    return get_data_root()
 
 if __name__ == '__main__':
     cli()

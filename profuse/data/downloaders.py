@@ -12,7 +12,7 @@ from profuse.data.dataset import OntologyAspect, StructureInfo, GOAnnotation, Pr
 from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
 from typing import Literal
 from tqdm import tqdm
-from profuse.data.utils import get_data_root
+from profuse.data.utils import get_data_root, extract_zip, decompress_gz_file
 
 logger = logging.getLogger(__name__)
 
@@ -53,71 +53,226 @@ class UniProtDownloader(BaseDownloader):
                  go_csv_path: Optional[Path] = None
                  ) -> Tuple[Path, ProteinDataset]:
         
-        logger.info(f"Starting UniProt download to {self.output_dir}")
-        swissprot_path, is_complete = self._download_swissprot(version)
+        """
+        Download and process UniProt SwissProt data.
         
-        output_path = self.output_dir / output_filename
+        Args:
+            protein_ids: List of specific protein IDs to filter
+            version: UniProt release version (e.g., '2024_04')
+            evidence_codes: GO evidence codes to filter
+            output_filename: Base name for output files
+            dataset_name: Name for dataset-specific output directory
+            extract_pdb_chains: Whether to extract PDB chain-level sequences
+            aspect_source: Source for GO aspect mapping ('uniprot' | 'go' | 'none')
+            go_csv_path: Path to GO CSV file for aspect mapping
+            
+        Returns:
+            Tuple of (output_path, original_dataset)
+        """
+        
+        logger.info(f"Starting UniProt download to {self.output_dir}")
 
-        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
-
-        # Ensure filtered_dataset is always initialized.
-        filtered_dataset = dataset
-
-        if evidence_codes:
-            filtered_dataset = dataset.filter_by_evidence(evidence_codes)
-            output_path = get_data_root() / "benchmarks" / dataset_name / "filtered_annotations"
+        # Check if we can reuse existing filtered dataset
+        if evidence_codes and dataset_name and not extract_pdb_chains:
+            existing_dataset_path = self._check_existing_filtered_dataset(
+                dataset_name, evidence_codes
+            )
+            print(f"Existing dataset path: {existing_dataset_path}")
+            if existing_dataset_path:
+                logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
                 
-        if protein_ids:
-            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+                # Load the existing dataset
+                dataset = ProteinDataset()
+                dataset.load(input_path=existing_dataset_path)                
+                return (existing_dataset_path, dataset)
+        
+        # Download and parse SwissProt data
+        swissprot_path = self._download_swissprot(version)
+        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+        
+        filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
 
-        filtered_dataset.save(output_path.with_suffix(".csv"), fmt="csv")
-        filtered_dataset.save(output_path.with_suffix(".json"), fmt="json")
+        filter: str = None
+        if evidence_codes:
+            filter = f"{','.join(sorted(evidence_codes))}"
+        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", dataset_name, evidence_codes is not None)
 
+        # Save results
+        self._save_dataset(filtered_dataset, output_path)
+        
         return (output_path, dataset)
+    
+    def _download_swissprot(self, version) -> Path:
+        """Download SwissProt .dat file for the specified version."""
 
-    def _download_swissprot(self, version) -> tuple[Path, bool]:
+        if not version:
+            raise ValueError("Version must be specified for UniProt download")
+        
         tar_file_name = f"uniprot_sprot-only{version}.tar.gz"
         url = f"{self.base_url}{version}/knowledgebase/{tar_file_name}"
-        filename = f"uniprot_sprot_{version}.tar.gz" if version else "uniprot_sprot.tar.gz"
-        
-        output_path = self.output_dir / filename
+        compressed_path = self.output_dir / f"uniprot_sprot_{version}.tar.gz"
+        final_dat_path = self.output_dir / "uniprot_sprot.dat"
 
-        # Check if file already exists and get full size not decode error 
-        if output_path.exists():
-            logger.info(f"SwissProt file already exists: {output_path}")
-            compressed_path = self.output_dir / f"uniprot_sprot_{version}.tar.gz"
-            # Get size from server
-            response = requests.head(url)
-            expected_size = int(response.headers.get('Content-Length', 0))
+        # Check if final .dat file already exists
+        if final_dat_path.exists():
+            logger.info(f"SwissProt .dat file already exists: {final_dat_path}")
+            return final_dat_path
 
-            actual_size = compressed_path.stat().st_size
-            if actual_size < expected_size:
-                logger.info("File is incomplete, deleting and downloading again")
+        # Check if compressed file exists and is complete
+        if compressed_path.exists():
+            if self._is_file_complete(compressed_path, url):
+                logger.info("Compressed file is complete, extracting...")
+                return self._extract_swissprot(compressed_path)
+            else:
+                logger.info("Compressed file is incomplete, re-downloading...")
                 compressed_path.unlink()
-                return self._download_swissprot(version)
-
-            logger.info("File already exists and is complete.")
-            final_dat_path = output_path.parent / "uniprot_sprot.dat"
-            return (final_dat_path, True)
         
+        # Download the file
         logger.info(f"Downloading SwissProt from {url}")
+        self._download_file(url, compressed_path, "Downloading SwissProt")
+        
+        # Extract and return path to .dat file
+        return self._extract_swissprot(compressed_path)
+        
+    def _is_file_complete(self, file_path: Path, url: str) -> bool:
+        """Check if downloaded file is complete by comparing sizes."""
         try:
-            response = requests.get(url, stream=True)
-            total_size = int(response.headers.get('Content-Length', 0))
+            response = requests.head(url, timeout=30)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            return actual_size >= expected_size
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file size: {e}. Assuming file is complete.")
+            return True
+        
+    def _download_file(self, url: str, output_path: Path, description: str) -> None:
+        """Download a file with progress bar."""
+        try:
+            response = requests.get(url, stream=True, timeout=30)
             response.raise_for_status()
-            block_size = 1024 * 256
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
+            
             with open(output_path, 'wb') as f, tqdm(
-                total=total_size, unit='B', unit_scale=True, desc="Downloading SwissProt", ncols=80
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc=description, 
+                ncols=80
             ) as bar:
                 for chunk in response.iter_content(chunk_size=block_size):
-                    f.write(chunk)
-                    bar.update(len(chunk))
-            decompressed_path = decompress_gz_file(output_path)
-            output_path = extract_and_decompress_tar_file(decompressed_path)
-            return (output_path, False)
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
+                        
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise
+
+    def _extract_swissprot(self, compressed_path: Path) -> Path:
+        """Extract SwissProt data from compressed archive."""
+        try:
+            # First decompress .gz if needed
+            if compressed_path.suffix == '.gz':
+                decompressed_path = decompress_gz_file(compressed_path)
+            else:
+                decompressed_path = compressed_path
+
+            # Then extract .tar if needed
+            if decompressed_path.suffix == '.tar':
+                extracted_path = extract_and_decompress_tar_file(decompressed_path)
+            else:
+                extracted_path = decompressed_path
+                
+            logger.info(f"Extracted SwissProt to {extracted_path}")
+
+            # Clean up the intermediate files
+            compressed_path.unlink(missing_ok=True)
+            decompressed_path.unlink(missing_ok=True)
+            extracted_path.with_suffix('.dat.gz').unlink(missing_ok=True)
+            return extracted_path
+            
         except Exception as e:
-            logger.error(f"Failed to download SwissProt: {e}")
-            raise Exception(f"Failed to download SwissProt: {e}")
+            logger.error(f"Failed to extract SwissProt archive: {e}")
+            raise
+
+    def _apply_filters(self, dataset: ProteinDataset, 
+                      evidence_codes: Optional[List[str]], 
+                      protein_ids: Optional[List[str]]) -> ProteinDataset:
+        """Apply evidence code and protein ID filters to the dataset."""
+        filtered_dataset = dataset
+        
+        if evidence_codes:
+            logger.info(f"Filtering by evidence codes: {evidence_codes}")
+            filtered_dataset = filtered_dataset.filter_by_evidence(evidence_codes)
+            
+        if protein_ids:
+            logger.info(f"Filtering by {len(protein_ids)} protein IDs")
+            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
+            
+        return filtered_dataset
+
+    def _get_output_path(self, output_filename: str, dataset_name: Optional[str], 
+                        is_filtered: bool) -> Path:
+        """Determine the appropriate output path based on filtering and dataset name."""
+        if is_filtered and dataset_name:
+            return get_data_root() / "benchmarks" / dataset_name / output_filename
+        else:
+            return self.output_dir / output_filename
+        
+    def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
+        """Save dataset in both CSV and JSON formats."""
+        # Ensure output directory exists
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # Save in both formats
+        csv_path = output_path.with_suffix(".csv")
+        json_path = output_path.with_suffix(".json")
+        
+        dataset.save(csv_path, fmt="csv")
+        dataset.save(json_path, fmt="json")
+        
+        logger.info(f"Saved dataset with {len(dataset.records)} records:")
+        logger.info(f"  - CSV: {csv_path}")
+        logger.info(f"  - JSON: {json_path}")
+    
+    def _check_existing_filtered_dataset(self, dataset_name: str, 
+                                   evidence_codes: List[str]) -> Optional[Path]:
+        """
+        Check if a filtered dataset already exists for the given parameters.
+        
+        Args:
+            dataset_name: Name of the dataset
+            evidence_codes: List of evidence codes used for filtering
+            
+        Returns:
+            Path to existing dataset if found, None otherwise
+        """
+        expected_path: Path = get_data_root() / "benchmarks" / dataset_name / f"uniprot-filtered-by-{','.join(sorted(evidence_codes))}.json"
+        
+        if not expected_path.exists():
+            logger.debug(f"No existing filtered dataset found at: {expected_path}")
+            return None
+        
+        # Check if the dataset metadata matches our requirements
+        try:
+            dataset = ProteinDataset()
+            dataset.load(input_path=expected_path)
+            
+            # Check if dataset has records
+            if len(dataset.records) == 0:
+                logger.warning(f"Existing dataset is empty: {expected_path}")
+                return None
+
+            logger.info(f"Found compatible existing filtered dataset with {len(dataset.records)} records")
+            return expected_path
+            
+        except Exception as e:
+            logger.warning(f"Could not load existing dataset {expected_path}: {e}")
+            return None
 
     def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
         logger.info(f"Parsing SwissProt file: {swissprot_path}")
@@ -236,6 +391,7 @@ class UniProtDownloader(BaseDownloader):
         if extract_pdb_chains and pdb_chain_data:
             self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
 
+        logger.info(f"Parsed {len(dataset.records)} protein records")
         return dataset
 
     def _generate_pdb_chain_dataset(self,
@@ -445,7 +601,19 @@ class GODownloader(BaseDownloader):
         file_path = release_dir / "go-basic.obo"
 
         logger.info(f"Downloading GO file from {url} ...")
-
+        
+        if file_path.exists():
+            response = requests.head(url)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            if actual_size < expected_size:
+                logger.info("File is incomplete, deleting and downloading again")
+                file_path.unlink()
+                return self.download(go_version)  # Recursive call to retry
+            else:
+                logger.info(f"GO file already exists: {file_path}")
+                return file_path
+        
         try:
             response = requests.get(url, stream=True)
             response.raise_for_status()
@@ -480,6 +648,10 @@ class GODownloader(BaseDownloader):
         go_id = go_name = go_namespace = None
         in_term_block = False
 
+        if file_path.with_suffix(".csv").exists():
+            logger.info(f"GO terms CSV already exists: {file_path.with_suffix('.csv')}")
+            return file_path.with_suffix(".csv")
+        
         logger.info(f"Parsing GO terms from {file_path} ...")
 
         try:
@@ -533,3 +705,339 @@ class GODownloader(BaseDownloader):
         """
         obo_path = self.download(go_version)
         return self.extract_terms(obo_path)
+
+class GOADownloader(BaseDownloader):
+    """
+    Downloader for Gene Ontology Annotation (GOA) files from UniProt.
+    Downloads goa_uniprot_all.gaf files which contain GO annotations for all UniProt entries.
+    """
+    
+    def __init__(self, output_dir: Path):
+        super().__init__(output_dir)
+        self.base_url = "http://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf."
+
+    def download(self, version: str, evidence_codes: Optional[list[str]]) -> Path:
+        """
+        Download the GOA UniProt file for a specific version.
+
+        Args:
+            version: Optional version date (e.g., '2024-01-01').
+        Returns:
+            Path to the downloaded GAF file
+        """
+        raw_path: Path = self._download_raw(version)
+
+        # If no filtering requested, return raw file
+        if not evidence_codes:
+            logger.info(f"No evidence code filtering requested. Raw GOA file: {raw_path}")
+            return raw_path
+        
+        # Filter by evidence codes using bash streaming
+        filtered_path = self._filter_by_evidence_codes_bash_streaming(
+            raw_path, evidence_codes, version
+        )
+        logger.info(f"GOA file filtered by evidence codes {evidence_codes}: {filtered_path}")
+        return filtered_path
+
+        
+    def _download_raw(self, version: str) -> Path:
+        """
+        Download GOA UniProt file.
+        
+        Args:
+            version: Optional version date (e.g., '2024-01-01'). If None, downloads latest.
+            output_filename: Name for the output file (without extension)
+            
+        Returns:
+            Path to the downloaded GAF file
+        """
+        logger.info(f"Starting GOA download to {self.output_dir}")
+
+        output_path = self.output_dir / f"goa_uniprot_all-{version}.gaf.gz"
+
+        version_date_to_number = {
+            "2016-06-08": 156,
+            "2016-07-05": 157,
+            "2016-09-16": 158,
+            "2016-10-04": 159,
+            "2016-11-01": 160,
+            "2016-11-29": 161,
+            "2017-01-17": 162,
+            "2017-02-14": 163,
+            "2017-03-15": 164,
+            "2017-04-11": 165,
+            "2017-05-08": 166,
+            "2017-06-05": 167,
+            "2017-07-04": 168,
+            "2017-08-29": 169,
+            "2017-09-25": 170,
+            "2017-10-24": 171,
+            "2017-11-22": 172,
+            "2017-12-20": 173,
+            "2018-01-31": 174,
+            "2018-02-27": 175,
+            "2018-03-27": 176,
+            "2018-04-24": 177,
+            "2018-06-05": 178,
+            "2018-06-21": 179,
+            "2018-07-16": 180,
+            "2018-09-10": 181,
+            "2018-10-11": 182,
+            "2018-11-07": 183,
+            "2018-12-03": 184,
+            "2019-01-14": 185,
+            "2019-02-14": 186,
+            "2019-04-08": 187,
+            "2019-05-09": 188,
+            "2019-06-04": 189,
+            "2019-07-02": 190,
+            "2019-07-30": 191,
+            "2019-10-17": 192,
+            "2019-10-17": 193,
+            "2019-11-12": 194,
+            "2019-12-17": 195,
+            "2020-03-13": 196,
+            "2020-04-22": 197,
+            "2020-06-17": 198,
+            "2020-08-13": 199,
+            "2020-10-07": 200,
+            "2020-12-08": 201,
+            "2021-02-17": 202,
+            "2021-04-12": 203,
+            "2021-06-17": 204,
+            "2021-11-09": 205,
+            "2022-09-16": 211,
+            "2022-11-17": 212,
+            "2023-02-02": 213,
+            "2023-03-16": 214,
+            "2023-05-18": 215,
+            "2023-07-12": 216,
+            "2023-09-21": 217,
+            "2023-12-04": 218,
+            "2024-02-09": 219,
+            "2024-04-16": 220,
+            "2024-06-14": 221,
+            "2024-08-01": 222,
+            "2024-10-21": 223,
+            "2024-12-21": 224,
+            "2025-03-08": 225
+        }
+        
+        if version not in version_date_to_number:
+            logger.error(f"Unknown GOA version: {version}, available versions are: {list(version_date_to_number.keys())}")
+            raise ValueError(f"Unknown GOA version: {version}")
+
+        url = f"{self.base_url}{version_date_to_number[version]}.gz"
+        
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        if output_path.exists():
+            logger.info(f"GOA file already exists: {output_path}")
+            try:
+                response = requests.head(url)
+                expected_size = int(response.headers.get('Content-Length', 0))
+                
+                actual_size = output_path.stat().st_size
+
+                if actual_size < expected_size:
+                    logger.info("File is incomplete, deleting and downloading again")
+                    output_path.unlink()
+                    return self._download_raw(version)  # Recursive call to retry
+                
+                logger.info("File already exists and is complete.")
+                return output_path
+            
+            except requests.RequestException as e:
+                logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
+                return output_path
+        
+        
+        logger.info(f"Downloading GOA from {url}")
+        try:
+            response = requests.get(url, stream=True)
+            total_size = int(response.headers.get('Content-Length', 0))
+            response.raise_for_status()
+            block_size = 1024 * 256
+            
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, unit='B', unit_scale=True, desc="Downloading GOA", ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    f.write(chunk)
+                    bar.update(len(chunk))
+            
+            logger.info(f"Downloaded GOA to {output_path}")
+            return output_path
+
+        except Exception as e:
+            logger.error(f"Failed to download GOA: {e}")
+            raise Exception(f"Failed to download GOA: {e}")
+
+    def _filter_by_evidence_codes_bash_streaming(self, input_path: Path, evidence_codes: List[str], version: str) -> Path:
+        """
+        Use bash streaming pipeline for maximum performance.
+        Equivalent to: zcat file.gz | grep "^UniProtKB" | grep -P "(\\tEXP\\t)|(\\tIDA\\t)" > output.gaf
+        """
+        output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered.gaf"
+        
+        if output_path.exists():
+            logger.info(f"Filtered GOA file already exists: {output_path}")
+            #if input_path.exists():
+            #    input_path.unlink()  # Remove the original gz file to save space
+            return output_path
+        
+        if not evidence_codes:
+            raise ValueError("No evidence codes provided for filtering. Please provide at least one evidence code.")
+        
+        evidence_patterns = []
+        for code in evidence_codes:
+            evidence_patterns.append(f"(\\t{code}\\t)")
+        pattern = "|".join(evidence_patterns)
+        
+        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E "{pattern}" > "{output_path}"'''
+        
+        logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
+        logger.info(f"Command: {bash_command}")
+        
+        import subprocess
+        try:
+            result = subprocess.run(
+                bash_command,
+                shell=True,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=3600
+            )
+            
+            # Count lines in output for logging
+            line_count = sum(1 for _ in open(output_path))
+            logger.info(f"Bash streaming filter complete: {line_count} annotations kept")
+
+            """ if input_path.exists():
+                input_path.unlink()  # Remove the original gz file to save space """
+
+            return output_path
+            
+        except subprocess.CalledProcessError as e:
+            logger.error(f"Bash filtering failed: {e.stderr}")
+            raise RuntimeError(f"GOA filtering failed: {e.stderr}")
+
+class BenchmarkDownloader(BaseDownloader):
+    """
+    Unified downloader for benchmark datasets (CAFA5, BlastKNN, etc.).
+    Handles ZIP file downloads, extraction, and validation for various benchmark datasets.
+    """
+    
+    def __init__(self, output_dir: Path):
+        super().__init__(output_dir)
+        
+        # Dataset configurations
+        self.datasets = {
+            "cafa5": {
+                "url": "https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip",
+                "expected_size": 110 * 1024 * 1024,  # 110 MB
+                "extracted_dir": "cafa-5-protein-function-prediction",
+                "description": "CAFA5 benchmark dataset"
+            },
+            "blast_knn": {
+                "url": "https://github.com/ozanmart/profuse-datasets/releases/latest/download/blast-knn-benchmark.zip",
+                "expected_size": 45 * 1024 * 1024,  # 45 MB estimate
+                "extracted_dir": "sequence",
+                "description": "BlastKNN dataset"
+            }
+            # Add more datasets here as needed
+        }
+    
+    def download(self, dataset_name: str) -> Path:
+        """
+        Download and extract a benchmark dataset.
+        
+        Args:
+            dataset_name: Name of the dataset ('cafa5', 'blast_knn', etc.)
+            
+        Returns:
+            Path to the extracted dataset directory
+        """
+        if dataset_name not in self.datasets:
+            available = list(self.datasets.keys())
+            raise ValueError(f"Unknown dataset: {dataset_name}. Available: {available}")
+        
+        config = self.datasets[dataset_name]
+        logger.info(f"Starting {config['description']} download to {self.output_dir}")
+        
+        # Download and extract
+        extracted_dir = self._download_and_extract(dataset_name, config)
+        
+        logger.info(f"Successfully downloaded {dataset_name}: {extracted_dir}")
+        return extracted_dir
+    
+    def _download_and_extract(self, dataset_name: str, config: dict) -> Path:
+        """Download and extract dataset."""
+        zip_path = self.output_dir / f"{dataset_name}.zip"
+        extracted_dir = self.output_dir / config["extracted_dir"]
+        url = config["url"]
+        expected_size = config["expected_size"]
+        
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Check if already extracted
+        if extracted_dir.exists() and any(extracted_dir.iterdir()):
+            logger.info(f"{dataset_name} dataset already exists and extracted: {extracted_dir}")
+            return extracted_dir
+        
+        # Check if zip file already exists and validate completeness
+        if zip_path.exists():
+            logger.info(f"{dataset_name} zip file already exists: {zip_path}")
+            
+            actual_size = zip_path.stat().st_size
+            if actual_size < expected_size:
+                logger.info("File is incomplete, deleting and downloading again")
+                zip_path.unlink()
+                return self._download_and_extract(dataset_name, config)  # Retry
+            
+            logger.info("File already exists and is complete.")
+            
+            # Extract if not already extracted
+            if not extracted_dir.exists() or not any(extracted_dir.iterdir()):
+                logger.info(f"Extracting existing {dataset_name} zip file...")
+                extract_zip(zip_path, extracted_dir.parent)
+            return extracted_dir
+        
+        # Download the file
+        logger.info(f"Downloading {dataset_name} from {url}")
+        self._download_file(url, zip_path, f"Downloading {dataset_name}")
+        
+        # Extract the zip file
+        extracted_path = extract_zip(zip_path, extracted_dir.parent)
+        logger.info(f"Downloaded and extracted {dataset_name} to {extracted_path}")
+        
+        return extracted_path
+    
+    def _download_file(self, url: str, output_path: Path, description: str) -> None:
+        """Download a file with progress bar."""
+        try:
+            response = requests.get(url, stream=True, timeout=30)
+            response.raise_for_status()
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
+            
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc=description, 
+                ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
+                        
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise Exception(f"Failed to download from {url}: {e}")
+  
