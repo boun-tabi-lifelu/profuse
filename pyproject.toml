@@ -49,6 +49,7 @@ dependencies = [
     "torch-geometric",
     "graphein",
     "click>=8.0.0",
+    "goatools",
     "pytest>=6.0",
     "pytest-cov>=2.0",
     "sphinx>=4.0",
