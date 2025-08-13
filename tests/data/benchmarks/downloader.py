@@ -24,8 +24,8 @@ class TestBenchmarkDownloader:
         with pytest.raises(ValueError, match="Unknown dataset"):
             benchmark_downloader.download("invalid_dataset")
     
-    @patch('profuse.data.downloaders.extract_zip')
-    @patch('profuse.data.downloaders.requests.get')
+    @patch('profuse.data.benchmarks.downloader.extract_zip')
+    @patch('profuse.data.benchmarks.downloader.requests.get')
     def test_download_cafa5_success(self, mock_get, mock_extract, benchmark_downloader, tmp_path):
         """Test successful CAFA5 download."""
         # Mock response
@@ -36,8 +36,8 @@ class TestBenchmarkDownloader:
         mock_get.return_value = mock_response
         
         # Mock extraction
-        extracted_dir = tmp_path / "cafa-5-protein-function-prediction"
-        extracted_dir.mkdir()
+        extracted_dir = tmp_path / "benchmarks" / "cafa-5-protein-function-prediction"
+        extracted_dir.mkdir(parents=True)
         mock_extract.return_value = extracted_dir
         
         result = benchmark_downloader.download("cafa5")
@@ -46,8 +46,8 @@ class TestBenchmarkDownloader:
         assert mock_extract.called
         assert result == extracted_dir
     
-    @patch('profuse.data.downloaders.extract_zip')
-    @patch('profuse.data.downloaders.requests.get')
+    @patch('profuse.data.benchmarks.downloader.extract_zip')
+    @patch('profuse.data.benchmarks.downloader.requests.get')
     def test_download_blast_knn_success(self, mock_get, mock_extract, benchmark_downloader, tmp_path):
         """Test successful BlastKNN download."""
         # Mock response
@@ -58,8 +58,8 @@ class TestBenchmarkDownloader:
         mock_get.return_value = mock_response
         
         # Mock extraction
-        extracted_dir = tmp_path / "sequence"
-        extracted_dir.mkdir()
+        extracted_dir = tmp_path / "benchmarks" / "sequence"
+        extracted_dir.mkdir(parents=True)
         mock_extract.return_value = extracted_dir
         
         result = benchmark_downloader.download("blast_knn")
@@ -79,7 +79,7 @@ class TestBenchmarkDownloader:
         
         assert result == extracted_dir
     
-    @patch('profuse.data.downloaders.requests.get')
+    @patch('profuse.data.benchmarks.downloader.requests.get')
     def test_download_network_error(self, mock_get, benchmark_downloader):
         """Test download with network error."""
         mock_get.side_effect = requests.RequestException("Network error")
@@ -89,20 +89,24 @@ class TestBenchmarkDownloader:
     
     def test_download_incomplete_file_retry(self, benchmark_downloader, tmp_path):
         """Test download retry when file is incomplete."""
+        # The benchmark_downloader fixture already creates the benchmarks directory
+        benchmarks_dir = benchmark_downloader.output_dir
+        
         # Create incomplete zip file
-        zip_path = tmp_path / "cafa5.zip"
+        zip_path = benchmarks_dir / "cafa5.zip"
         zip_path.write_bytes(b"incomplete_content")
         
         # Expected size is much larger, so it should trigger retry
         config = benchmark_registry.get("cafa5")
         
         with patch.object(benchmark_downloader, '_download_file') as mock_download:
-            with patch('profuse.data.downloaders.extract_zip') as mock_extract:
-                extracted_dir = tmp_path / "cafa-5-protein-function-prediction"
-                extracted_dir.mkdir()
+            with patch('profuse.data.benchmarks.downloader.extract_zip') as mock_extract:
+                extracted_dir = benchmarks_dir / "cafa-5-protein-function-prediction"
+                extracted_dir.mkdir(parents=True)
                 mock_extract.return_value = extracted_dir
                 
                 result = benchmark_downloader._download_and_extract("cafa5", config)
                 
                 # Should have called download_file because file was incomplete
                 assert mock_download.called
+                assert result == extracted_dir
