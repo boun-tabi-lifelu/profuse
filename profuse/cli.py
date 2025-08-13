@@ -679,62 +679,31 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         raise ValueError(f"Unknown split type: {split_type}")
 
 
-@cli.group()
-def evaluate():
-    """Evaluate protein function prediction models."""
-    pass
-
-"""
 @cli.command()
-@click.argument("dataset")
-@click.argument("predictions_dir")
-@click.option("--output", "-o", help="Path to save evaluation results")
-@click.option("--version","-v", help="Go obo version (default: latest)", default="latest")
+@click.argument("ground_truth", help="Path to the ground truth file or dataset name")
+@click.argument("predictions", help="Path to the predictions file or folder containing predictions", type=click.Path(exists=True))
 @click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
-@click.option("--cafa-metric", multiple=True, help="CAFA metrics to return (e.g., Fmax, Smin, wFmax, wSmin). Can specify multiple times.")
-@click.option("--cafa-param", multiple=True, help="Extra CAFA evaluator parameters as key=value pairs (can specify multiple times)")
-def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str], go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
-    #todo version acceptance find the appropriate go obo file and download it if not provided
-    """"""Evaluate model predictions on benchmark datasets (Profuse + CAFA).""""""
-    #from profuse.evaluation.cafa_configs import Cafa_configs
-    #from profuse.evaluation.evaluator import Evaluator
-
-    go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
-    validated_cafa_param = Cafa_configs.validate_cafa_param(cafa_param)
-    # if no cafa_param then it is an empty dict
-    metrics = list(cafa_metric) if cafa_metric else None
-    # Check if metrics are valid CAFA metrics else throw an error
-    Cafa_configs.validate_cafa_param(cafa_param, metrics=metrics)
-
-    if not Path(dataset).is_file():
-        raise FileNotFoundError(f"Dataset file not found: {dataset}")
-
-    dataset = ProteinDataset.load(Path(dataset))
-
-    if not dataset.records:
-        raise ValueError("Dataset is empty. Ensure it contains protein records.")
-
-    if not predictions_dir or not Path(predictions_dir).is_dir():
-        raise ValueError(f"Predictions directory does not exist: {predictions_dir}")
+@click.option("--ia-file", help="Path to the Information Accretion (IA) file")
+@click.option("--valid-rel", help="Valid relations for propagation (default: is_a, part_of)")
+@click.option("--allow-orphans", help="Allow orphan terms (default: True)")
+@click.option("--max-terms", help="Maximum number of terms to evaluate")
+@click.option("--propagate-mode", help="Propagation mode (default: fill)")
+@click.option("--th-step", help="Threshold step for CAFA metrics (default: 0.001)")
+@click.option("--norm", help="Normalization method for CAFA metrics (default: cafa)")
+@click.option("--n-cpu", help="Number of CPU cores to use (default: 0)")
+@click.option("--exclude-generic", help="Exclude generic terms (default: False)")
+@click.option("--save-dir", help="Path to save evaluation results")
+def evaluate(ground_truth: str, predictions: str, go_obo: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+    from profuse.evaluation.evaluator import Evaluator
+    """Evaluate protein function prediction models."""
 
     if go_obo and not Path(go_obo).is_file():
         raise FileNotFoundError(f"Custom GO OBO file not found: {go_obo}")
 
-    # Validate GO OBO path
-    if not go_obo_path.is_file():
-        raise FileNotFoundError(f"OBO file not found: {go_obo_path}")
 
-    try:
-        evaluator = Evaluator(dataset, Path(predictions_dir), go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
-        results = evaluator.evaluate_all_models(metrics=metrics)
-        evaluator.print_results(results)
-
-        if output:
-            Evaluator.save_results(results, Path(output))
-
-    except Exception as e:
-        raise click.ClickException(f"Error during evaluation: {e}")
-"""
+    eval = Evaluator(obo_file=go_obo, predictions=predictions, ground_truth=ground_truth, ia_file=ia_file, valid_rel=valid_rel, allow_orphans=allow_orphans, max_terms=max_terms, propagate_mode=propagate_mode, th_step=th_step, norm=norm, n_cpu=n_cpu, exclude_generic=exclude_generic)
+    results = eval.evaluate(save_dir=save_dir)
+    print(results)
 
 
 def _get_data_root():
