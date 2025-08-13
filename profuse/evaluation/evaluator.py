@@ -1,209 +1,311 @@
-from pathlib import Path
-from typing import Optional, List, Dict
-import tempfile
-import pandas as pd
-import json
+# profuse/evaluation/evaluator.py
 
-from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CAFA_CONFIGS
-from profuse.evaluation.metrics import evaluate_predictions
-from profuse.evaluation.data import BenchmarkDataset
-from cafaeval.evaluation import cafa_eval
+from __future__ import annotations
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+import logging
+import numpy as np
+from dataclasses import field
+from profuse.evaluation.goaontology import GOOntology, OntologyAspect  # GOATOOLS-backed
+from profuse.evaluation.metrics_calculator import MetricsCalculator
+from profuse.data.dataset_manager import ProteinDatasetManager
+from profuse.evaluation.schema import Prediction, GroundTruth
+
+logger = logging.getLogger(__name__)
+logger.addHandler(logging.NullHandler())
+
+
+_EXCLUDE_GENERIC = {
+    "BPO": {"GO:0008150"},              # biological_process root
+    "MFO": {"GO:0003674"},              # molecular_function root
+    "CCO": {"GO:0005575"},              # cellular component root
+}
 
 
 class Evaluator:
-    def __init__(self,
-                 predictions_dir: str,
-                 ground_truth_file: str = None, 
-                 ground_truth_dataset: str = None,
-                 go_obo: Optional[Path] = CAFA_DEFAULTS.GO_OBO_PATH,
-                 cafa_kwargs: Optional[Dict] = None):
+    def __init__(
+        self,
+        obo_file: Union[str, Path],
+        predictions: Union[str, Path, Sequence[Union[str, Path]]],
+        ground_truth: Union[str, Path] = None,
+        ia_file: Optional[Union[str, Path]] = None,
+        valid_rel: Sequence[str] = ("is_a", "part_of"),
+        allow_orphans: bool = True,
+        max_terms: Optional[int] = None,
+        propagate_mode: Optional[str] = "fill",   # "max" or "fill"
+        th_step: float = 0.001,
+        norm: str = "cafa",
+        n_cpu: int = 0,
+        exclude_generic: bool = False,
+    ):
         """
-        Initialize the Evaluator with predictions directory, ground truth file, dataset name, GO OBO file, and CAFA evaluator parameters.
-        Args:
-            predictions_dir: Path to the predictions directory.
-            ground_truth_file: Path to the ground truth file. If not provided, the ground truth will be loaded from the dataset.
-            ground_truth_dataset: Name of the dataset. If not provided, the ground truth will be loaded from the file.
-            go_obo: Path to the GO OBO file. If not provided, the default GO OBO file, used in CAFA5, will be used .
-            cafa_kwargs: Dictionary of CAFA evaluator parameters. If not provided, the default CAFA evaluator parameters will be used see CAFA_CONFIGS for more details.
-        """
-        if ground_truth_file is not None:
-            self.ground_truth = Evaluator._load_file_with_extension(Path(ground_truth_file))
+        Initialize the evaluator.
 
-        elif ground_truth_dataset is not None:
-            self.ground_truth = BenchmarkDataset(ground_truth_dataset).ground_truth
-        else:
-            raise ValueError("Either ground_truth_file or ground_truth_dataset must be provided")
+        Args:
+            ground_trutth: Path to the ground truth file (lines: "<protein_id> <GO:term> <aspect>").
+            predictions: Path to a prediction file, directory of files, or list of files (lines: "<protein_id> <GO:term> <score>").
+            obo_file: Path to go-basic.obo (or equivalent).
+            ia_file: Optional IA file (GO -> float); used by GOOntology for IA, not required for parsing.
+            valid_rel: Relations to include as parent edges (default: is_a + part_of).
+            allow_orphans: Keep isolated terms (no in-namespace parents) in the ontology.
+            max_terms: Optional row-wise cap when ingesting predictions (silently ignores extras).
+            propagate_mode: "max" or "fill" for score propagation.
+            th_step: Threshold step size (kept for compatibility; not used here).
+            norm: Normalization method tag (kept for compatibility).
+            n_cpu: Worker hint (kept for compatibility).
+            exclude_generic: If True, drop umbrella terms (e.g., GO:0008150, GO:0009987, GO:0003674).
+        """
+        self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
+            obo_file=Path(obo_file),
+            ia_file=Path(ia_file) if ia_file else None,
+        )
+    
+        self.pred_files = self._collect_prediction_files(predictions)
+        self.th_step = th_step
+        self.norm = norm
+        self.n_cpu = n_cpu
+        self.max_terms = max_terms
+        self.propagate_mode = propagate_mode or "max"
+        self.exclude_generic = exclude_generic
+
+        # Cached state
+        self._label_space_terms: Dict[OntologyAspect, List[str]] = {}  # columns actually used in GT
         
-        self.predictions_dir = Path(predictions_dir)
-        self.go_obo = Path(go_obo) if go_obo is not None else CAFA_DEFAULTS.GO_OBO_PATH
-        self.cafa_kwargs = cafa_kwargs or {}  # Default to an empty dict if None is provided
-
-    @staticmethod
-    def _load_file_with_extension(file: Path) -> pd.DataFrame:
-        """
-        Load a CSV or TSV file into a pandas DataFrame.
-        """
-        suffix = file.suffix.lower()
-        if suffix == ".csv":
-            return pd.read_csv(file, sep=",")
-        elif suffix == ".tsv":
-            return pd.read_csv(file, sep="\t")
+        if isinstance(ground_truth, str) and (ground_truth.endswith(".tsv") or ground_truth.endswith(".csv")) and Path(ground_truth).exists():
+            self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(Path(ground_truth))
         else:
-            raise ValueError(f"Unsupported file extension: {suffix}. Use .csv or .tsv")
+            try: 
+                self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._get_ground_truth_from_manager(ground_truth)
+            except Exception as e:
+                raise ValueError(f"Error getting ground truth from manager: {e}")
+
+        self.predictions: Dict[Path, Dict[OntologyAspect, Prediction]] = self.parse_all_predictions()
 
 
-    @staticmethod
-    def _write_pred_to_cafa(pred_df: pd.DataFrame, out_tsv: Path) -> None:
-        """
-        Writes prediction data to a CAFA-formatted TSV file.
+    def parse_predictions(self, pred_file: Union[str, Path]) -> Dict[OntologyAspect, Prediction]:
+        return self._parse_prediction_file(Path(pred_file), self.ground_truth)
 
-        This method takes a DataFrame containing prediction data and writes it to a file in
-        a specific format required for CAFA evaluation. The output file will include the
-        columns: protein_id, go_term_id, and probability, separated by tabs, with no header
-        or index in the file.
+    def parse_all_predictions(self) -> Dict[Path, Dict[OntologyAspect, Prediction]]:
+        return {p: self.parse_predictions(p) for p in self.pred_files}
 
-        Parameters:
-            pred_df (pd.DataFrame): DataFrame containing prediction data. It must have
-                columns 'protein_id', 'go_term_id', and 'probability'.
-            out_tsv (Path): Path to the output TSV file.
+    def _collect_prediction_files(
+        self, predictions: Union[str, Path, Sequence[Union[str, Path]]]
+    ) -> List[Path]:
+        p = Path(predictions) if isinstance(predictions, (str, Path)) else None
+        if p and p.is_dir():
+            return list(sorted(p.glob("*.tsv")))
+        if p and p.is_file():
+            return [p]
+        if isinstance(predictions, Sequence):
+            return [Path(x) for x in predictions]
+        raise ValueError("Invalid type for 'predictions' (expect file, dir, or list of files).")
 
-        Returns:
-            None
-        """
-        assert pred_df.shape[1] == 3, "Prediction DataFrame must have 3 columns: protein_id, go_term_id, probability"
-        assert pred_df.shape[0] > 0, "Prediction DataFrame must have at least one row"
-        assert pred_df.isna().any().any() == False, "Prediction DataFrame must not have any missing values"
-        
-        pred_df.to_csv(
-            out_tsv, sep="\t", header=False, index=False
-        )
+    def _build_ground_truth_from_pid2gos(self, pid2gos_per_aspect: Dict[OntologyAspect, Dict[str, List[str]]], replaced_count: Dict[OntologyAspect, int]
+    ) -> Dict[OntologyAspect, GroundTruth]:
+        """Shared internal helper for building GroundTruth objects."""
+        gts: Dict[OntologyAspect, GroundTruth] = {}
+        self._label_space_terms.clear()
 
-    @staticmethod
-    def _write_gt_to_cafa(gt_df: pd.DataFrame, out_tsv: Path) -> None:
-        """
-        Writes ground truth data to a specified CAFA-compatible TSV file.
+        for aspect in ("MFO", "BPO", "CCO"):
+            pid2gos = pid2gos_per_aspect[aspect]
+            if not pid2gos:
+                continue
 
-        This method processes a DataFrame containing ground truth data and writes a
-        CAFA-compatible output TSV file. The output TSV will include distinct pairs
-        of protein IDs and GO term IDs.
+            ids_topo, idx_topo = self.go.to_label_space(aspect, order="topo")
 
-        Parameters:
-        gt_df: pd.DataFrame
-            The DataFrame containing ground truth data. This DataFrame should include
-            at least 'protein_id' and 'go_term_id' columns.
+            if self.exclude_generic:
+                excl = _EXCLUDE_GENERIC.get(aspect, set())
+                ids_topo = [t for t in ids_topo if t not in excl]
+                idx_topo = {t: i for i, t in enumerate(ids_topo)}
 
-        out_tsv: Path
-            The file path where the CAFA-compatible output TSV will be saved.
+            P, T = len(pid2gos), len(ids_topo)
+            mat = np.zeros((P, T), dtype=bool)
+            pid_index: Dict[str, int] = {}
 
-        Returns:
-        None
-        """
-        assert gt_df.shape[1] == 2, "Ground Truth DataFrame must have 2 columns: protein_id, go_term_id"
-        assert gt_df.shape[0] > 0, "Ground Truth DataFrame must have at least one row"
-        assert gt_df.isna().any().any() == False, "Ground Truth DataFrame must not have any missing values"
+            for i, (pid, gos) in enumerate(pid2gos.items()):
+                pid_index[pid] = i
+                for g in gos:
+                    j = idx_topo.get(g)
+                    if j is not None:
+                        mat[i, j] = True
 
-        gt_df.drop_duplicates().to_csv(
-            out_tsv, sep="\t", header=False, index=False
-        )
+            gt = GroundTruth(
+                ids=pid_index,
+                matrix=mat,
+                namespace=aspect,
+                idx_topo=idx_topo
+            )
+            gt.propagated_matrix = self.go.propagate_matrix(
+                aspect, gt.matrix, idx_topo=idx_topo, mode=self.propagate_mode
+            )
+            self._label_space_terms[aspect] = ids_topo
+            gts[aspect] = gt
 
-    def _evaluate_with_cafa(self, pred_df: pd.DataFrame, gt_df: pd.DataFrame, metrics: list[str] = None, output_dir: str = None) -> dict[
-        str, float]:
-        """
-        Evaluate a single prediction file using CAFA metrics.
-        Allows selection of which metrics to return (e.g., Fmax, Smin, wFmax, wSmin).
+            logger.info(
+                "GT[%s]: proteins=%d, positives=%d, replaced_alt=%d, labels=%d",
+                aspect, len(pid_index), int(np.count_nonzero(mat)),
+                replaced_count.get(aspect, 0), T
+            )
 
-        Args:
-            pred_df (pd.DataFrame): DataFrame containing prediction data. It must have
-                columns 'protein_id', 'go_term_id', and 'probability'.
-            gt_df (pd.DataFrame): DataFrame containing ground truth data. This DataFrame should include
-                at least 'protein_id' and 'go_term_id' columns.
-            metrics (list[str], optional): List of metrics to calculate. Defaults to ["Fmax", "Smin"].
+        return gts
 
-        Returns:
-            dict[str, float]: A dictionary containing the requested metrics.
-        """
-        if metrics is None:
-            metrics = ["Fmax", "Smin"]
-            
-        # Use a user-provided or temporary output directory
-        if output_dir is not None:
-            out_dir = Path(output_dir)
-            out_dir.mkdir(parents=True, exist_ok=True)
-        else:
-            temp_dir = tempfile.TemporaryDirectory()
-            out_dir = Path(temp_dir.name)
+    def _get_ground_truth_from_manager(self, dataset_name: str, split: str = "test"
+    ) -> Dict[OntologyAspect, GroundTruth]:
+        pid2gos = {"MFO": {}, "BPO": {}, "CCO": {}}
+        replaced = {"MFO": 0, "BPO": 0, "CCO": 0}
+        # TODO: add support for local loaders as well, with filepath, and other parameters. 
+        mgr = ProteinDatasetManager(dataset_name=dataset_name)
+        for rec in mgr.get_split_records(split):
+            for ann in rec.go_annotations:
+                primary = self.go.primary_id(ann.term_id)
+                aspect = self.go.aspect_of(primary)
+                if aspect is None or not self.go.has_aspect(aspect):
+                    continue
+                if primary not in self.go.id_to_index(aspect):
+                    if primary != ann.term_id:
+                        replaced[aspect] += 1
+                    continue
+                pid2gos[aspect].setdefault(rec.uid, []).append(primary)
+                if primary != ann.term_id:
+                    replaced[aspect] += 1
 
-        gt_tsv = out_dir / "ground_truth.tsv"
-        pred_dir = out_dir / "preds"
-        pred_dir.mkdir(parents=True, exist_ok=True)
+        return self._build_ground_truth_from_pid2gos(pid2gos, replaced)
 
-        self._write_gt_to_cafa(gt_df, gt_tsv)
-        self._write_pred_to_cafa(pred_df, pred_dir / "model.tsv")
+    def _parse_ground_truth(self, gt_file: Path) -> Dict[OntologyAspect, GroundTruth]:
+        per: Dict[OntologyAspect, Dict[str, List[str]]] = {"MFO": {}, "BPO": {}, "CCO": {}}
+        replaced: Dict[OntologyAspect, int] = {"MFO": 0, "BPO": 0, "CCO": 0}
 
-        # Compute CAFA metrics
-        _all_df, best = cafa_eval(
-            obo_file=str(self.go_obo),
-            pred_dir=str(pred_dir),
-            gt_file=str(gt_tsv),
-            **self.cafa_kwargs
-        )
+        with gt_file.open("r", encoding="utf-8") as f:
+            for raw in f:
+                parts = raw.strip().split()
+                if len(parts) < 2:
+                    continue
+                pid, term_in = parts[0], parts[1]
+                primary = self.go.primary_id(term_in)
+                aspect = self.go.aspect_of(primary)
+                if aspect is None or not self.go.has_aspect(aspect):
+                    continue
+                idx_map = self.go.id_to_index(aspect)
+                if primary not in idx_map:
+                    if primary != term_in:
+                        replaced[aspect] += 1
+                    continue
+                per[aspect].setdefault(pid, []).append(primary)
+                if primary != term_in:
+                    replaced[aspect] += 1
 
-        result = {}
-        for metric in metrics:
-            key, col = CAFA_CONFIGS.CAFA_METRIC_CHOICES[metric]
-            result[metric] = float(best[key].iloc[0][col])
+        return self._build_ground_truth_from_pid2gos(per, replaced)
 
-        if output_dir is None:
-            temp_dir.cleanup()  # manually clean up if used
-        return result
+        # gts: Dict[OntologyAspect, GroundTruth] = {}
+        # self._label_space_terms.clear()
 
+        # for aspect in ("MFO", "BPO", "CCO"):
+        #     pid2gos = per[aspect]
+        #     if not pid2gos:
+        #         continue
 
-    def evaluate_all_models(self, metrics: Optional[List[str]] = None) -> Dict[str, Dict[str, float]]:
-        """
-        Evaluate all prediction files in the predictions directory using both Profuse and CAFA metrics.
+        #     # *** use TOPOLOGICAL order ***
+        #     ids_topo, idx_topo = self.go.to_label_space(aspect, order="topo")
 
-        This method iterates over all prediction files in the predictions directory (supports both .csv and .tsv formats),
-        validates that each file contains the required columns, and evaluates each model's predictions against the ground truth.
-        For each model, both Profuse and CAFA metrics are computed and combined into a single result dictionary.
-        Returns a dictionary mapping model names to their evaluation metrics.
+        #     if self.exclude_generic:
+        #         excl = _EXCLUDE_GENERIC.get(aspect, set())
+        #         ids_topo = [t for t in ids_topo if t not in excl]
+        #         idx_topo = {t: i for i, t in enumerate(ids_topo)}
 
-        Args:
-            metrics (Optional[List[str]]): List of CAFA metrics to return (e.g., ["Fmax", "Smin", "wFmax", "wSmin"]).
+        #     P, T = len(pid2gos), len(ids_topo)
+        #     mat = np.zeros((P, T), dtype=bool)
+        #     pid_index: Dict[str, int] = {}
 
-        Returns:
-            Dict[str, Dict[str, float]]: A dictionary where each key is a model name and each value is a dictionary of evaluation metrics.
-        Raises:
-            ValueError: If any prediction file or the ground truth is missing required columns.
-        """
-        results = {}
-        for pred_file in list(self.predictions_dir.glob("*.csv")) + list(self.predictions_dir.glob("*.tsv")):
-            model = pred_file.stem
-            pred_df = self._load_file_with_extension(pred_file)
-      
-            profuse_met = evaluate_predictions(pred_df, self.ground_truth)
-            cafa_met = self._evaluate_with_cafa(pred_df, self.ground_truth, metrics=metrics)
+        #     for i, (pid, gos) in enumerate(pid2gos.items()):
+        #         pid_index[pid] = i
+        #         for g in gos:
+        #             j = idx_topo.get(g)
+        #             if j is not None:
+        #                 mat[i, j] = True
+        #     print(aspect, pid2gos)
+        #     ground_truth = GroundTruth(ids=pid_index, matrix=mat, namespace=aspect, idx_topo=idx_topo)
+        #     ground_truth.propagated_matrix = self.go.propagate_matrix(aspect, ground_truth.matrix, idx_topo=idx_topo, mode=self.propagate_mode)
+        #     self._label_space_terms[aspect] = ids_topo
+        #     gts[aspect] = ground_truth
 
-            results[model] = {**profuse_met, **cafa_met}
-        return results
+        #     logger.info(
+        #         "GT[%s]: proteins=%d, positives=%d, replaced_alt=%d, labels=%d",
+        #         aspect, len(pid_index), int(np.count_nonzero(mat)), replaced.get(aspect, 0), T
+        #     )
 
-    @staticmethod
-    def print_results(results: dict[str, dict[str, float]]) -> None:
-        """
-        Print evaluation results in a readable format.
-        """
-        for model, metrics in results.items():
-            print(f"\n{model}:")
-            for k, v in metrics.items():
-                print(f"  {k}: {v:.4f}")
+        # return gts
 
-    @staticmethod
-    def save_results(results: dict[str, dict[str, float]], output_file: Path) -> None:
-        """
-        Save results to a json file.
-        """
-        out_path = Path(output_file)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        with out_path.open("w") as fh:
-            json.dump(results, fh, indent=2)
-        print(f"\nResults saved to {out_path}")
+    def _parse_prediction_file(
+        self, pred_file: Path, gts: Mapping[OntologyAspect, GroundTruth],
+    ) -> Dict[OntologyAspect, Prediction]:
+        ids_map: Dict[OntologyAspect, Dict[str, int]] = {}
+        matrices: Dict[OntologyAspect, np.ndarray] = {}
+        idx_topo: Dict[OntologyAspect, Dict[str, int]] = {}
+
+        for aspect, gt in gts.items():
+            ids_map[aspect] = dict(gt.ids)
+            matrices[aspect] = np.zeros_like(gt.matrix, dtype=float)
+            label_terms = self._label_space_terms.get(aspect, [])
+            idx_topo[aspect] = {t: i for i, t in enumerate(label_terms)}
+
+        replaced: Dict[OntologyAspect, int] = {"MFO": 0, "BPO": 0, "CCO": 0}
+
+        with pred_file.open("r", encoding="utf-8") as f:
+            for raw in f:
+                parts = raw.strip().split()
+                if len(parts) < 3:
+                    continue
+                pid, term_in, prob_s = parts[0], parts[1], parts[2]
+                try:
+                    prob = float(prob_s)
+                except ValueError:
+                    continue
+
+                primary = self.go.primary_id(term_in)
+                aspect = self.go.aspect_of(primary)
+                if aspect is None or aspect not in gts:
+                    continue
+
+                row_map = ids_map[aspect]
+                if pid not in row_map:
+                    continue
+                i = row_map[pid]
+
+                j = idx_topo[aspect].get(primary)
+                if j is None:
+                    if primary != term_in:
+                        replaced[aspect] += 1
+                    continue
+
+                if (self.max_terms is None) or (np.count_nonzero(matrices[aspect][i]) <= self.max_terms):
+                    matrices[aspect][i, j] = max(matrices[aspect][i, j], prob)
+                    if primary != term_in:
+                        replaced[aspect] += 1
+
+        preds: Dict[OntologyAspect, Prediction] = {}
+        for aspect, mat in matrices.items():
+            if not ids_map[aspect]:
+                continue
+            pred = Prediction(ids=ids_map[aspect], matrix=mat, namespace=aspect, idx_topo=idx_topo[aspect])
+            pred.propagated_matrix = self.go.propagate_matrix(aspect, pred.matrix, idx_topo=idx_topo[aspect], mode=self.propagate_mode)
+            preds[aspect] = pred
+
+            logger.info(
+                "Pred[%s:%s]: proteins=%d, nonzero=%d, replaced_alt=%d",
+                aspect, pred_file.name, len(ids_map[aspect]), int(np.count_nonzero(mat)), replaced.get(aspect, 0)
+            )
+
+        if not preds:
+            logger.warning("Empty predictions for %s (no overlap with GT?)", pred_file)
+
+        return preds
+
+    def evaluate(self, save_dir: Optional[Path] = None):
+        self.metrics_calculator = MetricsCalculator(tau_step=self.th_step, normalization=self.norm, n_cpu=self.n_cpu)
+        self.results = {}
+        for pred_file, preds in self.predictions.items():
+            results_struct = self.metrics_calculator.evaluate(preds, self.ground_truth, self.go, pred_file.name, save_dir=pred_file.parent if save_dir is None else save_dir)
+            self.results[pred_file] = results_struct
+        return self.results
 
