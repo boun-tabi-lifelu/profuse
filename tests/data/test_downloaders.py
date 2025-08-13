@@ -537,22 +537,29 @@ class TestDownloaderConfiguration:
 
     def test_benchmark_downloader_dataset_configuration(self, tmp_path):
         """Test benchmark downloader dataset configuration."""
+        from profuse.data.benchmarks.registry import benchmark_registry
+        
         downloader = BenchmarkDownloader(tmp_path / "benchmarks")
         
-        # Test dataset configuration structure
-        for dataset_name, config in downloader.datasets.items():
-            assert "url" in config
-            assert "expected_size" in config
-            assert "extracted_dir" in config
-            assert "description" in config
+        # Test that the registry has registered datasets
+        available_datasets = list(benchmark_registry.names())
+        assert len(available_datasets) > 0, "No benchmark datasets registered"
+        
+        # Test dataset configuration structure for each registered dataset
+        for dataset_name in available_datasets:
+            config = benchmark_registry.get(dataset_name)
             
-            # Verify size is a reasonable integer
-            assert isinstance(config["expected_size"], int)
-            assert config["expected_size"] > 0
+            # Verify required fields exist
+            assert hasattr(config, 'url'), f"Dataset {dataset_name} missing url"
+            assert hasattr(config, 'expected_size'), f"Dataset {dataset_name} missing expected_size"
+            assert hasattr(config, 'extracted_dir'), f"Dataset {dataset_name} missing extracted_dir"
+            assert hasattr(config, 'description'), f"Dataset {dataset_name} missing description"
             
-            # Verify URL is a string
-            assert isinstance(config["url"], str)
-            assert config["url"].startswith("http")
+            # Verify types and reasonable values
+            assert isinstance(config.url, str) and config.url.startswith('http'), f"Invalid URL for {dataset_name}"
+            assert isinstance(config.expected_size, int) and config.expected_size > 0, f"Invalid size for {dataset_name}"
+            assert isinstance(config.extracted_dir, str) and config.extracted_dir, f"Invalid extracted_dir for {dataset_name}"
+            assert isinstance(config.description, str) and config.description, f"Invalid description for {dataset_name}"
 
 
 class TestDownloaderPerformance:
