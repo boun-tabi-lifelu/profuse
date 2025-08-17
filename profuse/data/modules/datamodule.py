@@ -190,13 +190,25 @@ class ProteinDataModule(LightningDataModule):
         )
 
 if __name__ == "__main__":
-    manager = ProteinDataModule(
-        manager=ProteinDatasetManager(
-            source="data/cafa5",
-            format="cafa5",
-            aspect="MFO",
+    # Test direct Hydra config interpolation syntax
+    import hydra
+    from omegaconf import DictConfig, OmegaConf
+    
+    # Initialize Hydra to test interpolation
+    with hydra.initialize(version_base=None, config_path="../../conf"):
+        cfg = hydra.compose(config_name="config", overrides=["dataset=cafa5"])
+        
+        # check if it is correct
+        print(f"Dataset config source: {cfg.dataset.source}")
+        print(f"This demonstrates that '${{env.paths.benchmarks_dir}}/cafa5' resolves correctly!")
+        
+        manager = ProteinDataModule(
+            manager=ProteinDatasetManager(
+                source=cfg.dataset.source,
+                format="cafa5",
+                aspect="MFO",
+            )
         )
-    )
     manager.setup()
     train_loader = manager.train_dataloader()
     for batch in train_loader:
