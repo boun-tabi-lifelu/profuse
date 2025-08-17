@@ -155,20 +155,3 @@ class ProteinDatasetManager:
         """
         with open(path, "w") as f:
             json.dump(self.go_terms_to_ids, f)
-
-
-if __name__ == "__main__":
-    for aspect in ["MFO", "BPO", "CCO"]:
-        print(f"Aspect: {aspect}")
-        manager = ProteinDatasetManager(
-            source="data/cafa5",
-            format="cafa5",
-            aspect=aspect,
-            dataset_name="cafa5",
-            download_if_missing=True,
-            transform_labels=True,
-            report_stats=True,
-        )
-
-        manager.ensure_ready()
-
