@@ -374,7 +374,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         # If protein IDs are specified, filter the dataset
         if ids_from_file:
             before = len(dataset.records)
-            dataset.filter_by_protein_ids(ids_from_file, inplace=True)
+            dataset.filter_by_protein_ids(list(set(ids_from_file)), inplace=True)
             click.echo(f"  - Filtered by protein IDs: kept {len(dataset.records)}/{before} records")
 
 
