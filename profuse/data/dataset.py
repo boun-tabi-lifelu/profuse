@@ -172,10 +172,10 @@ class ProteinDataset:
             if all(isinstance(x, (int, float)) for x in record.labels):
                 label_matrix.append(record.labels)
             else:
-                raise ValueError("Expected labels to be one-hot encoded. Call transform_labels(..., one_hot=True) first.")
+                raise ValueError("Expected labels to be multi-hot encoded. Call transform_labels(..., multi_hot=True) first.")
 
         if not label_matrix:
-            raise ValueError("No label data found. Make sure you called transform_labels with one_hot=True.")
+            raise ValueError("No label data found. Make sure you called transform_labels with multi_hot=True.")
 
         label_matrix = np.array(label_matrix)
         n_samples, n_classes = label_matrix.shape
