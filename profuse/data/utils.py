@@ -36,22 +36,52 @@ def extract_zip(zip_path: Path, extract_to: Path) -> Path:
             
     try:
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-            for member in zip_ref.namelist():
-                if "MACOSX" not in member:
-                    # Extract only if it's not a macOS metadata file
-                    zip_ref.extract(member, extract_to)
+            members = [m for m in zip_ref.namelist() if "MACOSX" not in m]
+            
+            if not members:
+                raise Exception("No valid files found in zip archive")
+            
+            top_level_dirs = set()
+            for member in members:
+                if member.endswith('/'):  # It's a directory
+                    top_level_dirs.add(member.split('/')[0])
+                else:  # It's a file
+                    parts = member.split('/')
+                    if len(parts) > 1: 
+                        top_level_dirs.add(parts[0])
+            
+            # flatten extraction
+            if len(top_level_dirs) == 1:
+                top_dir = list(top_level_dirs)[0]
+                logger.info(f"Flattening extraction: removing top-level directory '{top_dir}'")
+                
+                for member in zip_ref.namelist():
+                    if "MACOSX" not in member:
+                        if member == top_dir + '/':
+                            continue
+                            
+                        if member.startswith(top_dir + '/'):
+                            # Calculate the target path without the top-level directory
+                            relative_path = member[len(top_dir) + 1:]
+                            if relative_path: 
+                                target_path = extract_to / relative_path
+                                
+                                if member.endswith('/'):
+                                    # It's a directory
+                                    target_path.mkdir(parents=True, exist_ok=True)
+                                else:
+                                    # It's a file
+                                    target_path.parent.mkdir(parents=True, exist_ok=True)
+                                    
+                                    # Extract the file
+                                    with zip_ref.open(member) as source, open(target_path, 'wb') as target:
+                                        shutil.copyfileobj(source, target)
+            else:
+                # Normal extraction
+                for member in zip_ref.namelist():
+                    if "MACOSX" not in member:
+                        zip_ref.extract(member, extract_to)
 
-        # Find what was actually extracted
-        extracted_items = list(extract_to.iterdir())
-        
-        if not extracted_items:
-            raise Exception("No files were extracted from the zip archive")
-        
-        # If there's only one item extracted (common case), return that
-        if len(extracted_items) == 1:
-            return extracted_items[0]
-        
-        # If multiple items, return the extraction directory
         return extract_to
     
     except zipfile.BadZipFile as e:
