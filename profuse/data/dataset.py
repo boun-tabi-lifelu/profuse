@@ -113,7 +113,10 @@ class ProteinDataset:
 
     def get_protein_ids(self) -> List[str]:
         """
-        Get protein IDs for a dataset.
+        Get all protein IDs in the dataset.
+        
+        Returns:
+            List of protein IDs
         """
         return list(self.records.keys())
     
@@ -190,15 +193,6 @@ class ProteinDataset:
 
         return weights
     
-    def get_protein_ids(self) -> List[str]:
-        """
-        Get all protein IDs in the dataset.
-        
-        Returns:
-            List of protein IDs
-        """
-        return list(self.records.keys())
-
     def get_total_proteins(self) -> int:
         """
         Get the total number of proteins in the dataset.
