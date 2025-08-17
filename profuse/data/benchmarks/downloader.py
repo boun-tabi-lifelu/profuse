@@ -41,7 +41,7 @@ class BenchmarkDownloader(BaseDownloader):
         logger.info(f"Successfully downloaded {dataset_name}: {extracted_dir}")
         return extracted_dir
     
-    def _download_and_extract(self, dataset_name: str, config: dict) -> Path:
+    def _download_and_extract(self, dataset_name: str, config: BenchmarkSpec) -> Path:
         """Download and extract dataset."""
         zip_path = self.output_dir / f"{dataset_name}.zip"
         extracted_dir = self.output_dir / config.extracted_dir
