@@ -35,7 +35,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
                      structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], dataset_name: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
-    It uses the new ProteinDataset schema for interoperability.
+    It uses the ProteinDataset schema for interoperability.
     
     You can selectively download:
     - UniProt data (SwissProt .dat files)
@@ -373,9 +373,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         # If protein IDs are specified, filter the dataset
         if ids_from_file:
-            keep = set(ids_from_file)
             before = len(dataset.records)
-            dataset.records = {k: v for k, v in dataset.records.items() if k in keep}
+            dataset.filter_by_protein_ids(list(set(ids_from_file)), inplace=True)
             click.echo(f"  - Filtered by protein IDs: kept {len(dataset.records)}/{before} records")
 
 

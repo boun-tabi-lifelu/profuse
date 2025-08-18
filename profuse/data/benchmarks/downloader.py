@@ -129,3 +129,7 @@ benchmark_registry.register(BenchmarkSpec(
     description="BlastKNN dataset",
     format="cafa5",  # if it reuses the CAFA5 loader; adjust if different
 ))
+
+if __name__ == "__main__":
+    downloader = BenchmarkDownloader(Path("/cta/users/guludogan/profuse/data/benchmarks"))
+    downloader.download("cafa5")

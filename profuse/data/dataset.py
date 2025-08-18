@@ -113,7 +113,10 @@ class ProteinDataset:
 
     def get_protein_ids(self) -> List[str]:
         """
-        Get protein IDs for a dataset.
+        Get all protein IDs in the dataset.
+        
+        Returns:
+            List of protein IDs
         """
         return list(self.records.keys())
     
@@ -169,10 +172,10 @@ class ProteinDataset:
             if all(isinstance(x, (int, float)) for x in record.labels):
                 label_matrix.append(record.labels)
             else:
-                raise ValueError("Expected labels to be one-hot encoded. Call transform_labels(..., one_hot=True) first.")
+                raise ValueError("Expected labels to be multi-hot encoded. Call transform_labels(..., multi_hot=True) first.")
 
         if not label_matrix:
-            raise ValueError("No label data found. Make sure you called transform_labels with one_hot=True.")
+            raise ValueError("No label data found. Make sure you called transform_labels with multi_hot=True.")
 
         label_matrix = np.array(label_matrix)
         n_samples, n_classes = label_matrix.shape
@@ -189,7 +192,85 @@ class ProteinDataset:
                 weights[c] = n_samples / positives_per_class[c]
 
         return weights
+    
+    def get_total_proteins(self) -> int:
+        """
+        Get the total number of proteins in the dataset.
+        
+        Returns:
+            Number of proteins
+        """
+        return len(self.records)
 
+ 
+    def get_protein_record(self, protein_id: str) -> Optional[ProteinRecord]:
+        """
+        Get a specific protein record by ID.
+        
+        Args:
+            protein_id: Protein identifier
+            
+        Returns:
+            ProteinRecord if found, None otherwise
+        """
+        return self.records.get(protein_id)
+
+    def get_sequence(self, protein_id: str) -> Optional[str]:
+        """
+        Get the protein sequence for a given protein ID.
+        
+        Args:
+            protein_id: Protein identifier
+            
+        Returns:
+            Protein sequence if available, None otherwise
+        """
+        record = self.get_protein_record(protein_id)
+        return record.sequence if record else None
+    
+    def get_number_of_go_terms(self, protein_id: str, aspect: Optional[OntologyAspect] = None) -> Optional[int]:
+        """
+        Get the count of GO terms for a specific protein.
+        
+        Args:
+            protein_id: Protein identifier
+            aspect: Optional GO aspect to filter by
+            
+        Returns:
+            Number of GO terms or None if protein not found
+        """
+        if aspect and aspect not in ["MFO", "BPO", "CCO"]:
+            raise ValueError(f"Unsupported aspect: '{aspect}'. Supported: MFO, BPO, CCO")
+        record = self.get_protein_record(protein_id)
+        if record is None:
+            logger.warning(f"Protein ID not found: {protein_id}")
+            return None
+        
+        if aspect:
+            return len([ann for ann in record.go_annotations if ann.aspect == aspect])
+        else:
+            return len(record.go_annotations)
+
+    def get_all_go_terms(self, protein_id: str) -> Optional[Dict[str, List[str]]]:
+        """
+        Get all GO terms for a protein organized by aspect.
+        
+        Args:
+            protein_id: Protein identifier
+            
+        Returns:
+            Dictionary mapping aspects to lists of GO terms, or None if protein not found
+        """
+        record = self.get_protein_record(protein_id)
+        if record is None:
+            logger.warning(f"Protein ID not found: {protein_id}")
+            return None
+        
+        result = {"MFO": [], "BPO": [], "CCO": []}
+        for annotation in record.go_annotations:
+            result[annotation.aspect].append(annotation.term_id)
+        
+        return result
 
     def get_preferred_structures(self) -> Dict[str, StructureInfo | None]:
         """
@@ -477,24 +558,24 @@ class ProteinDataset:
                 records.append(seq_record)
         SeqIO.write(records, output_path, "fasta")
     
-    def transform_labels(self, go_terms_to_ids: Dict[str, int], one_hot: bool = False) -> None:
+    def transform_labels(self, go_terms_to_ids: Dict[str, int], multi_hot: bool = False) -> None:
         """
         Transform GO term annotations to either a list of label IDs or a one-hot encoded vector.
 
         Args:
             go_terms_to_ids (Dict[str, int]): Dictionary mapping GO term IDs to integer indices.
-            one_hot (bool): If True, produce one-hot encoded vectors; otherwise, store label ID lists.
+            multi_hot (bool): If True, produce multi-hot encoded vectors; otherwise, store label ID lists.
         """
         num_classes = len(go_terms_to_ids)
 
         for record in self.records.values():
             label_ids = [go_terms_to_ids[a.term_id] for a in record.go_annotations if a.term_id in go_terms_to_ids]
 
-            if one_hot:
-                one_hot_vec = [0] * num_classes
+            if multi_hot:
+                multi_hot_vec = [0] * num_classes
                 for idx in label_ids:
-                    one_hot_vec[idx] = 1
-                record.labels = one_hot_vec
+                    multi_hot_vec[idx] = 1
+                record.labels = multi_hot_vec
             else:
                 record.labels = label_ids
     
@@ -551,3 +632,31 @@ class ProteinDataset:
                     aligned_score=True,
                 )
         return output_path
+
+    def _log_statistics(self):
+        """Log statistical information about the loaded dataset."""
+        logger.info("=== Dataset Statistics ===")
+        logger.info(f"Total proteins: {len(self.records)}")
+        
+        # Count GO terms by aspect
+        aspect_counts = {"MFO": 0, "BPO": 0, "CCO": 0}
+        total_annotations = 0
+        
+        for record in self.records.values():
+            for annotation in record.go_annotations:
+                aspect_counts[annotation.aspect] += 1
+                total_annotations += 1
+        
+        logger.info(f"Total GO annotations: {total_annotations}")
+        logger.info(f"Annotations by aspect:")
+        for aspect, count in aspect_counts.items():
+            logger.info(f"  {aspect}: {count}")
+        
+        # Proteins with sequences
+        proteins_with_sequences = sum(1 for record in self.records.values() if record.sequence)
+        logger.info(f"Proteins with sequences: {proteins_with_sequences}")
+        
+        # Proteins with structures
+        proteins_with_structures = sum(1 for record in self.records.values() if record.structures)
+        logger.info(f"Proteins with structures: {proteins_with_structures}")
+
