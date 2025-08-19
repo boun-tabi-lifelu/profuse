@@ -680,30 +680,186 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 
 
 @cli.command()
-@click.argument("ground_truth", help="Path to the ground truth file or dataset name")
-@click.argument("predictions", help="Path to the predictions file or folder containing predictions", type=click.Path(exists=True))
+@click.argument("ground_truth")
+@click.argument("predictions", type=click.Path(exists=True))
 @click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
+@click.option("--go-obo-version", help="GO OBO version (e.g., 2023-07-01)")
 @click.option("--ia-file", help="Path to the Information Accretion (IA) file")
-@click.option("--valid-rel", help="Valid relations for propagation (default: is_a, part_of)")
-@click.option("--allow-orphans", help="Allow orphan terms (default: True)")
-@click.option("--max-terms", help="Maximum number of terms to evaluate")
-@click.option("--propagate-mode", help="Propagation mode (default: fill)")
-@click.option("--th-step", help="Threshold step for CAFA metrics (default: 0.001)")
-@click.option("--norm", help="Normalization method for CAFA metrics (default: cafa)")
-@click.option("--n-cpu", help="Number of CPU cores to use (default: 0)")
-@click.option("--exclude-generic", help="Exclude generic terms (default: False)")
+@click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
+@click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
+@click.option("--max-terms", tpye=int, help="Maximum number of terms to evaluate")
+@click.option("--propagate-mode", type=str, default="fill", help="Propagation mode (default: fill)")
+@click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
+@click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
+@click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
+@click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
-    from profuse.evaluation.evaluator import Evaluator
-    """Evaluate protein function prediction models."""
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+    """
+    Evaluate protein function prediction models using external ground truth files.
 
-    if go_obo and not Path(go_obo).is_file():
-        raise FileNotFoundError(f"Custom GO OBO file not found: {go_obo}")
+    This command evaluates protein function prediction models using the Profuse evaluation framework.
+    It works with external ground truth files (TSV/CSV) and prediction files, making it suitable
+    for custom datasets and local evaluations.
 
+    GROUND_TRUTH: Path to ground truth file containing protein-GO term associations
+                  Format: protein_id<TAB>go_term_id (one per line)
 
-    eval = Evaluator(obo_file=go_obo, predictions=predictions, ground_truth=ground_truth, ia_file=ia_file, valid_rel=valid_rel, allow_orphans=allow_orphans, max_terms=max_terms, propagate_mode=propagate_mode, th_step=th_step, norm=norm, n_cpu=n_cpu, exclude_generic=exclude_generic)
+    PREDICTIONS: Path to prediction file or directory containing prediction files
+                Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
+
+    Examples:
+        # Basic evaluation with external files
+        profuse evaluate ground_truth.tsv predictions.tsv
+
+        # Evaluation with custom GO OBO file
+        profuse evaluate ground_truth.tsv predictions.tsv --go-obo custom-go.obo
+
+        # Evaluation with multiple prediction files in directory
+        profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
+
+        # Custom evaluation parameters
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --valid-rel "is_a,part_of,regulates" \\
+            --propagate-mode max \\
+            --th-step 0.01 \\
+            --exclude-generic
+    """
+    from profuse.evaluation import Evaluator, EvaluationValidator
+
+    EvaluationValidator.validate_evaluate_param(
+        ground_truth=ground_truth,
+        ia_file=ia_file,
+        go_obo=go_obo,
+        go_obo_version=go_obo_version,
+        valid_rel=valid_rel,
+        propagate_mode=propagate_mode,
+        norm=norm,
+        output_file=save_dir)
+
+    eval = Evaluator(
+        obo_file=go_obo,
+        predictions=predictions,
+        ground_truth=ground_truth,
+        ia_file=ia_file,
+        valid_rel=valid_rel,
+        allow_orphans=allow_orphans,
+        max_terms=max_terms,
+        propagate_mode=propagate_mode,
+        th_step=th_step, norm=norm,
+        n_cpu=n_cpu,
+        exclude_generic=exclude_generic)
     results = eval.evaluate(save_dir=save_dir)
     print(results)
+
+
+@cli.group()
+def benchmark():
+    """Benchmark integrated datasets."""
+    pass
+
+@benchmark.command()
+@click.argument("name")
+@click.argument("predictions", type=click.Path(exists=True))
+@click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
+@click.option("--go-obo-version", help="GO OBO version (e.g., 2023-07-01)")
+@click.option("--ia-file", help="Path to the Information Accretion (IA) file")
+@click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
+@click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
+@click.option("--max-terms", tpye=int, help="Maximum number of terms to evaluate")
+@click.option("--propagate-mode", type=str, default="fill", help="Propagation mode (default: fill)")
+@click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
+@click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
+@click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
+@click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--save-dir", help="Path to save evaluation results")
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+    """
+    Run evaluation for a benchmark dataset split.
+
+    This command evaluates predictions for a specified benchmark dataset split using the Profuse evaluation framework.
+    It supports custom GO OBO files, propagation modes, normalization methods, and other advanced options for CAFA-style evaluation.
+
+    Parameters:
+        NAME: Name of the benchmark dataset (e.g., cafa5, pdbch)
+        PREDICTIONS: Path to prediction file or directory
+        --go-obo: Path to custom GO OBO file (overrides version)
+        --go-obo-version: GO OBO version
+        --ia-file: Path to Information Accretion file
+        --valid-rel: Valid relations for propagation (default: is_a, part_of)
+        --allow-orphans: Allow orphan terms (default: True)
+        --max-terms: Maximum number of terms to evaluate
+        --propagate-mode: Propagation mode (default: fill)
+        --th-step: Threshold step for CAFA metrics (default: 0.001)
+        --norm: Normalization method for CAFA metrics (default: cafa)
+        --n-cpu: Number of CPU cores to use (default: 1)
+        --exclude-generic: Exclude generic terms (default: False)
+        --save-dir: Path to save evaluation results
+
+    Example:
+        profuse benchmark run cafa5 predictions.tsv --go-obo go-basic.obo --valid-rel "is_a,part_of" --propagate-mode fill --norm cafa --save-dir results/
+    """
+    from profuse.evaluation import Evaluator, EvaluationValidator
+    from profuse.data.dataset_manager import ProteinDatasetManager
+
+    EvaluationValidator.validate_benchmark_param(
+        name=name,
+        ia_file=ia_file,
+        go_obo=go_obo,
+        go_obo_version=go_obo_version,
+        valid_rel=valid_rel,
+        propagate_mode=propagate_mode,
+        norm=norm,
+        output_file=save_dir
+    )
+    # todo download Benchmark Dataset if not exists
+
+    # Load benchmark dataset
+    dataset_manager = ProteinDatasetManager()
+    ground_truth = dataset_manager.get_ground_truth(name)
+    #todo implement ground_truth loading from dataset manager
+
+    eval = Evaluator(
+        obo_file=go_obo,
+        predictions=predictions,
+        ground_truth=ground_truth,
+        ia_file=ia_file,
+        valid_rel=valid_rel,
+        allow_orphans=allow_orphans,
+        max_terms=max_terms,
+        propagate_mode=propagate_mode,
+        th_step=th_step, norm=norm,
+        n_cpu=n_cpu,
+        exclude_generic=exclude_generic)
+
+    results = eval.evaluate(save_dir=save_dir)
+    print(results)
+
+
+@benchmark.command()
+def list():
+    """List available benchmarks."""
+    from pathlib import Path
+
+    benchmarks_dir = Path(__file__).parent.parent / "data" / "benchmarks"
+    if not benchmarks_dir.exists():
+        click.echo("No benchmarks directory found.")
+        return
+
+    benchmarks = [d.name for d in benchmarks_dir.iterdir() if d.is_dir()]
+    if not benchmarks:
+        click.echo("No benchmarks found.")
+    else:
+        click.echo("Available benchmarks:")
+        for b in benchmarks:
+            click.echo(f"  - {b}")
+
+@benchmark.command()
+@click.argument("name")
+def show(name):
+    """Show metadata for a benchmark dataset."""
+    click.echo(f"Showing metadata for benchmark: {name}")
+    # ask what metadata to show and what metadata is
 
 
 def _get_data_root():

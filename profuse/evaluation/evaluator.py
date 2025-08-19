@@ -43,7 +43,7 @@ class Evaluator:
         Initialize the evaluator.
 
         Args:
-            ground_trutth: Path to the ground truth file (lines: "<protein_id> <GO:term> <aspect>").
+            ground_truth: Path to the ground truth file (lines: "<protein_id> <GO:term> <aspect>").
             predictions: Path to a prediction file, directory of files, or list of files (lines: "<protein_id> <GO:term> <score>").
             obo_file: Path to go-basic.obo (or equivalent).
             ia_file: Optional IA file (GO -> float); used by GOOntology for IA, not required for parsing.
@@ -308,4 +308,3 @@ class Evaluator:
             results_struct = self.metrics_calculator.evaluate(preds, self.ground_truth, self.go, pred_file.name, save_dir=pred_file.parent if save_dir is None else save_dir)
             self.results[pred_file] = results_struct
         return self.results
-
