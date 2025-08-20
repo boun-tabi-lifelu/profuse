@@ -15,6 +15,7 @@
 - [Overview](#overview)
 - [Installation](#installation-guide)
     - [ProFuse Library Installation](#profuse-library-installation)
+    - [Installing Baseline Tools](#installing-baseline-tools)
     - [Installing Foldseek](#installing-foldseek)
         - [Using Conda (Recommended)](#using-conda-recommended)
         - [Manual Installation (click to expand)](#manual-installation-click-to-expand)
@@ -222,6 +223,62 @@ For permanent access, add CD-HIT to your shell configuration file (e.g., .bashrc
 echo 'export PATH="/path/to/cdhit:$PATH"' >> ~/.zshrc
 source ~/.zshrc
 ```
+
+### Installing Baseline Tools
+
+ProFuSE includes baseline models that require external alignment tools. These tools are optional but recommended for using baseline comparison methods:
+
+#### BLAST+ (for BlastBaseline)
+
+**Using Conda (Recommended):**
+```bash
+conda install -c bioconda blast
+```
+
+**Manual Installation:**
+- Download from [NCBI BLAST+](https://blast.ncbi.nlm.nih.gov/Blast.cgi?PAGE_TYPE=BlastDocs&DOC_TYPE=Download)
+- Extract and add to PATH, or specify full path in code:
+```python
+from profuse.models.baselines.blast import BlastBaseline
+# Option 1: Use PATH
+baseline = BlastBaseline()  # Uses 'blastp' from PATH
+
+# Option 2: Specify full path
+baseline = BlastBaseline(blast_exe="/path/to/blastp")
+```
+
+#### Diamond (for DiamondBaseline)
+
+**Using Conda (Recommended):**
+```bash
+conda install -c bioconda diamond
+```
+
+**Manual Installation:**
+- Download from [Diamond GitHub](https://github.com/bbuchfink/diamond)
+- Add to PATH or specify full path:
+```python
+from profuse.models.baselines.diamond import DiamondBaseline
+baseline = DiamondBaseline(diamond_exe="/path/to/diamond")
+```
+
+#### MMseqs2 (for MMSeqs2Baseline)
+
+**Using Conda (Recommended):**
+```bash
+conda install -c bioconda mmseqs2
+```
+
+**Manual Installation:**
+- Download from [MMseqs2 GitHub](https://github.com/soedinglab/MMseqs2)
+- Add to PATH or specify full path:
+```python
+from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
+baseline = MMSeqs2Baseline(mmseqs_exe="/path/to/mmseqs")
+```
+
+**Note:** All baseline tools support both automatic PATH detection and explicit path specification. If tools are not in PATH, ProFuSE will provide informative error messages with installation suggestions.
+
 
 After installation, the profuse command-line tool should be available on your system.
 
