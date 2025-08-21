@@ -35,35 +35,68 @@ class EvaluationValidator:
                                 output_file):
         """
         Validate parameters for the evaluation command.
+        Args:
+            ground_truth (Union[str, Path]): Path to the ground truth file.
+            ia_file (Union[str, Path]): Path to the input file for IA command.
+            go_obo (Optional[Union[str, Path]]): Path to the GO OBO file.
+            go_obo_version (Optional[str]): GO OBO version string.
+            valid_rel (str): Comma-separated list of valid relations.
+            propagate_mode (str): Propagation mode.
+            norm (str): Normalization method.
+            output_file (Union[str, Path]): Path to the output file.
+        Raises:
+            click.BadParameter: If any validation fails.
         """
 
         cls.validate_ground_truth_file(ground_truth)
-
-        # These do not have defaults so check before validating
-        if go_obo is not None:
-            cls.validate_go_obo_file(go_obo)
-        if go_obo_version is not None:
-            cls.validate_go_obo_version(go_obo_version)
-        if ia_file is not None:
-            cls.validate_ia_file(ia_file)
-        cls.validate_relations(valid_rel)
-        cls.validate_propagate_mode(propagate_mode)
-        cls.validate_norm(norm)
-        cls.validate_output_file(output_file)
+        cls.common_validations(ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm, output_file)
 
     @classmethod
     def validate_benchmark_param(cls, name, ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm,
                                  output_file):
         """
         Validate parameters for the benchmark command.
+        Args:
+            name (str): Name of the benchmark dataset.
+            ia_file (Union[str, Path]): Path to the input file for IA command.
+            go_obo (Optional[Union[str, Path]]): Path to the GO OBO file.
+            go_obo_version (Optional[str]): GO OBO version string.
+            valid_rel (str): Comma-separated list of valid relations.
+            propagate_mode (str): Propagation mode.
+            norm (str): Normalization method.
+            output_file (Union[str, Path]): Path to the output file.
+        Raises:
+            click.BadParameter: If any validation fails.
         """
         cls.validate_benchmark_dataset_name(name)
+        cls.common_validations(ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm, output_file)
+
+
+    @classmethod
+    def common_validations(
+            cls, ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm, output_file):
+        """
+        Common validations for both evaluate and benchmark commands.
+        Args:
+            ia_file (Union[str, Path]): Path to the input file for IA command.
+            go_obo (Optional[Union[str, Path]]): Path to the GO OBO file.
+            go_obo_version (Optional[str]): GO OBO version string.
+            valid_rel (str): Comma-separated list of valid relations.
+            propagate_mode (str): Propagation mode.
+            norm (str): Normalization method.
+            output_file (Union[str, Path]): Path to the output file.
+        Raises:
+            click.BadParameter: If any validation fails.
+        """
 
         # These do not have defaults so check before validating
         if go_obo is not None:
             cls.validate_go_obo_file(go_obo)
         if go_obo_version is not None:
             cls.validate_go_obo_version(go_obo_version)
+        if go_obo is None and go_obo_version is None:
+            # if neither go_obo nor go_obo_version is provided, raise an error
+            raise click.BadParameter("Either go_obo or go_obo_version must be provided.")
         if ia_file is not None:
             cls.validate_ia_file(ia_file)
         cls.validate_relations(valid_rel)
@@ -75,16 +108,16 @@ class EvaluationValidator:
     def validate_ground_truth_file(cls, path_to_gt: Union[str, Path]):
         """
         Validate the ground truth file path.
-
         Args:
             path_to_gt (Union[str, Path]): Path to the ground truth file.
+        Raises:
+            click.BadParameter: If the ground truth file does not exist.
         """
         if isinstance(path_to_gt, str):
             path_to_gt = Path(path_to_gt)
 
         if not path_to_gt.exists():
             raise click.BadParameter(f"Ground truth file {path_to_gt} does not exist.")
-        return path_to_gt
 
     @classmethod
     def validate_ia_file(cls, ia_file: Union[str, Path]):
@@ -93,9 +126,8 @@ class EvaluationValidator:
 
         Args:
             path_to_ia (Union[str, Path]): Path to the input file.
-
-        Returns:
-            Optional[Path]: Validated path to the input file.
+        Raises:
+            click.BadParameter: If the input file does not exist.
         """
         if isinstance(ia_file, str):
             path_to_ia = Path(ia_file)
@@ -129,32 +161,27 @@ class EvaluationValidator:
 
         Args:
             propagate_mode (str): Propagation mode.
-
-        Returns:
-            str: Validated propagation mode.
+        Raises:
+            click.BadParameter: If the propagation mode is invalid.
         """
         if propagate_mode not in cls.ValidPropagationChoices:
             raise click.BadParameter(
                 f"Invalid propagation mode: {propagate_mode}. Valid choices are: {', '.join(cls.ValidPropagationChoices)}")
 
-        return propagate_mode
 
     @classmethod
-    def validate_norm(cls, norm: str) -> str:
+    def validate_norm(cls, norm: str):
         """
         Validate the normalization parameter.
 
         Args:
             norm (str): Normalization method.
-
-        Returns:
-            str: Validated normalization method.
+        Raises:
+            click.BadParameter: If the normalization method is invalid.
         """
         if norm not in cls.ValidNormChoices:
             raise click.BadParameter(
                 f"Invalid normalization method: {norm}. Valid choices are: {', '.join(cls.ValidNormChoices)}")
-
-        return norm
 
     @classmethod
     def validate_go_obo_version(cls, version: str):
@@ -163,16 +190,16 @@ class EvaluationValidator:
 
         Args:
             version (str): GO OBO version string.
-
-        Returns:
-            str: Validated version string.
+        Raises:
+            click.BadParameter: If the version string is invalid.
         """
+
         # Example: Accept only numeric versions like '2023-07-01', '2024-01-15', etc.
         import re
         if not version or not re.match(r"^\d{4}-\d{2}-\d{2}$", version):
             raise click.BadParameter(
                 f"Invalid GO OBO version: {version}. Please provide a valid version string (e.g., '2023-07-01').")
-        return version
+
 
     @classmethod
     def validate_go_obo_file(cls, path_to_obo: Union[str, Path]):
@@ -181,15 +208,13 @@ class EvaluationValidator:
 
         Args:
             path_to_obo (Union[str, Path]): Path to the GO OBO file.
-
-        Returns:
-            Path: Validated path to the GO OBO file.
+        Raises:
+            click.BadParameter: If the GO OBO file does not exist.
         """
         if isinstance(path_to_obo, str):
             path_to_obo = Path(path_to_obo)
         if not path_to_obo.exists():
             raise click.BadParameter(f"GO OBO file {path_to_obo} does not exist.")
-        return path_to_obo
 
     @classmethod
     def validate_output_file(cls, output_file: Union[str, Path]) -> Path:
@@ -197,18 +222,16 @@ class EvaluationValidator:
         # todo not to sure if this is needed
 
     @classmethod
-    def validate_benchmark_dataset_name(cls, dataset_name: str) -> str:
+    def validate_benchmark_dataset_name(cls, dataset_name: str):
         """
         Validate the dataset name.
 
         Args:
             dataset_name (str): Name of the dataset.
-
-        Returns:
-            str: Validated dataset name.
+        Raises:
+            click.BadParameter: If the dataset name is invalid.
         """
         if dataset_name not in cls.ValidBenchmarkChoices:
             raise click.BadParameter(
                 f"Invalid dataset name: {dataset_name}. Valid choices are: {', '.join(cls.ValidBenchmarkChoices)}")
-        return dataset_name
 

@@ -715,6 +715,9 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         # Evaluation with custom GO OBO file
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo custom-go.obo
 
+        # Evaluation with GO version (auto-downloads if needed)
+        profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
+
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
 
@@ -725,8 +728,11 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             --th-step 0.01 \\
             --exclude-generic
     """
-    from profuse.evaluation import Evaluator, EvaluationValidator
 
+    from profuse.evaluation import Evaluator, EvaluationValidator
+    from profuse.evaluation.downloader import EvaluationDownloader
+
+    # Validate parameters first
     EvaluationValidator.validate_evaluate_param(
         ground_truth=ground_truth,
         ia_file=ia_file,
@@ -737,8 +743,18 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         norm=norm,
         output_file=save_dir)
 
+    # Validate and parse valid relations. Due to needing return implemented seperately
+    valid_rel = EvaluationValidator.validate_relations(valid_rel)
+
+    # Handle GO OBO file download if version is specified but no file provided
+
+    resolved_go_obo = EvaluationDownloader.download_go_obo(
+        go_obo=go_obo,
+        go_obo_version=go_obo_version
+    )
+
     eval = Evaluator(
-        obo_file=go_obo,
+        obo_file=resolved_go_obo,
         predictions=predictions,
         ground_truth=ground_truth,
         ia_file=ia_file,
@@ -801,6 +817,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.evaluation.downloader import EvaluationDownloader
 
     EvaluationValidator.validate_benchmark_param(
         name=name,
@@ -812,6 +829,14 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         norm=norm,
         output_file=save_dir
     )
+
+    resolved_go_obo = EvaluationDownloader.download_go_obo(
+        go_obo=go_obo,
+        go_obo_version=go_obo_version
+    )
+
+    # Validate and parse valid relations. Due to needing return implemented seperately
+    valid_rel = EvaluationValidator.validate_relations(valid_rel)
     # todo download Benchmark Dataset if not exists
 
     # Load benchmark dataset
@@ -820,7 +845,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     #todo implement ground_truth loading from dataset manager
 
     eval = Evaluator(
-        obo_file=go_obo,
+        obo_file=resolved_go_obo,
         predictions=predictions,
         ground_truth=ground_truth,
         ia_file=ia_file,
