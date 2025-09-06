@@ -702,11 +702,12 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     It works with external ground truth files (TSV/CSV) and prediction files, making it suitable
     for custom datasets and local evaluations.
 
-    GROUND_TRUTH: Path to ground truth file containing protein-GO term associations
-                  Format: protein_id<TAB>go_term_id (one per line)
+    GROUND_TRUTH: Path to a ground truth file (TSV/CSV) or Path to a dataset containing ground truth associations
+    to be extracted.
+    Format: protein_id<TAB>go_term_id (one per line) for files, or dataset.json for datasets.
 
     PREDICTIONS: Path to prediction file or directory containing prediction files
-                Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
+    Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
 
     Examples:
         # Basic evaluation with external files
@@ -791,13 +792,14 @@ def benchmark():
 @click.option("--save-dir", help="Path to save evaluation results")
 def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
     """
-    Run evaluation for a benchmark dataset split.
+    Run evaluation for a registered benchmark dataset.
 
-    This command evaluates predictions for a specified benchmark dataset split using the Profuse evaluation framework.
-    It supports custom GO OBO files, propagation modes, normalization methods, and other advanced options for CAFA-style evaluation.
+    This command evaluates predictions for a specified registered benchmark dataset using the Profuse evaluation framework.
+    The dataset will be automatically downloaded if not available locally, and the appropriate loader will be used
+    based on the dataset registration.
 
     Parameters:
-        NAME: Name of the benchmark dataset (e.g., cafa5, pdbch)
+        NAME: Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
         PREDICTIONS: Path to prediction file or directory
         --go-obo: Path to custom GO OBO file (overrides version)
         --go-obo-version: GO OBO version
@@ -813,14 +815,15 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --save-dir: Path to save evaluation results
 
     Example:
-        profuse benchmark run cafa5 predictions.tsv --go-obo go-basic.obo --valid-rel "is_a,part_of" --propagate-mode fill --norm cafa --save-dir results/
+        profuse benchmark run cafa5 predictions.tsv --go-obo-version 2024-01-01 --save-dir results/
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
-    from profuse.data.dataset_manager import ProteinDatasetManager
     from profuse.evaluation.downloader import EvaluationDownloader
+    from profuse.data.benchmarks.registry import benchmark_registry
+    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+    from profuse.data.io.loader_registry import get_loader
 
     EvaluationValidator.validate_benchmark_param(
-        name=name,
         ia_file=ia_file,
         go_obo=go_obo,
         go_obo_version=go_obo_version,
@@ -835,19 +838,21 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         go_obo_version=go_obo_version
     )
 
-    # Validate and parse valid relations. Due to needing return implemented seperately
+    # Validate and parse valid relations
     valid_rel = EvaluationValidator.validate_relations(valid_rel)
-    # todo download Benchmark Dataset if not exists
 
-    # Load benchmark dataset
-    dataset_manager = ProteinDatasetManager()
-    ground_truth = dataset_manager.get_ground_truth(name)
-    #todo implement ground_truth loading from dataset manager
+    # This already validates the dataset existence in the registry
+    benchmark_spec = benchmark_registry.get(name)
+
+    benchmarks_dir = _get_data_root() / "benchmarks"
+    benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
+    dataset_path = benchmark_downloader.download(name)
+
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
         predictions=predictions,
-        ground_truth=ground_truth,
+        ground_truth=dataset_path,
         ia_file=ia_file,
         valid_rel=valid_rel,
         allow_orphans=allow_orphans,
@@ -863,28 +868,48 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
 
 @benchmark.command()
 def list():
-    """List available benchmarks."""
-    from pathlib import Path
+    """List available registered benchmark datasets."""
+    from profuse.data.benchmarks.registry import benchmark_registry
 
-    benchmarks_dir = Path(__file__).parent.parent / "data" / "benchmarks"
-    if not benchmarks_dir.exists():
-        click.echo("No benchmarks directory found.")
+    benchmark_names = list(benchmark_registry.names())
+
+    if not benchmark_names:
+        click.echo("No benchmark datasets are currently registered.")
         return
 
-    benchmarks = [d.name for d in benchmarks_dir.iterdir() if d.is_dir()]
-    if not benchmarks:
-        click.echo("No benchmarks found.")
-    else:
-        click.echo("Available benchmarks:")
-        for b in benchmarks:
-            click.echo(f"  - {b}")
+    click.echo("Available benchmarks:")
+    for name in sorted(benchmark_names):
+        click.echo(f"  - {name}")
+
+
 
 @benchmark.command()
 @click.argument("name")
 def show(name):
-    """Show metadata for a benchmark dataset."""
-    click.echo(f"Showing metadata for benchmark: {name}")
-    # ask what metadata to show and what metadata is
+    """Show detailed metadata for a benchmark dataset."""
+    from profuse.data.benchmarks.registry import benchmark_registry
+    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+    from profuse.data.io.loader_registry import get_loader
+    import json
+
+    benchmark_spec = benchmark_registry.get(name)  # Validate dataset existence
+
+    click.echo(f"Description: {benchmark_spec.description}")
+    click.echo(f"Format: {benchmark_spec.format}")
+    click.echo(f"Download URL: {benchmark_spec.url}")
+    if benchmark_spec.expected_size:
+        size_mb = benchmark_spec.expected_size / (1024 * 1024)
+        click.echo(f"Expected Size: ~{size_mb:.1f} MB")
+
+    # Check if dataset is downloaded locally
+    benchmarks_dir = _get_data_root() / "benchmarks"
+    dataset_dir = benchmarks_dir / name
+
+    if dataset_dir.exists() and any(dataset_dir.iterdir()):
+        click.echo(f"Status: Downloaded locally")
+        click.echo(f"Local Path: {dataset_dir}")
+    else:
+        click.echo(f"Status: Not downloaded on local system")
 
 
 def _get_data_root():

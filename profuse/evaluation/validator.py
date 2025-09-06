@@ -52,7 +52,7 @@ class EvaluationValidator:
         cls.common_validations(ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm, output_file)
 
     @classmethod
-    def validate_benchmark_param(cls, name, ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm,
+    def validate_benchmark_param(cls, ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm,
                                  output_file):
         """
         Validate parameters for the benchmark command.
@@ -68,7 +68,6 @@ class EvaluationValidator:
         Raises:
             click.BadParameter: If any validation fails.
         """
-        cls.validate_benchmark_dataset_name(name)
         cls.common_validations(ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm, output_file)
 
 
@@ -105,20 +104,37 @@ class EvaluationValidator:
         cls.validate_output_file(output_file)
 
     @classmethod
-    def validate_ground_truth_file(cls, path_to_gt: Union[str, Path]):
+    def validate_ground_truth_file(cls, ground_truth: Union[str, Path]):
         """
         Validate the ground truth file path.
         Args:
-            path_to_gt (Union[str, Path]): Path to the ground truth file.
+            ground_truth (Union[str, Path]): Path to the ground truth file or dataset
         Raises:
-            click.BadParameter: If the ground truth file does not exist.
+            click.BadParameter: If the ground truth file does not exist or is invalid.
         """
-        if isinstance(path_to_gt, str):
-            path_to_gt = Path(path_to_gt)
+        if isinstance(ground_truth, str):
+            # Check if it's a file path (TSV/CSV)
+            if ground_truth.endswith(".tsv") or ground_truth.endswith(".csv"):
+                if not Path(ground_truth).exists():
+                    raise click.BadParameter(f"Ground truth file {ground_truth} does not exist.")
+            else:
+                # Assume it's a dataset path/name - validate it exists
+                dataset_path = Path(ground_truth)
+                if dataset_path.exists():
+                    # It's a valid path, could be a dataset directory or file
+                    if dataset_path.is_file() and not ground_truth.endswith((".json", ".pkl")):
+                        raise click.BadParameter(f"Ground truth file {ground_truth} must be a .tsv, .csv, .json, or .pkl file.")
+                else:
+                    # Could be a dataset name that will be resolved later by the manager
+                    # Just check it's not empty and is a reasonable string
+                    if not ground_truth.strip():
+                        raise click.BadParameter("Ground truth parameter cannot be empty.")
 
-        if not path_to_gt.exists():
-            raise click.BadParameter(f"Ground truth file {path_to_gt} does not exist.")
-
+        elif isinstance(ground_truth, Path):
+            if not ground_truth.exists():
+                raise click.BadParameter(f"Ground truth path {ground_truth} does not exist.")
+        else:
+            raise click.BadParameter("Ground truth must be a file path or dataset name.")
     @classmethod
     def validate_ia_file(cls, ia_file: Union[str, Path]):
         """
@@ -202,7 +218,7 @@ class EvaluationValidator:
 
 
     @classmethod
-    def validate_go_obo_file(cls, path_to_obo: Union[str, Path]):
+    def validate_go_obo_file(cls, path_to_obo: Union[str, Path]) -> None:
         """
         Validate the GO OBO file path.
 
@@ -234,4 +250,3 @@ class EvaluationValidator:
         if dataset_name not in cls.ValidBenchmarkChoices:
             raise click.BadParameter(
                 f"Invalid dataset name: {dataset_name}. Valid choices are: {', '.join(cls.ValidBenchmarkChoices)}")
-

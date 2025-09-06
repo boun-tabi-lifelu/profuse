@@ -43,7 +43,7 @@ class Evaluator:
         Initialize the evaluator.
 
         Args:
-            ground_truth: Path to the ground truth file (lines: "<protein_id> <GO:term> <aspect>").
+            ground_truth: Path to the ground truth file either a dataset or csv/tsv file (lines: "<protein_id> <GO:term> <aspect>").
             predictions: Path to a prediction file, directory of files, or list of files (lines: "<protein_id> <GO:term> <score>").
             obo_file: Path to go-basic.obo (or equivalent).
             ia_file: Optional IA file (GO -> float); used by GOOntology for IA, not required for parsing.
