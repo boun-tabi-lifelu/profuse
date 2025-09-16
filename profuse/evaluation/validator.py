@@ -24,12 +24,6 @@ class EvaluationValidator:
         "fill"
     ]
 
-    ValidBenchmarkChoices = [
-        #todo add necessary benchmark datasets
-        "cafa5",
-        "pdbch"
-    ]
-
     @classmethod
     def validate_evaluate_param(cls, ground_truth, ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm,
                                 output_file):
@@ -57,7 +51,6 @@ class EvaluationValidator:
         """
         Validate parameters for the benchmark command.
         Args:
-            name (str): Name of the benchmark dataset.
             ia_file (Union[str, Path]): Path to the input file for IA command.
             go_obo (Optional[Union[str, Path]]): Path to the GO OBO file.
             go_obo_version (Optional[str]): GO OBO version string.
@@ -119,16 +112,10 @@ class EvaluationValidator:
                     raise click.BadParameter(f"Ground truth file {ground_truth} does not exist.")
             else:
                 # Assume it's a dataset path/name - validate it exists
+                #todo might add possible dataset format check (json, cafa5, pdbch etc)
                 dataset_path = Path(ground_truth)
-                if dataset_path.exists():
-                    # It's a valid path, could be a dataset directory or file
-                    if dataset_path.is_file() and not ground_truth.endswith((".json", ".pkl")):
-                        raise click.BadParameter(f"Ground truth file {ground_truth} must be a .tsv, .csv, .json, or .pkl file.")
-                else:
-                    # Could be a dataset name that will be resolved later by the manager
-                    # Just check it's not empty and is a reasonable string
-                    if not ground_truth.strip():
-                        raise click.BadParameter("Ground truth parameter cannot be empty.")
+                if not dataset_path.exists():
+                    raise click.BadParameter(f"Ground truth path {ground_truth} does not exist.")
 
         elif isinstance(ground_truth, Path):
             if not ground_truth.exists():
