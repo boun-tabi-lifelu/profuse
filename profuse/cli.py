@@ -678,62 +678,237 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         raise ValueError(f"Unknown split type: {split_type}")
 
 
+@cli.command()
+@click.argument("ground_truth")
+@click.argument("predictions", type=click.Path(exists=True))
+@click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
+@click.option("--go-obo-version", help="GO OBO version (e.g., 2023-07-01)")
+@click.option("--ia-file", help="Path to the Information Accretion (IA) file")
+@click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
+@click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
+@click.option("--max-terms", tpye=int, help="Maximum number of terms to evaluate")
+@click.option("--propagate-mode", type=str, default="fill", help="Propagation mode (default: fill)")
+@click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
+@click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
+@click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
+@click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--save-dir", help="Path to save evaluation results")
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+    """
+    Evaluate protein function prediction models using external ground truth files.
+
+    This command evaluates protein function prediction models using the Profuse evaluation framework.
+    It works with external ground truth files (TSV/CSV) and prediction files, making it suitable
+    for custom datasets and local evaluations.
+
+    GROUND_TRUTH: Path to a ground truth file (TSV/CSV) or Path to a dataset containing ground truth associations
+    to be extracted.
+    Format: protein_id<TAB>go_term_id (one per line) for files, or dataset.json for datasets.
+
+    PREDICTIONS: Path to prediction file or directory containing prediction files
+    Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
+
+    Examples:
+        # Basic evaluation with external files
+        profuse evaluate ground_truth.tsv predictions.tsv
+
+        # Evaluation with custom GO OBO file
+        profuse evaluate ground_truth.tsv predictions.tsv --go-obo custom-go.obo
+
+        # Evaluation with GO version (auto-downloads if needed)
+        profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
+
+        # Evaluation with multiple prediction files in directory
+        profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
+
+        # Custom evaluation parameters
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --valid-rel "is_a,part_of,regulates" \\
+            --propagate-mode max \\
+            --th-step 0.01 \\
+            --exclude-generic
+    """
+
+    from profuse.evaluation import Evaluator, EvaluationValidator
+    from profuse.evaluation.downloader import EvaluationDownloader
+
+    # Validate parameters first
+    EvaluationValidator.validate_evaluate_param(
+        ground_truth=ground_truth,
+        ia_file=ia_file,
+        go_obo=go_obo,
+        go_obo_version=go_obo_version,
+        valid_rel=valid_rel,
+        propagate_mode=propagate_mode,
+        norm=norm,
+        output_file=save_dir)
+
+    # Validate and parse valid relations. Due to needing return implemented seperately
+    valid_rel = EvaluationValidator.validate_relations(valid_rel)
+
+    # Handle GO OBO file download if version is specified but no file provided
+
+    resolved_go_obo = EvaluationDownloader.download_go_obo(
+        go_obo=go_obo,
+        go_obo_version=go_obo_version
+    )
+
+    eval = Evaluator(
+        obo_file=resolved_go_obo,
+        predictions=predictions,
+        ground_truth=ground_truth,
+        ia_file=ia_file,
+        valid_rel=valid_rel,
+        allow_orphans=allow_orphans,
+        max_terms=max_terms,
+        propagate_mode=propagate_mode,
+        th_step=th_step, norm=norm,
+        n_cpu=n_cpu,
+        exclude_generic=exclude_generic)
+    results = eval.evaluate(save_dir=save_dir)
+    print(results)
+
+
 @cli.group()
-def evaluate():
-    """Evaluate protein function prediction models."""
+def benchmark():
+    """Benchmark integrated datasets."""
     pass
 
-"""
-@cli.command()
-@click.argument("dataset")
-@click.argument("predictions_dir")
-@click.option("--output", "-o", help="Path to save evaluation results")
-@click.option("--version","-v", help="Go obo version (default: latest)", default="latest")
+@benchmark.command()
+@click.argument("name")
+@click.argument("predictions", type=click.Path(exists=True))
 @click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
-@click.option("--cafa-metric", multiple=True, help="CAFA metrics to return (e.g., Fmax, Smin, wFmax, wSmin). Can specify multiple times.")
-@click.option("--cafa-param", multiple=True, help="Extra CAFA evaluator parameters as key=value pairs (can specify multiple times)")
-def benchmark(dataset: str, predictions_dir: str, output: Optional[str], version: Optional[str], go_obo: Optional[str], cafa_metric: tuple, cafa_param: tuple):
-    #todo version acceptance find the appropriate go obo file and download it if not provided
-    """"""Evaluate model predictions on benchmark datasets (Profuse + CAFA).""""""
-    #from profuse.evaluation.cafa_configs import Cafa_configs
-    #from profuse.evaluation.evaluator import Evaluator
+@click.option("--go-obo-version", help="GO OBO version (e.g., 2023-07-01)")
+@click.option("--ia-file", help="Path to the Information Accretion (IA) file")
+@click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
+@click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
+@click.option("--max-terms", tpye=int, help="Maximum number of terms to evaluate")
+@click.option("--propagate-mode", type=str, default="fill", help="Propagation mode (default: fill)")
+@click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
+@click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
+@click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
+@click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--save-dir", help="Path to save evaluation results")
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+    """
+    Run evaluation for a registered benchmark dataset.
 
-    go_obo_path = Path(go_obo) if go_obo else Path(f"data/{dataset}/go-basic.obo")
-    validated_cafa_param = Cafa_configs.validate_cafa_param(cafa_param)
-    # if no cafa_param then it is an empty dict
-    metrics = list(cafa_metric) if cafa_metric else None
-    # Check if metrics are valid CAFA metrics else throw an error
-    Cafa_configs.validate_cafa_param(cafa_param, metrics=metrics)
+    This command evaluates predictions for a specified registered benchmark dataset using the Profuse evaluation framework.
+    The dataset will be automatically downloaded if not available locally, and the appropriate loader will be used
+    based on the dataset registration.
 
-    if not Path(dataset).is_file():
-        raise FileNotFoundError(f"Dataset file not found: {dataset}")
+    Parameters:
+        NAME: Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
+        PREDICTIONS: Path to prediction file or directory
+        --go-obo: Path to custom GO OBO file (overrides version)
+        --go-obo-version: GO OBO version
+        --ia-file: Path to Information Accretion file
+        --valid-rel: Valid relations for propagation (default: is_a, part_of)
+        --allow-orphans: Allow orphan terms (default: True)
+        --max-terms: Maximum number of terms to evaluate
+        --propagate-mode: Propagation mode (default: fill)
+        --th-step: Threshold step for CAFA metrics (default: 0.001)
+        --norm: Normalization method for CAFA metrics (default: cafa)
+        --n-cpu: Number of CPU cores to use (default: 1)
+        --exclude-generic: Exclude generic terms (default: False)
+        --save-dir: Path to save evaluation results
 
-    dataset = ProteinDataset.load(Path(dataset))
+    Example:
+        profuse benchmark run cafa5 predictions.tsv --go-obo-version 2024-01-01 --save-dir results/
+    """
+    from profuse.evaluation import Evaluator, EvaluationValidator
+    from profuse.evaluation.downloader import EvaluationDownloader
+    from profuse.data.benchmarks.registry import benchmark_registry
+    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+    from profuse.data.io.loader_registry import get_loader
 
-    if not dataset.records:
-        raise ValueError("Dataset is empty. Ensure it contains protein records.")
+    EvaluationValidator.validate_benchmark_param(
+        ia_file=ia_file,
+        go_obo=go_obo,
+        go_obo_version=go_obo_version,
+        valid_rel=valid_rel,
+        propagate_mode=propagate_mode,
+        norm=norm,
+        output_file=save_dir
+    )
 
-    if not predictions_dir or not Path(predictions_dir).is_dir():
-        raise ValueError(f"Predictions directory does not exist: {predictions_dir}")
+    resolved_go_obo = EvaluationDownloader.download_go_obo(
+        go_obo=go_obo,
+        go_obo_version=go_obo_version
+    )
 
-    if go_obo and not Path(go_obo).is_file():
-        raise FileNotFoundError(f"Custom GO OBO file not found: {go_obo}")
+    # Validate and parse valid relations
+    valid_rel = EvaluationValidator.validate_relations(valid_rel)
 
-    # Validate GO OBO path
-    if not go_obo_path.is_file():
-        raise FileNotFoundError(f"OBO file not found: {go_obo_path}")
+    # This already validates the dataset existence in the registry
+    benchmark_spec = benchmark_registry.get(name)
 
-    try:
-        evaluator = Evaluator(dataset, Path(predictions_dir), go_obo=go_obo_path, cafa_kwargs=validated_cafa_param)
-        results = evaluator.evaluate_all_models(metrics=metrics)
-        evaluator.print_results(results)
+    benchmarks_dir = _get_data_root() / "benchmarks"
+    benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
+    dataset_path = benchmark_downloader.download(name)
 
-        if output:
-            Evaluator.save_results(results, Path(output))
 
-    except Exception as e:
-        raise click.ClickException(f"Error during evaluation: {e}")
-"""
+    eval = Evaluator(
+        obo_file=resolved_go_obo,
+        predictions=predictions,
+        ground_truth=dataset_path,
+        ia_file=ia_file,
+        valid_rel=valid_rel,
+        allow_orphans=allow_orphans,
+        max_terms=max_terms,
+        propagate_mode=propagate_mode,
+        th_step=th_step, norm=norm,
+        n_cpu=n_cpu,
+        exclude_generic=exclude_generic)
+
+    results = eval.evaluate(save_dir=save_dir)
+    print(results)
+
+
+@benchmark.command()
+def list():
+    """List available registered benchmark datasets."""
+    from profuse.data.benchmarks.registry import benchmark_registry
+
+    benchmark_names = list(benchmark_registry.names())
+
+    if not benchmark_names:
+        click.echo("No benchmark datasets are currently registered.")
+        return
+
+    click.echo("Available benchmarks:")
+    for name in sorted(benchmark_names):
+        click.echo(f"  - {name}")
+
+
+
+@benchmark.command()
+@click.argument("name")
+def show(name):
+    """Show detailed metadata for a benchmark dataset."""
+    from profuse.data.benchmarks.registry import benchmark_registry
+    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+    from profuse.data.io.loader_registry import get_loader
+    import json
+
+    benchmark_spec = benchmark_registry.get(name)  # Validate dataset existence
+
+    click.echo(f"Description: {benchmark_spec.description}")
+    click.echo(f"Format: {benchmark_spec.format}")
+    click.echo(f"Download URL: {benchmark_spec.url}")
+    if benchmark_spec.expected_size:
+        size_mb = benchmark_spec.expected_size / (1024 * 1024)
+        click.echo(f"Expected Size: ~{size_mb:.1f} MB")
+
+    # Check if dataset is downloaded locally
+    benchmarks_dir = _get_data_root() / "benchmarks"
+    dataset_dir = benchmarks_dir / name
+
+    if dataset_dir.exists() and any(dataset_dir.iterdir()):
+        click.echo(f"Status: Downloaded locally")
+        click.echo(f"Local Path: {dataset_dir}")
+    else:
+        click.echo(f"Status: Not downloaded on local system")
 
 
 def _get_data_root():
