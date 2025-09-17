@@ -51,33 +51,52 @@ class MetricsCalculator:
         Compute confusion matrix entries for a single tau.
         Args:
         tau: threshold value
-        ground_truth: ground truth matrix (binary or weighted)
-        predictions: prediction matrix (binary or weighted)
-        num_ground_truth: per-protein ground truth count (binary or weighted)
-        ic_arr: optional IA array (len = all terms)
-        toi: term indices to consider Optional
+        ground_truth: ground truth matrix (binary or weighted) (proteins X number of terms)
+        predictions: prediction matrix (binary or weighted) (proteins X number of terms)
+        num_ground_truth: per-protein ground truth count (binary or weighted) (proteins)
+        ic_arr: optional IA array (len = all terms) (number of terms)
+        toi: term indices to consider Optional (number of terms)
         """
         if toi is not None:
-            p = predictions[:, toi] >= tau
-            ground_truth = ground_truth[:, toi]
-            ic_arr = ic_arr[toi]
+            # TODO: decide if we want to apply toi to the predictions and ground truths in some cases
+            # toi (terms of interest) is not applied to the predictions and ground truths in cafaeval, 
+            # p = predictions[:, toi] >= tau
+            # ground_truth = ground_truth[:, toi]
+            p = predictions >= tau
+            if ic_arr is not None:
+                ic_arr = ic_arr[toi]
         else:
             p = predictions >= tau
-
+        rows, cols = np.where(p)              # tuple of arrays
+        pairs = list(zip(rows, cols))
+        #print('pred pairs', pairs)
+        rows, cols = np.where(ground_truth)              # tuple of arrays
+        pairs = list(zip(rows, cols))
+        #print('gt pairs', pairs)
+        print('profuseeval p', p.shape)
+        print('profuseeval g', ground_truth.shape)
+     
         # True positives / false positives / false negatives
         intersection = np.logical_and(p, ground_truth)       # TP , shape: [B, N] B is batch size, N is number of terms 
-        mis = np.logical_and(p, ~ground_truth)               # FP, shape: [B, N]
-        remaining = np.logical_and(~p, ground_truth)         # FN, shape: [B, N]
+        mis = np.logical_and(p, np.logical_not(ground_truth))               # FP, shape: [B, N]
+        remaining = np.logical_and(np.logical_not(p), ground_truth)         # FN, shape: [B, N]
+
+        print('profuseeval tau', tau)
         if ic_arr is not None:   
+            print('profuseeval ic_arr is not None')
             weights = ic_arr
             p = p * weights 
             intersection = intersection * weights
             mis = mis * weights
             remaining = remaining * weights
-
-        n_pred = p.sum(axis=1)  # per protein
+        # rows, cols = np.where(p)              # tuple of arrays
+        # pairs = list(zip(rows, cols))
+        # print('pred pairs', pairs)
+        n_pred = p.sum(axis=1)  # TP + FP per protein
+        #print('n_pred', n_pred.shape)
+        print(f'profuseeval {tau} tau n_pred', n_pred)
         n_intersection = intersection.sum(axis=1)
-
+        print(f'profuseeval {tau} tau n_intersection', n_intersection)
         # Row metrics
         n = (p.sum(axis=1) > 0).sum()
         tp = n_intersection.sum()
@@ -85,13 +104,20 @@ class MetricsCalculator:
         fn = remaining.sum(axis=1).sum()
         pr = np.divide(n_intersection, n_pred, out=np.zeros_like(n_intersection, dtype=float), where=n_pred > 0).sum()
         rc = np.divide(n_intersection, num_ground_truth, out=np.zeros_like(n_intersection, dtype=float), where=num_ground_truth > 0).sum()
+        print(f'profuseeval {tau} tau n', n)
+        print(f'profuseeval {tau} tau n_intersection/tp', tp)
+        print(f'profuseeval {tau} tau mis/fp', fp)
+        print(f'profuseeval {tau} tau remaining/fn', fn)
+        print(f'profuseeval {tau} tau precision', pr)
+        print(f'profuseeval {tau} tau recall', rc)
         return np.array([n, tp, fp, fn, pr, rc], dtype=float)
+
 
     def _compute_metrics(self, pred: Prediction, gt: GroundTruth, ontology: _OntologyNS) -> pd.DataFrame:
         """Compute metrics over all tau thresholds for one namespace."""
         
         terms_of_interest = ontology.ids
-       
+        
         # Align by term IDs
         gt_toi = [gt.idx_topo[tid] for tid in terms_of_interest]
         pred_toi = [pred.idx_topo[tid] for tid in terms_of_interest]
@@ -99,24 +125,28 @@ class MetricsCalculator:
 
         # Extract matrices in aligned order
         ground_truth_matrix = gt.propagated_matrix[:, gt_toi]
-        pred_matrix = pred.matrix[:, pred_toi]
+        # TODO: check if this is correct
+        pred_matrix = pred.propagated_matrix[:, pred_toi]
 
         # Get IC values in the same order as columns
-        ic_arr = np.array([ontology.get_ic(tid) for tid in terms_of_interest])
-      
-        if ontology.ic is None:
+        ic_arr = np.array([ontology.get_ic(tid) for tid in terms_of_interest]) if ontology.ic_arr is not None else None
+        print('profuseeval g', ground_truth_matrix.shape)
+
+        if ontology.ic_arr is None:
+            print('profuseeval ic is None')
             num_ground_truth = ground_truth_matrix.sum(axis=1)
         else:
+            print('profuseeval ic is not None')
             # num_ground_truth = (ground_truth_matrix * ontology.ia[terms_of_interest]).sum(axis=1)
             num_ground_truth = (ground_truth_matrix * ic_arr).sum(axis=1)
-
+        print('profuseeval ground truth num', num_ground_truth)
         # Parallel compute over tau splits
         # tau_chunks = np.array_split(self.tau_arr, self.n_cpu)
         metrics = []
         for tau in self.tau_arr:
             metrics.append(self._confusion_for_tau(tau, ground_truth_matrix, pred_matrix, num_ground_truth, ic_arr))
         metrics = np.vstack(metrics)
-
+        # print('metrics', metrics)
         # with mp.Pool(processes=self.n_cpu) as pool:
         #     print(ground_truth_matrix.shape)
         #     print(pred_matrix.shape)
@@ -194,10 +224,11 @@ class MetricsCalculator:
         results_struct = EvaluationResults()
 
         for namespace in predictions:
-            print(namespace)
+            print('namespace', namespace)
             ont = go_ontology.get_ontology(namespace)
             # ontolgoy ids and ground truth ids are different. 
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
+           
             ne = np.full(len(self.tau_arr), ground_truth[namespace].propagated_matrix[:, gt_ns_ids].shape[0])
             df_unw = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont)
             df_unw = self._normalize(df_unw, namespace, ne)
@@ -210,6 +241,7 @@ class MetricsCalculator:
                 dfs_w.append(df_w)
 
         dfs = pd.concat(dfs)
+        
         if dfs_w:
             dfs_w = pd.concat(dfs_w)
             dfs = pd.merge(dfs, dfs_w, on=['ns', 'tau'], suffixes=('', '_w'))
