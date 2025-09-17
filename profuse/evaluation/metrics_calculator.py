@@ -15,7 +15,7 @@ class MetricsCalculator:
     Computes evaluation metrics (Fmax, Smin, coverage, etc.)
     """
 
-    def __init__(self, tau_step=0.01, normalization='cafa', n_cpu=0):
+    def __init__(self, tau_step=0.01, normalization='cafa', n_cpu=1):
         self.tau_arr = np.arange(tau_step, 1, tau_step)
         self.normalization = normalization
         self.n_cpu = n_cpu or mp.cpu_count()
@@ -195,7 +195,6 @@ class MetricsCalculator:
         results_struct = EvaluationResults()
 
         for namespace in predictions:
-            print('namespace', namespace)
             ont = go_ontology.get_ontology(namespace)
             # ontolgoy ids and ground truth ids are different. 
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
@@ -217,7 +216,10 @@ class MetricsCalculator:
             dfs_w = pd.concat(dfs_w)
             dfs = pd.merge(dfs, dfs_w, on=['ns', 'tau'], suffixes=('', '_w'))
 
-        # build structured results
+        # Remove rows with no coverage
+        dfs = dfs[dfs['cov'] > 0].reset_index(drop=True)
+       
+        # Build structured results
         best_per_ns = self._best_scores(dfs)
         for namespace in dfs['ns'].unique():
             ns_eval = NamespaceEvaluation(filename=filename, ns=namespace)
