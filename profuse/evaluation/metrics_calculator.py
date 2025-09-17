@@ -67,36 +67,21 @@ class MetricsCalculator:
                 ic_arr = ic_arr[toi]
         else:
             p = predictions >= tau
-        rows, cols = np.where(p)              # tuple of arrays
-        pairs = list(zip(rows, cols))
-        #print('pred pairs', pairs)
-        rows, cols = np.where(ground_truth)              # tuple of arrays
-        pairs = list(zip(rows, cols))
-        #print('gt pairs', pairs)
-        print('profuseeval p', p.shape)
-        print('profuseeval g', ground_truth.shape)
-     
+        
         # True positives / false positives / false negatives
-        intersection = np.logical_and(p, ground_truth)       # TP , shape: [B, N] B is batch size, N is number of terms 
-        mis = np.logical_and(p, np.logical_not(ground_truth))               # FP, shape: [B, N]
-        remaining = np.logical_and(np.logical_not(p), ground_truth)         # FN, shape: [B, N]
+        intersection = np.logical_and(p, ground_truth)                      # TP
+        mis = np.logical_and(p, np.logical_not(ground_truth))               # FP
+        remaining = np.logical_and(np.logical_not(p), ground_truth)         # FN
 
-        print('profuseeval tau', tau)
         if ic_arr is not None:   
-            print('profuseeval ic_arr is not None')
             weights = ic_arr
             p = p * weights 
             intersection = intersection * weights
             mis = mis * weights
             remaining = remaining * weights
-        # rows, cols = np.where(p)              # tuple of arrays
-        # pairs = list(zip(rows, cols))
-        # print('pred pairs', pairs)
+
         n_pred = p.sum(axis=1)  # TP + FP per protein
-        #print('n_pred', n_pred.shape)
-        print(f'profuseeval {tau} tau n_pred', n_pred)
         n_intersection = intersection.sum(axis=1)
-        print(f'profuseeval {tau} tau n_intersection', n_intersection)
         # Row metrics
         n = (p.sum(axis=1) > 0).sum()
         tp = n_intersection.sum()
@@ -104,12 +89,6 @@ class MetricsCalculator:
         fn = remaining.sum(axis=1).sum()
         pr = np.divide(n_intersection, n_pred, out=np.zeros_like(n_intersection, dtype=float), where=n_pred > 0).sum()
         rc = np.divide(n_intersection, num_ground_truth, out=np.zeros_like(n_intersection, dtype=float), where=num_ground_truth > 0).sum()
-        print(f'profuseeval {tau} tau n', n)
-        print(f'profuseeval {tau} tau n_intersection/tp', tp)
-        print(f'profuseeval {tau} tau mis/fp', fp)
-        print(f'profuseeval {tau} tau remaining/fn', fn)
-        print(f'profuseeval {tau} tau precision', pr)
-        print(f'profuseeval {tau} tau recall', rc)
         return np.array([n, tp, fp, fn, pr, rc], dtype=float)
 
 
@@ -125,21 +104,17 @@ class MetricsCalculator:
 
         # Extract matrices in aligned order
         ground_truth_matrix = gt.propagated_matrix[:, gt_toi]
-        # TODO: check if this is correct
         pred_matrix = pred.propagated_matrix[:, pred_toi]
 
         # Get IC values in the same order as columns
         ic_arr = np.array([ontology.get_ic(tid) for tid in terms_of_interest]) if ontology.ic_arr is not None else None
-        print('profuseeval g', ground_truth_matrix.shape)
 
         if ontology.ic_arr is None:
-            print('profuseeval ic is None')
             num_ground_truth = ground_truth_matrix.sum(axis=1)
         else:
-            print('profuseeval ic is not None')
+            # TODO: toi is not applied to the ground truth matrix in cafaeval
             # num_ground_truth = (ground_truth_matrix * ontology.ia[terms_of_interest]).sum(axis=1)
             num_ground_truth = (ground_truth_matrix * ic_arr).sum(axis=1)
-        print('profuseeval ground truth num', num_ground_truth)
         # Parallel compute over tau splits
         # tau_chunks = np.array_split(self.tau_arr, self.n_cpu)
         metrics = []
