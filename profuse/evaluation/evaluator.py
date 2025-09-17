@@ -72,7 +72,10 @@ class Evaluator:
         # Cached state
         self._label_space_terms: Dict[OntologyAspect, List[str]] = {}  # columns actually used in GT
         
-        if isinstance(ground_truth, str) and (ground_truth.endswith(".tsv") or ground_truth.endswith(".csv")) and Path(ground_truth).exists():
+ 
+        if isinstance(ground_truth, Path) and ground_truth.exists(): 
+            self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(ground_truth)
+        elif isinstance(ground_truth, str) and (ground_truth.endswith(".tsv") or ground_truth.endswith(".csv")) and Path(ground_truth).exists():
             self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(Path(ground_truth))
         else:
             try: 
@@ -81,6 +84,7 @@ class Evaluator:
                 raise ValueError(f"Error getting ground truth from manager: {e}")
 
         self.predictions: Dict[Path, Dict[OntologyAspect, Prediction]] = self.parse_all_predictions()
+        self.metrics_calculator = MetricsCalculator(tau_step=self.th_step, normalization=self.norm, n_cpu=self.n_cpu)
 
 
     def parse_predictions(self, pred_file: Union[str, Path]) -> Dict[OntologyAspect, Prediction]:
@@ -302,7 +306,6 @@ class Evaluator:
         return preds
 
     def evaluate(self, save_dir: Optional[Path] = None):
-        self.metrics_calculator = MetricsCalculator(tau_step=self.th_step, normalization=self.norm, n_cpu=self.n_cpu)
         self.results = {}
         for pred_file, preds in self.predictions.items():
             results_struct = self.metrics_calculator.evaluate(preds, self.ground_truth, self.go, pred_file.name, save_dir=pred_file.parent if save_dir is None else save_dir)
