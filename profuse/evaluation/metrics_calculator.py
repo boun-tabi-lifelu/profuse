@@ -128,7 +128,6 @@ class MetricsCalculator:
             results = pool.starmap(self._confusion_for_tau, pool_args, chunksize=chunksize)
         metrics = np.vstack(results)
 
-
         columns = ["n", "tp", "fp", "fn", "pr", "rc"]
         return pd.DataFrame(metrics, columns=columns)
 
