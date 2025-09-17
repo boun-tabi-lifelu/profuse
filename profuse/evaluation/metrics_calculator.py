@@ -115,22 +115,26 @@ class MetricsCalculator:
             # TODO: toi is not applied to the ground truth matrix in cafaeval
             # num_ground_truth = (ground_truth_matrix * ontology.ia[terms_of_interest]).sum(axis=1)
             num_ground_truth = (ground_truth_matrix * ic_arr).sum(axis=1)
-        # Parallel compute over tau splits
-        # tau_chunks = np.array_split(self.tau_arr, self.n_cpu)
+      
         metrics = []
         for tau in self.tau_arr:
             metrics.append(self._confusion_for_tau(tau, ground_truth_matrix, pred_matrix, num_ground_truth, ic_arr))
         metrics = np.vstack(metrics)
-        # print('metrics', metrics)
-        # with mp.Pool(processes=self.n_cpu) as pool:
-        #     print(ground_truth_matrix.shape)
-        #     print(pred_matrix.shape)
-        #     print(num_ground_truth.shape)
-        #     print(ic_arr.shape)
-        #     pool_args = [(tau, ground_truth_matrix, pred_matrix, num_ground_truth, ic_arr) for tau in tau_chunks]
-        #     results = pool.starmap(self._confusion_for_tau, pool_args)
-        #     # flatten
-        #     metrics = np.vstack(results)
+            
+        
+        n_workers = min(self.n_cpu, len(self.tau_arr)) or 1
+        pool_args = [
+            (tau, ground_truth_matrix, pred_matrix, num_ground_truth, ic_arr)
+            for tau in self.tau_arr
+        ]
+        # optional: tune chunksize for large tau_arr
+        chunksize = max(1, len(pool_args) // (4 * n_workers))
+        with mp.Pool(processes=n_workers) as pool:
+            results = pool.starmap(self._confusion_for_tau, pool_args, chunksize=chunksize)
+        metrics_par = np.vstack(results)
+
+        # 3) sanity check
+        assert np.allclose(metrics, metrics_par), "Metrics are not the same"
 
         columns = ["n", "tp", "fp", "fn", "pr", "rc"]
         return pd.DataFrame(metrics, columns=columns)
