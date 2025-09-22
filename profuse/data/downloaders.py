@@ -706,6 +706,128 @@ class GODownloader(BaseDownloader):
         obo_path = self.download(go_version)
         return self.extract_terms(obo_path)
 
+class UniProtCurrentFastaDownloader(BaseDownloader):
+    """
+    Downloader for UniProt SwissProt Current FASTA sequence files.
+    Downloads the current release of uniprot_sprot.fasta.gz from UniProt FTP.
+    """
+    
+    def __init__(self, output_dir: Path):
+        super().__init__(output_dir)
+        self.url = "https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/complete/uniprot_sprot.fasta.gz"
+
+    def download(self) -> Path:
+        """
+        Download UniProt SwissProt FASTA file from current release.
+        
+        Returns:
+            Path to the downloaded FASTA file
+        """
+        logger.info(f"Starting UniProt FASTA download to {self.output_dir}")
+        
+        output_path = self.output_dir / "uniprot_sprot.fasta.gz"
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Check if file already exists and is complete
+        if output_path.exists():
+            if self._is_file_complete(output_path):
+                logger.info(f"UniProt FASTA file already exists and is complete: {output_path}")
+                return output_path
+            else:
+                logger.info("Existing file is incomplete, re-downloading...")
+                output_path.unlink()
+        
+        # Download the file
+        logger.info(f"Downloading UniProt FASTA from {self.url}")
+        self._download_file(output_path)
+        
+        return output_path
+
+    def _is_file_complete(self, file_path: Path) -> bool:
+        """Check if downloaded file is complete by comparing sizes."""
+        try:
+            response = requests.head(self.url, timeout=30)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            return actual_size >= expected_size
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file size: {e}. Assuming file is complete.")
+            return True
+        
+    def _download_file(self, output_path: Path) -> None:
+        """Download a file with progress bar."""
+        try:
+            response = requests.get(self.url, stream=True, timeout=30)
+            response.raise_for_status()
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
+            
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc="Downloading UniProt FASTA", 
+                ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
+                        
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {self.url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise
+
+    def extract(self, fasta_gz_path: Path, keep_compressed: bool = True) -> Path:
+        """
+        Extract the downloaded FASTA.gz file.
+        
+        Args:
+            fasta_gz_path: Path to the compressed FASTA file
+            keep_compressed: Whether to keep the original .gz file after extraction
+            
+        Returns:
+            Path to the extracted FASTA file
+        """
+        logger.info(f"Extracting FASTA file: {fasta_gz_path}")
+        
+        extracted_path = fasta_gz_path.with_suffix('')  # Remove .gz extension
+        
+        if extracted_path.exists():
+            logger.info(f"Extracted FASTA file already exists: {extracted_path}")
+            return extracted_path
+        
+        try:
+            extracted_path = decompress_gz_file(fasta_gz_path)
+            
+            if not keep_compressed and fasta_gz_path.exists():
+                fasta_gz_path.unlink()
+                logger.info(f"Removed compressed file: {fasta_gz_path}")
+            
+            logger.info(f"Successfully extracted FASTA to: {extracted_path}")
+            return extracted_path
+            
+        except Exception as e:
+            logger.error(f"Failed to extract FASTA file: {e}")
+            raise
+
+    def download_and_extract(self, keep_compressed: bool = True) -> Path:
+        """
+        Download and extract UniProt FASTA file in one step.
+        
+        Args:
+            keep_compressed: Whether to keep the original .gz file after extraction
+            
+        Returns:
+            Path to the extracted FASTA file
+        """
+        fasta_gz_path = self.download()
+        return self.extract(fasta_gz_path, keep_compressed=keep_compressed)
+
+
 class GOADownloader(BaseDownloader):
     """
     Downloader for Gene Ontology Annotation (GOA) files from UniProt.
