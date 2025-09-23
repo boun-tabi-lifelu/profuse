@@ -229,6 +229,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
+@click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--protein-ids-file',
               type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
@@ -256,6 +258,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
+                   goa_version: Optional[str], seq_sources: Optional[str],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,
@@ -278,6 +281,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --go-version TEXT
             Gene Ontology release date (e.g., '2024-11-03'). If provided, GO ontology CSV will be downloaded and
             used to map GO terms to aspects (MFO/BPO/CCO).
+
+        --goa-version TEXT
+            Gene Ontology Annotation release version, e.g., '2023-12-04'.
+            Downloads GOA files that provide functional annotations for proteins.
+
+        --seq-sources TEXT
+            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'swissprot,cafa5').
+            Only provides annotations from these sources will be retained.
 
         --evidence-codes TEXT
             Comma-separated GO evidence codes to include (e.g., 'EXP,IDA,IPI'). Applies during UniProt parsing.
@@ -320,7 +331,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
     """
 
-    if not any([uniprot_version, go_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures, name]):
+    if not any([uniprot_version, go_version, goa_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures]):
         click.echo(ctx.get_help())
         ctx.exit()
     
@@ -341,7 +352,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     # Initialize dataset
     dataset = ProteinDataset()
 
-    # Step 1: Download and process UniProt data
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
         
@@ -407,7 +417,21 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
         click.echo(f"Loaded {len(dataset.records.items())} protein records from UniProt")
 
-    # Step 2: Download GO data
+    if goa_version:
+        click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
+
+        from profuse.data.downloaders import GOADownloader
+        goa_dir = root_path / "raw" / "goa" / f"release_{goa_version}"
+        goa_downloader = GOADownloader(goa_dir)
+        
+        evidence_codes_list = None
+        if evidence_codes:
+            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
+
+
+        goa_csv_path = goa_downloader.download(version=goa_version, evidence_codes=evidence_codes_list)
+        click.echo(f"Downloaded GOA data to {goa_csv_path}")
+
     if go_version:
         click.echo("Step 2: Downloading GO data...")
         
@@ -467,7 +491,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             click.echo(f"  - Warning: GO CSV file not found at {go_csv_path}")
 
 
-    # Step 3: Apply dataset curation steps (only if not sequence-only)
     if not sequence_only and dataset.records:
         click.echo("Step 3: Applying dataset curation steps...")
 
@@ -485,13 +508,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             click.echo("  - Transferring annotations from UniProt...")
             dataset.filter_annotations_from_uniprot()
 
-    # Step 4: Download structures if requested (and not sequence-only)
     if download_structures and not sequence_only and dataset.records:
         click.echo("Step 4: Downloading protein structures...")
         dataset.download_structures(output_path=output_path, format=structure_format, max_workers=max_workers)
         click.echo(f"Downloaded structures to {output_path}")
 
-    # Step 5: Save dataset in multiple formats
     click.echo("Step 5: Saving dataset...")
     import json
 
