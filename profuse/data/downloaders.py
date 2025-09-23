@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Union, Literal, Tuple
 from abc import ABC, abstractmethod
 import re
+from collections import defaultdict
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.dataset import OntologyAspect, StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
 from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
@@ -1044,3 +1045,97 @@ class GOADownloader(BaseDownloader):
         except subprocess.CalledProcessError as e:
             logger.error(f"Bash filtering failed: {e.stderr}")
             raise RuntimeError(f"GOA filtering failed: {e.stderr}")
+
+    def parse_current_swissprot(self, fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+        """
+        Parse current SwissProt FASTA file and filter GOA annotations to create a ProteinDataset.
+        
+        Args:
+            fasta_path: Path to the current SwissProt FASTA file
+            goa_version: Version of GOA data to use for filtering
+            evidence_codes: Optional evidence codes filter
+            
+        Returns:
+            ProteinDataset containing proteins from FASTA with GOA annotations
+        """
+        logger.info(f"Parsing current SwissProt FASTA: {fasta_path}")
+        
+        # Read FASTA file to get protein IDs and sequences
+        fasta_proteins = {}
+        try:
+            from Bio import SeqIO
+            with open(fasta_path, 'r') as fasta_file:
+                for record in SeqIO.parse(fasta_file, 'fasta'):
+                    # Extract UniProt ID from FASTA header
+                    # Format: >sp|P12345|PROTEIN_SPECIES or >tr|Q9XYZ1|PROTEIN_SPECIES
+                    header_parts = record.id.split('|')
+                    if len(header_parts) >= 2:
+                        uniprot_id = header_parts[1]
+                        fasta_proteins[uniprot_id] = str(record.seq)
+               
+        except Exception as e:
+            logger.error(f"Failed to parse FASTA file: {e}")
+            raise RuntimeError(f"Failed to parse FASTA file: {e}")
+
+        logger.info(f"Found {len(fasta_proteins)} proteins in FASTA file")
+
+        # Get filtered GOA data path
+        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
+        if evidence_codes:
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_codes}.gaf"
+        else:
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        
+        if not goa_csv_path.exists():
+            logger.error(f"GOA file not found: {goa_csv_path}")
+            raise FileNotFoundError(f"GOA file not found: {goa_csv_path}")
+        
+        # Parse GOA annotations for proteins in FASTA
+        dataset = ProteinDataset()
+        goa_annotations = defaultdict(list)
+        
+        try:
+            # Read GOA file (either .gaf or .gaf.gz)
+            import gzip
+            opener = gzip.open if goa_csv_path.suffix == '.gz' else open
+            
+            with opener(goa_csv_path, 'rt') as goa_file:
+                for line in goa_file:
+                    if line.startswith('!') or line.strip() == '':
+                        continue  # Skip comments and empty lines
+                    
+                    parts = line.strip().split('\t')
+                    if len(parts) >= 15:  # Standard GAF format has 15+ columns
+                        db_object_id = parts[1]  # UniProt ID
+                        go_id = parts[4]         # GO term
+                        evidence_code = parts[6] # Evidence code
+                        
+                        # Only include proteins that are in our FASTA file
+                        if db_object_id in fasta_proteins:
+                            goa_annotations[db_object_id].append(
+                                GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
+                            )
+        
+        except Exception as e:
+            logger.error(f"Failed to parse GOA file: {e}")
+            raise RuntimeError(f"Failed to parse GOA file: {e}")
+        
+        # Create ProteinRecord for each protein in FASTA
+        for uniprot_id, sequence in fasta_proteins.items():
+            annotations = goa_annotations.get(uniprot_id, [])
+            
+            record = ProteinRecord(
+                uid=uniprot_id,
+                sequence=sequence,
+                labels=None,
+                go_annotations=annotations,
+                structures=[],
+                preferred_structure_id=None,
+                taxon_id=None,
+                taxon_name=None,
+                metadata={}
+            )
+            dataset.add_record(record)
+        
+        logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
+        return dataset

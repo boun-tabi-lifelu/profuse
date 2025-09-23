@@ -287,7 +287,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             Downloads GOA files that provide functional annotations for proteins.
 
         --seq-sources TEXT
-            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'swissprot,cafa5').
+            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5').
             Only provides annotations from these sources will be retained.
 
         --evidence-codes TEXT
@@ -417,9 +417,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
         click.echo(f"Loaded {len(dataset.records.items())} protein records from UniProt")
 
-    if goa_version:
+    if goa_version and seq_sources:
         click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
-
+        
         from profuse.data.downloaders import GOADownloader
         goa_dir = root_path / "raw" / "goa" / f"release_{goa_version}"
         goa_downloader = GOADownloader(goa_dir)
@@ -431,6 +431,35 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         goa_csv_path = goa_downloader.download(version=goa_version, evidence_codes=evidence_codes_list)
         click.echo(f"Downloaded GOA data to {goa_csv_path}")
+        
+        seq_sources_list = [src.strip().lower() for src in seq_sources.split(',')]
+
+        if "current-swissprot" in seq_sources_list:
+            click.echo("Processing current-swissprot sequence source...")
+            
+            # Check if current-swissprot FASTA is downloaded, if not download it
+            current_fasta_dir = root_path / "raw" / "uniprot" / "current_fasta"
+            fasta_path = current_fasta_dir / "uniprot_sprot.fasta"
+            
+            if not fasta_path.exists():
+                click.echo("Current SwissProt FASTA not found, downloading...")
+                from profuse.data.downloaders import UniProtCurrentFastaDownloader
+                fasta_downloader = UniProtCurrentFastaDownloader(current_fasta_dir)
+                fasta_path = fasta_downloader.download_and_extract(keep_compressed=True)
+                click.echo(f"Downloaded current SwissProt FASTA to {fasta_path}")
+            else:
+                click.echo(f"Using existing current SwissProt FASTA: {fasta_path}")
+            
+            # Parse the FASTA and filter GOA annotations to create dataset
+            current_swissprot_dataset = goa_downloader.parse_current_swissprot(
+                fasta_path=fasta_path,
+                goa_version=goa_version,
+                evidence_codes=evidence_codes_list
+            )
+            
+            dataset = current_swissprot_dataset
+                
+            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
 
     if go_version:
         click.echo("Step 2: Downloading GO data...")
@@ -442,7 +471,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         go_csv_path = go_downloader.download_and_extract(go_version)
         click.echo(f"Downloaded GO data to {go_csv_path}")
     
-    # Step 2.5: Map GO terms to aspects from the GO CSV
     if go_version and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
