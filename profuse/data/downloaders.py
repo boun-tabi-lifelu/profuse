@@ -1000,7 +1000,7 @@ class GOADownloader(BaseDownloader):
         Use bash streaming pipeline for maximum performance.
         Equivalent to: zcat file.gz | grep "^UniProtKB" | grep -P "(\\tEXP\\t)|(\\tIDA\\t)" > output.gaf
         """
-        output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered.gaf"
+        output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered_by_{evidence_codes}.gaf"
         
         if output_path.exists():
             logger.info(f"Filtered GOA file already exists: {output_path}")
