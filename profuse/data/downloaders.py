@@ -16,6 +16,14 @@ from profuse.data.utils import get_data_root, extract_zip, decompress_gz_file
 
 logger = logging.getLogger(__name__)
 
+# Import PDBe utilities for best structure selection
+try:
+    from profuse.data.pdbe_utils import PDBeBestStructureAPI, get_pdb_ids_from_best_structures
+except ImportError:
+    logger.warning("PDBe utilities not available - falling back to all structures")
+    PDBeBestStructureAPI = None
+    get_pdb_ids_from_best_structures = None
+
 class BaseDownloader(ABC):
     """
     Abstract base class for all downloader implementations.
@@ -50,7 +58,8 @@ class UniProtDownloader(BaseDownloader):
                  dataset_name : Optional[str] = None, 
                  extract_pdb_chains: bool = False,
                  aspect_source: str = "uniprot",       # 'uniprot' | 'go' | 'none'
-                 go_csv_path: Optional[Path] = None
+                 go_csv_path: Optional[Path] = None,
+                 structure_strategy: str = "all"      # 'all' | 'best' | 'best_fallback'
                  ) -> Tuple[Path, ProteinDataset]:
         
         """
@@ -65,6 +74,10 @@ class UniProtDownloader(BaseDownloader):
             extract_pdb_chains: Whether to extract PDB chain-level sequences
             aspect_source: Source for GO aspect mapping ('uniprot' | 'go' | 'none')
             go_csv_path: Path to GO CSV file for aspect mapping
+            structure_strategy: PDB structure selection strategy:
+                - 'all': Include all PDB structures (current behavior)
+                - 'best': Only include best structures from PDBe API
+                - 'best_fallback': Try PDBe API first, fallback to all structures
             
         Returns:
             Tuple of (output_path, original_dataset)
@@ -88,7 +101,8 @@ class UniProtDownloader(BaseDownloader):
         
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
-        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains, 
+                                       structure_strategy=structure_strategy)
         
         filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
 
@@ -274,7 +288,65 @@ class UniProtDownloader(BaseDownloader):
             logger.warning(f"Could not load existing dataset {expected_path}: {e}")
             return None
 
-    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
+    def _get_structures_for_protein(self, entry_id: str, all_pdb_codes: List[str], 
+                                   afdb_id: str, structure_strategy: str) -> List[StructureInfo]:
+        """
+        Get structures for a protein based on the specified strategy.
+        
+        Args:
+            entry_id: UniProt ID
+            all_pdb_codes: All PDB codes from UniProt entry
+            afdb_id: AlphaFold DB ID
+            structure_strategy: Strategy for structure selection
+            
+        Returns:
+            List of StructureInfo objects
+        """
+        structures = []
+        
+        if structure_strategy == "all":
+            # Current behavior: include all PDB structures
+            structures.extend([StructureInfo(source="pdb", structure_id=p) for p in all_pdb_codes])
+            
+        elif structure_strategy == "best" and PDBeBestStructureAPI is not None:
+            # Use only best structures from PDBe API
+            try:
+                api_client = PDBeBestStructureAPI()
+                best_pdb_ids = get_pdb_ids_from_best_structures(entry_id, api_client)
+                structures.extend([StructureInfo(source="pdb", structure_id=p) for p in best_pdb_ids])
+                logger.debug(f"Found {len(best_pdb_ids)} best structures for {entry_id}")
+            except Exception as e:
+                logger.warning(f"Failed to get best structures for {entry_id}: {e}")
+                # Fall back to no PDB structures in strict mode
+                
+        elif structure_strategy == "best_fallback":
+            # Try PDBe API first, fallback to all structures if API fails
+            if PDBeBestStructureAPI is not None:
+                try:
+                    api_client = PDBeBestStructureAPI()
+                    best_pdb_ids = get_pdb_ids_from_best_structures(entry_id, api_client)
+                    if best_pdb_ids:
+                        structures.extend([StructureInfo(source="pdb", structure_id=p) for p in best_pdb_ids])
+                        logger.debug(f"Found {len(best_pdb_ids)} best structures for {entry_id}")
+                    else:
+                        # No best structures found, use all
+                        structures.extend([StructureInfo(source="pdb", structure_id=p) for p in all_pdb_codes])
+                        logger.debug(f"No best structures found for {entry_id}, using all {len(all_pdb_codes)} structures")
+                except Exception as e:
+                    logger.warning(f"PDBe API failed for {entry_id}: {e}, falling back to all structures")
+                    structures.extend([StructureInfo(source="pdb", structure_id=p) for p in all_pdb_codes])
+            else:
+                # PDBe API not available, use all structures
+                structures.extend([StructureInfo(source="pdb", structure_id=p) for p in all_pdb_codes])
+        
+        # Always add AlphaFold structure if available
+        if afdb_id:
+            structures.append(StructureInfo(source="afdb", structure_id=afdb_id))
+            
+        return structures
+
+    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False, 
+                        structure_strategy: str = "all") -> ProteinDataset:
         logger.info(f"Parsing SwissProt file: {swissprot_path}")
         dataset = ProteinDataset()
         pdb_chain_data = {}  # Store PDB chain mapping for extraction
@@ -297,12 +369,14 @@ class UniProtDownloader(BaseDownloader):
                             GOAnnotation(term_id=go, aspect=None, evidence_code=ev)  # Placeholder: aspect can be inferred more accurately if needed
                             for go, ev in zip(go_annotation_list, evidence_code_list)
                         ]
+                        structures = self._get_structures_for_protein(
+                            entry_id, pdb_code_list, afdb_id, structure_strategy
+                        )
                         record = ProteinRecord(
                             uid=entry_id,
                             sequence=sequence.replace(" ", "").replace("\n", ""),
                             go_annotations=go_annotations,
-                            structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                                       ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                            structures=structures,
                             taxon_id=taxonomy_list[0] if taxonomy_list else None
                         )
                         dataset.add_record(record)
@@ -370,12 +444,14 @@ class UniProtDownloader(BaseDownloader):
                     GOAnnotation(term_id=go, aspect = None, evidence_code=ev)
                     for go, ev in zip(go_annotation_list, evidence_code_list)
                 ]
+                structures = self._get_structures_for_protein(
+                    entry_id, pdb_code_list, afdb_id, structure_strategy
+                )
                 record = ProteinRecord(
                     uid=entry_id,
                     sequence=sequence.replace(" ", "").replace("\n", ""),
                     go_annotations=go_annotations,
-                    structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                               ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                    structures=structures,
                     taxon_id=taxonomy_list[0] if taxonomy_list else None
                 )
                 dataset.add_record(record)

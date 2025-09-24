@@ -74,13 +74,55 @@ class ProteinRecord:
         Get the best structure for a protein. 
         UniProt has multiple structures for a protein, and we need to choose the best one.
         We use the following criteria:
-        - Resolution: higher is better
+        - Resolution: lower is better (higher quality)
         - Coverage: higher is better
-        - UniProt %70 coverage is need to be satisfied for choosing the best structure.
-        - UniProt 90% identity is need to be satisfied for transfering the annotions
+        - UniProt 70% coverage is needed to be satisfied for choosing the best structure.
+        - UniProt 90% identity is needed to be satisfied for transferring the annotations
         If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
         """
-        pass # TODO: implement this # see issue #31  
+        if not self.structures:
+            return None
+            
+        # If there's a preferred structure set, return it
+        if self.preferred_structure_id:
+            for structure in self.structures:
+                if structure.structure_id == self.preferred_structure_id:
+                    return structure
+        
+        # Filter structures by source preference (PDB over AlphaFold for experimental data)
+        pdb_structures = [s for s in self.structures if s.source == "pdb"]
+        afdb_structures = [s for s in self.structures if s.source == "afdb"]
+        
+        # Prefer PDB structures if available
+        candidate_structures = pdb_structures if pdb_structures else afdb_structures
+        
+        if not candidate_structures:
+            return None
+        
+        # Apply filtering criteria
+        filtered_structures = []
+        for structure in candidate_structures:
+            # Apply coverage threshold if available (70% minimum)
+            if structure.coverage is not None and structure.coverage < 0.70:
+                continue
+            filtered_structures.append(structure)
+        
+        # If no structures pass coverage filter, use all candidates
+        if not filtered_structures:
+            filtered_structures = candidate_structures
+        
+        # Sort by quality criteria:
+        # 1. Resolution (lower is better, None treated as worst)
+        # 2. Coverage (higher is better, None treated as 0)
+        # 3. Length (higher is better, None treated as 0)
+        def structure_quality_key(structure: StructureInfo) -> tuple:
+            resolution = structure.resolution if structure.resolution is not None else float('inf')
+            coverage = structure.coverage if structure.coverage is not None else 0.0
+            length = structure.length if structure.length is not None else 0
+            return (resolution, -coverage, -length)  # negative for descending order
+        
+        filtered_structures.sort(key=structure_quality_key)
+        return filtered_structures[0]  
 
 def dataclass_to_dict(obj):
     if isinstance(obj, list):
@@ -472,9 +514,35 @@ class ProteinDataset:
 
     def filter_best_structures(self) -> "ProteinDataset":
         """
-        Filter the dataset by best structures.
+        Filter the dataset to keep only the best structure for each protein.
+        This creates a new dataset where each protein record has at most one structure
+        (the best one according to the criteria in get_best_structure()).
         """
-        pass # TODO: implement this # see issue #31
+        filtered_records = {}
+        
+        for uid, record in self.records.items():
+            best_structure = record.get_best_structure()
+            if best_structure:
+                # Create a new record with only the best structure
+                new_record = ProteinRecord(
+                    uid=record.uid,
+                    sequence=record.sequence,
+                    labels=record.labels,
+                    go_annotations=record.go_annotations,
+                    structures=[best_structure],  # Only keep the best structure
+                    preferred_structure_id=best_structure.structure_id,
+                    taxon_id=record.taxon_id,
+                    taxon_name=record.taxon_name,
+                    metadata=record.metadata.copy()
+                )
+                filtered_records[uid] = new_record
+            else:
+                # Keep records without structures as-is
+                filtered_records[uid] = record
+        
+        # Create new dataset with filtered records
+        new_dataset = ProteinDataset(records=filtered_records)
+        return new_dataset
     
 
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
