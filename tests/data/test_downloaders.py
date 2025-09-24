@@ -10,7 +10,7 @@ import subprocess
 
 from profuse.data.downloaders import (
     BaseDownloader, UniProtDownloader, PDBDownloader, 
-    AFDBDownloader, GODownloader, GOADownloader
+    AFDBDownloader, GODownloader, GOADownloader, UniProtCurrentFastaDownloader
 )
 from profuse.data.benchmarks.downloader import BenchmarkDownloader
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -598,8 +598,8 @@ class TestDownloaderPerformance:
             mock_result = Mock()
             mock_result.returncode = 0
             
-            # Create output file after subprocess call to avoid early return
-            output_file = tmp_path / "goa" / "goa_uniprot_all-test_filtered.gaf"
+            # Create output file with correct name pattern after subprocess call to avoid early return
+            output_file = tmp_path / "goa" / "goa_uniprot_all-test_filtered_by_EXP_IDA.gaf"
             
             def create_output_file(*args, **kwargs):
                 output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1307,10 +1307,11 @@ class TestGOADownloader:
         mock_result = Mock()
         mock_result.returncode = 0
         
-        # Create the expected output file that the method will look for
-        expected_output = tmp_path / "goa_uniprot_all-test_filtered.gaf"
+        # Create the expected output file with the correct name pattern
+        expected_output = tmp_path / "goa_uniprot_all-test_filtered_by_EXP_IDA.gaf"
         
         def create_output_file(*args, **kwargs):
+            # Create the output file that the method expects to read from
             expected_output.write_text("UniProtKB\tP12345\tGO:0008152\tEXP\n")
             return mock_result
         
@@ -1469,3 +1470,329 @@ class TestDownloaderEdgeCases:
         assert cafa5_info.url == "https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip"
         assert cafa5_info.expected_size == 110 * 1024 * 1024
         assert cafa5_info.description == "CAFA5 benchmark dataset"
+
+
+class TestUniProtCurrentFastaDownloader:
+    """Test UniProtCurrentFastaDownloader functionality."""
+    
+    @pytest.fixture
+    def fasta_downloader(self, tmp_path):
+        """Create a UniProtCurrentFastaDownloader instance for testing."""
+        return UniProtCurrentFastaDownloader(tmp_path / "current_fasta")
+    
+    def test_fasta_downloader_creation(self, tmp_path):
+        """Test UniProtCurrentFastaDownloader initialization."""
+        downloader = UniProtCurrentFastaDownloader(tmp_path / "current_fasta")
+        assert downloader.output_dir == tmp_path / "current_fasta"
+        assert downloader.url == "https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/complete/uniprot_sprot.fasta.gz"
+    
+    @patch('profuse.data.downloaders.requests.get')
+    @patch('profuse.data.downloaders.requests.head')
+    def test_fasta_download_success(self, mock_head, mock_get, fasta_downloader):
+        """Test successful FASTA file download."""
+        # Mock the head request for file size check
+        mock_head.return_value.headers = {'Content-Length': '1000'}
+        
+        # Mock the download request
+        mock_response = Mock()
+        mock_response.headers = {'Content-Length': '1000'}
+        mock_response.iter_content.return_value = [b'mock', b'fasta', b'content']
+        mock_get.return_value = mock_response
+        
+        # Create a mock file that doesn't exist initially
+        output_path = fasta_downloader.output_dir / "uniprot_sprot.fasta.gz"
+        
+        result_path = fasta_downloader.download()
+        
+        assert result_path == output_path
+        mock_get.assert_called_once()
+    
+    @patch('profuse.data.downloaders.requests.head')
+    def test_fasta_file_already_exists_and_complete(self, mock_head, fasta_downloader):
+        """Test behavior when FASTA file already exists and is complete."""
+        mock_head.return_value.headers = {'Content-Length': '1000'}
+        
+        # Create a complete file
+        output_path = fasta_downloader.output_dir / "uniprot_sprot.fasta.gz"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b'x' * 1000)
+        
+        result_path = fasta_downloader.download()
+        
+        assert result_path == output_path
+        mock_head.assert_called_once()
+    
+    @patch('profuse.data.downloaders.requests.head')
+    def test_fasta_file_exists_but_incomplete(self, mock_head, fasta_downloader):
+        """Test behavior when FASTA file exists but is incomplete."""
+        mock_head.return_value.headers = {'Content-Length': '1000'}
+        
+        # Create an incomplete file
+        output_path = fasta_downloader.output_dir / "uniprot_sprot.fasta.gz"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b'x' * 500)  # Half the expected size
+        
+        with patch('profuse.data.downloaders.requests.get') as mock_get:
+            mock_response = Mock()
+            mock_response.headers = {'Content-Length': '1000'}
+            mock_response.iter_content.return_value = [b'mock', b'fasta', b'content']
+            mock_get.return_value = mock_response
+            
+            result_path = fasta_downloader.download()
+            
+            assert result_path == output_path
+            mock_get.assert_called_once()
+    
+    @patch('profuse.data.downloaders.decompress_gz_file')
+    def test_fasta_extract(self, mock_decompress, fasta_downloader):
+        """Test FASTA file extraction."""
+        # Create a compressed file
+        gz_path = fasta_downloader.output_dir / "uniprot_sprot.fasta.gz"
+        gz_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # Create actual gzipped content for the test
+        import gzip
+        with gzip.open(gz_path, 'wt') as f:
+            f.write('FASTA content here')
+        
+        # Mock the decompression to return the expected path
+        extracted_path = gz_path.with_suffix('')
+        mock_decompress.return_value = extracted_path
+        
+        # Ensure the extracted file doesn't exist initially
+        if extracted_path.exists():
+            extracted_path.unlink()
+        
+        result_path = fasta_downloader.extract(gz_path)
+        
+        assert result_path == extracted_path
+        mock_decompress.assert_called_once_with(gz_path)
+    
+    def test_fasta_extract_already_exists(self, fasta_downloader):
+        """Test extraction when file already exists."""
+        # Create both compressed and extracted files
+        gz_path = fasta_downloader.output_dir / "uniprot_sprot.fasta.gz"
+        extracted_path = gz_path.with_suffix('')
+        
+        gz_path.parent.mkdir(parents=True, exist_ok=True)
+        gz_path.write_bytes(b'compressed content')
+        extracted_path.write_text('extracted content')
+        
+        result_path = fasta_downloader.extract(gz_path)
+        
+        assert result_path == extracted_path
+    
+    @patch.object(UniProtCurrentFastaDownloader, 'download')
+    @patch.object(UniProtCurrentFastaDownloader, 'extract')
+    def test_fasta_download_and_extract(self, mock_extract, mock_download, fasta_downloader):
+        """Test combined download and extract operation."""
+        gz_path = fasta_downloader.output_dir / "uniprot_sprot.fasta.gz"
+        extracted_path = gz_path.with_suffix('')
+        
+        mock_download.return_value = gz_path
+        mock_extract.return_value = extracted_path
+        
+        result_path = fasta_downloader.download_and_extract()
+        
+        assert result_path == extracted_path
+        mock_download.assert_called_once()
+        mock_extract.assert_called_once_with(gz_path, keep_compressed=True)
+
+
+class TestGOADownloaderParseCurrentSwissprot:
+    """Test GOADownloader.parse_current_swissprot functionality."""
+    
+    @pytest.fixture
+    def goa_downloader(self, tmp_path):
+        """Create a GOADownloader instance for testing."""
+        return GOADownloader(tmp_path / "goa")
+    
+    @pytest.fixture
+    def sample_fasta_file(self, tmp_path):
+        """Create a sample FASTA file for testing."""
+        fasta_content = """>sp|P12345|TEST1_HUMAN Test protein 1
+MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG
+>tr|Q67890|TEST2_MOUSE Test protein 2
+AGEPANNEDRFNYQESLKPVSGAALAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG
+>sp|P00533|EGFR_HUMAN Epidermal growth factor receptor
+MRPSGTAGAALLALLAALCPASRALEEKKVCQGTSNKLTQLGTFEDHFLSLQRMFNNCEVVLGNLEITYVQRNYDLSFLKTIQEVAGYVLIALNTVERIPLENLQIIRGNMYYENSYALAVLSNYDANKTGLKELPMRNLQEILHGAVRFSNNPALCNVESIQWRDIVSSDFLSNMSMDFQNHLGSCQKCDPSCPNGSCWGAGEENCQKLTKIICAQQCSGRCRGKSPSDCCHNQCAAGCTGPRESDCLVCRKFRDEATCKDTCPPLMLYNPTTYQMDVNPEGKYSFGATCVKKCPRNYVVTDHGSCVRACGADSYEMEEDGVRKCKKCEGPCRKVCNGIGIGEFKDSLSINATNIKHFKNCTSISGDLHILPVAFRGDSFTHTPPLDPQELDILKTVKEITGFLLIQAWPENRTDLHAFENLEIIRGRTKQHGQFSLAVVSLNITSLGLRSLKEISDGDVIISGNKNLCYANTINWKKLFGTSGQKTKIISNRGENSCKATGQVCHALCSPEGCWGPEPRDCVSCRNVSRGRECVDKCNLLEGEPREFVENSECIQCHPECLPQAMNITCTGRGPDNCIQCAHYIDGPHCVKTCPAGVMGENNTLVWKYADAGHVCHLCHPNCTYGCTGPGLEGCPTNGPKIPSIATGMVGALLLLLVVALGIGLFMRRRHIVRKRTLRRLLQERELVEPLTPSGEAPNQALLRILKETEFKKIKVLGSGAFGTVYKGLWIPEGEKVKIPVAIKELREATSPKANKEILDEAYVMASVDNPHVCRLLGICLTSTVQLITQLMPFGCLLDYVREHKDNIGSQYLLNWCVQIAKGMNYLEDRRLVHRDLAARNVLVKTPQHVKITDFGLAKLLGAEEKEYHAEGGKVPIKWMALESILHRIYTHQSDVWSYGVTVWELMTFGSKPYDGIPASEISSILEKGERLPQPPICTIDVYMIMVKCWMIDADSRPKFRELIIEFSKMARDPQRYLVIQGDERMHLPSPTDSNFYRALMDEEDMDDVVDADEYLIPQQGFFSSPSTSRTPLLSSLSATSNNSTVACIDRNGLQSCPIKEDSFLQRYSSDPTGALTEDSIDDTFLPVPEYINQSVPKRPAGSVQNPVYHNQPLNPAPSRDPHYQDPHSTAVGNPEYLNTVQPTCVNSTFDSPAHWAQKGSHQISLDNPDYQQDFFPKEAKPNGIFKGSTAENAEYLRVAPQSSEFIGA
+"""
+        fasta_path = tmp_path / "test.fasta"
+        fasta_path.write_text(fasta_content)
+        return fasta_path
+    
+    @pytest.fixture
+    def sample_goa_file(self, tmp_path):
+        """Create a sample GOA file for testing."""
+        # After filtering empty strings, the code expects:
+        # Index 1=DB_Object_ID, Index 3=GO_ID, Index 5=Evidence_Code, Index 10=Taxon
+        # So we need: 0=DB, 1=ID, 2=Symbol, 3=GO, 4=Ref, 5=Evidence, 6=With, 7=Aspect, 8=Name, 9=Synonym, 10=Taxon
+        goa_content = """!gaf-version: 2.2
+!generated-by: GOA
+UniProtKB	P12345	TEST1	GO:0008150	PMID:123456	EXP	With	P	Test protein 1	Syn	taxon:9606	20240101	UniProt	Extra	More
+UniProtKB	P12345	TEST1	GO:0005737	PMID:123457	IDA	With	C	Test protein 1	Syn	taxon:9606	20240101	UniProt	Extra	More
+UniProtKB	Q67890	TEST2	GO:0003674	PMID:123458	EXP	With	F	Test protein 2	Syn	taxon:10090	20240101	UniProt	Extra	More
+UniProtKB	P00533	EGFR	GO:0016020	PMID:123459	IDA	With	C	EGFR protein	Syn	taxon:9606	20240101	UniProt	Extra	More
+UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	taxon:9606	20240101	UniProt	Extra	More
+"""
+        goa_path = tmp_path / "goa" / "goa_uniprot_all-2016-06-08_filtered_by_EXP_IDA.gaf"
+        goa_path.parent.mkdir(parents=True, exist_ok=True)
+        goa_path.write_text(goa_content)
+        return goa_path
+    
+    @patch('Bio.SeqIO.parse')
+    def test_parse_current_swissprot_success(self, mock_seqio, goa_downloader, sample_fasta_file, sample_goa_file):
+        """Test successful parsing of current SwissProt FASTA with GOA data."""
+        from Bio.SeqRecord import SeqRecord
+        from Bio.Seq import Seq
+        
+        # Mock Bio.SeqIO.parse to return our test sequences
+        mock_records = [
+            SeqRecord(Seq("MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="sp|P12345|TEST1_HUMAN"),
+            SeqRecord(Seq("AGEPANNEDRFNYQESLKPVSGAALAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="tr|Q67890|TEST2_MOUSE"),
+            SeqRecord(Seq("MRPSGTAGAALLALLAALCPASRALEEKKVCQGTSNKLTQLGTFEDHFLSLQRMFNNCEVVL"), 
+                     id="sp|P00533|EGFR_HUMAN")
+        ]
+        mock_seqio.return_value = mock_records
+        
+        # Set up the GOA file path
+        goa_downloader.output_dir = sample_goa_file.parent
+        
+        dataset = goa_downloader.parse_current_swissprot(
+            fasta_path=sample_fasta_file,
+            goa_version="2016-06-08",
+            evidence_codes=["EXP", "IDA"]
+        )
+        
+        # Should have 3 proteins (P12345, Q67890, P00533) that are in both FASTA and GOA
+        assert len(dataset.records) == 3
+        
+        # Check P12345 has 2 GO annotations and correct taxon
+        p12345 = dataset.records["P12345"]
+        assert len(p12345.go_annotations) == 2
+        assert p12345.taxon_id == "9606"
+        assert p12345.sequence == "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"
+        
+        # Check Q67890 has 1 GO annotation and correct taxon
+        q67890 = dataset.records["Q67890"]
+        assert len(q67890.go_annotations) == 1
+        assert q67890.taxon_id == "10090"
+        
+        # Check P00533 has 1 GO annotation and correct taxon
+        p00533 = dataset.records["P00533"]
+        assert len(p00533.go_annotations) == 1
+        assert p00533.taxon_id == "9606"
+    
+    def test_parse_current_swissprot_fasta_not_found(self, goa_downloader, tmp_path):
+        """Test error handling when FASTA file doesn't exist."""
+        non_existent_fasta = tmp_path / "nonexistent.fasta"
+        
+        with pytest.raises(RuntimeError, match="Failed to parse FASTA file"):
+            goa_downloader.parse_current_swissprot(
+                fasta_path=non_existent_fasta,
+                goa_version="2016-06-08",
+                evidence_codes=["EXP"]
+            )
+    
+    def test_parse_current_swissprot_goa_not_found(self, goa_downloader, sample_fasta_file):
+        """Test error handling when GOA file doesn't exist."""
+        with pytest.raises(FileNotFoundError, match="GOA file not found"):
+            goa_downloader.parse_current_swissprot(
+                fasta_path=sample_fasta_file,
+                goa_version="nonexistent-version",
+                evidence_codes=["EXP"]
+            )
+    
+    @patch('Bio.SeqIO.parse')
+    def test_parse_current_swissprot_no_evidence_codes(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
+        """Test parsing without evidence code filtering."""
+        from Bio.SeqRecord import SeqRecord
+        from Bio.Seq import Seq
+        
+        # Mock Bio.SeqIO.parse
+        mock_records = [
+            SeqRecord(Seq("MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="sp|P12345|TEST1_HUMAN")
+        ]
+        mock_seqio.return_value = mock_records
+        
+        # Create unfiltered GOA file (.gz format)
+        goa_content = """UniProtKB	P12345	TEST1	GO:0008150	ANY	IEA	biological_process	20240101	UniProt	taxon:9606	protein	TEST1_HUMAN"""
+        goa_path = tmp_path / "goa" / "goa_uniprot_all-2016-06-08.gaf.gz"
+        goa_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        import gzip
+        with gzip.open(goa_path, 'wt') as f:
+            f.write(goa_content)
+        
+        goa_downloader.output_dir = goa_path.parent
+        
+        dataset = goa_downloader.parse_current_swissprot(
+            fasta_path=sample_fasta_file,
+            goa_version="2016-06-08",
+            evidence_codes=None
+        )
+        
+        assert len(dataset.records) == 1
+        assert "P12345" in dataset.records
+    
+    @patch('Bio.SeqIO.parse')
+    def test_parse_current_swissprot_malformed_fasta_header(self, mock_seqio, goa_downloader, sample_fasta_file, sample_goa_file):
+        """Test handling of malformed FASTA headers."""
+        from Bio.SeqRecord import SeqRecord
+        from Bio.Seq import Seq
+        
+        # Mock malformed FASTA records
+        mock_records = [
+            SeqRecord(Seq("MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="malformed_header_no_pipes"),
+            SeqRecord(Seq("AGEPANNEDRFNYQESLKPVSGAALAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="sp|P12345|TEST1_HUMAN")  # This one is valid
+        ]
+        mock_seqio.return_value = mock_records
+        
+        goa_downloader.output_dir = sample_goa_file.parent
+        
+        dataset = goa_downloader.parse_current_swissprot(
+            fasta_path=sample_fasta_file,
+            goa_version="2016-06-08",
+            evidence_codes=["EXP", "IDA"]
+        )
+        
+        # Should only process the valid header (P12345)
+        assert len(dataset.records) == 1
+        assert "P12345" in dataset.records
+    
+    @patch('Bio.SeqIO.parse')
+    def test_parse_current_swissprot_empty_results(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
+        """Test parsing when no proteins match between FASTA and GOA."""
+        from Bio.SeqRecord import SeqRecord
+        from Bio.Seq import Seq
+        
+        # FASTA with proteins not in GOA
+        mock_records = [
+            SeqRecord(Seq("MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="sp|P99998|NOTINGOA_HUMAN"),
+            SeqRecord(Seq("AGEPANNEDRFNYQESLKPVSGAALAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG"), 
+                     id="sp|P99997|ALSONOTINGOA_HUMAN")
+        ]
+        mock_seqio.return_value = mock_records
+        
+        # GOA with different proteins
+        goa_content = """UniProtKB	P12345	TEST1	GO:0008150	EXP	IEA	biological_process	20240101	UniProt	taxon:9606	protein	TEST1_HUMAN"""
+        goa_path = tmp_path / "goa" / "goa_uniprot_all-2016-06-08_filtered_by_EXP.gaf"
+        goa_path.parent.mkdir(parents=True, exist_ok=True)
+        goa_path.write_text(goa_content)
+        
+        goa_downloader.output_dir = goa_path.parent
+        
+        dataset = goa_downloader.parse_current_swissprot(
+            fasta_path=sample_fasta_file,
+            goa_version="2016-06-08",
+            evidence_codes=["EXP"]
+        )
+        
+        # Should have no proteins since none match
+        assert len(dataset.records) == 0
