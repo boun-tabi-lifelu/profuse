@@ -329,6 +329,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         - Full dataset with GO mapping, structure download, chain extraction
         profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+
+        - Create a dataset from current SwissProt with specific evidence codes
+        profuse create-dataset --name swissprot_exp --goa-version 2016-06-08 --evidence-codes EXP,IDA --seq-sources current-swissprot
     """
 
     if not any([uniprot_version, go_version, goa_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures]):

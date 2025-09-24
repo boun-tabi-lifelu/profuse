@@ -1082,7 +1082,7 @@ class GOADownloader(BaseDownloader):
         # Get filtered GOA data path
         evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
         if evidence_codes:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_codes}.gaf"
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
         else:
             goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
         
@@ -1093,7 +1093,8 @@ class GOADownloader(BaseDownloader):
         # Parse GOA annotations for proteins in FASTA
         dataset = ProteinDataset()
         goa_annotations = defaultdict(list)
-        
+        protein_taxons = {}  # Store taxon IDs per protein
+
         try:
             # Read GOA file (either .gaf or .gaf.gz)
             import gzip
@@ -1105,24 +1106,40 @@ class GOADownloader(BaseDownloader):
                         continue  # Skip comments and empty lines
                     
                     parts = line.strip().split('\t')
-                    if len(parts) >= 15:  # Standard GAF format has 15+ columns
-                        db_object_id = parts[1]  # UniProt ID
-                        go_id = parts[4]         # GO term
-                        evidence_code = parts[6] # Evidence code
-                        
-                        # Only include proteins that are in our FASTA file
-                        if db_object_id in fasta_proteins:
-                            goa_annotations[db_object_id].append(
-                                GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
-                            )
-        
+                    cleaned_parts = [p.strip() for p in parts if p.strip() != '']
+                    if len(cleaned_parts) >= 10:  # Standard GAF format has 10+ columns
+                        db_object_id = cleaned_parts[1]  # UniProt ID
+                        if cleaned_parts[3].startswith("GO"): 
+                            # print(cleaned_parts)
+                            go_id = cleaned_parts[3]         # GO term
+                            evidence_code = cleaned_parts[5] # Evidence code
+                            
+                            # Extract taxon ID from column 10 (format: "taxon:9606")
+                            taxon_field = cleaned_parts[10]
+                            taxon_id = None
+                            if taxon_field.startswith("taxon:"):
+                                taxon_id = taxon_field.split(":")[1]
+
+                            # Only include proteins that are in our FASTA file
+                            if db_object_id in fasta_proteins:
+                                goa_annotations[db_object_id].append(
+                                    GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
+                                )
+                                # Store taxon ID for this protein
+                                if taxon_id and db_object_id not in protein_taxons:
+                                    protein_taxons[db_object_id] = taxon_id
+                                # print(f"Added GO annotation {go_id} for protein {db_object_id} (taxon: {taxon_id})")
+
         except Exception as e:
             logger.error(f"Failed to parse GOA file: {e}")
             raise RuntimeError(f"Failed to parse GOA file: {e}")
-        
-        # Create ProteinRecord for each protein in FASTA
-        for uniprot_id, sequence in fasta_proteins.items():
-            annotations = goa_annotations.get(uniprot_id, [])
+                
+        # Create ProteinRecord for proteins that have GO annotations
+        for uniprot_id, annotations in goa_annotations.items():
+            # Get sequence from FASTA (we already filtered GOA by FASTA proteins)
+            sequence = fasta_proteins[uniprot_id]
+            # Get taxon ID if available
+            taxon_id = protein_taxons.get(uniprot_id, None)
             
             record = ProteinRecord(
                 uid=uniprot_id,
@@ -1131,7 +1148,7 @@ class GOADownloader(BaseDownloader):
                 go_annotations=annotations,
                 structures=[],
                 preferred_structure_id=None,
-                taxon_id=None,
+                taxon_id=taxon_id,
                 taxon_name=None,
                 metadata={}
             )
