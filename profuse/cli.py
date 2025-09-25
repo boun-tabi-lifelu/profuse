@@ -460,9 +460,58 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 evidence_codes=evidence_codes_list
             )
             
-            dataset = current_swissprot_dataset
-                
-            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
+            # Initialize or merge with existing dataset
+            if dataset and len(dataset.records) > 0:
+                click.echo(f"Merging current-swissprot dataset ({len(current_swissprot_dataset.records)} proteins) with existing dataset ({len(dataset.records)} proteins)...")
+                # Manual merge: add all records from current_swissprot_dataset to dataset
+                for uid, record in current_swissprot_dataset.records.items():
+                    if uid in dataset.records:
+                        continue
+                    else:
+                        dataset.add_record(record)
+                click.echo(f"Merged dataset now has {len(dataset.records)} proteins")
+            else:
+                dataset = current_swissprot_dataset
+                click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
+
+        if "cafa5" in seq_sources_list:
+            click.echo("Processing cafa5 sequence source...")
+
+            # Check if CAFA5 dataset is downloaded, if not download it
+            cafa5_dir = root_path / "benchmarks" / "cafa5"
+            
+            # Check if CAFA5 data exists
+            if not cafa5_dir.exists() or not any(cafa5_dir.iterdir()):
+                click.echo("CAFA5 dataset not found, downloading...")
+                from profuse.data.benchmarks.downloader import BenchmarkDownloader
+                benchmark_dir = root_path / "benchmarks"
+                benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
+                cafa5_path = benchmark_downloader.download("cafa5")
+                click.echo(f"Downloaded CAFA5 dataset to {cafa5_path}")
+            else:
+                click.echo(f"Using existing CAFA5 dataset: {cafa5_dir}")
+            
+            # Parse the CAFA5 FASTA and filter GOA annotations to create dataset
+            cafa5_fasta_path = cafa5_dir / "Train" / "train_sequences.fasta"
+            cafa5_dataset = goa_downloader.parse_cafa5(
+                cafa5_fasta_path=cafa5_fasta_path,
+                goa_version=goa_version,
+                evidence_codes=evidence_codes_list
+            )
+            
+            # Merge with existing dataset if there is one
+            if dataset and len(dataset.records) > 0:
+                click.echo(f"Merging CAFA5 dataset ({len(cafa5_dataset.records)} proteins) with existing dataset ({len(dataset.records)} proteins)...")
+                # Manual merge: add all records from cafa5_dataset to dataset
+                for uid, record in cafa5_dataset.records.items():
+                    if uid in dataset.records:
+                        continue
+                    else:
+                        dataset.add_record(record)
+                click.echo(f"Merged dataset now has {len(dataset.records)} proteins")
+            else:
+                dataset = cafa5_dataset
+                click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
 
     if go_version:
         click.echo("Step 2: Downloading GO data...")
