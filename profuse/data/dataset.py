@@ -119,9 +119,8 @@ class ProteinDataset:
     
     def get_sequences(self) -> Dict[str, str | None]:
         """
-        Get protein sequences for a dataset.    
-        Args:
-            None
+        Get protein sequences mapped by UniProt ID.
+
         Returns:
             Dict[str, str | None]: Dictionary mapping UniProt IDs to their protein sequences.
         """

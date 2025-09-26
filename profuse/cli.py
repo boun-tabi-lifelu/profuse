@@ -687,7 +687,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 @click.option("--ia-file", help="Path to the Information Accretion (IA) file")
 @click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
 @click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
-@click.option("--max-terms", tpye=int, help="Maximum number of terms to evaluate")
+@click.option("--max-terms", type=int, help="Maximum number of terms to evaluate")
 @click.option("--propagate-mode", type=str, default="fill", help="Propagation mode (default: fill)")
 @click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
@@ -783,7 +783,7 @@ def benchmark():
 @click.option("--ia-file", help="Path to the Information Accretion (IA) file")
 @click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
 @click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
-@click.option("--max-terms", tpye=int, help="Maximum number of terms to evaluate")
+@click.option("--max-terms", type=int, help="Maximum number of terms to evaluate")
 @click.option("--propagate-mode", type=str, default="fill", help="Propagation mode (default: fill)")
 @click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
@@ -823,6 +823,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
     from profuse.data.io.loader_registry import get_loader
 
+    if not benchmark_registry._reg:
+        click.echo("No benchmark datasets are currently registered.")
+        return
+
     EvaluationValidator.validate_benchmark_param(
         ia_file=ia_file,
         go_obo=go_obo,
@@ -842,7 +846,11 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     valid_rel = EvaluationValidator.validate_relations(valid_rel)
 
     # This already validates the dataset existence in the registry
-    benchmark_spec = benchmark_registry.get(name)
+    try:
+        benchmark_spec = benchmark_registry.get(name)
+    except ValueError:
+        click.echo(f"Error: Benchmark '{name}' not found.")
+        return
 
     benchmarks_dir = _get_data_root() / "benchmarks"
     benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
@@ -871,12 +879,11 @@ def list():
     """List available registered benchmark datasets."""
     from profuse.data.benchmarks.registry import benchmark_registry
 
-    benchmark_names = list(benchmark_registry.names())
-
-    if not benchmark_names:
+    if not benchmark_registry._reg:  # Check if registry is empty
         click.echo("No benchmark datasets are currently registered.")
         return
 
+    benchmark_names = list(benchmark_registry.names())
     click.echo("Available benchmarks:")
     for name in sorted(benchmark_names):
         click.echo(f"  - {name}")
@@ -892,7 +899,15 @@ def show(name):
     from profuse.data.io.loader_registry import get_loader
     import json
 
-    benchmark_spec = benchmark_registry.get(name)  # Validate dataset existence
+    if not benchmark_registry._reg:
+        click.echo("No benchmark datasets are currently registered.")
+        return
+
+    try:
+        benchmark_spec = benchmark_registry.get(name)  # Validate dataset existence
+    except ValueError:
+        click.echo(f"Benchmark '{name}' not found or benchmarks not yet registered.")
+        return
 
     click.echo(f"Description: {benchmark_spec.description}")
     click.echo(f"Format: {benchmark_spec.format}")
