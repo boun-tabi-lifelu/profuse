@@ -1660,7 +1660,28 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         # Set up the GOA file path
         goa_downloader.output_dir = sample_goa_file.parent
         
+        # Create a mock GOA dataset with the proteins that should be found
+        mock_goa_dataset = ProteinDataset()
+        # Add proteins that match the ones in our mock FASTA
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="P12345", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0008150", evidence_code="EXP"),
+                GOAnnotation(term_id="GO:0005737", evidence_code="IDA")
+            ], taxon_id="9606"
+        ))
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="Q67890", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0003674", evidence_code="EXP")
+            ], taxon_id="10090"
+        ))
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="P00533", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0016020", evidence_code="IDA")
+            ], taxon_id="9606"
+        ))
+        
         dataset = goa_downloader.parse_current_swissprot(
+            goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
             evidence_codes=["EXP", "IDA"]
@@ -1689,21 +1710,33 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         """Test error handling when FASTA file doesn't exist."""
         non_existent_fasta = tmp_path / "nonexistent.fasta"
         
+        # Create a mock GOA dataset (required parameter)
+        from profuse.data.dataset import ProteinDataset
+        mock_goa_dataset = ProteinDataset()
+        
         with pytest.raises(RuntimeError, match="Failed to parse FASTA file"):
             goa_downloader.parse_current_swissprot(
+                goa_dataset=mock_goa_dataset,
                 fasta_path=non_existent_fasta,
                 goa_version="2016-06-08",
                 evidence_codes=["EXP"]
             )
     
     def test_parse_current_swissprot_goa_not_found(self, goa_downloader, sample_fasta_file):
-        """Test error handling when GOA file doesn't exist."""
-        with pytest.raises(FileNotFoundError, match="GOA file not found"):
-            goa_downloader.parse_current_swissprot(
-                fasta_path=sample_fasta_file,
-                goa_version="nonexistent-version",
-                evidence_codes=["EXP"]
-            )
+        """Test behavior when GOA dataset is empty."""
+        # Create an empty GOA dataset 
+        mock_goa_dataset = ProteinDataset()
+        
+        # This should not raise an error, but should return an empty dataset
+        dataset = goa_downloader.parse_current_swissprot(
+            goa_dataset=mock_goa_dataset,
+            fasta_path=sample_fasta_file,
+            goa_version="2016-06-08",
+            evidence_codes=["EXP"]
+        )
+        
+        # Should return empty dataset since GOA dataset was empty
+        assert len(dataset.records) == 0
     
     @patch('Bio.SeqIO.parse')
     def test_parse_current_swissprot_no_evidence_codes(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
@@ -1729,7 +1762,16 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         
         goa_downloader.output_dir = goa_path.parent
         
+        # Create a mock GOA dataset with the proteins that should be found
+        mock_goa_dataset = ProteinDataset()
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="P12345", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0008150", evidence_code="EXP")
+            ]
+        ))
+        
         dataset = goa_downloader.parse_current_swissprot(
+            goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
             evidence_codes=None
@@ -1755,7 +1797,21 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         
         goa_downloader.output_dir = sample_goa_file.parent
         
+        # Create a mock GOA dataset with proteins (only P12345 will be found due to malformed headers)
+        mock_goa_dataset = ProteinDataset()
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="P12345", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0008150", evidence_code="EXP")
+            ]
+        ))
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="MALFORMED", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0003674", evidence_code="EXP")
+            ]
+        ))
+        
         dataset = goa_downloader.parse_current_swissprot(
+            goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
             evidence_codes=["EXP", "IDA"]
@@ -1788,7 +1844,16 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         
         goa_downloader.output_dir = goa_path.parent
         
+        # Create a mock GOA dataset with proteins that won't be found in the FASTA
+        mock_goa_dataset = ProteinDataset()
+        mock_goa_dataset.add_record(ProteinRecord(
+            uid="P99999", sequence="", go_annotations=[
+                GOAnnotation(term_id="GO:0008152", evidence_code="EXP")
+            ]
+        ))
+        
         dataset = goa_downloader.parse_current_swissprot(
+            goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
             evidence_codes=["EXP"]
