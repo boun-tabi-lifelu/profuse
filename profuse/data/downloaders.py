@@ -1045,12 +1045,93 @@ class GOADownloader(BaseDownloader):
         except subprocess.CalledProcessError as e:
             logger.error(f"Bash filtering failed: {e.stderr}")
             raise RuntimeError(f"GOA filtering failed: {e.stderr}")
+    
+    def parse_goa(self, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+        """
+        Parse GOA GAF file into a ProteinDataset.
 
-    def parse_current_swissprot(self, fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+        Args:
+            goa_version: Version of GOA data to use
+            evidence_codes: Optional evidence codes filter used during download
+        Returns:
+            ProteinDataset containing GOA annotations    
+        """
+        # Get filtered GOA data path
+        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
+        if evidence_codes:
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
+        else:
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        
+        if not goa_csv_path.exists():
+            logger.error(f"GOA file not found: {goa_csv_path}")
+            raise FileNotFoundError(f"GOA file not found: {goa_csv_path}")
+        
+        dataset = ProteinDataset()
+        goa_annotations = defaultdict(list)
+        protein_taxons = {}  # Store taxon IDs per protein
+
+        try:
+            # Read GOA file (either .gaf or .gaf.gz)
+            import gzip
+            opener = gzip.open if goa_csv_path.suffix == '.gz' else open
+            
+            with opener(goa_csv_path, 'rt') as goa_file:
+                for line in goa_file:
+                    if line.startswith('!') or line.strip() == '':
+                        continue  # Skip comments and empty lines
+                    
+                    parts = line.strip().split('\t')
+                    cleaned_parts = [p.strip() for p in parts if p.strip() != '']
+                    if len(cleaned_parts) >= 10:  # Standard GAF format has 10+ columns
+                        db_object_id = cleaned_parts[1]  # UniProt ID
+                        if cleaned_parts[3].startswith("GO"): 
+                            go_id = cleaned_parts[3]         # GO term
+                            evidence_code = cleaned_parts[5] # Evidence code
+                            
+                            # Extract taxon ID from column 10 (format: "taxon:9606")
+                            taxon_field = cleaned_parts[10]
+                            taxon_id = None
+                            if taxon_field.startswith("taxon:"):
+                                taxon_id = taxon_field.split(":")[1]
+
+                            goa_annotations[db_object_id].append(
+                                GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
+                            )
+                            # Store taxon ID for this protein
+                            if taxon_id and db_object_id not in protein_taxons:
+                                protein_taxons[db_object_id] = taxon_id 
+
+        except Exception as e:
+            logger.error(f"Failed to parse GOA file: {e}")
+            raise RuntimeError(f"Failed to parse GOA file: {e}")
+
+        for uniprot_id, annotations in goa_annotations.items():
+            # Get taxon ID if available
+            taxon_id = protein_taxons.get(uniprot_id, None)
+            
+            record = ProteinRecord(
+                uid=uniprot_id,
+                sequence=None,
+                labels=None,
+                go_annotations=annotations,
+                structures=[],
+                preferred_structure_id=None,
+                taxon_id=taxon_id,
+                taxon_name=None,
+                metadata={}
+            )
+            dataset.add_record(record)
+        
+        logger.info(f"Parsed {len(dataset.records)} protein records with {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
+        return dataset
+
+    def parse_current_swissprot(self, goa_dataset: ProteinDataset, fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
         """
         Parse current SwissProt FASTA file and filter GOA annotations to create a ProteinDataset.
         
         Args:
+            goa_dataset: ProteinDataset containing GOA annotations
             fasta_path: Path to the current SwissProt FASTA file
             goa_version: Version of GOA data to use for filtering
             evidence_codes: Optional evidence codes filter
@@ -1078,90 +1159,25 @@ class GOADownloader(BaseDownloader):
             raise RuntimeError(f"Failed to parse FASTA file: {e}")
 
         logger.info(f"Found {len(fasta_proteins)} proteins in FASTA file")
-
-        # Get filtered GOA data path
-        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
-        if evidence_codes:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
-        else:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
         
-        if not goa_csv_path.exists():
-            logger.error(f"GOA file not found: {goa_csv_path}")
-            raise FileNotFoundError(f"GOA file not found: {goa_csv_path}")
-        
-        # Parse GOA annotations for proteins in FASTA
         dataset = ProteinDataset()
-        goa_annotations = defaultdict(list)
-        protein_taxons = {}  # Store taxon IDs per protein
-
-        try:
-            # Read GOA file (either .gaf or .gaf.gz)
-            import gzip
-            opener = gzip.open if goa_csv_path.suffix == '.gz' else open
-            
-            with opener(goa_csv_path, 'rt') as goa_file:
-                for line in goa_file:
-                    if line.startswith('!') or line.strip() == '':
-                        continue  # Skip comments and empty lines
-                    
-                    parts = line.strip().split('\t')
-                    cleaned_parts = [p.strip() for p in parts if p.strip() != '']
-                    if len(cleaned_parts) >= 10:  # Standard GAF format has 10+ columns
-                        db_object_id = cleaned_parts[1]  # UniProt ID
-                        if cleaned_parts[3].startswith("GO"): 
-                            # print(cleaned_parts)
-                            go_id = cleaned_parts[3]         # GO term
-                            evidence_code = cleaned_parts[5] # Evidence code
-                            
-                            # Extract taxon ID from column 10 (format: "taxon:9606")
-                            taxon_field = cleaned_parts[10]
-                            taxon_id = None
-                            if taxon_field.startswith("taxon:"):
-                                taxon_id = taxon_field.split(":")[1]
-
-                            # Only include proteins that are in our FASTA file
-                            if db_object_id in fasta_proteins:
-                                goa_annotations[db_object_id].append(
-                                    GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
-                                )
-                                # Store taxon ID for this protein
-                                if taxon_id and db_object_id not in protein_taxons:
-                                    protein_taxons[db_object_id] = taxon_id
-                                # print(f"Added GO annotation {go_id} for protein {db_object_id} (taxon: {taxon_id})")
-
-        except Exception as e:
-            logger.error(f"Failed to parse GOA file: {e}")
-            raise RuntimeError(f"Failed to parse GOA file: {e}")
-                
         # Create ProteinRecord for proteins that have GO annotations
-        for uniprot_id, annotations in goa_annotations.items():
-            # Get sequence from FASTA (we already filtered GOA by FASTA proteins)
-            sequence = fasta_proteins[uniprot_id]
-            # Get taxon ID if available
-            taxon_id = protein_taxons.get(uniprot_id, None)
-            
-            record = ProteinRecord(
-                uid=uniprot_id,
-                sequence=sequence,
-                labels=None,
-                go_annotations=annotations,
-                structures=[],
-                preferred_structure_id=None,
-                taxon_id=taxon_id,
-                taxon_name=None,
-                metadata={}
-            )
-            dataset.add_record(record)
+        for uniprot_id, record in goa_dataset.records.items():
+            if uniprot_id in fasta_proteins:
+                # Get sequence from FASTA (we already filtered GOA by FASTA proteins)
+                sequence = fasta_proteins[uniprot_id]
+                record.sequence = sequence
+                dataset.add_record(record)
         
         logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
         return dataset
 
-    def parse_cafa5(self, cafa5_fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+    def parse_cafa5(self, goa_dataset: ProteinDataset, cafa5_fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
         """
         Parse CAFA5 FASTA file and filter GOA annotations to create a ProteinDataset.
         
         Args:
+            goa_dataset: ProteinDataset containing GOA annotations
             cafa5_fasta_path: Path to the CAFA5 FASTA file
             goa_version: Version of GOA data to use for filtering
             evidence_codes: Optional evidence codes filter
@@ -1178,83 +1194,22 @@ class GOADownloader(BaseDownloader):
         
         logger.info(f"Found {len(cafa5_proteins)} proteins in CAFA5 FASTA file")
 
-        # Get filtered GOA data path
-        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
-        if evidence_codes:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
-        else:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
-        
-        if not goa_csv_path.exists():
-            logger.error(f"GOA file not found: {goa_csv_path}")
-            raise FileNotFoundError(f"GOA file not found: {goa_csv_path}")
-        
-        # Parse GOA annotations for proteins in CAFA5 FASTA
         dataset = ProteinDataset()
-        goa_annotations = defaultdict(list)
-        protein_taxons = {}  # Store taxon IDs per protein
-
-        try:
-            # Read GOA file (either .gaf or .gaf.gz)
-            import gzip
-            opener = gzip.open if goa_csv_path.suffix == '.gz' else open
-            
-            with opener(goa_csv_path, 'rt') as goa_file:
-                for line in goa_file:
-                    if line.startswith('!') or line.strip() == '':
-                        continue  # Skip comments and empty lines
-                    
-                    parts = line.strip().split('\t')
-                    cleaned_parts = [p.strip() for p in parts if p.strip() != '']
-                    if len(cleaned_parts) >= 10:  # Standard GAF format has 10+ columns
-                        db_object_id = cleaned_parts[1]  # UniProt ID
-                        if cleaned_parts[3].startswith("GO"): 
-                            go_id = cleaned_parts[3]         # GO term
-                            evidence_code = cleaned_parts[5] # Evidence code
-                            
-                            # Extract taxon ID from column 10 (format: "taxon:9606")
-                            taxon_field = cleaned_parts[10]
-                            taxon_id = None
-                            if taxon_field.startswith("taxon:"):
-                                taxon_id = taxon_field.split(":")[1]
-
-                            # Only include proteins that are in our CAFA5 FASTA file
-                            if db_object_id in cafa5_proteins:
-                                goa_annotations[db_object_id].append(
-                                    GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
-                                )
-                                # Store taxon ID for this protein
-                                if taxon_id and db_object_id not in protein_taxons:
-                                    protein_taxons[db_object_id] = taxon_id
-
-        except Exception as e:
-            logger.error(f"Failed to parse GOA file: {e}")
-            raise RuntimeError(f"Failed to parse GOA file: {e}")
-                
         # Create ProteinRecord for proteins that have GO annotations
-        for uniprot_id, annotations in goa_annotations.items():
-            # Get sequence from CAFA5 dataset
-            sequence = cafa5_proteins[uniprot_id]
-            # Get taxon ID if available
-            taxon_id = protein_taxons.get(uniprot_id, None)
-            
-            # Also get metadata from original CAFA5 dataset
-            original_record = cafa5_dataset.records[uniprot_id]
-            metadata = original_record.metadata.copy()
-            metadata['source'] = 'cafa5'
-            
-            record = ProteinRecord(
-                uid=uniprot_id,
-                sequence=sequence,
-                labels=None,
-                go_annotations=annotations,
-                structures=[],
-                preferred_structure_id=None,
-                taxon_id=taxon_id or original_record.taxon_id,  # Use GOA taxon or CAFA5 taxon
-                taxon_name=None,
-                metadata=metadata
-            )
-            dataset.add_record(record)
+        for uniprot_id, record in goa_dataset.records.items():
+            if uniprot_id in cafa5_proteins:
+                # Get sequence from CAFA5 dataset
+                sequence = cafa5_proteins[uniprot_id]
+                
+                # Also get metadata from original CAFA5 dataset
+                original_record = cafa5_dataset.records[uniprot_id]
+                metadata = original_record.metadata.copy()
+                metadata['source'] = 'cafa5'
+
+                record.metadata = metadata
+                record.taxon_id = record.taxon_id or original_record.taxon_id
+                
+                dataset.add_record(record)
         
         logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
         return dataset

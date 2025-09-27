@@ -420,7 +420,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
         click.echo(f"Loaded {len(dataset.records.items())} protein records from UniProt")
 
-    if goa_version and seq_sources:
+    if goa_version:
         click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
         
         from profuse.data.downloaders import GOADownloader
@@ -435,7 +435,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         goa_csv_path = goa_downloader.download(version=goa_version, evidence_codes=evidence_codes_list)
         click.echo(f"Downloaded GOA data to {goa_csv_path}")
         
-        seq_sources_list = [src.strip().lower() for src in seq_sources.split(',')]
+        goa_dataset: ProteinDataset = goa_downloader.parse_goa(goa_version=goa_version, evidence_codes=evidence_codes_list)
+        
+        seq_sources_list: List[str] = []
+        if seq_sources:
+            seq_sources_list = [src.strip().lower() for src in seq_sources.split(',')]
 
         if "current-swissprot" in seq_sources_list:
             click.echo("Processing current-swissprot sequence source...")
@@ -455,24 +459,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             
             # Parse the FASTA and filter GOA annotations to create dataset
             current_swissprot_dataset = goa_downloader.parse_current_swissprot(
+                goa_dataset=goa_dataset,
                 fasta_path=fasta_path,
                 goa_version=goa_version,
                 evidence_codes=evidence_codes_list
             )
-            
-            # Initialize or merge with existing dataset
-            if dataset and len(dataset.records) > 0:
-                click.echo(f"Merging current-swissprot dataset ({len(current_swissprot_dataset.records)} proteins) with existing dataset ({len(dataset.records)} proteins)...")
-                # Manual merge: add all records from current_swissprot_dataset to dataset
-                for uid, record in current_swissprot_dataset.records.items():
-                    if uid in dataset.records:
-                        continue
-                    else:
-                        dataset.add_record(record)
-                click.echo(f"Merged dataset now has {len(dataset.records)} proteins")
-            else:
-                dataset = current_swissprot_dataset
-                click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
+        
+            dataset = current_swissprot_dataset
+            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
 
         if "cafa5" in seq_sources_list:
             click.echo("Processing cafa5 sequence source...")
@@ -494,6 +488,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             # Parse the CAFA5 FASTA and filter GOA annotations to create dataset
             cafa5_fasta_path = cafa5_dir / "Train" / "train_sequences.fasta"
             cafa5_dataset = goa_downloader.parse_cafa5(
+                goa_dataset=goa_dataset,
                 cafa5_fasta_path=cafa5_fasta_path,
                 goa_version=goa_version,
                 evidence_codes=evidence_codes_list
@@ -512,6 +507,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             else:
                 dataset = cafa5_dataset
                 click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
+        
+        # If no dataset was created from sequence sources, use the GOA dataset
+        if dataset and len(dataset.records) == 0:
+            dataset = goa_dataset
+            click.echo(f"No sequence-source specific dataset created, using GOA dataset with {len(dataset.records)} proteins")
 
     if go_version:
         click.echo("Step 2: Downloading GO data...")
