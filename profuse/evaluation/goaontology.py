@@ -27,7 +27,8 @@ _ASPECT_TO_NAMESPACE = {v: k for k, v in _NAMESPACE_TO_ASPECT.items()}
 def _ia_parser(ia_file: Path) -> Dict[str, float]:
     """
     Parse IA (information accretion / information content) file.
-    Accepts whitespace/CSV/TSV, ignores comments/headers. Expects:
+    Accepts whitespace/CSV/TSV, ignores comments/headers. Expects::
+    
         GO:0008150 0.123
     """
     ia: Dict[str, float] = {}
@@ -305,20 +306,22 @@ class GOOntology:
         then drop generic umbrella terms like BP root, cellular process, and MF root.
 
         Args:
-        aspect : {"MFO","BPO","CCO"}
-        gos : Iterable[str]
-            Input GO IDs (alt IDs are mapped to primary).
-        exclude_generic : bool
-            If True, exclude:
-            - BPO: GO:0008150 (biological_process), 
-            - MFO: GO:0003674 (molecular_function)
-            - CCO: GO:0005575 (cellular component)
-        extra_exclude : Optional[Iterable[str]]
-            Additional GO IDs to exclude after propagation.
+            aspect : {"MFO","BPO","CCO"}
+            gos : Iterable[str]
+                Input GO IDs (alt IDs are mapped to primary).
+            exclude_generic : bool
+                If True, exclude:
+                
+                - BPO: GO:0008150 (biological_process) 
+                - MFO: GO:0003674 (molecular_function)
+                - CCO: GO:0005575 (cellular component)
+                
+            extra_exclude : Optional[Iterable[str]]
+                Additional GO IDs to exclude after propagation.
 
         Returns:
-        Set[str]
-            Propagated GO IDs with requested exclusions applied.
+            Set[str]
+                Propagated GO IDs with requested exclusions applied.
         """
         o = self._ont[aspect]
 
