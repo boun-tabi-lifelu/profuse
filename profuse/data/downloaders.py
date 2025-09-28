@@ -1070,6 +1070,11 @@ class GOADownloader(BaseDownloader):
         dataset = ProteinDataset()
         goa_annotations = defaultdict(list)
         protein_taxons = {}  # Store taxon IDs per protein
+        aspect_map = {
+            "F": "MFO",
+            "P": "BPO",
+            "C": "CCO",
+        }
 
         try:
             # Read GOA file (either .gaf or .gaf.gz)
@@ -1088,6 +1093,8 @@ class GOADownloader(BaseDownloader):
                         if cleaned_parts[3].startswith("GO"): 
                             go_id = cleaned_parts[3]         # GO term
                             evidence_code = cleaned_parts[5] # Evidence code
+                            goa_aspect = cleaned_parts[6]       # Aspect (F, P, C)
+                            aspect = aspect_map.get(goa_aspect, None)
                             
                             # Extract taxon ID from column 10 (format: "taxon:9606")
                             taxon_field = cleaned_parts[10]
@@ -1096,7 +1103,7 @@ class GOADownloader(BaseDownloader):
                                 taxon_id = taxon_field.split(":")[1]
 
                             goa_annotations[db_object_id].append(
-                                GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
+                                GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=evidence_code)
                             )
                             # Store taxon ID for this protein
                             if taxon_id and db_object_id not in protein_taxons:
