@@ -458,7 +458,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo(f"Using existing current SwissProt FASTA: {fasta_path}")
             
             # Parse the FASTA and filter GOA annotations to create dataset
-            current_swissprot_dataset = goa_downloader.parse_current_swissprot(
+            current_swissprot_dataset = goa_downloader.filter_current_swissprot(
                 goa_dataset=goa_dataset,
                 fasta_path=fasta_path,
                 goa_version=goa_version,
@@ -487,7 +487,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             
             # Parse the CAFA5 FASTA and filter GOA annotations to create dataset
             cafa5_fasta_path = cafa5_dir / "Train" / "train_sequences.fasta"
-            cafa5_dataset = goa_downloader.parse_cafa5(
+            cafa5_dataset = goa_downloader.filter_cafa5(
                 goa_dataset=goa_dataset,
                 cafa5_fasta_path=cafa5_fasta_path,
                 goa_version=goa_version,

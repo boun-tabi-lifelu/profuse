@@ -1133,9 +1133,9 @@ class GOADownloader(BaseDownloader):
         logger.info(f"Parsed {len(dataset.records)} protein records with {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
         return dataset
 
-    def parse_current_swissprot(self, goa_dataset: ProteinDataset, fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+    def filter_current_swissprot(self, goa_dataset: ProteinDataset, fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
         """
-        Parse current SwissProt FASTA file and filter GOA annotations to create a ProteinDataset.
+        Filter GOA annotations for proteins in current SwissProt FASTA file to create a ProteinDataset.
         
         Args:
             goa_dataset: ProteinDataset containing GOA annotations
@@ -1179,9 +1179,9 @@ class GOADownloader(BaseDownloader):
         logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
         return dataset
 
-    def parse_cafa5(self, goa_dataset: ProteinDataset, cafa5_fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+    def filter_cafa5(self, goa_dataset: ProteinDataset, cafa5_fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
         """
-        Parse CAFA5 FASTA file and filter GOA annotations to create a ProteinDataset.
+        Filter GOA annotations for proteins in the CAFA5 FASTA file to create a ProteinDataset.
         
         Args:
             goa_dataset: ProteinDataset containing GOA annotations
