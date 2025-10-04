@@ -1005,8 +1005,6 @@ class GOADownloader(BaseDownloader):
 
         if output_path.exists():
             logger.info(f"Filtered GOA file already exists: {output_path}")
-            #if input_path.exists():
-            #    input_path.unlink()  # Remove the original gz file to save space
             return output_path
         
         if not evidence_codes:
@@ -1016,17 +1014,9 @@ class GOADownloader(BaseDownloader):
         for code in evidence_codes:
             evidence_patterns.append(f"(\\t{code}\\t)")
         pattern = "|".join(evidence_patterns)
-        awk_pattern = "|".join(evidence_codes)
-
-        #awk_script = (
-        #    r"""awk -F'\t' 'BEGIN{split("%s",a); for(i in a) keep[a[i]]=1} """
-        #    r"""$1=="UniProtKB" && ($7 in keep)'"""
-        #) % awk_pattern
+        evidence_pattern = "|".join(evidence_codes)
      
-        awk_cmd = f"""awk -F'\t' -v re='^({awk_pattern})$' '$1=="UniProtKB" && $7 ~ re'"""
-
-        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({awk_pattern})\\t' > "{output_path}"'''
-        awk_bash_command = f'''gunzip -c "{input_path}" | {awk_cmd} > "{output_path}"'''
+        bash_command = f'gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E "\\t({evidence_pattern})\\t" > "{output_path}"'
 
         logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
         logger.info(f"Command: {bash_command}")
@@ -1053,9 +1043,16 @@ class GOADownloader(BaseDownloader):
             return output_path
             
         except subprocess.CalledProcessError as e:
-            logger.error(f"Bash filtering failed: {e.stderr}")
-            raise RuntimeError(f"GOA filtering failed: {e.stderr}")
-    
+            logger.error(f"Bash filtering failed with return code {e.returncode}")
+            logger.error(f"STDOUT: {e.stdout}")
+            logger.error(f"STDERR: {e.stderr}")
+            
+            # Clean up partial output file
+            if output_path.exists():
+                output_path.unlink()
+                
+            raise RuntimeError(f"GOA filtering failed: {e.stderr}")    
+        
     def parse_goa(self, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
         """
         Parse GOA GAF file into a ProteinDataset.
