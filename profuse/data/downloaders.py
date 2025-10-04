@@ -1016,16 +1016,24 @@ class GOADownloader(BaseDownloader):
         for code in evidence_codes:
             evidence_patterns.append(f"(\\t{code}\\t)")
         pattern = "|".join(evidence_patterns)
+        awk_pattern = " ".join(evidence_codes)
         
+        awk_script = (
+            r"""awk -F'\t' 'BEGIN{split("%s",a); for(i in a) keep[a[i]]=1} """
+            r"""$1=="UniProtKB" && ($7 in keep)'"""
+        ) % awk_pattern
+
         bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E "{pattern}" > "{output_path}"'''
-        
+        awk_bash_command = f'''gunzip -c "{input_path}" | {awk_script} > "{output_path}"'''
+
         logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
-        logger.info(f"Command: {bash_command}")
-        
+        #logger.info(f"Command: {bash_command}")
+        logger.info(f"Command: {awk_bash_command}")
+
         import subprocess
         try:
             result = subprocess.run(
-                bash_command,
+                awk_bash_command,
                 shell=True,
                 check=True,
                 capture_output=True,
