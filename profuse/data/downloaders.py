@@ -1097,27 +1097,31 @@ class GOADownloader(BaseDownloader):
                     
                     parts = line.strip().split('\t')
                     cleaned_parts = [p.strip() for p in parts if p.strip() != '']
-                    if len(cleaned_parts) >= 10:  # Standard GAF format has 10+ columns
+                    if len(cleaned_parts) >= 3:
                         db_object_id = cleaned_parts[1]  # UniProt ID
-                        if cleaned_parts[3].startswith("GO"): 
-                            go_id = cleaned_parts[3]         # GO term
-                            evidence_code = cleaned_parts[5] # Evidence code
-                            goa_aspect = cleaned_parts[6]       # Aspect (F, P, C)
-                            aspect = aspect_map.get(goa_aspect, None)
-                            
-                            # Extract taxon ID from column 10 (format: "taxon:9606")
-                            taxon_field = cleaned_parts[10]
-                            taxon_id = None
-                            if taxon_field.startswith("taxon:"):
-                                taxon_id = taxon_field.split(":")[1]
+                        i = 0
+                        if not cleaned_parts[3].startswith("GO"):
+                            i = 1
+                        go_id = cleaned_parts[3 + i]         # GO term
+                        evidence_code = cleaned_parts[5 + i] # Evidence code
 
-                            goa_annotations[db_object_id].append(
-                                GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=evidence_code)
-                            )
-                            # Store taxon ID for this protein
-                            if taxon_id and db_object_id not in protein_taxons:
-                                protein_taxons[db_object_id] = taxon_id 
+                        if not str(cleaned_parts[6]) in aspect_map:
+                            i = i + 1
+                        goa_aspect = cleaned_parts[6 + i] if cleaned_parts[6 + i] in aspect_map else None  # Aspect (F, P, C)
+                        aspect = aspect_map.get(goa_aspect, None)
+                        
+                        taxon_field = cleaned_parts[-3] # Taxon field is second last
+                        taxon_id = None
+                        if taxon_field.startswith("taxon:"):
+                            taxon_id = taxon_field.split(":")[1]
 
+                        goa_annotations[db_object_id].append(
+                            GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=evidence_code)
+                        )
+                        # Store taxon ID for this protein
+                        if taxon_id and db_object_id not in protein_taxons:
+                            protein_taxons[db_object_id] = taxon_id 
+            
         except Exception as e:
             logger.error(f"Failed to parse GOA file: {e}")
             raise RuntimeError(f"Failed to parse GOA file: {e}")
