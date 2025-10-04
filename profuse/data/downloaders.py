@@ -1016,24 +1016,26 @@ class GOADownloader(BaseDownloader):
         for code in evidence_codes:
             evidence_patterns.append(f"(\\t{code}\\t)")
         pattern = "|".join(evidence_patterns)
-        awk_pattern = " ".join(evidence_codes)
-        
-        awk_script = (
-            r"""awk -F'\t' 'BEGIN{split("%s",a); for(i in a) keep[a[i]]=1} """
-            r"""$1=="UniProtKB" && ($7 in keep)'"""
-        ) % awk_pattern
+        awk_pattern = "|".join(evidence_codes)
 
-        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E "{pattern}" > "{output_path}"'''
-        awk_bash_command = f'''gunzip -c "{input_path}" | {awk_script} > "{output_path}"'''
+        #awk_script = (
+        #    r"""awk -F'\t' 'BEGIN{split("%s",a); for(i in a) keep[a[i]]=1} """
+        #    r"""$1=="UniProtKB" && ($7 in keep)'"""
+        #) % awk_pattern
+     
+        awk_cmd = f"""awk -F'\t' -v re='^({awk_pattern})$' '$1=="UniProtKB" && $7 ~ re'"""
+
+        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({awk_pattern})\\t' > "{output_path}"'''
+        awk_bash_command = f'''gunzip -c "{input_path}" | {awk_cmd} > "{output_path}"'''
 
         logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
-        #logger.info(f"Command: {bash_command}")
-        logger.info(f"Command: {awk_bash_command}")
+        logger.info(f"Command: {bash_command}")
+        #logger.info(f"Command: {awk_bash_command}")
 
         import subprocess
         try:
             result = subprocess.run(
-                awk_bash_command,
+                bash_command,
                 shell=True,
                 check=True,
                 capture_output=True,
