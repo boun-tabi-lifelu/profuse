@@ -1016,7 +1016,9 @@ class GOADownloader(BaseDownloader):
         pattern = "|".join(evidence_patterns)
         evidence_pattern = "|".join(evidence_codes)
      
-        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({evidence_pattern})\\t' > "{output_path}"'''
+        import shlex
+        inner_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({evidence_pattern})\\t' > "{output_path}"'''
+        bash_command = f"bash -lc {shlex.quote(inner_command)}"
         
         logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
         logger.info(f"Command: {bash_command}")
