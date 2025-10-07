@@ -1,5 +1,7 @@
 from importlib.abc import PathEntryFinder
 import logging
+import os
+import time
 from click import Option
 import requests
 import pandas as pd
@@ -1233,3 +1235,42 @@ class GOADownloader(BaseDownloader):
         
         logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
         return dataset
+
+
+class UniProtRestAPIDownloader:
+    """Downloads protein sequences from UniProt REST API."""
+    
+    def get_sequence(self, uniprot_id: str) -> Optional[str]:   
+        """
+        Retrieve protein sequence from UniProt REST API.
+        
+        Args:
+            uniprot_id: UniProt protein identifier
+            
+        Returns:
+            Protein sequence or None if not found
+        """  
+
+        url = f"https://rest.uniprot.org/unisave/{uniprot_id}?format=fasta&versions=1"
+        
+        try:
+            response = requests.get(url, timeout=30)
+            response.raise_for_status()
+            
+            content = response.text.strip()
+            if not content or 'Error' in content:
+                logger.warning(f"UniProt ID {uniprot_id} not found in REST API")
+                return None
+            
+            # Parse FASTA format
+            lines = content.split('\n')
+            if len(lines) < 2:
+                return None
+                
+            sequence = ''.join(line.strip() for line in lines[1:])
+            return sequence
+            
+        except Exception as e:
+            logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
+            return None
+    

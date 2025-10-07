@@ -507,11 +507,26 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             else:
                 dataset = cafa5_dataset
                 click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
-        
+
+        if len(dataset.records) > 0:
+            missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+            click.echo(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
+            if missing_proteins:
+                from profuse.data.downloaders import UniProtRestAPIDownloader
+                rest_downloader = UniProtRestAPIDownloader()
+                for protein_id in list(missing_proteins):
+                    seqeuence = rest_downloader.get_sequence(protein_id)
+                    goa_dataset.records[protein_id].sequence = seqeuence
+                    dataset.add_record(goa_dataset.records[protein_id])
+                click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
+                click.echo(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
+
+
         # If no dataset was created from sequence sources, use the GOA dataset
         if dataset and len(dataset.records) == 0:
             dataset = goa_dataset
             click.echo(f"No sequence-source specific dataset created, using GOA dataset with {len(dataset.records)} proteins")
+
 
     if go_version:
         click.echo("Step 2: Downloading GO data...")
