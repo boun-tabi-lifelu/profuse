@@ -10,7 +10,8 @@ import subprocess
 
 from profuse.data.downloaders import (
     BaseDownloader, UniProtDownloader, PDBDownloader, 
-    AFDBDownloader, GODownloader, GOADownloader, UniProtCurrentFastaDownloader
+    AFDBDownloader, GODownloader, GOADownloader, UniProtCurrentFastaDownloader,
+    UniProtRestAPIDownloader
 )
 from profuse.data.benchmarks.downloader import BenchmarkDownloader
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -1599,8 +1600,8 @@ class TestUniProtCurrentFastaDownloader:
         mock_extract.assert_called_once_with(gz_path, keep_compressed=True)
 
 
-class TestGOADownloaderParseCurrentSwissprot:
-    """Test GOADownloader.parse_current_swissprot functionality."""
+class TestGOADownloaderFilterCurrentSwissprot:
+    """Test GOADownloader.filter_current_swissprot functionality."""
     
     @pytest.fixture
     def goa_downloader(self, tmp_path):
@@ -1641,7 +1642,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         return goa_path
     
     @patch('Bio.SeqIO.parse')
-    def test_parse_current_swissprot_success(self, mock_seqio, goa_downloader, sample_fasta_file, sample_goa_file):
+    def test_filter_current_swissprot_success(self, mock_seqio, goa_downloader, sample_fasta_file, sample_goa_file):
         """Test successful parsing of current SwissProt FASTA with GOA data."""
         from Bio.SeqRecord import SeqRecord
         from Bio.Seq import Seq
@@ -1680,7 +1681,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
             ], taxon_id="9606"
         ))
         
-        dataset = goa_downloader.parse_current_swissprot(
+        dataset = goa_downloader.filter_current_swissprot(
             goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
@@ -1706,7 +1707,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         assert len(p00533.go_annotations) == 1
         assert p00533.taxon_id == "9606"
     
-    def test_parse_current_swissprot_fasta_not_found(self, goa_downloader, tmp_path):
+    def test_filter_current_swissprot_fasta_not_found(self, goa_downloader, tmp_path):
         """Test error handling when FASTA file doesn't exist."""
         non_existent_fasta = tmp_path / "nonexistent.fasta"
         
@@ -1715,20 +1716,20 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         mock_goa_dataset = ProteinDataset()
         
         with pytest.raises(RuntimeError, match="Failed to parse FASTA file"):
-            goa_downloader.parse_current_swissprot(
+            goa_downloader.filter_current_swissprot(
                 goa_dataset=mock_goa_dataset,
                 fasta_path=non_existent_fasta,
                 goa_version="2016-06-08",
                 evidence_codes=["EXP"]
             )
     
-    def test_parse_current_swissprot_goa_not_found(self, goa_downloader, sample_fasta_file):
+    def test_filter_current_swissprot_goa_not_found(self, goa_downloader, sample_fasta_file):
         """Test behavior when GOA dataset is empty."""
         # Create an empty GOA dataset 
         mock_goa_dataset = ProteinDataset()
         
         # This should not raise an error, but should return an empty dataset
-        dataset = goa_downloader.parse_current_swissprot(
+        dataset = goa_downloader.filter_current_swissprot(
             goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
@@ -1739,7 +1740,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         assert len(dataset.records) == 0
     
     @patch('Bio.SeqIO.parse')
-    def test_parse_current_swissprot_no_evidence_codes(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
+    def test_filter_current_swissprot_no_evidence_codes(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
         """Test parsing without evidence code filtering."""
         from Bio.SeqRecord import SeqRecord
         from Bio.Seq import Seq
@@ -1770,7 +1771,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
             ]
         ))
         
-        dataset = goa_downloader.parse_current_swissprot(
+        dataset = goa_downloader.filter_current_swissprot(
             goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
@@ -1781,7 +1782,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         assert "P12345" in dataset.records
     
     @patch('Bio.SeqIO.parse')
-    def test_parse_current_swissprot_malformed_fasta_header(self, mock_seqio, goa_downloader, sample_fasta_file, sample_goa_file):
+    def test_filter_current_swissprot_malformed_fasta_header(self, mock_seqio, goa_downloader, sample_fasta_file, sample_goa_file):
         """Test handling of malformed FASTA headers."""
         from Bio.SeqRecord import SeqRecord
         from Bio.Seq import Seq
@@ -1810,7 +1811,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
             ]
         ))
         
-        dataset = goa_downloader.parse_current_swissprot(
+        dataset = goa_downloader.filter_current_swissprot(
             goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
@@ -1822,7 +1823,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         assert "P12345" in dataset.records
     
     @patch('Bio.SeqIO.parse')
-    def test_parse_current_swissprot_empty_results(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
+    def test_filter_current_swissprot_empty_results(self, mock_seqio, goa_downloader, sample_fasta_file, tmp_path):
         """Test parsing when no proteins match between FASTA and GOA."""
         from Bio.SeqRecord import SeqRecord
         from Bio.Seq import Seq
@@ -1852,7 +1853,7 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
             ]
         ))
         
-        dataset = goa_downloader.parse_current_swissprot(
+        dataset = goa_downloader.filter_current_swissprot(
             goa_dataset=mock_goa_dataset,
             fasta_path=sample_fasta_file,
             goa_version="2016-06-08",
@@ -1861,3 +1862,152 @@ UniProtKB	P99999	NOTINFASTA	GO:0008152	PMID:123460	EXP	With	P	Not in fasta	Syn	t
         
         # Should have no proteins since none match
         assert len(dataset.records) == 0
+
+
+class TestUniProtRestAPIDownloader:
+    """Test UniProtRestAPIDownloader functionality."""
+
+    def test_init(self):
+        """Test initialization of UniProtRestAPIDownloader."""
+        downloader = UniProtRestAPIDownloader()
+        assert downloader is not None
+
+    @patch('requests.get')
+    def test_get_sequence_success(self, mock_get):
+        """Test successful sequence retrieval."""
+        # Mock successful response
+        mock_response = Mock()
+        mock_response.text = ">sp|P12345|TEST_HUMAN Test protein\nMKTVLGLVLLSVLLLLLLLLLACDEFGHIKLMNPQRSTVWY"
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        assert sequence == "MKTVLGLVLLSVLLLLLLLLLACDEFGHIKLMNPQRSTVWY"
+        mock_get.assert_called_once_with(
+            "https://rest.uniprot.org/unisave/P12345?format=fasta&versions=1",
+            timeout=30
+        )
+
+    @patch('requests.get')
+    def test_get_sequence_not_found(self, mock_get):
+        """Test sequence retrieval when protein not found."""
+        # Mock response for not found
+        mock_response = Mock()
+        mock_response.text = "Error: Entry not found"
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("INVALID")
+        
+        assert sequence is None
+
+    @patch('requests.get')
+    def test_get_sequence_empty_response(self, mock_get):
+        """Test sequence retrieval with empty response."""
+        # Mock empty response
+        mock_response = Mock()
+        mock_response.text = ""
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("EMPTY")
+        
+        assert sequence is None
+
+    @patch('requests.get')
+    def test_get_sequence_network_error(self, mock_get):
+        """Test sequence retrieval with network error."""
+        mock_get.side_effect = requests.RequestException("Network error")
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        assert sequence is None
+
+    @patch('requests.get')
+    def test_get_sequence_malformed_fasta(self, mock_get):
+        """Test sequence retrieval with malformed FASTA."""
+        # Mock malformed FASTA (no sequence lines)
+        mock_response = Mock()
+        mock_response.text = ">sp|P12345|TEST_HUMAN Test protein"
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        assert sequence is None
+
+    @patch('requests.get')
+    def test_get_sequence_multiple_lines(self, mock_get):
+        """Test sequence retrieval with multi-line FASTA."""
+        # Mock multi-line FASTA
+        mock_response = Mock()
+        mock_response.text = ">sp|P12345|TEST_HUMAN Test protein\nMKTVLGLVLL\nSVLLLLLLLL\nLACDEFGHIK"
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        assert sequence == "MKTVLGLVLLSVLLLLLLLLLACDEFGHIK"
+
+    @patch('requests.get')
+    def test_get_sequence_with_whitespace(self, mock_get):
+        """Test sequence retrieval with whitespace in sequence."""
+        # Mock FASTA with whitespace
+        mock_response = Mock()
+        mock_response.text = ">sp|P12345|TEST_HUMAN Test protein\n MKTV LGLVLL \n SVLLLLLLLL \t\n LACDEFGHIK "
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        # Should strip whitespace from each line but preserve internal spaces
+        assert sequence == "MKTV LGLVLLSVLLLLLLLLLACDEFGHIK"
+
+    @patch('requests.get')
+    def test_get_sequence_invalid_characters(self, mock_get):
+        """Test sequence retrieval with invalid amino acid characters."""
+        # Mock FASTA with invalid characters (current implementation doesn't validate)
+        mock_response = Mock()
+        mock_response.text = ">sp|P12345|TEST_HUMAN Test protein\nMKTVXXXZZZ123"
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        # Current implementation doesn't validate, so returns the sequence as-is
+        assert sequence == "MKTVXXXZZZ123"
+
+    @patch('requests.get')
+    def test_get_sequence_http_error(self, mock_get):
+        """Test sequence retrieval with HTTP error."""
+        mock_response = Mock()
+        mock_response.raise_for_status.side_effect = requests.HTTPError("404 Not Found")
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("P12345")
+        
+        assert sequence is None
+
+    @patch('requests.get')
+    def test_get_sequence_trembl_format(self, mock_get):
+        """Test sequence retrieval with TrEMBL format."""
+        # Mock TrEMBL FASTA format
+        mock_response = Mock()
+        mock_response.text = ">tr|A0A024RBE2|Release 2014_07/2014_07|09-Jul-2014\nMESAITLWQFLL"
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequence = downloader.get_sequence("A0A024RBE2")
+        
+        assert sequence == "MESAITLWQFLL"

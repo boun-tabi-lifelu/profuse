@@ -1,7 +1,6 @@
 import click
 from typing import List, Optional
 from pathlib import Path
-
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx):
@@ -515,9 +514,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 from profuse.data.downloaders import UniProtRestAPIDownloader
                 rest_downloader = UniProtRestAPIDownloader()
                 for protein_id in list(missing_proteins):
-                    seqeuence = rest_downloader.get_sequence(protein_id)
-                    goa_dataset.records[protein_id].sequence = seqeuence
-                    dataset.add_record(goa_dataset.records[protein_id])
+                    sequence = rest_downloader.get_sequence(protein_id)
+                    if sequence is not None:
+                        goa_dataset.records[protein_id].sequence = sequence
+                        dataset.add_record(goa_dataset.records[protein_id])
+                        click.echo(f"    - Added missing protein {protein_id} with sequence from UniProt REST API")
                 click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
                 click.echo(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
 
