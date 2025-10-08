@@ -5,10 +5,10 @@ This section provides detailed tutorials and examples for using ProFuSE effectiv
 ```{toctree}
 :maxdepth: 1
 
-evaluation
 dataset_creation
 split_creation
 new_model
+evaluation
 ```
 
 ## Tutorial Overview
