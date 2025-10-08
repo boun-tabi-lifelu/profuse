@@ -96,7 +96,7 @@ Understanding and applying GO evidence codes for data quality.
 
 ### Create Dataset Command Parameters
 
-The `profuse create-dataset` command supports all evaluation parameters:
+The `profuse create-dataset` command supports these parameters:
 
 - `--name`: (required)
 Name for the output dataset. A folder with this name will be created under <output-dir>/benchmarks/ (default: ./data/benchmarks/<name>/).

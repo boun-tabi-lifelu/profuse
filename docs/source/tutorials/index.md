@@ -7,6 +7,7 @@ This section provides detailed tutorials and examples for using ProFuSE effectiv
 
 evaluation
 dataset_creation
+split_creation
 new_model
 ```
 
