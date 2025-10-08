@@ -242,7 +242,6 @@ P67890	GO:0005575	0.72
 
 ### Protein IDs File (TXT)
 ```
-# Lines starting with # are comments
 P12345
 P67890
 Q99999
