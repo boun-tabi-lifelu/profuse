@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 from typing import List, Tuple, Literal, Dict, Any
@@ -15,12 +16,34 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
     def __init__(
         self,
         max_predictions: int = 100,
-        scoring_scheme: Literal["best_hit", "top_k", "frequency_weighted"] = "top_k",
+        scoring_scheme: Literal[
+            "best_hit",
+            "s1_bitscore",
+            "s2_bitscore_identity",
+            "s3_evalue_identity",
+            "s4_bitscore_coverage",
+            "s5_evalue_coverage",
+            "s6_bitscore_identity_coverage",
+            "s7_template_frequency",
+            "s8_max_query_norm_identity",
+            "s9_max_target_norm_identity",
+            "s10_max_alignment_norm_identity",
+            "s11_max_identity",
+        ] = "best_hit",
         k: int = 5,
         coverage_threshold: float = 0.5,
         evalue_threshold: float = 1e-5,
         sensitivity: str = "sensitive",
         mmseqs_exe: str = "mmseqs",
+        output_format: Literal[
+            "query,target,bits",
+            "query,target,evalue",
+            "query,target,pident,bits",
+            "query,target,evalue,pident",
+            "query,target,qcov,bits",
+            "query,target,qcov,evalue",
+            "query,target,pident,qcov,bits",
+        ] = "query,target,bits",
     ):
         """
         Initialize MMSeqs2 baseline predictor for GO term prediction.
@@ -30,8 +53,6 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             max_predictions: Maximum number of predictions to return
             scoring_scheme: Method for transferring GO terms from hits
                 - "best_hit": Only use GO terms from the top hit
-                - "top_k": Use GO terms from top k hits (union)
-                - "frequency_weighted": Weight GO terms by frequency across hits
             k: Number of top hits to consider from alignment search
             coverage_threshold: Minimum query coverage for hits
             evalue_threshold: Maximum e-value for hits
@@ -43,6 +64,7 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                 - "very-sensitive": 7.5 (sensitive)
                 - "ultra-sensitive": 7.5 (sensitive)
             mmseqs_exe: MMSeqs2 executable name (mmseqs by default)
+            output_format: MMSeqs2 output format for alignment results
         """
         super().__init__(
             max_predictions=max_predictions,
@@ -67,6 +89,7 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             self.sensitivity = float(sensitivity)
 
         self.mmseqs_exe = check_executable(mmseqs_exe)  # Validate executable exists
+        self.output_format = output_format
         self.db_path = None
         self.temp_dir = None
 
@@ -103,18 +126,16 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
         Returns:
             List of alignment hit dictionaries with keys: qseqid, sseqid, evalue, bitscore, qcovs
         """
-        query_fasta = os.path.join(self.temp_dir, f"query_{query_id}.fasta")
+        # Create unique temporary subdirectory for this search to avoid conflicts
+        search_temp_dir = tempfile.mkdtemp(prefix=f"mmseqs_search_{query_id}_", dir=self.temp_dir)
+        
+        query_fasta = os.path.join(search_temp_dir, "query.fasta")
         with open(query_fasta, "w") as f:
             f.write(f">{query_id}\n{query_seq}\n")
 
-        query_db = os.path.join(self.temp_dir, f"query_{query_id}_db")
-        result_db = os.path.join(self.temp_dir, f"result_{query_id}_db")
-        result_tsv = os.path.join(self.temp_dir, f"result_{query_id}.tsv")
-
-        for ext in ["", ".dbtype", ".index", ".lookup", ".source"]:
-            for path in [query_db + ext, result_db + ext]:
-                if os.path.exists(path):
-                    os.remove(path)
+        query_db = os.path.join(search_temp_dir, "query_db")
+        result_db = os.path.join(search_temp_dir, "result_db")
+        result_tsv = os.path.join(search_temp_dir, "result.tsv")
 
         try:
             cmd_createdb = [self.mmseqs_exe, "createdb", query_fasta, query_db]
@@ -122,7 +143,7 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                 cmd_createdb, operation_name="create query database", success_message=None
             )
 
-            tmpdir = os.path.join(self.temp_dir, f"search_tmp_{query_id}")
+            tmpdir = os.path.join(search_temp_dir, "search_tmp")
             os.makedirs(tmpdir, exist_ok=True)
 
             cmd_search = [
@@ -151,7 +172,7 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                 result_db,
                 result_tsv,
                 "--format-output",
-                "query,target,evalue,bits,qcov",  # Standard format for alignment hits
+                self.output_format,  # Use the configurable output format
             ]
             run_command_with_error_handling(
                 cmd_convert, operation_name="convert search results", success_message=None
@@ -164,8 +185,18 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                         line = line.strip()
                         if line:
                             parts = line.split("\t")
-                            if len(parts) >= 5:
-                                query_name, sseqid, evalue, bitscore, qcov = parts[:5]
+                            if len(parts) >= 9:
+                                (
+                                    query_name,
+                                    sseqid,
+                                    evalue,
+                                    bitscore,
+                                    qcov,
+                                    pident,
+                                    qlen,
+                                    tlen,
+                                    alnlen,
+                                ) = parts[:9]
 
                                 if sseqid != query_id:  # Exclude self-hits
                                     hit = {
@@ -174,6 +205,10 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                                         "evalue": float(evalue),
                                         "bitscore": float(bitscore),
                                         "qcovs": float(qcov) * 100,  # Convert to percentage
+                                        "pident": float(pident) * 100,  # Convert to percentage
+                                        "qlen": int(qlen),
+                                        "slen": int(tlen),
+                                        "length": int(alnlen),
                                     }
 
                                     # Apply coverage threshold
@@ -182,13 +217,30 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
 
             # Sort hits by bitscore (higher is better)
             hits.sort(key=lambda x: x["bitscore"], reverse=True)
+            
+            # Clean up search-specific temporary files
+            try:
+                shutil.rmtree(search_temp_dir, ignore_errors=True)
+            except (OSError, TypeError):
+                pass
+                
             return hits[: self.k]
 
         except RuntimeError:
             print(f"MMSeqs2 search failed for {query_id}")
+            # Clean up on error
+            try:
+                shutil.rmtree(search_temp_dir, ignore_errors=True)
+            except (OSError, TypeError):
+                pass
             return []
         except Exception as e:
             print(f"Unexpected error during MMSeqs2 search for {query_id}: {e}")
+            # Clean up on error
+            try:
+                shutil.rmtree(search_temp_dir, ignore_errors=True)
+            except (OSError, TypeError):
+                pass
             return []
 
     def __del__(self):

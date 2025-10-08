@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 from typing import List, Tuple, Literal, Dict, Any
@@ -15,7 +16,20 @@ class DiamondBaseline(AlignmentBasedBaseline):
     def __init__(
         self,
         max_predictions: int = 100,
-        scoring_scheme: Literal["best_hit", "top_k", "frequency_weighted"] = "top_k",
+        scoring_scheme: Literal[
+            "best_hit",
+            "s1_bitscore",
+            "s2_bitscore_identity",
+            "s3_evalue_identity",
+            "s4_bitscore_coverage",
+            "s5_evalue_coverage",
+            "s6_bitscore_identity_coverage",
+            "s7_template_frequency",
+            "s8_max_query_norm_identity",
+            "s9_max_target_norm_identity",
+            "s10_max_alignment_norm_identity",
+            "s11_max_identity",
+        ] = "best_hit",
         k: int = 5,
         coverage_threshold: float = 0.5,
         evalue_threshold: float = 1e-5,
@@ -28,6 +42,16 @@ class DiamondBaseline(AlignmentBasedBaseline):
             "ultra-sensitive",
         ] = "sensitive",
         diamond_exe: str = "diamond",
+        output_format: Literal[
+            "6",
+            "6 sseqid bitscore",
+            "6 sseqid evalue",
+            "6 sseqid pident bitscore",
+            "6 sseqid evalue pident",
+            "6 sseqid qcovhsp bitscore",
+            "6 sseqid qcovhsp evalue",
+            "6 sseqid pident qcovhsp bitscore",
+        ] = "6",
     ):
         """
         Initialize DIAMOND baseline predictor for GO term prediction.
@@ -37,13 +61,12 @@ class DiamondBaseline(AlignmentBasedBaseline):
             max_predictions: Maximum number of predictions to return
             scoring_scheme: Method for transferring GO terms from hits
                 - "best_hit": Only use GO terms from the top hit
-                - "top_k": Use GO terms from top k hits (union)
-                - "frequency_weighted": Weight GO terms by frequency across hits
             k: Number of top hits to consider from alignment search
             coverage_threshold: Minimum query coverage for hits
             evalue_threshold: Maximum e-value for hits
             sensitivity: DIAMOND sensitivity mode for speed vs accuracy trade-off
             diamond_exe: DIAMOND executable name (diamond by default)
+            output_format: DIAMOND output format for alignment results
         """
         super().__init__(
             max_predictions=max_predictions,
@@ -54,6 +77,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
         )
         self.sensitivity = sensitivity
         self.diamond_exe = check_executable(diamond_exe)  # Validate executable exists
+        self.output_format = output_format
         self.db_path = None
         self.temp_dir = None
 
@@ -66,7 +90,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
         """
         self.temp_dir = tempfile.mkdtemp(prefix="diamond_db_")
         fasta_path = os.path.join(self.temp_dir, "database.fasta")
-        self.db_path = os.path.join(self.temp_dir, "database.dmnd")
+        self.db_path = os.path.join(self.temp_dir, "database")  # Don't add .dmnd extension
 
         # Use utility function to write FASTA file
         write_fasta_from_dataset(fasta_path, train_data)
@@ -77,7 +101,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
             "--in",
             fasta_path,
             "--db",
-            self.db_path.replace(".dmnd", ""),
+            self.db_path,
         ]
 
         run_command_with_error_handling(
@@ -101,19 +125,15 @@ class DiamondBaseline(AlignmentBasedBaseline):
         with open(query_file, "w") as f:
             f.write(f">{query_id}\n{query_seq}\n")
 
-        output_file = os.path.join(self.temp_dir, f"output_{query_id}.tsv")
-
         cmd = [
             self.diamond_exe,
             "blastp",
             "--query",
             query_file,
             "--db",
-            self.db_path.replace(".dmnd", ""),
-            "--out",
-            output_file,
+            self.db_path,
             "--outfmt",
-            "6 qseqid sseqid evalue bitscore qcovhsp",  # Standard format for alignment hits
+            self.output_format,  # Use the configurable output format
             "--evalue",
             str(self.evalue_threshold),
             "--max-target-seqs",
@@ -122,38 +142,57 @@ class DiamondBaseline(AlignmentBasedBaseline):
         ]
 
         try:
-            run_command_with_error_handling(
+            # Use utility function for command execution with better error handling
+            result = run_command_with_error_handling(
                 cmd,
                 operation_name="run DIAMOND search",
                 success_message=None,  # Don't print success for each search
             )
             hits = []
 
-            if os.path.exists(output_file):
-                with open(output_file, "r") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line:
-                            parts = line.split("\t")
-                            if len(parts) >= 5:
-                                qseqid, sseqid, evalue, bitscore, qcovhsp = parts[:5]
+            # Parse output - DIAMOND outfmt 6 format: qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore
+            for line in result.stdout.strip().split("\n"):
+                line = line.strip()
+                if line:
+                    parts = line.split("\t")
+                    if len(parts) >= 12:
+                        (
+                            qseqid,
+                            sseqid,
+                            pident,
+                            length,
+                            mismatch,
+                            gapopen,
+                            qstart,
+                            qend,
+                            sstart,
+                            send,
+                            evalue,
+                            bitscore,
+                        ) = parts[:12]
 
-                                if sseqid != query_id:  # Exclude self-hits
-                                    hit = {
-                                        "qseqid": qseqid,
-                                        "sseqid": sseqid,
-                                        "evalue": float(evalue),
-                                        "bitscore": float(bitscore),
-                                        "qcovs": float(
-                                            qcovhsp
-                                        ),  # Coverage (use qcovhsp from DIAMOND)
-                                    }
+                        if sseqid != query_id:  # Exclude self-hits
+                            # Calculate query coverage manually
+                            qlen = len(
+                                query_seq
+                            )  # We need to pass query_seq to this method
+                            qcovs = (int(qend) - int(qstart) + 1) / qlen * 100
 
-                                    # Apply coverage threshold
-                                    if (
-                                        hit["qcovs"] >= self.coverage_threshold * 100
-                                    ):  # qcovhsp is percentage
-                                        hits.append(hit)
+                            hit = {
+                                "qseqid": qseqid,
+                                "sseqid": sseqid,
+                                "evalue": float(evalue),
+                                "bitscore": float(bitscore),
+                                "qcovs": qcovs,  # Calculated coverage
+                                "pident": float(pident),
+                                "qlen": qlen,
+                                "slen": int(send) - int(sstart) + 1,  # Approximate subject length
+                                "length": int(length),
+                            }
+
+                            # Apply coverage threshold
+                            if hit["qcovs"] >= self.coverage_threshold * 100:
+                                hits.append(hit)
 
             # Sort hits by bitscore (higher is better)
             hits.sort(key=lambda x: x["bitscore"], reverse=True)

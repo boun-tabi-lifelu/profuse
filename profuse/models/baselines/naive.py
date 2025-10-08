@@ -1,5 +1,5 @@
 from collections import Counter
-from typing import Dict, List
+from typing import Dict, List, Tuple
 from profuse.data.dataset import ProteinDataset
 from profuse.models.baselines.base import Baseline
 
@@ -35,42 +35,18 @@ class NaiveBaseline(Baseline):
         """
         return [term for term, _ in self.term_frequencies.most_common(self.top_n)]
 
-    def evaluate(self, test_data: Dict[str, List[str]]) -> Dict[str, float]:
+    def predict_with_scores(self, protein_id: str) -> List[Tuple[str, float]]:
         """
-        Evaluate predictions against test data.
-        Note: test_data is already filtered to the same single aspect as the training data.
+        Predict GO terms with their frequency scores for a protein.
         Args:
-            test_data: Dictionary mapping protein IDs to their list of true GO terms for the single aspect
+            protein_id: ID of the protein to predict for
         Returns:
-            Dictionary containing evaluation metrics (precision, recall, F1, etc.)
+            List of (GO_term, frequency_score) tuples ranked by frequency
         """
-        if not self.term_frequencies:
-            raise ValueError("Model not trained yet. Call train() first.")
-
-        if not test_data:
-            return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
-
-        total_precision = 0.0
-        total_recall = 0.0
-        n_proteins = len(test_data)
-
-        # Get predictions once (same for all proteins in naive baseline)
-        predictions = self.predict("dummy")  # protein_id doesn't matter for naive baseline
-
-        for _, true_terms in test_data.items():
-            correct_predictions = set(predictions) & set(true_terms)
-            precision = len(correct_predictions) / len(predictions) if predictions else 0
-            recall = len(correct_predictions) / len(true_terms) if true_terms else 0
-
-            total_precision += precision
-            total_recall += recall
-
-        avg_precision = total_precision / n_proteins if n_proteins > 0 else 0
-        avg_recall = total_recall / n_proteins if n_proteins > 0 else 0
-        f1 = (
-            2 * (avg_precision * avg_recall) / (avg_precision + avg_recall)
-            if (avg_precision + avg_recall) > 0
-            else 0
-        )
-
-        return {"precision": avg_precision, "recall": avg_recall, "f1": f1}
+        # Get top terms with their frequencies
+        top_terms = self.term_frequencies.most_common(self.top_n)
+        # Convert frequencies to relative scores (normalize by max frequency)
+        if top_terms:
+            max_freq = top_terms[0][1]
+            return [(term, freq / max_freq) for term, freq in top_terms]
+        return []

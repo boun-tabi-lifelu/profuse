@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 from typing import List, Tuple, Literal, Dict, Any
@@ -15,7 +16,20 @@ class BlastBaseline(AlignmentBasedBaseline):
     def __init__(
         self,
         max_predictions: int = 100,
-        scoring_scheme: Literal["best_hit", "top_k", "frequency_weighted"] = "top_k",
+        scoring_scheme: Literal[
+            "best_hit",
+            "s1_bitscore",
+            "s2_bitscore_identity",
+            "s3_evalue_identity",
+            "s4_bitscore_coverage",
+            "s5_evalue_coverage",
+            "s6_bitscore_identity_coverage",
+            "s7_template_frequency",
+            "s8_max_query_norm_identity",
+            "s9_max_target_norm_identity",
+            "s10_max_alignment_norm_identity",
+            "s11_max_identity",
+        ] = "best_hit",
         k: int = 5,
         coverage_threshold: float = 0.5,
         evalue_threshold: float = 1e-5,
@@ -38,8 +52,6 @@ class BlastBaseline(AlignmentBasedBaseline):
             max_predictions: Maximum number of predictions to return
             scoring_scheme: Method for transferring GO terms from hits
                 - "best_hit": Only use GO terms from the top hit
-                - "top_k": Use GO terms from top k hits (union)
-                - "frequency_weighted": Weight GO terms by frequency across hits
             k: Number of top hits to consider from alignment search
             coverage_threshold: Minimum query coverage for hits
             evalue_threshold: Maximum e-value for hits
@@ -119,7 +131,7 @@ class BlastBaseline(AlignmentBasedBaseline):
             "-evalue",
             str(self.evalue_threshold),
             "-outfmt",
-            "6 qseqid sseqid evalue bitscore qcovs",  # Standard format for alignment hits
+            self.output_format,  # Use the configurable output format
             "-max_target_seqs",
             str(self.k + 10),
         ]
@@ -130,12 +142,12 @@ class BlastBaseline(AlignmentBasedBaseline):
         )
         hits = []
 
-        # Parse output - format: qseqid sseqid evalue bitscore qcovs
+        # Parse output - format: qseqid sseqid evalue bitscore qcovs pident qlen slen length
         for line in result.stdout.strip().split("\n"):
             if line:
                 parts = line.split("\t")
-                if len(parts) >= 5:
-                    qseqid, sseqid, evalue, bitscore, qcovs = parts[:5]
+                if len(parts) >= 9:
+                    qseqid, sseqid, evalue, bitscore, qcovs, pident, qlen, slen, length = parts[:9]
 
                     if sseqid != query_id:  # Exclude self-hits
                         hit = {
@@ -144,6 +156,10 @@ class BlastBaseline(AlignmentBasedBaseline):
                             "evalue": float(evalue),
                             "bitscore": float(bitscore),
                             "qcovs": float(qcovs),
+                            "pident": float(pident),
+                            "qlen": int(qlen),
+                            "slen": int(slen),
+                            "length": int(length),
                         }
 
                         # Apply coverage threshold
@@ -162,8 +178,6 @@ class BlastBaseline(AlignmentBasedBaseline):
                 and self.temp_dir is not None
                 and os.path.exists(self.temp_dir)
             ):
-                import shutil
-
                 shutil.rmtree(self.temp_dir, ignore_errors=True)
         except (AttributeError, TypeError, OSError):
             pass

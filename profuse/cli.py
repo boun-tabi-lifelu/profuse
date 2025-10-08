@@ -836,7 +836,9 @@ def create_split(
 
 @cli.command()
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
-@click.option("--dataset", required=True, help="Path to training dataset (JSON/pickle/CAFA5 directory)")
+@click.option(
+    "--dataset", required=True, help="Path to training dataset (JSON/pickle/CAFA5 directory)"
+)
 @click.option(
     "--output", "-o", required=True, help="Output directory for trained model and predictions"
 )
@@ -849,8 +851,8 @@ def create_split(
 )
 @click.option(
     "--scoring-scheme",
-    type=click.Choice(["best_hit", "top_k", "frequency_weighted"]),
-    default="top_k",
+    type=click.Choice(["best_hit", "s1_bitscore", "s2_bitscore_identity"]),
+    default="best_hit",
     help="GO term transfer method",
 )
 @click.option("--k", default=5, type=int, help="Number of top hits to consider")
@@ -954,14 +956,14 @@ def train_baseline(
 
     Supported dataset formats:
     - JSON files (.json): Standard ProteinDataset format
-    - Pickle files (.pkl, .pickle): Serialized ProteinDataset objects  
+    - Pickle files (.pkl, .pickle): Serialized ProteinDataset objects
     - CAFA5 directories: Directories containing Train/ subdirectory (e.g., data/cafa5/)
 
     Examples:
         # Train naive baseline for Molecular Function prediction on CAFA5 dataset
         profuse train-baseline naive --dataset data/cafa5 --output results/naive/ --aspect MFO
 
-        # Train BLAST baseline for Biological Process with custom parameters  
+        # Train BLAST baseline for Biological Process with custom parameters
         profuse train-baseline blast --dataset data/cafa5/dataset.json --output results/blast/ --aspect BPO --k 10 --e-value 1e-5
 
         # Train DIAMOND baseline for Cellular Component with validation
@@ -1028,7 +1030,9 @@ def train_baseline(
             except:
                 raise ValueError(f"Could not load validation dataset from {validation_data}")
         else:
-            raise ValueError(f"Unsupported validation dataset format: {val_path.suffix}. Use JSON, pickle, or CAFA5 directory.")
+            raise ValueError(
+                f"Unsupported validation dataset format: {val_path.suffix}. Use JSON, pickle, or CAFA5 directory."
+            )
 
         train_dataset = full_dataset
         val_records = val_dataset.records
@@ -1105,19 +1109,19 @@ def train_baseline(
         return
 
     test_subset = dict(list(val_data.items())[:test_size])
-    click.echo(f"\nEvaluating on {len(test_subset)} validation proteins...")
+    click.echo(f"\nTraining completed for {len(test_subset)} validation proteins available for testing...")
 
     if baseline_type != "naive":
         for vid, record in val_records.items():
             if vid in test_subset:
                 model.train_records[vid] = record
 
-    metrics = model.evaluate(test_subset)
-
-    click.echo(f"\n{baseline_type.upper()} Baseline Results:")
+    # Note: Evaluation will be handled by the evaluation module
+    click.echo(f"\n{baseline_type.upper()} Baseline Training Results:")
     click.echo("=" * 40)
-    for metric, value in metrics.items():
-        click.echo(f"{metric:>12}: {value:.3f}")
+    click.echo(f"{'Training proteins':>20}: {len(train_dataset.records)}")
+    click.echo(f"{'Validation proteins':>20}: {len(val_records)}")
+    click.echo(f"{'Test proteins':>20}: {len(test_subset)}")
 
     results = {
         "baseline_type": baseline_type,
@@ -1135,7 +1139,7 @@ def train_baseline(
             "val_proteins": len(val_records),
             "test_proteins": len(test_subset),
         },
-        "metrics": metrics,
+        "status": "training_completed",
     }
 
     results_file = output_path / f"{baseline_type}_results.json"
@@ -1148,8 +1152,12 @@ def train_baseline(
 
 @cli.command()
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
-@click.option("--train-dataset", required=True, help="Path to training dataset (JSON/pickle/CAFA5 directory)")
-@click.option("--test-dataset", required=True, help="Path to test dataset (JSON/pickle/CAFA5 directory)")
+@click.option(
+    "--train-dataset", required=True, help="Path to training dataset (JSON/pickle/CAFA5 directory)"
+)
+@click.option(
+    "--test-dataset", required=True, help="Path to test dataset (JSON/pickle/CAFA5 directory)"
+)
 @click.option("--output", "-o", required=True, help="Output file for predictions (CSV)")
 @click.option(
     "--aspect",
@@ -1159,8 +1167,8 @@ def train_baseline(
 )
 @click.option(
     "--scoring-scheme",
-    type=click.Choice(["best_hit", "top_k", "frequency_weighted"]),
-    default="top_k",
+    type=click.Choice(["best_hit", "s1_bitscore", "s2_bitscore_identity"]),
+    default="best_hit",
     help="GO term transfer method",
 )
 @click.option("--k", default=5, type=int, help="Number of top hits to consider")
@@ -1301,7 +1309,9 @@ def predict_baseline(
         with open(train_path, "rb") as f:
             train_data = pickle.load(f)
     else:
-        raise ValueError(f"Unsupported dataset format: {train_path.suffix}. Use JSON, pickle, or CAFA5 directory.")
+        raise ValueError(
+            f"Unsupported dataset format: {train_path.suffix}. Use JSON, pickle, or CAFA5 directory."
+        )
 
     # Filter training dataset by aspect
     click.echo(f"Filtering training dataset for {aspect} aspect...")
@@ -1323,7 +1333,9 @@ def predict_baseline(
         with open(test_path, "rb") as f:
             test_data = pickle.load(f)
     else:
-        raise ValueError(f"Unsupported dataset format: {test_path.suffix}. Use JSON, pickle, or CAFA5 directory.")
+        raise ValueError(
+            f"Unsupported dataset format: {test_path.suffix}. Use JSON, pickle, or CAFA5 directory."
+        )
 
     # Filter test dataset by aspect
     click.echo(f"Filtering test dataset for {aspect} aspect...")
