@@ -31,7 +31,7 @@ Each split method serves a specific purpose:
 ### 1. Random Split
 A simple baseline split that divides data randomly.
 ```bash
-profuse create-split random
+profuse create-split random \
 --dataset exp_seq_only
 ```
 
@@ -42,8 +42,8 @@ Creates train, validation, and test splits under:
 ### 2. Sequence Similarity Split
 Split based on sequence identity thresholds using CD-HIT clustering.
 ```bash
-profuse create-split sequence_similarity
---dataset exp_seq_only
+profuse create-split sequence_similarity \
+--dataset exp_seq_only \
 --thresholds 0.4,0.6,0.9
 ```
 - Uses CD-HIT to cluster proteins by sequence identity.  
@@ -57,8 +57,8 @@ Output directory:
 ### 3. Structural Similarity Split
 Split proteins based on 3D structure similarity using Foldseek.
 ```bash
-profuse create-split structural_similarity
---dataset pdb_structures
+profuse create-split structural_similarity \
+--dataset pdb_structures \
 --thresholds 0.4,0.6,0.9
 ```
 Requirements:
@@ -72,8 +72,8 @@ Output directory:
 ### 4. Temporal Split
 Split datasets based on time, comparing two UniProt/GOA releases.
 ```bash
-profuse create-split temporal
---dataset exp_seq_only
+profuse create-split temporal \
+--dataset exp_seq_only \
 --dataset-2 exp_seq_only_next
 ```
 
@@ -88,9 +88,9 @@ Output directory:
 ### 5. Species Split
 Create splits by species — train on one organism and test on another.
 ```bash
-profuse create-split species
---dataset exp_seq_only
---species "Homo sapiens"
+profuse create-split species \
+--dataset exp_seq_only \
+--species "Homo sapiens" \
 --test-species "Mus musculus"
 ```
 

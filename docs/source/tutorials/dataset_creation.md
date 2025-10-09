@@ -87,11 +87,10 @@ Understanding and applying GO evidence codes for data quality.
          --name full_set \
          --uniprot-version 2024_04 \
          --go-version 2024-11-03 \
-         --goa-version 2023-12-04
+         --goa-version 2023-12-04 \
          --evidence-codes EXP,IDA,IPI \
          --download-structures \
          --extract-pdb-chains
-
 ```
 
 ### Create Dataset Command Parameters
@@ -132,7 +131,7 @@ Restrict to structures from a specific source (pdb or afdb).
 Omit this option for sequence-only datasets.
 
 - `--extract-pdb-chains`: (flag)
-Extract chain-level sequences for PDB entries (only applies if - `--structure-source pdb).
+Extract chain-level sequences for PDB entries (only applies if  `--structure-source pdb`).
 
 - `--download-structures`: (flag)
 Download PDB or AlphaFold DB structures referenced by the dataset.
