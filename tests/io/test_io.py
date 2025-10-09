@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from io import StringIO
 
-from profuse.data.io import cafa5, pdbch
+from profuse.data.io import cafa5, pdbch, blastknn
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 
 
@@ -609,6 +609,452 @@ cellular_component\tcellular_component\tcellular_component
             orig_terms = {(ann.term_id, ann.aspect) for ann in orig_record.go_annotations}
             new_terms = {(ann.term_id, ann.aspect) for ann in new_record.go_annotations}
             assert orig_terms == new_terms
+
+
+class TestBlastKNNIO:
+    """Test BlastKNN format I/O functionality."""
+    
+    @pytest.fixture
+    def sample_blastknn_data(self):
+        """Sample BlastKNN data for testing."""
+        return {
+            "sequences": {
+                "A0A009IHW8": "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                "X6RM59": "MKLLILVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEQGKVVLLTFLTQTI",
+                "P00533": "MKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEQGKVVLLTFLTQTI"
+            },
+            "annotations": {
+                "C": {  # CCO annotations
+                    "A0A009IHW8": ["GO:0005737", "GO:0016020"],
+                    "X6RM59": ["GO:0005622"],
+                    "P00533": ["GO:0005886"]
+                },
+                "F": {  # MFO annotations  
+                    "A0A009IHW8": ["GO:0016799", "GO:0003824"],
+                    "X6RM59": ["GO:0005515"],
+                    "P00533": ["GO:0003674", "GO:0004672"]
+                },
+                "P": {  # BPO annotations
+                    "A0A009IHW8": ["GO:0008152"],
+                    "X6RM59": ["GO:0006810", "GO:0015031"],
+                    "P00533": ["GO:0008150", "GO:0007165"]
+                }
+            }
+        }
+    
+    @pytest.fixture
+    def sample_blastknn_training_dir(self, tmp_path, sample_blastknn_data):
+        """Create a sample BlastKNN training directory structure for testing."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Create training FASTA file
+        training_fasta = data_dir / "uniprot_sprot_exp.fasta"
+        with open(training_fasta, 'w') as f:
+            for uid, seq in sample_blastknn_data["sequences"].items():
+                f.write(f">{uid}\n{seq}\n")
+        
+        # Create annotation files for each aspect
+        for aspect_code, aspect_name in [("C", "CCO"), ("F", "MFO"), ("P", "BPO")]:
+            annotation_file = data_dir / f"uniprot_sprot_exp.{aspect_code}.is_a"
+            with open(annotation_file, 'w') as f:
+                for uid, go_terms in sample_blastknn_data["annotations"][aspect_code].items():
+                    go_terms_str = ",".join(go_terms)
+                    f.write(f"{uid}\t{go_terms_str}\n")
+        
+        return data_dir
+    
+    @pytest.fixture
+    def sample_blastknn_validation_dir(self, tmp_path, sample_blastknn_data):
+        """Create a sample BlastKNN validation directory structure for testing."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Create validation FASTA file (subset of training data)
+        validation_fasta = data_dir / "validate.fasta"
+        with open(validation_fasta, 'w') as f:
+            # Only include first 2 proteins for validation
+            for uid in ["A0A009IHW8", "X6RM59"]:
+                seq = sample_blastknn_data["sequences"][uid]
+                f.write(f">{uid}\n{seq}\n")
+        
+        # Create validation annotation files for each aspect
+        for aspect_code, aspect_name in [("C", "CCO"), ("F", "MFO"), ("P", "BPO")]:
+            annotation_file = data_dir / f"validate.{aspect_code}.is_a"
+            with open(annotation_file, 'w') as f:
+                for uid in ["A0A009IHW8", "X6RM59"]:
+                    if uid in sample_blastknn_data["annotations"][aspect_code]:
+                        go_terms = sample_blastknn_data["annotations"][aspect_code][uid]
+                        go_terms_str = ",".join(go_terms)
+                        f.write(f"{uid}\t{go_terms_str}\n")
+        
+        return data_dir
+    
+    @pytest.fixture
+    def sample_blastknn_full_dir(self, tmp_path, sample_blastknn_data):
+        """Create a complete BlastKNN directory with both training and validation data."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Create training FASTA file
+        training_fasta = data_dir / "uniprot_sprot_exp.fasta"
+        with open(training_fasta, 'w') as f:
+            for uid, seq in sample_blastknn_data["sequences"].items():
+                f.write(f">{uid}\n{seq}\n")
+        
+        # Create validation FASTA file
+        validation_fasta = data_dir / "validate.fasta"
+        with open(validation_fasta, 'w') as f:
+            # Only include first 2 proteins for validation
+            for uid in ["A0A009IHW8", "X6RM59"]:
+                seq = sample_blastknn_data["sequences"][uid]
+                f.write(f">{uid}\n{seq}\n")
+        
+        # Create training annotation files
+        for aspect_code, aspect_name in [("C", "CCO"), ("F", "MFO"), ("P", "BPO")]:
+            annotation_file = data_dir / f"uniprot_sprot_exp.{aspect_code}.is_a"
+            with open(annotation_file, 'w') as f:
+                for uid, go_terms in sample_blastknn_data["annotations"][aspect_code].items():
+                    go_terms_str = ",".join(go_terms)
+                    f.write(f"{uid}\t{go_terms_str}\n")
+        
+        # Create validation annotation files
+        for aspect_code, aspect_name in [("C", "CCO"), ("F", "MFO"), ("P", "BPO")]:
+            annotation_file = data_dir / f"validate.{aspect_code}.is_a"
+            with open(annotation_file, 'w') as f:
+                for uid in ["A0A009IHW8", "X6RM59"]:
+                    if uid in sample_blastknn_data["annotations"][aspect_code]:
+                        go_terms = sample_blastknn_data["annotations"][aspect_code][uid]
+                        go_terms_str = ",".join(go_terms)
+                        f.write(f"{uid}\t{go_terms_str}\n")
+        
+        return data_dir
+    
+    def test_load_blastknn_fasta(self, sample_blastknn_training_dir, sample_blastknn_data):
+        """Test loading FASTA sequences from BlastKNN format."""
+        fasta_path = sample_blastknn_training_dir / "uniprot_sprot_exp.fasta"
+        sequences = blastknn.load_blastknn_fasta(fasta_path)
+        
+        assert len(sequences) == 3
+        assert "A0A009IHW8" in sequences
+        assert "X6RM59" in sequences
+        assert "P00533" in sequences
+        
+        # Check specific sequences
+        assert sequences["A0A009IHW8"] == sample_blastknn_data["sequences"]["A0A009IHW8"]
+        assert sequences["X6RM59"] == sample_blastknn_data["sequences"]["X6RM59"]
+        assert sequences["P00533"] == sample_blastknn_data["sequences"]["P00533"]
+    
+    def test_load_blastknn_annotations(self, sample_blastknn_training_dir, sample_blastknn_data):
+        """Test loading annotations from BlastKNN .is_a format."""
+        # Test CCO annotations
+        cco_path = sample_blastknn_training_dir / "uniprot_sprot_exp.C.is_a"
+        cco_annotations = blastknn.load_blastknn_annotations(cco_path, "CCO")
+        
+        assert len(cco_annotations) == 3
+        assert "A0A009IHW8" in cco_annotations
+        assert len(cco_annotations["A0A009IHW8"]) == 2
+        
+        # Check annotation objects
+        cco_terms = {ann.term_id for ann in cco_annotations["A0A009IHW8"]}
+        assert "GO:0005737" in cco_terms
+        assert "GO:0016020" in cco_terms
+        
+        # Check aspects are set correctly
+        for ann in cco_annotations["A0A009IHW8"]:
+            assert ann.aspect == "CCO"
+    
+    def test_load_blastknn_training_success(self, sample_blastknn_training_dir):
+        """Test successful BlastKNN training dataset loading."""
+        dataset = blastknn.load_blastknn_training(sample_blastknn_training_dir)
+        
+        assert isinstance(dataset, ProteinDataset)
+        assert len(dataset.records) == 3
+        
+        # Check specific proteins exist
+        assert "A0A009IHW8" in dataset.records
+        assert "X6RM59" in dataset.records
+        assert "P00533" in dataset.records
+        
+        # Check A0A009IHW8 has annotations from all aspects
+        record = dataset.records["A0A009IHW8"]
+        assert len(record.go_annotations) == 5  # 2 CCO + 2 MFO + 1 BPO
+        
+        # Check all aspects are represented
+        aspects = {ann.aspect for ann in record.go_annotations}
+        assert "CCO" in aspects
+        assert "MFO" in aspects
+        assert "BPO" in aspects
+        
+        # Check specific terms
+        terms = {ann.term_id for ann in record.go_annotations}
+        assert "GO:0005737" in terms  # CCO
+        assert "GO:0016799" in terms  # MFO
+        assert "GO:0008152" in terms  # BPO
+    
+    def test_load_blastknn_validation_success(self, sample_blastknn_validation_dir):
+        """Test successful BlastKNN validation dataset loading."""
+        dataset = blastknn.load_blastknn_validation(sample_blastknn_validation_dir)
+        
+        assert isinstance(dataset, ProteinDataset)
+        assert len(dataset.records) == 2  # Only A0A009IHW8 and X6RM59
+        
+        # Check specific proteins exist
+        assert "A0A009IHW8" in dataset.records
+        assert "X6RM59" in dataset.records
+        assert "P00533" not in dataset.records  # Not in validation set
+    
+    def test_load_blastknn_split_training(self, sample_blastknn_full_dir):
+        """Test loading BlastKNN with training split."""
+        dataset = blastknn.load_blastknn(sample_blastknn_full_dir, split="training")
+        
+        assert isinstance(dataset, ProteinDataset)
+        assert len(dataset.records) == 3  # All training proteins
+        assert "A0A009IHW8" in dataset.records
+        assert "X6RM59" in dataset.records
+        assert "P00533" in dataset.records
+    
+    def test_load_blastknn_split_validation(self, sample_blastknn_full_dir):
+        """Test loading BlastKNN with validation split."""
+        dataset = blastknn.load_blastknn(sample_blastknn_full_dir, split="validation")
+        
+        assert isinstance(dataset, ProteinDataset)
+        assert len(dataset.records) == 2  # Only validation proteins
+        assert "A0A009IHW8" in dataset.records
+        assert "X6RM59" in dataset.records
+        assert "P00533" not in dataset.records
+    
+    def test_load_blastknn_split_both(self, sample_blastknn_full_dir):
+        """Test loading BlastKNN with both splits combined."""
+        dataset = blastknn.load_blastknn(sample_blastknn_full_dir, split="both")
+        
+        assert isinstance(dataset, ProteinDataset)
+        assert len(dataset.records) == 3  # All unique proteins (no duplicates)
+        assert "A0A009IHW8" in dataset.records
+        assert "X6RM59" in dataset.records
+        assert "P00533" in dataset.records
+    
+    def test_load_blastknn_invalid_split(self, sample_blastknn_full_dir):
+        """Test loading BlastKNN with invalid split parameter."""
+        with pytest.raises(ValueError, match="Invalid split"):
+            blastknn.load_blastknn(sample_blastknn_full_dir, split="invalid")
+    
+    def test_load_blastknn_duplicate_removal(self, tmp_path, sample_blastknn_data):
+        """Test that duplicate annotations are properly removed."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Create FASTA file
+        training_fasta = data_dir / "uniprot_sprot_exp.fasta"
+        with open(training_fasta, 'w') as f:
+            f.write(">TEST_PROTEIN\nMKTVRQERLKSIVRILERSKEP\n")
+        
+        # Create annotation files with intentional duplicates
+        # CCO file with GO:0005737
+        cco_file = data_dir / "uniprot_sprot_exp.C.is_a"
+        with open(cco_file, 'w') as f:
+            f.write("TEST_PROTEIN\tGO:0005737\n")
+        
+        # MFO file with the same GO:0005737 (wrong aspect, but testing duplicate removal)
+        mfo_file = data_dir / "uniprot_sprot_exp.F.is_a"
+        with open(mfo_file, 'w') as f:
+            f.write("TEST_PROTEIN\tGO:0005737,GO:0003824\n")
+        
+        # BPO file
+        bpo_file = data_dir / "uniprot_sprot_exp.P.is_a"
+        with open(bpo_file, 'w') as f:
+            f.write("TEST_PROTEIN\tGO:0008152\n")
+        
+        dataset = blastknn.load_blastknn_training(data_dir)
+        record = dataset.records["TEST_PROTEIN"]
+        
+        # Should have 4 unique annotations: (GO:0005737, CCO), (GO:0005737, MFO), (GO:0003824, MFO), (GO:0008152, BPO)
+        # Different aspects make them unique: (GO:0005737, CCO) != (GO:0005737, MFO)
+        assert len(record.go_annotations) == 4
+        
+        # Check that we have the expected terms
+        annotations = {(ann.term_id, ann.aspect) for ann in record.go_annotations}
+        expected = {("GO:0005737", "CCO"), ("GO:0005737", "MFO"), ("GO:0003824", "MFO"), ("GO:0008152", "BPO")}
+        # Should have all 4 unique combinations
+        assert annotations == expected
+    
+    def test_load_blastknn_empty_annotations(self, tmp_path):
+        """Test loading BlastKNN with empty annotation files."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Create FASTA file
+        training_fasta = data_dir / "uniprot_sprot_exp.fasta"
+        with open(training_fasta, 'w') as f:
+            f.write(">TEST_PROTEIN\nMKTVRQERLKSIVRILERSKEP\n")
+        
+        # Create empty annotation files
+        for aspect_code in ["C", "F", "P"]:
+            annotation_file = data_dir / f"uniprot_sprot_exp.{aspect_code}.is_a"
+            with open(annotation_file, 'w') as f:
+                pass  # Empty file
+        
+        dataset = blastknn.load_blastknn_training(data_dir)
+        
+        assert len(dataset.records) == 1
+        record = dataset.records["TEST_PROTEIN"]
+        assert len(record.go_annotations) == 0
+        assert record.sequence == "MKTVRQERLKSIVRILERSKEP"
+    
+    def test_load_blastknn_malformed_annotation_lines(self, tmp_path, caplog):
+        """Test handling of malformed annotation lines."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Create FASTA file
+        training_fasta = data_dir / "uniprot_sprot_exp.fasta"
+        with open(training_fasta, 'w') as f:
+            f.write(">TEST_PROTEIN\nMKTVRQERLKSIVRILERSKEP\n")
+        
+        # Create annotation file with malformed lines
+        cco_file = data_dir / "uniprot_sprot_exp.C.is_a"
+        with open(cco_file, 'w') as f:
+            f.write("TEST_PROTEIN\tGO:0005737\n")  # Valid line
+            f.write("MALFORMED_LINE_NO_TAB\n")     # Invalid line
+            f.write("TOO\tMANY\tTABS\tHERE\n")   # Invalid line
+            f.write("TEST_PROTEIN\tGO:0016020\n")  # Valid line
+        
+        # Create empty files for other aspects
+        for aspect_code in ["F", "P"]:
+            annotation_file = data_dir / f"uniprot_sprot_exp.{aspect_code}.is_a"
+            with open(annotation_file, 'w') as f:
+                pass
+        
+        dataset = blastknn.load_blastknn_training(data_dir)
+        
+        # Should have 1 protein with 2 valid annotations
+        assert len(dataset.records) == 1
+        record = dataset.records["TEST_PROTEIN"]
+        assert len(record.go_annotations) == 2
+        
+        # Check that warnings were logged for malformed lines
+        assert "Skipping malformed line" in caplog.text
+    
+    def test_load_blastknn_file_not_found(self, tmp_path):
+        """Test BlastKNN loading with missing files."""
+        data_dir = tmp_path / "blastknn_data"
+        data_dir.mkdir()
+        
+        # Test missing FASTA file
+        with pytest.raises(FileNotFoundError, match="FASTA file not found"):
+            blastknn.load_blastknn_training(data_dir)
+        
+        # Test missing annotation file
+        training_fasta = data_dir / "uniprot_sprot_exp.fasta"
+        with open(training_fasta, 'w') as f:
+            f.write(">TEST_PROTEIN\nMKTVRQERLKSIVRILERSKEP\n")
+        
+        with pytest.raises(FileNotFoundError, match="Annotation file not found"):
+            blastknn.load_blastknn_training(data_dir)
+    
+    def test_load_blastknn_directory_not_found(self):
+        """Test BlastKNN loading with non-existent directory."""
+        with pytest.raises(FileNotFoundError, match="BlastKNN data directory not found"):
+            blastknn.load_blastknn("nonexistent_directory")
+    
+    def test_load_blastknn_real_data_sample(self, tmp_path):
+        """Test BlastKNN loader with a sample of real data format and content."""
+        data_dir = tmp_path / "blastknn_real_sample"
+        data_dir.mkdir()
+        
+        # Create validation FASTA with real sequences from the attachment
+        validation_fasta = data_dir / "validate.fasta"
+        with open(validation_fasta, 'w') as f:
+            f.write(">A0A024B7W1\n")
+            f.write("MKNPKKKSGGFRIVNMLKRGVARVSPFGGLKRLPAGLLLGHGPIRMVLAILAFLRFTAIKPSLGLINRWGSVGKKEAMEIIKKFKKDLAAMLRIINARKEKKRRGADTSVGIVGLLLTTAMAAEVTRRGSAYYMYLDRNDAGEAISFPTTLGMNKCYIQIMDLGHMCDATMSYECPMLDEGVEPDDVDCWCNTTSTWVVYGTCHHKKGEARRSRRAVTLPSHSTRKLQTRSQTWLESREYTKHLIRVENWIFRNPGFALAAAAIAWLLGSSTSQKVIYLVMILLIAPAYSIRCIGVSNRDFVEGMSGGTWVDVVLEHGGCVTVMAQDKPTVDIELVTTTVSNMAEVRSYCYEASISDMASDSRCPTQGEAYLDKQSDTQYVCKRTLVDRGWGNGCGLFGKGSLVTCAKFACSKKMTGKSIQPENLEYRIMLSVHGSQHSGMIVNDTGHETDENRAKVEITPNSPRAEATLGGFGSLGLDCEPRTGLDFSDLYYLTMNNKHWLVHKEWFHDIPLPWHAGADTGTPHWNNKEALVEFKDAHAKRQTVVVLGSQEGAVHTALAGALEAEMDGAKGRLSSGHLKCRLKMDKLRLKGVSYSLCTAAFTFTKIPAETLHGTVTVEVQYAGTDGPCKVPAQMAVDMQTLTPVGRLITANPVITESTENSKMMLELDPPFGDSYIVIGVGEKKITHHWHRSGSTIGKAFEATVRGAKRMAVLGDTAWDFGSVGGALNSLGKGIHQIFGAAFKSLFGGMSWFSQILIGTLLMWLGLNTKNGSISLMCLALGGVLIFLSTAVSADVGCSVDFSKKETRCGTGVFVYNDVEAWRDRYKYHPDSPRRLAAAVKQAWEDGICGISSVSRMENIMWRSVEGELNAILEENGVQLTVVVGSVKNPMWRGPQRLPVPVNELPHGWKAWGKSYFVRAAKTNNSFVVDGDTLKECPLKHRAWNSFLVEDHGFGVFHTSVWLKVREDYSLECDPAVIGTAVKGKEAVHSDLGYWIESEKNDTWRLKRAHLIEMKTCEWPKSHTLWTDGIEESDLIIPKSLAGPLSHHNTREGYRTQMKGPWHSEELEIRFEECPGTKVHVEETCGTRGPSLRSTTASGRVIEEWCCRECTMPPLSFRAKDGCWYGMEIRPRKEPESNLVRSMVTAGSTDHMDHFSLGVLVILLMVQEGLKKRMTTKIIISTSMAVLVAMILGGFSMSDLAKLAILMGATFAEMNTGGDVAHLALIAAFKVRPALLVSFIFRANWTPRESMLLALASCLLQTAISALEGDLMVLINGFALAWLAIRAMVVPRTDNITLAILAALTPLARGTLLVAWRAGLATCGGFMLLSLKGKGSVKKNLPFVMALGLTAVRLVDPINVVGLLLLTRSGKRSWPPSEVLTAVGLICALAGGFAKADIEMAGPMAAVGLLIVSYVVSGKSVDMYIERAGDITWEKDAEVTGNSPRLDVALDESGDFSLVEDDGPPMREIILKVVLMTICGMNPIAIPFAAGAWYVYVKTGKRSGALWDVPAPKEVKKGETTDGVYRVMTRRLLGSTQVGVGVMQEGVFHTMWHVTKGSALRSGEGRLDPYWGDVKQDLVSYCGPWKLDAAWDGHSEVQLLAVPPGERARNIQTLPGIFKTKDGDIGAVALDYPAGTSGSPILDKCGRVIGLYGNGVVIKNGSYVSAITQGRREEETPVECFEPSMLKKKQLTVLDLHPGAGKTRRVLPEIVREAIKTRLRTVILAPTRVVAAEMEEALRGLPVRYMTTAVNVTHSGTEIVDLMCHATFTSRLLQPIRVPNYNLYIMDEAHFTDPSSIAARGYISTRVEMGEAAAIFMTATPPGTRDAFPDSNSPIMDTEVEVPERAWSSGFDWVTDHSGKTVWFVPSVRNGNEIAACLTKAGKRVIQLSRKTFETEFQKTKHQEWDFVVTTDISEMGANFKADRVIDSRRCLKPVILDGERVILAGPMPVTHASAAQRRGRIGRNPNKPGDEYLYGGGCAETDEDHAHWLEARMLLDNIYLQDGLIASLYRPEADKVAAIEGEFKLRTEQRKTFVELMKRGDLPVWLAYQVASAGITYTDRRWCFDGTTNNTIMEDSVPAEVWTRHGEKRVLKPRWMDARVCSDHAALKSFKEFAAGKRGAAFGVMEALGTLPGHMTERFQEAIDNLAVLMRAETGSRPYKAAAAQLPETLETIMLLGLLGTVSLGIFFVLMRNKGIGKMGFGMVTLGASAWLMWLSEIEPARIACVLIVVFLLLVVLIPEPEKQRSPQDNQMAIIIMVAVGLLGLITANELGWLERTKSDLSHLMGRREEGATIGFSMDIDLRPASAWAIYAALTTFITPAVQHAVTTSYNNYSLMAMATQAGVLFGMGKGMPFYAWDFGVPLLMIGCYSQLTPLTLIVAIILLVAHYMYLIPGLQAAAARAAQKRTAAGIMKNPVVDGIVVTDIDTMTIDPQVEKKMGQVLLIAVAVSSAILSRTAWGWGEAGALITAATSTLWEGSPNKYWNSSTATSLCNIFRGSYLAGASLIYTVTRNAGLVKRRGGGTGETLGEKWKARLNQMSALEFYSYKKSGITEVCREEARRALKDGVATGGHAVSRGSAKLRWLVERGYLQPYGKVIDLGCGRGGWSYYAATIRKVQEVKGYTKGGPGHEEPMLVQSYGWNIVRLKSGVDVFHMAAEPCDTLLCDIGESSSSPEVEEARTLRVLSMVGDWLEKRPGAFCIKVLCPYTSTMMETLERLQRRYGGGLVRVPLSRNSTHEMYWVSGAKSNTIKSVSTTSQLLLGRMDGPRRPVKYEEDVNLGSGTRAVVSCAEAPNMKIIGNRIERIRSEHAETWFFDENHPYRTWAYHGSYEAPTQGSASSLINGVVRLLSKPWDVVTGVTGIAMTDTTPYGQQRVFKEKVDTRVPDPQEGTRQVMSMVSSWLWKELGKHKRPRVCTKEEFINKVRSNAALGAIFEEEKEWKTAVEAVNDPRFWALVDKEREHHLRGECQSCVYNMMGKREKKQGEFGKAKGSRAIWYMWLGARFLEFEALGFLNEDHWMGRENSGGGVEGLGLQRLGYVLEEMSRIPGGRMYADDTAGWDTRISRFDLENEALITNQMEKGHRALALAIIKYTYQNKVVKVLRPAEKGKTVMDIISRQDQRGSGQVVTYALNTFTNLVVQLIRNMEAEEVLEMQDLWLLRRSEKVTNWLQSNGWDRLKRMAVSGDDCVVKPIDDRFAHALRFLNDMGKVRKDTQEWKPSTGWDNWEEVPFCSHHFNKLHLKDGRSIVVPCRHQDELIGRARVSPGAGWSIRETACLAKSYAQMWQLLYFHRRDLRLMANAICSSVPVDWVPTGRTTWSIHGKGEWMTTEDMLVVWNRVWIEENDHMEDKTPVTKWTDIPYLGKREDLWCGSLIGHRPRTTWAENIKNTVNMVRRIIGDEEKYMDYLSTQVRYLGEEGSTPGVL\n")
+            f.write(">A0A024QYV7\n")
+            f.write("MAEGDNRSTNLLAAETASLEEQLQGWGEVMLMADKVLRWERAWFPPAIMGVVSLVFLIIYYLDPSVLSGVSCFVMFLCLADYLVPILAPRIFGSNKWTTEQQQRFHEICSNLVKTRRRAVGWWKRLFTLKEEKPKMYFMTMIVSLAAVAWVGQQVHNLLLTYLIVTSLLLLPGLNQHGIILKYIGMAKREINKLLKQKEKKNE\n")
+            f.write(">A0A024QZE7\n")
+            f.write("MPRSGAPKERPAEPLTPPPSYGHQPQTGSGESSGASGDKDHLYSTVCKPRSPKPAAPAAPPFSSSSGVLGTGLCELDRLLQELNATQFNITDEIMSQFPSSKVASGEQKEDQSEDKKRPSLPSSPSPGLPKASATSATLELDRLMASLSDFRVQNHLPASGPTQPPVVSSTNEGSPSPPEPTGKGSLDTMLGLLQSDLSRRGVPTQAKGLCGSCNKPIAGQVVTALGRAWHPEHFVCGGCSTALGGSSFFEKDGAPFCPECYFERFSPRCGFCNQPIRHKMVTALGTHWHPEHFCCVSCGEPFGDEGFHEREGRPYCRRDFLQLFAPRCQGCQGPILDNYISALSALWHPDCFVCRECFAPFSGGSFFEHEGRPLCENHFHARRGSLCATCGLPVTGRCVSALGRRFHPDHFTCTFCLRPLTKGSFQERAGKPYCQPCFLKLFG\n")
+        
+        # Create annotation files with real data format (using actual patterns from real files)
+        # CCO annotations - real format from validate.C.is_a
+        cco_file = data_dir / "validate.C.is_a"
+        with open(cco_file, 'w') as f:
+            # Real annotation from actual file
+            f.write("A0A024B7W1\tGO:0005575,GO:0005622,GO:0005813,GO:0005815,GO:0005856,GO:0015630,GO:0043226,GO:0043228,GO:0043229,GO:0043232,GO:0110165\n")
+            f.write("A0A024QYV7\tGO:0005575,GO:0005622,GO:0005737,GO:0005783,GO:0012505,GO:0043226,GO:0043227,GO:0043229,GO:0043231,GO:0110165\n")
+            f.write("A0A024QZE7\tGO:0005575,GO:0005622,GO:0005737,GO:0005829,GO:0005925,GO:0030054,GO:0030055,GO:0043226,GO:0043227,GO:0043229,GO:0043231,GO:0070161,GO:0110165\n")
+        
+        # Create empty MFO and BPO files (these proteins don't have annotations in these aspects in real data)
+        mfo_file = data_dir / "validate.F.is_a"
+        with open(mfo_file, 'w') as f:
+            pass  # Empty - these proteins don't have MFO annotations in real data
+        
+        bpo_file = data_dir / "validate.P.is_a"
+        with open(bpo_file, 'w') as f:
+            pass  # Empty - these proteins don't have BPO annotations in real data
+        
+        # Test the loader
+        dataset = blastknn.load_blastknn_validation(data_dir)
+        
+        # Verify dataset structure
+        assert isinstance(dataset, ProteinDataset)
+        assert len(dataset.records) == 3
+        
+        # Check protein IDs
+        assert "A0A024B7W1" in dataset.records
+        assert "A0A024QYV7" in dataset.records  
+        assert "A0A024QZE7" in dataset.records
+        
+        # Check A0A024B7W1 sequence matches real data
+        record_b7w1 = dataset.records["A0A024B7W1"]
+        expected_seq_start = "MKNPKKKSGGFRIVNMLKRGVARVSPFGGLKRLPAGLLLGHGPIRMVLAILAFLRFTAIKPSLGLINRWGSVGKKEAMEIIKKFKKDLAAMLRIINARKEKKRR"
+        assert record_b7w1.sequence.startswith(expected_seq_start)
+        assert len(record_b7w1.sequence) == 3423  # Actual sequence length from the provided data
+        
+        # Check A0A024B7W1 has the expected CCO annotations from real data
+        assert len(record_b7w1.go_annotations) == 11  # All CCO annotations
+        cco_terms = {ann.term_id for ann in record_b7w1.go_annotations}
+        expected_cco_terms = {
+            "GO:0005575", "GO:0005622", "GO:0005813", "GO:0005815", "GO:0005856", 
+            "GO:0015630", "GO:0043226", "GO:0043228", "GO:0043229", "GO:0043232", "GO:0110165"
+        }
+        assert cco_terms == expected_cco_terms
+        
+        # Check all annotations are CCO aspect
+        for ann in record_b7w1.go_annotations:
+            assert ann.aspect == "CCO"
+        
+        # Check A0A024QYV7 sequence and annotations
+        record_qyv7 = dataset.records["A0A024QYV7"]
+        expected_seq_qyv7 = "MAEGDNRSTNLLAAETASLEEQLQGWGEVMLMADKVLRWERAWFPPAIMGVVSLVFLIIYYLDPSVLSGVSCFVMFLCLADYLVPILAPRIFGSNKWTTEQQQRFHEICSNLVKTRRRAVGWWKRLFTLKEEKPKMYFMTMIVSLAAVAWVGQQVHNLLLTYLIVTSLLLLPGLNQHGIILKYIGMAKREINKLLKQKEKKNE"
+        assert record_qyv7.sequence == expected_seq_qyv7
+        assert len(record_qyv7.go_annotations) == 10  # CCO annotations for this protein
+        
+        # Check A0A024QZE7 
+        record_qze7 = dataset.records["A0A024QZE7"]
+        assert len(record_qze7.go_annotations) == 13  # CCO annotations for this protein
+        qze7_terms = {ann.term_id for ann in record_qze7.go_annotations}
+        expected_qze7_terms = {
+            "GO:0005575", "GO:0005622", "GO:0005737", "GO:0005829", "GO:0005925",
+            "GO:0030054", "GO:0030055", "GO:0043226", "GO:0043227", "GO:0043229", 
+            "GO:0043231", "GO:0070161", "GO:0110165"
+        }
+        assert qze7_terms == expected_qze7_terms
+    
+    def test_load_blastknn_with_profuse_loader_registry(self):
+        """Test that BlastKNN can be loaded through the ProFuSE loader registry system."""
+        from profuse.data.io.loader_registry import get_loader
+        
+        # Test that all BlastKNN loaders are registered and accessible
+        blastknn_loader = get_loader("blastknn")
+        training_loader = get_loader("blastknn_training") 
+        validation_loader = get_loader("blastknn_validation")
+        
+        assert callable(blastknn_loader)
+        assert callable(training_loader)
+        assert callable(validation_loader)
+        
+        # Test that the loader functions are the correct ones
+        assert blastknn_loader.__name__ == "_load_blastknn"
+        assert training_loader.__name__ == "_load_blastknn_training"
+        assert validation_loader.__name__ == "_load_blastknn_validation"
 
 
 class TestIOEdgeCases:
