@@ -1113,7 +1113,7 @@ class GOADownloader(BaseDownloader):
                         if goa_aspect is None:
                             goa_aspect = cleaned_parts[6 + i - 1] if cleaned_parts[6 + i - 1] in aspect_map else None  # try - 1
                             if goa_aspect is None:
-                                goa_aspect = cleaned_parts[6 + i + 1] if cleaned_parts[6 + i + 1] in aspect_map else None  # try - 2
+                                goa_aspect = cleaned_parts[6 + i + 1] if cleaned_parts[6 + i + 1] in aspect_map else None  # try + 1
                         aspect = aspect_map.get(goa_aspect, None)
                         
                         taxon_field = cleaned_parts[-3] # Taxon field is second last
