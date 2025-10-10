@@ -245,21 +245,63 @@ The `download-dataset` command retrieves protein sequences, GO annotations, and 
 profuse download-dataset \
   [--uniprot-version <UNIPROT_VERSION>] \
   [--go-version <GO_VERSION>] \
+  [--goa-version <GOA_VERSION>] \
+  [--current-fasta] \
+  [--cafa5] \
+  [--blast-knn] \
   [--dataset-file <EXISTING_DATASET>] \
-  [--structure-format <pdb|mmcif|cif|bcif>] \
   [--output-dir <OUTPUT_DIRECTORY>] \
+  [--dataset-name <DATASET_NAME>] \
+  [--evidence-codes EXP,IDA,IPI] \
+  [--structure-format <pdb|mmcif|cif|bcif>] \
   [--max-workers <NUM>] \
   [--afdb-version <AFDB_VERSION>]
 ```
 
-- `--uniprot-version <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
-- `--go-version <GO_VERSION>`: Download Gene Ontology `.obo` file from the official GO release archive
-  (e.g., 2024-11-03)
-- `--dataset-file <PATH>` : Path to an existing dataset (JSON or Pickle) to use for downloading structures
-- `--structure-format <FORMAT>` : Format for PDB structures (pdb, mmcif, cif, bcif). Default: pdb
-- `--output-dir <DIR>` : Where to store downloaded files. Default: data/downloads/
-- `--max-workers <NUM>` : Number of threads for parallel structure downloads. Default: 8
-- `--afdb-version <NUM>`: AlphaFold DB version. Default: 4
+`--uniprot-version`: TEXT
+UniProt release version, e.g., '2024_04'.
+Downloads SwissProt `.dat` files containing protein sequence and annotation data.
+
+`--go-version`: TEXT
+Gene Ontology release version, e.g., '2024-11-03'.
+Downloads ontology structure and term definitions used to classify protein function.
+
+`--goa-version`: TEXT
+Gene Ontology Annotation release version, e.g., '2023-12-04'.
+Downloads GOA files that provide functional annotations for proteins.
+
+`--current-fasta`:
+If set, downloads the current UniProt FASTA dataset.
+Useful for obtaining the latest sequences.
+
+`--cafa5`:
+Downloads the CAFA5 benchmark dataset.
+
+`--blast-knn`:
+Downloads the BlastKNN dataset.
+
+`--dataset-file`: TEXT
+Path to an existing protein dataset (JSON or pickle format) containing protein records.
+Structures will be downloaded for the proteins in this dataset if provided.
+
+`--output-dir`: PATH
+Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
+
+`--dataset-name`: TEXT
+Name for the dataset (used to store filtered annotations for profuse create_dataset).
+
+- `--evidence-codes`:
+Comma-separated GO evidence codes to filter (e.g., EXP,IDA,IPI). Only annotations with these codes are retained.
+
+`--structure-format`: [pdb|mmcif|cif|bcif]
+Format to use when downloading PDB structures. Defaults to 'pdb'.
+
+`--max-workers`: INTEGER
+Number of parallel workers for downloading structures. Default: 8.
+
+`--afdb-version`: INTEGER
+Version of AlphaFold DB to use (currently fixed at v4 for most applications).
+
 
 #### Examples
 
@@ -291,6 +333,47 @@ profuse download-dataset \
     --download-structures
 ```
 
+Download GOA data:
+```bash
+profuse download-dataset \
+    --goa-version 2023-12-04
+```
+
+Download CAFA5 dataset:
+```bash
+profuse download-dataset \
+    --cafa5
+```
+
+Download BLAST KNN dataset:
+```bash
+profuse download-dataset \
+    --blast-knn
+```
+
+Download current UniProt FASTA dataset:
+```bash
+profuse download-dataset --current-fasta
+```
+
+Download UniProt data and filter by evidence codes:
+```bash
+profuse download-dataset \
+    --uniprot-version 2024_04 \
+    --evidence-codes "EXP,IDA" \
+    --dataset-name my_dataset
+```
+
+Download everything (UniProt, GO and GOA ) and filter by evidence codes:
+```bash
+profuse download-dataset \
+    --uniprot-version 2024_04 \
+    --go-version 2024-11-03 \
+    --goa-version 2023-12-04 \
+    --evidence-codes EXP,IDA \
+    --dataset-file data/benchmarks/datasets/dataset.json
+```
+
 ### Notes
 
 - The downloaded data are organized under a versioned directory, (e.g, uniprot_release_2010_01/)
@@ -311,22 +394,63 @@ profuse download-dataset \
 profuse create-dataset \
     --uniprot-version <UNIPROT_VERSION> \
     --go-version <GO_VERSION> \
+    --goa-version <GOA_VERSION> \
+    --seq-sources swissprot, cafa5  \
     --evidence-codes EXP,IDA,IPI \
-    --output-dir <OUTPUT_DATASET_PATH>
+    --output-dir <OUTPUT_DATASET_PATH> \
     --structure-source pdb, afdb \
     --download-structures \
     --extract-pdb-chains \
     --structure-format pdb, mmcif, cif, bcif \
 ```
 
-- `--uniprot-version <UNIPROT_VERSION>`: Specify the UniProt release version (e.g., 2023_01)
-- `--go-version <GO_VERSION>`: Download Gene Ontology `.obo` file from the official GO release archive
-  (e.g., 2024-11-03)
-- `--evidence-codes EXP,IDA,IPI`: Filter proteins by specific GO evidence codes
-- `--structure-source pdb`: Structure source for dataset (pdb or afdb)
-- `--download-structures`: Download PDB and AlphaFold structures
-- `--extract-pdb-chains`: Extract sequences at the PDB chain level
-- `--structure-format`: Format for downloaded structures (pdb, mmcif, cif, bcif)
+- `--name`: (required)
+Name for the output dataset. A folder with this name will be created under <output-dir>/benchmarks/ (default: ./data/benchmarks/<name>/).
+
+- `--output-dir`: (default: data/ or $PROFUSE_DATA_DIR/)
+Base directory to store all files.
+
+- `--uniprot-version`: (optional)
+UniProt release version (e.g., 2024_04). If provided, UniProt data will be downloaded and parsed.
+
+- `--go-version`: (optional)
+Gene Ontology (GO) release date (e.g., 2024-11-03). Used to map GO terms to ontology aspects (MFO/BPO/CCO).
+
+- `--goa-version`: (optional)
+Gene Ontology Annotation (GOA) release version (e.g., 2024-01-01).
+Downloads GOA annotation files providing functional annotations for UniProt proteins.
+
+- `--seq-sources`: (optional)
+Comma-separated list of sequence sources to include when filtering GOA annotations (e.g., swissprot,cafa5).
+
+- `--evidence-codes`: (optional)
+Comma-separated GO evidence codes to filter (e.g., EXP,IDA,IPI). Only annotations with these codes are retained.
+
+- `--protein-ids-file`: (optional)
+Path to a file containing UniProt accessions:
+
+    - TXT: one ID per line (#-prefixed lines ignored)
+
+    - CSV: must contain a "uid" column
+
+- `--structure-source`: (optional) [pdb|afdb]
+Restrict to structures from a specific source (pdb or afdb).
+Omit this option for sequence-only datasets.
+
+- `--extract-pdb-chains`: (flag)
+Extract chain-level sequences for PDB entries (only applies if  `--structure-source pdb`).
+
+- `--download-structures`: (flag)
+Download PDB or AlphaFold DB structures referenced by the dataset.
+
+- `--structure-format`: (default: pdb) [pdb|mmcif|cif|bcif]
+File format for downloaded PDB structures.
+
+- `--max-workers`: (default: 8)
+Number of parallel workers used for structure downloads.
+
+- `--afdb-version`: (default: 4)
+AlphaFold DB version hint (reserved for future use).
 
 #### Examples
 
@@ -337,7 +461,6 @@ profuse create-dataset \
     --uniprot-version 2024_04 \
     --go-version 2024-11-03 \
     --evidence-codes EXP \
-    --sequence-only \
 ```
 
 Create a dataset with AlphaFold structures:
@@ -347,6 +470,27 @@ profuse create-dataset \
     --uniprot-version 2024_04 \
     --structure-source afdb \
     --download-structures \
+```
+
+You can specify the source of the protein sequences and filter by evidence codes
+```bash
+# Create a dataset from current SwissProt with specific evidence codes
+        profuse create-dataset --name swissprot_exp \
+        --goa-version 2016-06-08 \
+        --evidence-codes EXP,IDA \
+        --seq-sources current-swissprot
+```
+
+You can specify the protein IDs for the dataset
+
+```bash
+# Create a dataset using a list of UniProt IDs from a file
+profuse create-dataset \
+    --name custom_protein_dataset \
+    --protein-ids-file protein_ids.txt \
+    --uniprot-version 2024_04 \
+    --go-version 2024-11-03 \
+    --download-structures
 ```
 
 #### 3. Create Split
