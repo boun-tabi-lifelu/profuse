@@ -4,20 +4,13 @@ We welcome contributions to **ProFuSE**! Whether you're fixing bugs, adding feat
 
 ## Types of Contributions
 
--**Bug fixes**: Report or fix bugs
--**New features**: Add new loaders, models, or utilities
--**Documentation**: Improve docs, tutorials, or examples
--**Tests**: Add or improve test coverage
--**Code quality**: Refactor, optimize, or clean up code
-
-1. Fork the repository  
-2. Create a feature branch  
-3. Make your changes  
-4. Run the tests  
-5. Submit a pull request
+- **Bug fixes**: Report or fix bugs
+- **New features**: Add new loaders, models, or utilities
+- **Documentation**: Improve docs, tutorials, or examples
+- **Tests**: Add or improve test coverage
+- **Code quality**: Refactor, optimize, or clean up code
 
 ## Getting Started
-
 ### 1. Fork and Clone
 ```bash
 # Fork the repository on GitHub, then clone your fork
@@ -39,8 +32,7 @@ git checkout -b feature/your-feature-name
 git checkout -b fix/issue-description
 ```
 
-## Development Workflow
-### Running Tests
+### 4. Running Tests
 ```bash
 # Run all tests
 pytest tests/
@@ -51,16 +43,16 @@ pytest tests/models/        # Model tests
 pytest tests/io/           # I/O tests
 ```
 
-### Adding New Features
 
-#### New Data Loaders
+## Adding New Features
+### New Data Loaders
 If adding a new benchmark/dataset loader:
 1. Create loader in `profuse/data/io/`
 2. Register with `@register_loader("name")`
 3. Add comprehensive tests in `tests/io/test_io.py`
 4. Update documentation
 
-#### New Models
+### New Models
 If adding a new model:
 1. Create model in appropriate `profuse/models/` subdirectory
 2. Follow existing patterns for configuration
@@ -77,9 +69,9 @@ If adding a new model:
 ## Pull Request Process
 
 ### Before Submitting
-- [ ] Tests pass locally
-- [ ] Code follows style guidelines
-- [ ] Documentation updated if needed
+- Tests pass locally
+- Code follows style guidelines
+- Documentation updated if needed
 
 ### PR Description
 Please include:
@@ -122,13 +114,6 @@ When reporting bugs or requesting features:
 - **Proposed solution**: How should it work?
 - **Alternatives**: Other approaches considered?
 
-## Code of Conduct
-
-- Be respectful and inclusive
-- Focus on constructive feedback
-- Help newcomers get started
-- Acknowledge contributions of others
-
 ## Development Tips
 
 ### Useful Commands
@@ -150,5 +135,12 @@ pytest tests/data/test_downloaders.py::TestGOADownloader::test_parse_goa -v -s
 - **Documentation**: Check the [docs](https://profuse.readthedocs.io/)
 - **Issues**: Search [existing issues](https://github.com/boun-tabi-lifelu/profuse/issues)
 - **Discussions**: Use [GitHub Discussions](https://github.com/boun-tabi-lifelu/profuse/discussions)
+
+## Code of Conduct
+
+- Be respectful and inclusive
+- Focus on constructive feedback
+- Help newcomers get started
+- Acknowledge contributions of others
 
 Thank you for contributing to ProFuSE! 🚀
