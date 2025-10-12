@@ -69,7 +69,7 @@ def load_blastknn_annotations(is_a_path: Union[str, Path], aspect: str) -> Dict[
         raise FileNotFoundError(f"Annotation file not found: {is_a_path}")
     
     annotations = defaultdict(list)
-    
+    malformed_lines = 0
     with open(is_a_path, 'r') as f:
         for line in f:
             line = line.strip()
@@ -80,6 +80,7 @@ def load_blastknn_annotations(is_a_path: Union[str, Path], aspect: str) -> Dict[
             parts = line.split('\t')
             if len(parts) != 2:
                 logger.warning(f"Skipping malformed line in {is_a_path}: {line}")
+                malformed_lines += 1
                 continue
                 
             uniprot_id, go_terms_str = parts
@@ -94,6 +95,7 @@ def load_blastknn_annotations(is_a_path: Union[str, Path], aspect: str) -> Dict[
                     )
     
     logger.info(f"Loaded annotations for {len(annotations)} proteins from {is_a_path} (aspect: {aspect})")
+    logger.info(f"Skipped {malformed_lines} malformed lines in {is_a_path}")
     return annotations
 
 def load_blastknn_training(data_dir: Union[str, Path]) -> ProteinDataset:
