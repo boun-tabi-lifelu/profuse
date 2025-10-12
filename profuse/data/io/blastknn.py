@@ -15,8 +15,6 @@ Format of .is_a files:
 UniProt_ID<TAB>GO:term1,GO:term2,GO:term3,...
 """
 
-import csv
-import pandas as pd
 from Bio import SeqIO
 from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
