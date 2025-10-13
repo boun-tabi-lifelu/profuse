@@ -102,7 +102,7 @@ def load_blastknn_split(data_dir: Union[str, Path], split: str = "train") -> Pro
     
     Args:
         data_dir: Path to the BlastKNN data directory
-        split: Dataset split to load ("trai" or "val")
+        split: Dataset split to load ("train" or "val")
         
     Returns:
         ProteinDataset containing the requested split
@@ -111,8 +111,8 @@ def load_blastknn_split(data_dir: Union[str, Path], split: str = "train") -> Pro
         ValueError: If split is not "train" or "val"
         FileNotFoundError: If required files are not found
     """
-    if split not in ["training", "validation"]:
-        raise ValueError(f"Invalid split: {split}. Must be 'training' or 'validation'")
+    if split not in ["train", "val"]:
+        raise ValueError(f"Invalid split: {split}. Must be 'train' or 'val'")
     
     data_dir = Path(data_dir)
     
