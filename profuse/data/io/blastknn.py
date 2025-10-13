@@ -96,19 +96,19 @@ def load_blastknn_annotations(is_a_path: Union[str, Path], aspect: str) -> Dict[
     logger.info(f"Skipped {malformed_lines} malformed lines in {is_a_path}")
     return annotations
 
-def load_blastknn_split(data_dir: Union[str, Path], split: str = "training") -> ProteinDataset:
+def load_blastknn_split(data_dir: Union[str, Path], split: str = "train") -> ProteinDataset:
     """
-    Load a BlastKNN dataset split (training or validation).
+    Load a BlastKNN dataset split (train or val).
     
     Args:
         data_dir: Path to the BlastKNN data directory
-        split: Dataset split to load ("training" or "validation")
+        split: Dataset split to load ("trai" or "val")
         
     Returns:
         ProteinDataset containing the requested split
         
     Raises:
-        ValueError: If split is not "training" or "validation"
+        ValueError: If split is not "train" or "val"
         FileNotFoundError: If required files are not found
     """
     if split not in ["training", "validation"]:
@@ -117,19 +117,17 @@ def load_blastknn_split(data_dir: Union[str, Path], split: str = "training") -> 
     data_dir = Path(data_dir)
     
     # Determine file paths based on split
-    if split == "training":
-        fasta_path = data_dir / "uniprot_sprot_exp.fasta"
-        c_path = data_dir / "uniprot_sprot_exp.C.is_a"
-        f_path = data_dir / "uniprot_sprot_exp.F.is_a"
-        p_path = data_dir / "uniprot_sprot_exp.P.is_a"
+    if split == "train":
+        prefix = "uniprot_sprot_exp"
         desc = "Building training records"
     else:  # validation
-        fasta_path = data_dir / "validate.fasta"
-        c_path = data_dir / "validate.C.is_a"
-        f_path = data_dir / "validate.F.is_a"
-        p_path = data_dir / "validate.P.is_a"
+        prefix = "validate"
         desc = "Building validation records"
     
+    fasta_path = data_dir / f"{prefix}.fasta"
+    c_path = data_dir / f"{prefix}.C.is_a"
+    f_path = data_dir / f"{prefix}.F.is_a"
+    p_path = data_dir / f"{prefix}.P.is_a"
     # Load sequences
     sequences = load_blastknn_fasta(fasta_path)
     
@@ -175,7 +173,7 @@ def load_blastknn_training(data_dir: Union[str, Path]) -> ProteinDataset:
     Returns:
         ProteinDataset containing training proteins with sequences and annotations
     """
-    return load_blastknn_split(data_dir, "training")
+    return load_blastknn_split(data_dir, "train")
 
 def load_blastknn_validation(data_dir: Union[str, Path]) -> ProteinDataset:
     """
@@ -187,15 +185,15 @@ def load_blastknn_validation(data_dir: Union[str, Path]) -> ProteinDataset:
     Returns:
         ProteinDataset containing validation proteins with sequences and annotations
     """
-    return load_blastknn_split(data_dir, "validation")
+    return load_blastknn_split(data_dir, "val")
 
-def load_blastknn(data_dir: Union[str, Path], split: str = "training") -> ProteinDataset:
+def load_blastknn(data_dir: Union[str, Path], split: str = "both") -> ProteinDataset:
     """
     Load the BlastKNN dataset.
     
     Args:
         data_dir: Path to the BlastKNN data directory
-        split: Dataset split to load ("training", "validation", or "both")
+        split: Dataset split to load ("train", "validation", or "both")
         
     Returns:
         ProteinDataset containing the requested split
@@ -207,8 +205,8 @@ def load_blastknn(data_dir: Union[str, Path], split: str = "training") -> Protei
     
     if split == "both":
         # Combine training and validation
-        train_dataset = load_blastknn_split(data_dir, "training")
-        val_dataset = load_blastknn_split(data_dir, "validation")
+        train_dataset = load_blastknn_split(data_dir, "train")
+        val_dataset = load_blastknn_split(data_dir, "val")
         
         # Merge datasets
         for uid, record in val_dataset.records.items():
