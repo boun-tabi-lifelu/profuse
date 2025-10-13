@@ -155,7 +155,8 @@ def load_blastknn_split(data_dir: Union[str, Path], split: str = "train") -> Pro
         record = ProteinRecord(
             uid=uniprot_id,
             sequence=sequence,
-            go_annotations=go_annotations
+            go_annotations=go_annotations,
+            metadata={"split": split}
         )
         
         dataset.add_record(record)
