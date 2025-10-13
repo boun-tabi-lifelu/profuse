@@ -1,6 +1,6 @@
 from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
 from profuse.data.io.cafa5 import load_cafa5
-from profuse.data.io.blast_knn import load_blastknn
+from profuse.data.io.blastknn import load_blastknn
 
 
 
