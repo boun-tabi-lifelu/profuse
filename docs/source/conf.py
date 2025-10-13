@@ -1,27 +1,121 @@
 # Configuration file for the Sphinx documentation builder.
-#
-# For the full list of built-in configuration values, see the documentation:
-# https://www.sphinx-doc.org/en/master/usage/configuration.html
+import os
+import sys
+sys.path.insert(0, os.path.abspath('../..'))
 
-# -- Project information -----------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
+# Check Python version - ProFuSE requires Python 3.10+
+if sys.version_info < (3, 10):
+    print(f"Warning: ProFuSE requires Python 3.10+, but running on Python {sys.version_info.major}.{sys.version_info.minor}")
+    print("Documentation build may fail due to unsupported syntax (e.g., union types with |)")
 
-project = 'ASTRAG-GO-Documentation'
-copyright = '2024, Nazlıcan Aka, Aslı Gök'
-author = 'Nazlıcan Aka, Aslı Gök'
+# Mock imports for missing dependencies during documentation build
+import unittest.mock
+MOCK_MODULES = [
+    'Bio', 'Bio.SeqIO', 'Bio.Seq', 'Bio.SeqRecord',
+    'torch', 'torch.nn', 'torch.utils', 'torch.utils.data',
+    'graphein', 'graphein.protein', 'graphein.protein.config', 'graphein.protein.utils',
+    'goatools', 'goatools.base', 'goatools.obo_parser',
+    'transformers', 'datasets', 'tokenizers',
+    'pytorch_lightning', 'torch_geometric',
+    'fair_esm', 'accelerate', 'safetensors',
+    'wandb', 'hydra', 'omegaconf',
+    'sklearn', 'sklearn.model_selection', 'scikit-learn'
+]
 
-# -- General configuration ---------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
+for mod_name in MOCK_MODULES:
+    sys.modules[mod_name] = unittest.mock.MagicMock()
 
-extensions = []
+html_logo = "_static/profuse-logo.png"  # Set the logo path
 
+# Project information
+
+project = 'ProFuSE'
+copyright = '2024, BOUN TABI'
+author = 'BOUN TABI'
+
+# The full version, including alpha/beta/rc tags
+release = '0.1.0'
+
+# General configuration
+extensions = [
+    'sphinx.ext.autodoc',
+    'sphinx.ext.napoleon',
+    'sphinx.ext.viewcode',
+    'sphinx.ext.intersphinx',
+    'myst_parser',
+    "sphinx_click",
+]
+
+# Add source file parsers
+source_suffix = {
+    '.rst': 'restructuredtext',
+    '.md': 'markdown',
+}
+
+# Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']
-exclude_patterns = []
 
+# List of patterns, relative to source directory, that match files and
+# directories to ignore when looking for source files.
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 
+# The theme to use for HTML and HTML Help pages.
+html_theme = 'furo'
 
-# -- Options for HTML output -------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
-
-html_theme = 'alabaster'
+# Add any paths that contain custom static files (such as style sheets)
 html_static_path = ['_static']
+
+# Intersphinx configuration
+intersphinx_mapping = {
+    'python': ('https://docs.python.org/3', None),
+    'numpy': ('https://numpy.org/doc/stable/', None),
+    'pandas': ('https://pandas.pydata.org/docs/', None),
+    'sklearn': ('https://scikit-learn.org/stable/', None),
+}
+
+# Napoleon settings
+napoleon_google_docstring = True
+napoleon_numpy_docstring = True
+napoleon_include_init_with_doc = True
+napoleon_include_private_with_doc = True
+
+# Autodoc settings
+autodoc_mock_imports = MOCK_MODULES
+autodoc_default_options = {
+    'members': True,
+    'member-order': 'bysource',
+    'special-members': '__init__',
+    'undoc-members': True,
+    'exclude-members': '__weakref__'
+}
+
+# Suppress warnings for missing modules
+suppress_warnings = ['autodoc.import_error']
+
+# MyST settings
+myst_enable_extensions = [
+    "colon_fence",
+    "deflist",
+]
+
+# Furo theme settings
+html_theme_options = {
+    "sidebar_hide_name": False,
+    "light_css_variables": {
+        "color-brand-primary": "#2980B9",
+        "color-brand-content": "#2980B9",
+    },
+    "dark_css_variables": {
+        "color-brand-primary": "#66B3FF",
+        "color-brand-content": "#66B3FF",
+    },
+}
+
+# GitHub links
+html_context = {
+    "display_github": True,
+    "github_user": "boun-tabi-lifelu",
+    "github_repo": "profuse",
+    "github_version": "main",
+    "conf_py_path": "/docs/",
+}
