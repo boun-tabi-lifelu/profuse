@@ -37,7 +37,7 @@ class BatchProteinInput:
     """List of protein identifiers"""
     sequences: Optional[List[str]] = None
     """List of amino acid sequences"""
-    structures: Optional[List[Any]] = None
+    structures: Optional[Union[List[Any], Any]] = None 
     """List of structural data (e.g., graphs or coordinate sets)"""
     domains: Optional[List[List[str]]] = None
     """List of domain/family feature lists"""
@@ -50,6 +50,7 @@ class BatchProteinInput:
 
     @classmethod
     def from_list(cls, inputs: List[ProteinInput]) -> "BatchProteinInput":
+        # TODO: handle structrures that are pyg batch objects
         return cls(
             sequences=[inp.sequence for inp in inputs if inp.sequence is not None],
             structures=[inp.structure for inp in inputs if inp.structure is not None],

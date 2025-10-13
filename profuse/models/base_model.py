@@ -29,11 +29,15 @@ class BaseModel(nn.Module, abc.ABC):
         heads: Union[BasePredictionHead, List[BasePredictionHead]],
         go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
         fusion: Optional[Dict[str, BaseFusion]] = None,
+        featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
+        task_transform: Optional[nn.Module] = None,
     ):
         super().__init__()
         self.protein_encoder = protein_encoder
         self.pooling = pooling
         self.go_encoder = go_encoder
+        self.featuriser = featuriser         
+        self.task_transform = task_transform 
 
         if isinstance(heads, list):
             self.heads = nn.ModuleList(heads)
@@ -54,6 +58,11 @@ class BaseModel(nn.Module, abc.ABC):
 
     def forward(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Forward pass."""
+        if self.featuriser is not None:
+            protein_input = self.featuriser(protein_input)  
+        if self.task_transform is not None:
+            protein_input = self.task_transform(protein_input)
+
         protein_repr = self.protein_encoder(protein_input)
 
         if "early" in self.fusions:
@@ -92,7 +101,7 @@ class BaseModel(nn.Module, abc.ABC):
     def predict(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Predict annotations for a protein."""
         return self(protein_input, go_input)
-    
+
 
     @classmethod
     def from_config(cls, config):
