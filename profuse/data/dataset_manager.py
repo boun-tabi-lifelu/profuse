@@ -117,8 +117,14 @@ class ProteinDatasetManager:
         logger.info("Loading dataset '%s' from %s", self.format, self.root)
         # TODO: decide on when to use benchmark loader and when to use local loader
         if self.dataset_name:
-            loader = get_loader(self.dataset_name)
-            self.dataset = loader(self.root)
+            spec = benchmark_registry.get(self.dataset_name)
+            # Priority order: custom loader_fn > registry format loader > fallback by format string
+            if spec.loader_fn is not None:
+                logger.info("Using custom loader_fn for dataset '%s'", spec.name)
+                loader = spec.loader_fn
+            else: 
+                loader = get_loader(self.dataset_name)
+                self.dataset = loader(self.root)
         else:
             if self.format == "cafa5":
                 self.dataset = load_cafa5(str(self.root))
