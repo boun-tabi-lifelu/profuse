@@ -1,7 +1,43 @@
 import csv
-from typing import List, Dict, Set
+import logging
+from typing import List, Dict, Set, Union, Optional
 from pathlib import Path
-from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from Bio import SeqIO
+from tqdm import tqdm
+
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+
+
+def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
+    """
+    Load CAFA5 dataset from a FASTA file only (sequence-only dataset without annotations).
+    
+    Parses FASTA headers in CAFA5 format to extract UniProt IDs and other metadata.
+    CAFA5 FASTA headers have the format:
+    >P20536 sp|P20536|UNG_VACCC Uracil-DNA glycosylase OS=Vaccinia virus (strain Copenhagen) OX=10249 GN=UNG PE=1 SV=1
+    
+    Args:
+        fasta_path (Union[str, Path]): Path to the CAFA5 FASTA file.
+        
+    Returns:
+        ProteinDataset: ProteinDataset object containing sequences with extracted metadata.
+    """
+    fasta_path = Path(fasta_path)
+    
+    if not fasta_path.exists():
+        raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
+    
+    records = {}
+    
+    for seq_record in tqdm(SeqIO.parse(fasta_path, "fasta"), desc="Loading FASTA sequences"):
+        header = seq_record.description
+        pdb_id = header.split(" ")[0][1:]
+        records[pdb_id] = str(seq_record.seq)
+    return ProteinDataset(sequences=records)
 
 def load_pdbch(path: str) -> ProteinDataset:
     """
@@ -29,9 +65,9 @@ def load_pdbch(path: str) -> ProteinDataset:
     data_dir = Path(path)
 
     split_files = {
-        "train": data_dir / "train.txt",
-        "val": data_dir / "validation.txt",
-        "test": data_dir / "test.txt"
+        "train": data_dir / "nrPDB-GO_train.txt",
+        "val": data_dir / "nrPDB-GO_valid.txt",
+        "test": data_dir / "nrPDB-GO_test.txt"
     }
 
     # Read split membership
@@ -40,9 +76,13 @@ def load_pdbch(path: str) -> ProteinDataset:
         with open(path) as f:
             for line in f:
                 uid = line.strip()
+                pdb, chain = uid.split('-')
+                uid = f'{pdb.lower()}_{chain}'
                 uid_to_split[uid] = split
 
-    with open(data_dir / "annotations.tsv", "r") as f:
+    logger.info(f"Loaded split info for {len(uid_to_split)} proteins")
+
+    with open(data_dir / "nrPDB-GO_annot.tsv", "r") as f:
         lines = f.readlines()
     
     current_section = None
@@ -86,11 +126,20 @@ def load_pdbch(path: str) -> ProteinDataset:
             elif current_section == "CCO_names":
                 go_names["CCO"] = line.split('\t')
     
+   
     # Parse the data section
     if data_start_line < len(lines):
         reader = csv.DictReader(lines[data_start_line:], delimiter='\t')
         for row in reader:
             uid = row["### PDB-chain"]
+            pdb, chain = uid.strip().split('-')
+            uid = f'{pdb.lower()}_{chain}'
+            st = StructureInfo(
+                source="pdb",
+                structure_id=pdb.lower(),
+                chain=chain,   
+            )
+            
             annotations = []
             
             # Parse GO annotations for each aspect
@@ -107,9 +156,14 @@ def load_pdbch(path: str) -> ProteinDataset:
                     term_list = [term.strip() for term in go_terms_str.split(',') if term.strip()]
                     for term in term_list:
                         annotations.append(GOAnnotation(term_id=term, aspect=aspect))
-            
-            dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, metadata={"split": uid_to_split[uid]}))
+            if uid in uid_to_split:
+                dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, structures={uid: st}, preferred_structure_id=uid, metadata={"split": uid_to_split[uid]}))
+            else:
+                logger.warning(f"UID {uid} not found in split information; skipping.")
 
+    dataset.metadata['name'] = 'pdbch'
+    dataset.metadata['type'] = 'structure'
+    #dataset.download_structures(data_dir / "cif", format="cif", overwrite=False)
     return dataset
 
 def write_pdbch(dataset: ProteinDataset, path: str):
