@@ -122,6 +122,7 @@ class ProteinDatasetManager:
             if spec.loader_fn is not None:
                 logger.info("Using custom loader_fn for dataset '%s'", spec.name)
                 loader = spec.loader_fn
+                self.dataset = loader(self.root)
             else: 
                 loader = get_loader(self.dataset_name)
                 self.dataset = loader(self.root)
@@ -134,14 +135,14 @@ class ProteinDatasetManager:
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
             else:
                 raise ValueError(f"Unsupported format: {self.format}")
-
+        self.dataset._log_statistics()
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
         self.dataset.filter_by_aspect(self.aspect, inplace=True)
-        
+       
+        self.dataset._log_statistics()
         logger.info(f"Transforming labels")
         self.go_terms_to_ids = {t: i for i, t in enumerate(self.dataset.get_go_terms(self.aspect))}
-
         if self.num_classes is not None and self.num_classes != len(self.go_terms_to_ids):
             raise ValueError(
                 f"num_classes={self.num_classes} != aspect label space size {len(self.go_terms_to_ids)}"
