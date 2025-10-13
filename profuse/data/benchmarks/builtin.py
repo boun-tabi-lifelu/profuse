@@ -12,7 +12,7 @@ benchmark_registry.register(BenchmarkSpec(
     extracted_dir="cafa-5-protein-function-prediction",
     description="CAFA5 benchmark dataset",
     format="cafa5",
-    loader_fn=load_cafa,
+    loader_fn=load_cafa5,
 ))
 
 benchmark_registry.register(BenchmarkSpec(
