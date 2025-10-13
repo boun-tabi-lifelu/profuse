@@ -163,7 +163,7 @@ def load_pdbch(path: str) -> ProteinDataset:
 
     dataset.metadata['name'] = 'pdbch'
     dataset.metadata['type'] = 'structure'
-    #dataset.download_structures(data_dir / "cif", format="cif", overwrite=False)
+    dataset.download_structures(data_dir / "cif", format="cif", overwrite=False)
     return dataset
 
 def write_pdbch(dataset: ProteinDataset, path: str):

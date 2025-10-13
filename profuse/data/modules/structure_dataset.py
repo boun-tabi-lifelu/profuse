@@ -1,0 +1,231 @@
+from __future__ import annotations
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Union, Literal
+import logging
+import torch
+from torch.utils.data import Dataset
+from torch_geometric.data import Data
+from graphein.protein.tensor.io import protein_to_pyg
+from profuse.data.dataset import ProteinRecord, StructureInfo
+from profuse.models.schema.inputs import BatchProteinInput
+from profuse.data.features.sequence import amino_acid_one_hot
+from torch_geometric.data import Batch, Data
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+logger = logging.getLogger(__name__)
+
+# reuse your types
+OntologyAspect = Literal["MFO", "BPO", "CCO"]
+StructureSource = Literal["pdb", "afdb"]
+
+def _infer_graph_name(si: "StructureInfo") -> str:
+    """Infer a graph name from StructureInfo."""
+    if si.source == "pdb":
+        name = f"{si.structure_id.lower()}"
+        if si.chain and si.chain != "all":
+            name += f"_{si.chain}"
+        return name
+    elif si.source == "afdb":
+        name = f"{si.structure_id}"
+        # TODO: handle model versions
+        return name
+    else:
+        raise ValueError(f"Unknown structure source: {si.source}")
+
+
+def _find_existing_pt(si: "StructureInfo", processed_dir: Optional[Path]) -> Optional[Path]:
+    # explicit path on the structure info
+    if si.path:
+        p = Path(si.path)
+        if p.suffix == ".pt" and p.exists():
+            return p
+    # processed_dir/<name>.pt
+    if processed_dir:
+        cand = processed_dir / f"{_infer_graph_name(si)}.pt"
+        if cand.exists():
+            return cand
+    return None
+
+def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Path]:
+    if si.path:
+        p = Path(si.path)
+        if p.suffix in {".cif", ".pdb"} or p.suffixes[-2:] in [[".cif", ".gz"], [".pdb", ".gz"]]:
+            if p.exists():
+                return p
+    if not raw_dir:
+        return None
+    stem = si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id
+    # AFDB files are typically like: AF-P00533-F1-model_v4.cif (or .cif.gz)
+    print(f"Looking for raw files for {stem} in {raw_dir}")
+    candidates = []
+    if si.source == "pdb":
+        candidates = [
+            raw_dir / f"{stem}.cif.gz",
+            raw_dir / f"{stem}.cif",
+            raw_dir / f"{stem}.pdb.gz",
+            raw_dir / f"{stem}.pdb",
+        ]
+    else:  # afdb
+        # TODO: implement AFDB file finding more robustly
+        candidates = [
+            raw_dir / f"{stem}.cif.gz",
+            raw_dir / f"{stem}.cif",
+            # permissive AFDB naming
+            raw_dir / f"{stem}-model_v6.cif.gz",
+            raw_dir / f"{stem}-model_v6.cif",
+        ]
+    return next((c for c in candidates if c.exists()), None)
+
+
+def pyg_to_batch_input(
+    graphs: List[Data],
+    device: Optional[str] = None,
+    #follow_batch: Optional[list[str]] = None,
+    #exclude_keys: Optional[list[str]] = None,
+    ) -> BatchProteinInput:
+    # Build a PyG Batch (supports follow_batch/exclude_keys in PyG >= 2.3)
+    pyg_batch = Batch.from_data_list(
+        graphs,
+        # follow_batch=follow_batch,  # Lightning < 1.6
+        # exclude_keys=exclude_keys,  # Lightning < 1.6
+    )
+
+    # Collect protein IDs (try .id, fallback)
+    protein_ids = []
+    for i, g in enumerate(graphs):
+        pid = getattr(g, "id", None) or getattr(g, "uid", None) or f"graph_{i}"
+        protein_ids.append(pid)
+
+    # Labels: prefer per-graph 'graph_y'; otherwise stack from each item
+    if hasattr(pyg_batch, "graph_y"):
+        labels = pyg_batch.graph_y
+    else:
+        ys = []
+        for g in graphs:
+            y = getattr(g, "graph_y", None)
+            if y is None:
+                y = getattr(g, "y", None)
+            if y is None:
+                raise ValueError("Structure graph missing labels: set `graph_y` (or `y`).")
+            ys.append(y)
+        labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
+
+    # Move to device if requested
+    if device is not None:
+        pyg_batch = pyg_batch.to(device)
+        labels = labels.to(device)
+
+    # Wrap as BatchProteinInput (structures holds the PyG Batch)
+    return BatchProteinInput(
+        protein_ids=protein_ids,
+        sequences=None,
+        structures=pyg_batch,   # <— single batched graph
+        labels=labels,
+    )
+
+class StructureDataset(Dataset):
+    """PyG-ready dataset from ProteinRecord list."""
+    def __init__(
+        self,
+        records: List["ProteinRecord"],
+        device: str = "cpu",
+        raw_dir: Optional[Union[str, Path]] = None,       # where raw .cif/.pdb live (PDB/AFDB)
+        processed_dir: Optional[Union[str, Path]] = None, # where .pt graphs live
+        build_if_missing: bool = False,                   # build PyG graphs if .pt missing
+        keep_insertions: bool = True,
+        store_het: bool = True,
+    ):
+        self.records = records
+        self.device = device
+        self.raw_dir = Path(raw_dir) if raw_dir else None
+        self.processed_dir = Path(processed_dir) if processed_dir else None
+        if self.processed_dir:
+            self.processed_dir.mkdir(parents=True, exist_ok=True)
+        self.build_if_missing = build_if_missing
+        self.keep_insertions = keep_insertions
+        self.store_het = store_het
+
+    def __len__(self):
+        return len(self.records)
+
+    def _build_graph(self, si: "StructureInfo", labels: Optional[List[int]]) -> Optional[Path]:
+        if not self.build_if_missing or not self.raw_dir or not self.processed_dir:
+            return None
+        raw = _find_raw_file(si, self.raw_dir)
+        print(f"Found raw file for {si.structure_id}: {raw}")
+        print(f"Building graph for {si.structure_id} from raw file: {raw}")
+        if raw is None:
+            return None
+        chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
+        g = protein_to_pyg(
+            path=str(raw),
+            pdb_code=si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id,
+            chain_selection=chain,
+            keep_insertions=self.keep_insertions,
+            store_het=self.store_het,
+        )
+        # labels
+        if labels is not None:
+            g.graph_y = torch.as_tensor(labels, dtype=torch.float32)
+        out = self.processed_dir / f"{_infer_graph_name(si)}.pt"
+        g.id = out.stem if chain == 'all' else out.stem + '_' + chain
+        torch.save(g, out)
+        return out
+
+    def _batch_format(self, x: Data) -> Data:
+        # Set this to ensure proper batching behaviour
+        x.x = torch.zeros(x.coords.shape[0])  # type: ignore
+        x.amino_acid_one_hot = amino_acid_one_hot(x)
+        x.seq_pos = torch.arange(x.coords.shape[0]).unsqueeze(
+            -1
+        )  # Add sequence position
+        return x
+    
+    def __getitem__(self, idx):
+        r = self.records[idx]
+        s_id = r.structures[r.preferred_structure_id] if r.preferred_structure_id else next(iter(r.structures.values()))
+
+        # prefer preprocessed .pt if available
+        gpath = _find_existing_pt(s_id, self.processed_dir)
+        if gpath is None:
+            gpath = self._build_graph(s_id, r.labels)
+
+        if gpath is None or not gpath.exists():
+
+            # return Data(graph_y=0)  # empty graph
+            raise FileNotFoundError(
+                f"Graph not found and could not be built for uid={r.uid} "
+                f"(structure_id={s_id})"
+                f"Provide StructureInfo.path/processed_dir or set build_if_missing=True with raw_dir."
+            )
+
+        g: Data = torch.load(gpath, weights_only=False, map_location=self.device)
+        if (not hasattr(g, "graph_y")) and (r.labels is not None):
+            g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
+        return self._batch_format(g)
+
+    def collate_fn(self, batch: List[Data], ) ->  BatchProteinInput:
+        return pyg_to_batch_input(batch)
+        
+
+if __name__ == "__main__":
+    # simple test
+    from profuse.data.io import load_pdbch
+    dataset = load_pdbch("data/PDBch")
+
+    ds = StructureDataset(
+        records=list(dataset.records.values()),
+        device="cpu",
+        raw_dir="data/PDBch/cif",
+        processed_dir="data/PDBch/graphs",
+        build_if_missing=True,
+    )
+    print(f"Dataset size: {len(ds)}")
+    for i in range(min(30, len(ds))):
+        g = ds[i]
+        print(f"Graph {i}: {g}")
