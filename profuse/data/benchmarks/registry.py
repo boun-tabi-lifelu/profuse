@@ -9,6 +9,7 @@ class BenchmarkSpec:
     expected_size: Optional[int] = None  # bytes
     description: str = ""
     format: Optional[str] = None         # e.g., "cafa5", "pdbch", "json"
+    loader_fn: Optional[Callable] = None
 
 class BenchmarkRegistry:
     def __init__(self) -> None:

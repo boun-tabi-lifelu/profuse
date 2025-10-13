@@ -11,7 +11,7 @@ from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
 from profuse.data.io import load_cafa5, load_pdbch
 from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
-
+from profuse.data.benchmarks.registry import benchmark_registry
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s'
@@ -117,8 +117,15 @@ class ProteinDatasetManager:
         logger.info("Loading dataset '%s' from %s", self.format, self.root)
         # TODO: decide on when to use benchmark loader and when to use local loader
         if self.dataset_name:
-            loader = get_loader(self.dataset_name)
-            self.dataset = loader(self.root)
+            spec = benchmark_registry.get(self.dataset_name)
+            # Priority order: custom loader_fn > registry format loader > fallback by format string
+            if spec.loader_fn is not None:
+                logger.info("Using custom loader_fn for dataset '%s'", spec.name)
+                loader = spec.loader_fn
+                self.dataset = loader(self.root)
+            else: 
+                loader = get_loader(self.dataset_name)
+                self.dataset = loader(self.root)
         else:
             if self.format == "cafa5":
                 self.dataset = load_cafa5(str(self.root))
@@ -128,14 +135,14 @@ class ProteinDatasetManager:
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
             else:
                 raise ValueError(f"Unsupported format: {self.format}")
-
+        self.dataset._log_statistics()
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
         self.dataset.filter_by_aspect(self.aspect, inplace=True)
-        
+       
+        self.dataset._log_statistics()
         logger.info(f"Transforming labels")
         self.go_terms_to_ids = {t: i for i, t in enumerate(self.dataset.get_go_terms(self.aspect))}
-
         if self.num_classes is not None and self.num_classes != len(self.go_terms_to_ids):
             raise ValueError(
                 f"num_classes={self.num_classes} != aspect label space size {len(self.go_terms_to_ids)}"

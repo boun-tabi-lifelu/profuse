@@ -1,0 +1,26 @@
+from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
+from profuse.data.io.cafa5 import load_cafa5
+from profuse.data.io.blastknn import load_blastknn
+
+
+
+# Register built-in benchmarks (can be placed in a module import side-effect)
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa5",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip",
+    expected_size=110 * 1024 * 1024,
+    extracted_dir="cafa-5-protein-function-prediction",
+    description="CAFA5 benchmark dataset",
+    format="cafa5",
+    loader_fn=load_cafa5,
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="blast_knn",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/blast-knn-benchmark.zip",
+    expected_size=45 * 1024 * 1024,
+    extracted_dir="sequence",
+    description="BlastKNN dataset",
+    format="blast_knn", 
+    loader_fn=load_blastknn
+))
