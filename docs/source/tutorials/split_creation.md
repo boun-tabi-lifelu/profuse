@@ -186,4 +186,4 @@ After successfully splitting your dataset, you can proceed with the following st
    Use the generated splits to train your protein function prediction models. Refer to the training tutorial for detailed instructions.
 
 2. **Evaluation**:
-   Evaluate your trained models on the test splits using the `profuse evaluate` command. This benchmarks their performance with metrics like Fmax, AUPR, and AUC. For advanced evaluation options, parameter details, and performance tuning, see the [Evaluation Tutorial](tutorials/evaluation.md).
+   Evaluate your trained models on the test splits using the `profuse evaluate` command. This benchmarks their performance with metrics like Fmax, AUPR, and AUC. For advanced evaluation options, parameter details, and performance tuning, see the [Evaluation Tutorial](evaluation.md).

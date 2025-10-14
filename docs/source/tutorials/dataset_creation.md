@@ -177,4 +177,4 @@ The `profuse create-dataset` command supports the following parameters:
 4. **Slow downloads**: Large UniProt/GOA datasets may result in slow downloads. To improve speed, increase the `--max-workers` parameter or ensure a faster network connection.
 
 **Next Steps:**  
-Once your dataset is created, you can proceed to splitting and evaluation using the `profuse create-split` and `profuse evaluate` commands. For advanced options and parameter details, see the [Split Tutorial](tutorials/split_creation.md) and [Evaluation Tutorial](tutorials/evaluation.md).
+Once your dataset is created, you can proceed to splitting and evaluation using the `profuse create-split` and `profuse evaluate` commands. For advanced options and parameter details, see the [Split Tutorial](split_creation.md) and [Evaluation Tutorial](evaluation.md).
