@@ -28,13 +28,11 @@ First, download the necessary GO annotation data for both time points:
 ```bash
 # Download GOA data for the earlier time point (t0)
 profuse download-dataset \
-  --goa-version 2022-11-17 \
-  --output-dir data/raw
+  --goa-version 2022-11-17
 
 # Download GOA data for the later time point (t1)  
 profuse download-dataset \
-  --goa-version 2023-07-12 \
-  --output-dir data/raw
+  --goa-version 2023-07-12
 ```
 
 **Why these versions?**
@@ -51,8 +49,7 @@ Create datasets for both time points using the same filtering criteria to ensure
 profuse create-dataset \
   --name exp_seq_t0 \
   --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
-  --output-dir data/
+  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP 
 ```
 
 #### Time Point 1 (Test Era)
@@ -60,8 +57,7 @@ profuse create-dataset \
 profuse create-dataset \
   --name exp_seq_t1 \
   --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
-  --output-dir data/
+  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP
 ```
 
 **Evidence Code Explanation:**
@@ -77,39 +73,7 @@ Generate train/validation/test splits using temporal information:
 ```bash
 profuse create-split temporal \
   --dataset exp_seq_t0 \
-  --dataset-2 exp_seq_t1 \
-  --output data/benchmarks/temporal_benchmark/
-```
-
-## Alternative: Complete Pipeline with Structure Data
-
-For multi-modal temporal benchmarks that include structure information:
-
-### Enhanced Datasets with Structures
-
-```bash
-# t0 with PDB structures
-profuse create-dataset \
-  --name exp_struct_t0 \
-  --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
-  --structure-source pdb \
-  --download-structures \
-  --extract-pdb-chains
-
-# t1 with PDB structures  
-profuse create-dataset \
-  --name exp_struct_t1 \
-  --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
-  --structure-source pdb \
-  --download-structures \
-  --extract-pdb-chains
-
-# Create temporal split
-profuse create-split temporal \
-  --dataset exp_struct_t0 \
-  --dataset-2 exp_struct_t1
+  --dataset-2 exp_seq_t1
 ```
 
 ## Understanding the Temporal Split
@@ -141,7 +105,6 @@ data/
 │   ├── goa/
 │   │   ├── release_2022-11-17/
 │   │   └── release_2023-07-12/
-│   └── benchmarks/
 ├── benchmarks/
 │   ├── exp_seq_t0/
 │   │   ├── dataset.json
@@ -186,44 +149,6 @@ Expected characteristics:
 - **Training proteins**: Only from t0, no overlap with test
 - **Test proteins**: New annotations from t1 timepoint
 - **Temporal consistency**: Clear time-based separation
-
-## Advanced Configurations
-
-### Custom Split Ratios
-
-Adjust the validation and test set sizes:
-
-```bash
-profuse create-split temporal \
-  --dataset exp_seq_t0 \
-  --dataset-2 exp_seq_t1 \
-  --val-ratio 0.15 \
-  --test-ratio 0.20
-```
-
-### Species-Specific Temporal Benchmark
-
-Create temporal benchmarks for specific organisms:
-
-```bash
-# Create species-specific protein ID file
-echo "# Human proteins only" > human_proteins.txt
-echo "P04637" >> human_proteins.txt  # Example: p53
-echo "P53350" >> human_proteins.txt  # Example: PLK1
-
-# Create datasets with protein filtering
-profuse create-dataset \
-  --name human_exp_t0 \
-  --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI \
-  --protein-ids-file human_proteins.txt
-
-profuse create-dataset \
-  --name human_exp_t1 \
-  --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI \
-  --protein-ids-file human_proteins.txt
-```
 
 ## Benchmarking Your Models
 
