@@ -195,7 +195,7 @@ Once the temporal benchmark is created, evaluate your models:
 ```bash
 # Evaluate predictions on the temporal test set
 profuse evaluate \
-  data/benchmarks/exp_seq_t0/temporal_split/test.json \
+  data/benchmarks/exp_seq_t0/temporal_split/nk_lk.txt \
   my_predictions.tsv \
   --go-obo-version 2024-01-01 \
   --save-dir results/temporal_evaluation/
