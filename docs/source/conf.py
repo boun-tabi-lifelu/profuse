@@ -44,6 +44,7 @@ extensions = [
     'sphinx.ext.intersphinx',
     'myst_parser',
     "sphinx_click",
+    "sphinx_copybutton"
 ]
 
 # Add source file parsers
