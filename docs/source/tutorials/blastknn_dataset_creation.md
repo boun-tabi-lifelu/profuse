@@ -44,20 +44,23 @@ profuse download-dataset \
 
 Create datasets for both time points using the same filtering criteria to ensure consistency:
 
-#### Time Point 0 (Training Era)
+#### Time Point 0
 ```bash
 profuse create-dataset \
   --name exp_seq_t0 \
   --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP 
+  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
+  --seq-sources current-swissprot,cafa5
+
 ```
 
-#### Time Point 1 (Test Era)
+#### Time Point 1
 ```bash
 profuse create-dataset \
   --name exp_seq_t1 \
   --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP
+  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
+  --seq-sources current-swissprot,cafa5
 ```
 
 **Evidence Code Explanation:**
@@ -78,22 +81,61 @@ profuse create-split temporal \
 
 ## Understanding the Temporal Split
 
-The temporal split creates three distinct subsets:
+The temporal split creates multiple distinct subsets based on a sophisticated time-aware protocol that follows the CAFA benchmark methodology. Here's how the actual implementation works:
 
 ### Training Set
-- **Source**: Proteins from t0 dataset only
-- **Purpose**: Model training on historical annotations
-- **Characteristics**: Well-established functional annotations
+- **Source**: Proteins from t₀ dataset that do NOT gain new experimental annotations by t₁
+- **Purpose**: Model training on historical, stable annotations
+- **Characteristics**: Well-established functional annotations with no temporal bias
+- **Selection Criteria**: Proteins with existing annotations at t₀ that remain unchanged
 
 ### Validation Set  
-- **Source**: Subset of proteins from t0 dataset
+- **Source**: Random subset of the training set proteins
 - **Purpose**: Hyperparameter tuning and model selection
-- **Characteristics**: Same temporal context as training
+- **Characteristics**: Same temporal context as training (t₀ annotations only)
+- **Split Ratio**: Configurable via `--val-ratio` (default: 10% of training set)
 
-### Test Set
-- **Source**: Proteins that gained new annotations between t0 and t1
-- **Purpose**: Evaluate generalization to future annotations  
-- **Characteristics**: Recently discovered functions
+### Test Sets (Multiple Categories)
+
+The temporal split creates **multiple test sets** to evaluate different aspects of model generalization:
+
+#### 1. No-Knowledge (NK) Proteins
+**Definition**: Brand-new UniProt IDs that appear between t₀ and t₁
+
+**Selection Criteria**:
+- Protein ID exists in t₁ dataset but NOT in t₀ dataset
+- Must acquire ≥1 experimental evidence annotation in t₁
+- Represents completely novel proteins discovered after training
+**Per-Aspect Breakdown**:
+- `test_datasets['nk']['MFO']`: NK proteins with new Molecular Function annotations
+- `test_datasets['nk']['BPO']`: NK proteins with new Biological Process annotations  
+- `test_datasets['nk']['CCO']`: NK proteins with new Cellular Component annotations
+
+#### 2. Limited-Knowledge (LK) Proteins
+**Definition**: Existing proteins that gain new experimental annotations in specific ontologies
+
+**Selection Criteria**:
+- Protein ID exists in both t₀ and t₁ datasets
+- Had experimental evidence in 1-2 ontologies at t₀ 
+- Had NO experimental evidence in the evaluated ontology at t₀
+- Gains ≥1 new experimental annotation in the evaluated ontology by t₁
+
+**Example LK Scenario**:
+```
+Protein P12345 at t₀: Has MFO annotations, NO BPO annotations
+Protein P12345 at t₁: Has MFO annotations + NEW BPO annotations
+→ P12345 becomes LK test protein for BPO evaluation
+```
+
+**Per-Aspect Breakdown**:
+- `test_datasets['lk']['MFO']`: LK proteins gaining new MF annotations
+- `test_datasets['lk']['BPO']`: LK proteins gaining new BP annotations
+- `test_datasets['lk']['CCO']`: LK proteins gaining new CC annotations
+
+#### 3. Combined Test Set
+- `test_datasets['nk_lk']`: Union of all NK and LK proteins across all aspects
+- Used for overall temporal generalization evaluation
+- Eliminates duplicates when proteins appear in multiple aspect-specific sets
 
 ## Expected Output Structure
 
@@ -109,17 +151,22 @@ data/
 │   ├── exp_seq_t0/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
-│   │   └── statistics.txt
+│   │   ├── statistics.txt
+│   │   └── temporal_split/
+│           ├── train.txt             
+│           ├── val.txt               
+│           ├── nk_lk.txt             
+│           ├── nk_MFO.txt            
+│           ├── nk_BPO.txt            
+│           ├── nk_CCO.txt            
+│           ├── lk_MFO.txt          
+│           ├── lk_BPO.txt            
+│           ├── lk_CCO.txt            
 │   ├── exp_seq_t1/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   └── statistics.txt
 │   └── exp_seq_t0/
-│       └── temporal_split/
-│           ├── train.json
-│           ├── validation.json
-│           ├── test.json
-│           └── split_metadata.json
 ```
 
 ## Quality Control and Validation
@@ -163,41 +210,61 @@ profuse evaluate \
   --save-dir results/temporal_evaluation/
 ```
 
-## Best Practices
+## The Power of ProFuSE: Beyond BlastKNN
 
-### Evidence Code Selection
-- **Experimental only**: `EXP,IDA,IPI,IMP,IGI,IEP` for highest confidence
-- **Comprehensive**: Include `TAS,IC` for broader coverage
-- **High-throughput**: Add `HTP,HDA,HMP,HGI,HEP` for large-scale data
+**Important Note**: This tutorial uses BlastKNN as an example to demonstrate ProFuSE's capabilities, but you're not limited to recreating existing benchmarks. ProFuSE provides a complete, flexible pipeline that empowers you to create **any dataset you can imagine** for protein function prediction research.
 
-### Time Point Selection  
-- **Minimum gap**: 6+ months for meaningful temporal differences
-- **Maximum gap**: <2 years to maintain relevance
-- **Annotation stability**: Choose periods with stable GO structure
+### What ProFuSE Offers You
 
-### Dataset Consistency
-- Use identical filtering parameters for both time points
-- Maintain consistent evidence codes across datasets
-- Apply same structure requirements if using multi-modal data
+The ProFuSE pipeline is designed to be **completely customizable and unlimited** in scope. This tutorial teaches you the fundamental building blocks that you can combine and adapt for your specific research needs:
 
-## Troubleshooting
+**Flexible Data Sources**
+- Any UniProt release version
+- Any GOA annotation timeline
+- Custom protein lists or taxonomic filters
+- Multiple structure databases (PDB, AlphaFold)
+
+**Custom Filtering Criteria**
+- Choose your own evidence codes
+- Filter by organism, protein family, or functional category
+- Apply quality thresholds or annotation confidence levels
+- Create domain-specific or species-specific benchmarks
+
+**Advanced Split Strategies**
+- Temporal splits (as shown here)
+- Species-based splits for cross-organism evaluation
+- Structural similarity-based splits
+- Custom evaluation protocols
+
+**Research Scenario Examples**:
+- **Cross-species evaluation**: Train on human proteins, test on mouse
+- **Structural-based splits**: Train on crystal structures, test on AlphaFold predictions
+- **Functional-specific datasets**: Focus on specific GO aspects or pathways
+- **Longitudinal studies**: Track annotation evolution over multiple years
+- **Domain-specific benchmarks**: Create datasets for membrane proteins, enzymes, or specific protein families
+
+**The ProFuSE Advantage**:
+- **No programming required**: Pure command-line workflow
+- **Reproducible**: Full provenance tracking and metadata
+- **Scalable**: From small focused studies to genome-wide analyses
+- **Standardized**: Compatible with common evaluation frameworks
+- **Extensible**: Easy to add new data sources or split strategies
+
+### Learning Transferable Skills
+
+By mastering this BlastKNN tutorial, you're learning the core ProFuSE workflow that applies to **any dataset creation task**:
+
+1. **`download-dataset`** → Get your raw data from any source
+2. **`create-dataset`** → Filter and process according to your criteria  
+3. **`create-split`** → Apply your evaluation methodology
+
+These three steps can be combined, customized, and repeated to create exactly the dataset your research requires. The BlastKNN example is just one possibility among infinite research directions.
 
 ### Common Issues
 
 1. **Insufficient temporal gap**: If test set is too small, increase time gap between t0 and t1
 2. **Missing annotations**: Ensure GOA versions are available for chosen dates
 3. **Memory issues**: For large datasets, consider filtering by organism or evidence codes
-
-### Performance Optimization
-
-```bash
-# Use parallel workers for faster processing
-profuse create-dataset \
-  --name exp_seq_t0 \
-  --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI \
-  --max-workers 16
-```
 
 ## Next Steps
 
