@@ -1,8 +1,11 @@
 import numpy as np
 import pandas as pd
+import pytest
+from unittest.mock import Mock, MagicMock
+from pathlib import Path
 
 from profuse.evaluation.metrics_calculator import MetricsCalculator
-from profuse.evaluation.schema import Prediction, GroundTruth
+from profuse.evaluation.schema import Prediction, GroundTruth, EvaluationResults, NamespaceEvaluation
 
 
 class FakeOntology:
@@ -10,6 +13,7 @@ class FakeOntology:
         self.ids = list(ids)
         # Presence of .ic controls weighted vs unweighted branch in MetricsCalculator
         self.ic = ic_values  # may be None or list/array
+        self.ic_arr = ic_values  # Add ic_arr attribute that MetricsCalculator expects
         self._ic_map = {tid: (ic_values[i] if ic_values is not None else 1.0) for i, tid in enumerate(self.ids)}
 
     def get_ic(self, term_id: str) -> float:
@@ -149,5 +153,413 @@ def test_best_scores_selection():
     assert abs(best["MFO"]["s"]["best_score"] - 0.4) < 1e-9
     assert abs(best["BPO"]["f"]["best_score"] - 0.7) < 1e-9
     assert abs(best["BPO"]["s"]["best_score"] - 0.2) < 1e-9
+
+def test_confusion_for_tau_with_ic_weighting():
+    """Test _confusion_for_tau with IC weighting."""
+    mc = MetricsCalculator()
+    # Simple case: 2 proteins, 2 terms
+    gt = np.array([[1, 0],
+                   [0, 1]], dtype=bool)
+    pred = np.array([[0.8, 0.3],
+                     [0.2, 0.9]], dtype=float)
+    num_gt = gt.sum(axis=1)  # [1, 1]
+    ic_arr = np.array([2.0, 3.0])  # IC weights for terms
+    
+    out = mc._confusion_for_tau(0.5, gt, pred, num_gt, ic_arr=ic_arr, toi=None)
+    n, tp, fp, fn, pr_sum, rc_sum = out.tolist()
+    
+    # At tau=0.5: pred becomes [[1,0], [0,1]]
+    # p0: pred [1,0], gt [1,0] -> TP: 2.0 (IC weight), FP: 0, FN: 0
+    # p1: pred [0,1], gt [0,1] -> TP: 3.0 (IC weight), FP: 0, FN: 0
+    assert n == 2  # both proteins have predictions
+    assert abs(tp - 5.0) < 1e-6  # 2.0 + 3.0
+    assert fp == 0
+    assert fn == 0
+
+
+def test_confusion_for_tau_with_toi_filtering():
+    """Test _confusion_for_tau with terms of interest (TOI) filtering."""
+    mc = MetricsCalculator()
+    # Simple case: 2 proteins, 2 terms (already filtered to TOI)
+    gt = np.array([[1, 0],
+                   [0, 1]], dtype=bool)
+    pred = np.array([[0.8, 0.3],
+                     [0.2, 0.9]], dtype=float)
+    num_gt = gt.sum(axis=1)  # [1, 1]
+    toi = [0, 1]  # Consider both terms (this is for illustration)
+    
+    out = mc._confusion_for_tau(0.5, gt, pred, num_gt, ic_arr=None, toi=toi)
+    n, tp, fp, fn, pr_sum, rc_sum = out.tolist()
+    
+    # At tau=0.5: pred becomes [[1,0], [0,1]]
+    # p0: pred [1,0], gt [1,0] -> TP: 1, FP: 0, FN: 0
+    # p1: pred [0,1], gt [0,1] -> TP: 1, FP: 0, FN: 0
+    assert n == 2  # both proteins have predictions
+    assert tp == 2
+    assert fp == 0
+    assert fn == 0
+
+
+def test_confusion_for_tau_edge_cases():
+    """Test _confusion_for_tau edge cases."""
+    mc = MetricsCalculator()
+    
+    # Case 1: All predictions below threshold
+    gt = np.array([[1, 1]], dtype=bool)
+    pred = np.array([[0.1, 0.2]], dtype=float)
+    num_gt = gt.sum(axis=1)  # [2]
+    
+    out = mc._confusion_for_tau(0.5, gt, pred, num_gt, ic_arr=None, toi=None)
+    n, tp, fp, fn, pr_sum, rc_sum = out.tolist()
+    
+    assert n == 0  # no predictions above threshold
+    assert tp == 0
+    assert fp == 0
+    assert fn == 2  # All ground truth terms become false negatives since no predictions made
+    assert pr_sum == 0
+    assert rc_sum == 0
+    
+    # Case 2: Perfect predictions
+    gt = np.array([[1, 0]], dtype=bool)
+    pred = np.array([[0.9, 0.1]], dtype=float)
+    num_gt = gt.sum(axis=1)  # [1]
+    
+    out = mc._confusion_for_tau(0.5, gt, pred, num_gt, ic_arr=None, toi=None)
+    n, tp, fp, fn, pr_sum, rc_sum = out.tolist()
+    
+    assert n == 1
+    assert tp == 1
+    assert fp == 0
+    assert fn == 0  # Perfect prediction, no false negatives
+    assert abs(pr_sum - 1.0) < 1e-6  # TP/predicted = 1/1
+    assert abs(rc_sum - 1.0) < 1e-6  # TP/gt_count = 1/1
+
+
+def test_normalize_edge_cases():
+    """Test _normalize method edge cases."""
+    mc = MetricsCalculator(tau_step=0.5)
+    
+    # tau_step=0.5 means tau_arr will be [0.5] (single element)
+    # So we need single-row DataFrames to match
+    
+    # Case 1: Zero coverage
+    data = {
+        "n": [0], 
+        "tp": [0], 
+        "fp": [0], 
+        "fn": [0], 
+        "pr": [0],  # Changed from pr_sum to pr
+        "rc": [0]   # Changed from rc_sum to rc
+    }
+    df = pd.DataFrame(data)
+    ne = np.array([10])  # Single element to match single tau
+    
+    result = mc._normalize(df.copy(), namespace="MFO", ne=ne)
+    
+    # Should have zero coverage
+    assert result.iloc[0]["cov"] == 0
+    assert result.iloc[0]["pr_micro"] == 0
+    assert result.iloc[0]["rc_micro"] == 0
+    assert result.iloc[0]["f_micro"] == 0
+    
+    # Case 2: Non-zero case
+    data_normal = {
+        "n": [1], 
+        "tp": [2], 
+        "fp": [1], 
+        "fn": [0], 
+        "pr": [1.5], 
+        "rc": [1.0]
+    }
+    df_normal = pd.DataFrame(data_normal)
+    ne_normal = np.array([10])
+    
+    result_normal = mc._normalize(df_normal.copy(), namespace="BPO", ne=ne_normal)
+    
+    # Should have normal values
+    assert result_normal.iloc[0]["cov"] == 0.1  # n/ne = 1/10
+    
+    # Case 3: Division by zero protection
+    data_div_zero = {
+        "n": [1], 
+        "tp": [0], 
+        "fp": [0], 
+        "fn": [2], 
+        "pr": [0], 
+        "rc": [0]
+    }
+    df_div_zero = pd.DataFrame(data_div_zero)
+    ne_div_zero = np.array([10])
+    
+    result_div_zero = mc._normalize(df_div_zero.copy(), namespace="BPO", ne=ne_div_zero)
+    
+    # Should handle division by zero gracefully
+    assert result_div_zero.iloc[0]["pr_micro"] == 0
+    assert result_div_zero.iloc[0]["rc_micro"] == 0
+    assert result_div_zero.iloc[0]["f_micro"] == 0
+
+
+def test_solidify_prediction_edge_cases():
+    """Test _solidify_prediction with edge cases."""
+    mc = MetricsCalculator()
+    
+    # Case 1: Empty matrix
+    empty_mat = np.array([]).reshape(0, 0)
+    mask = mc._solidify_prediction(empty_mat, tau=0.5)
+    assert mask.shape == (0, 0)
+    assert mask.dtype == bool
+    
+    # Case 2: All values equal to threshold
+    equal_mat = np.array([[0.5, 0.5, 0.5]])
+    mask = mc._solidify_prediction(equal_mat, tau=0.5)
+    assert mask.tolist() == [[True, True, True]]  # >= threshold
+    
+    # Case 3: Very small differences around threshold
+    close_mat = np.array([[0.4999, 0.5000, 0.5001]])
+    mask = mc._solidify_prediction(close_mat, tau=0.5)
+    assert mask.tolist() == [[False, True, True]]
+
+
+def test_compute_f_and_s_edge_cases():
+    """Test _compute_f and _compute_s with edge cases."""
+    mc = MetricsCalculator()
+    
+    # Case 1: Zero precision and recall
+    pr = np.array([0.0, 0.0, 0.0])
+    rc = np.array([0.0, 0.0, 0.0])
+    f = mc._compute_f(pr, rc)
+    assert np.all(f == 0.0)
+    
+    # Case 2: One is zero, other is not
+    pr = np.array([1.0, 0.0])
+    rc = np.array([0.0, 1.0])
+    f = mc._compute_f(pr, rc)
+    assert np.all(f == 0.0)
+    
+    # Case 3: S metric with zeros
+    ru = np.array([0.0, 0.0])
+    mi = np.array([0.0, 1.0])
+    s = mc._compute_s(ru, mi)
+    expected = np.sqrt(np.array([0.0, 1.0]))
+    np.testing.assert_allclose(s, expected)
+
+
+def test_best_scores_edge_cases():
+    """Test _best_scores with edge cases."""
+    mc = MetricsCalculator()
+    
+    # Case 1: Empty dataframe
+    empty_df = pd.DataFrame(columns=["ns", "tau", "f", "s", "cov"])
+    best_empty = mc._best_scores(empty_df)
+    assert best_empty == {}
+    
+    # Case 2: Single namespace, single row
+    single_data = {
+        "ns": ["MFO"],
+        "tau": [0.5],
+        "f": [0.8],
+        "s": [0.3],
+        "cov": [1.0],
+    }
+    single_df = pd.DataFrame(single_data)
+    best_single = mc._best_scores(single_df)
+    
+    assert best_single["MFO"]["f"]["best_score"] == 0.8
+    assert best_single["MFO"]["f"]["best_tau"] == 0.5
+    assert best_single["MFO"]["s"]["best_score"] == 0.3
+    assert best_single["MFO"]["s"]["best_tau"] == 0.5
+    
+    # Case 3: NaN values
+    nan_data = {
+        "ns": ["MFO", "MFO"],
+        "tau": [0.25, 0.5],
+        "f": [np.nan, 0.8],
+        "s": [0.3, np.nan],
+        "cov": [1.0, 1.0],
+    }
+    nan_df = pd.DataFrame(nan_data)
+    best_nan = mc._best_scores(nan_df)
+    
+    # Should handle NaN gracefully (pandas max/min ignore NaN by default)
+    assert best_nan["MFO"]["f"]["best_score"] == 0.8
+    assert best_nan["MFO"]["s"]["best_score"] == 0.3
+
+
+def test_evaluate_method_basic():
+    """Test the main evaluate method with mocked inputs."""
+    mc = MetricsCalculator(tau_step=0.5)
+    
+    # Create mock predictions and ground truth
+    mock_pred = Mock(spec=Prediction)
+    mock_pred.matrix = np.array([[0.8, 0.3], [0.2, 0.9]])
+    mock_pred.propagated_matrix = mock_pred.matrix.copy()
+    mock_pred.idx_topo = {"GO:1": 0, "GO:2": 1}
+    mock_pred.namespace = "MFO"
+    
+    mock_gt = Mock(spec=GroundTruth) 
+    mock_gt.matrix = np.array([[1, 0], [0, 1]], dtype=bool)
+    mock_gt.propagated_matrix = mock_gt.matrix.copy()
+    mock_gt.idx_topo = {"GO:1": 0, "GO:2": 1}
+    mock_gt.namespace = "MFO"
+    
+    predictions = {"MFO": mock_pred}
+    ground_truth = {"MFO": mock_gt}
+    
+    # Create mock ontology
+    mock_ontology = Mock()
+    mock_ont_ns = Mock()
+    mock_ont_ns.ids = ["GO:1", "GO:2"]
+    mock_ont_ns.ic = None  # No IC weighting
+    mock_ont_ns.get_ic = Mock(return_value=1.0)
+    mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
+    
+    # Execute
+    result = mc.evaluate(
+        predictions=predictions,
+        ground_truth=ground_truth,
+        go_ontology=mock_ontology,
+        filename="test_model",
+        save_dir=None
+    )
+    
+    # Verify result structure
+    assert isinstance(result, EvaluationResults)
+    assert len(result.items) >= 1
+    ns_eval = result.items[0]
+    assert isinstance(ns_eval, NamespaceEvaluation)
+    assert ns_eval.filename == "test_model"
+    assert ns_eval.ns == "MFO"
+    assert len(ns_eval.curves) > 0  # Should have threshold metrics
+    assert len(ns_eval.best_scores) > 0  # Should have best scores
+
+
+def test_evaluate_method_with_weighted_metrics():
+    """Test evaluate method when IC weighting is available."""
+    mc = MetricsCalculator(tau_step=0.5)
+    
+    # Create mock data similar to basic test
+    mock_pred = Mock(spec=Prediction)
+    mock_pred.matrix = np.array([[0.8, 0.3]])
+    mock_pred.propagated_matrix = mock_pred.matrix.copy()
+    mock_pred.idx_topo = {"GO:1": 0, "GO:2": 1}
+    
+    mock_gt = Mock(spec=GroundTruth)
+    mock_gt.matrix = np.array([[1, 0]], dtype=bool)
+    mock_gt.propagated_matrix = mock_gt.matrix.copy()
+    mock_gt.idx_topo = {"GO:1": 0, "GO:2": 1}
+    
+    predictions = {"BPO": mock_pred}
+    ground_truth = {"BPO": mock_gt}
+    
+    # Mock ontology with IC values
+    mock_ontology = Mock()
+    mock_ont_ns = Mock()
+    mock_ont_ns.ids = ["GO:1", "GO:2"]
+    mock_ont_ns.ia = np.array([2.0, 1.5])  # Has IC values
+    mock_ont_ns.get_ic = Mock(side_effect=lambda x: 2.0 if x == "GO:1" else 1.5)
+    mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
+    
+    # Execute
+    result = mc.evaluate(
+        predictions=predictions,
+        ground_truth=ground_truth,
+        go_ontology=mock_ontology,
+        filename="weighted_test",
+        save_dir=None
+    )
+    
+    # Should still return valid results
+    assert isinstance(result, EvaluationResults)
+    assert len(result.items) >= 1
+
+
+def test_evaluate_method_multiple_namespaces():
+    """Test evaluate method with multiple GO namespaces."""
+    mc = MetricsCalculator(tau_step=0.5)
+    
+    # Create predictions and ground truth for multiple namespaces
+    namespaces = ["MFO", "BPO"]
+    predictions = {}
+    ground_truth = {}
+    
+    for ns in namespaces:
+        mock_pred = Mock(spec=Prediction)
+        mock_pred.matrix = np.array([[0.7, 0.4]])
+        mock_pred.propagated_matrix = mock_pred.matrix.copy()
+        mock_pred.idx_topo = {"GO:1": 0, "GO:2": 1}
+        predictions[ns] = mock_pred
+        
+        mock_gt = Mock(spec=GroundTruth)
+        mock_gt.matrix = np.array([[1, 0]], dtype=bool)
+        mock_gt.propagated_matrix = mock_gt.matrix.copy()
+        mock_gt.idx_topo = {"GO:1": 0, "GO:2": 1}
+        ground_truth[ns] = mock_gt
+    
+    # Mock ontology
+    mock_ontology = Mock()
+    mock_ont_ns = Mock()
+    mock_ont_ns.ids = ["GO:1", "GO:2"]
+    mock_ont_ns.ic = None
+    mock_ont_ns.get_ic = Mock(return_value=1.0)
+    mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
+    
+    # Execute
+    result = mc.evaluate(
+        predictions=predictions,
+        ground_truth=ground_truth,
+        go_ontology=mock_ontology,
+        filename="multi_ns_test",
+        save_dir=None
+    )
+    
+    # Should have results for both namespaces
+    assert isinstance(result, EvaluationResults)
+    assert len(result.items) == 2
+    ns_names = [item.ns for item in result.items]
+    assert "MFO" in ns_names
+    assert "BPO" in ns_names
+
+
+def test_evaluate_method_with_save_dir(tmp_path):
+    """Test evaluate method with save directory."""
+    mc = MetricsCalculator(tau_step=0.5)
+    
+    # Create minimal mock data
+    mock_pred = Mock(spec=Prediction)
+    mock_pred.matrix = np.array([[0.8]])
+    mock_pred.propagated_matrix = mock_pred.matrix.copy()
+    mock_pred.idx_topo = {"GO:1": 0}
+    
+    mock_gt = Mock(spec=GroundTruth)
+    mock_gt.matrix = np.array([[1]], dtype=bool)
+    mock_gt.propagated_matrix = mock_gt.matrix.copy()
+    mock_gt.idx_topo = {"GO:1": 0}
+    
+    predictions = {"MFO": mock_pred}
+    ground_truth = {"MFO": mock_gt}
+    
+    # Mock ontology
+    mock_ontology = Mock()
+    mock_ont_ns = Mock()
+    mock_ont_ns.ids = ["GO:1"]
+    mock_ont_ns.ic = None
+    mock_ont_ns.get_ic = Mock(return_value=1.0)
+    mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
+    
+    # Execute with save directory
+    save_dir = tmp_path / "results"
+    result = mc.evaluate(
+        predictions=predictions,
+        ground_truth=ground_truth,
+        go_ontology=mock_ontology,
+        filename="save_test",
+        save_dir=save_dir
+    )
+    
+    # Check that file was saved
+    assert (save_dir / "metrics_full.csv").exists()
+    saved_df = pd.read_csv(save_dir / "metrics_full.csv")
+    assert len(saved_df) > 0
+    assert isinstance(result, EvaluationResults)
 
 
