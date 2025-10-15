@@ -1,4 +1,4 @@
-# Creating BlastKNN Datasets with ProFuSE Pipeline
+# Generating BlastKNN-style Datasets with ProFuSE
 
 This tutorial demonstrates how to recreate the BlastKNN benchmark dataset using only ProFuSE's integrated pipeline. Instead of downloading the pre-existing BlastKNN dataset, you'll learn to generate your own temporal benchmark with the same methodology - creating datasets from different time points and generating temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the BlastKNN evaluation framework.
 
