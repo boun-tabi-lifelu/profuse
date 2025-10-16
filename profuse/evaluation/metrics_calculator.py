@@ -204,7 +204,7 @@ class MetricsCalculator:
             df_unw = self._normalize(df_unw, namespace, ne)
             dfs.append(df_unw)
 
-            if getattr(ont, 'ia', None) is not None:
+            if ont.ic_arr is not None:
                 ne_w = np.full(len(self.tau_arr), ground_truth[namespace].propagated_matrix[:, gt_ns_ids].shape[0])
                 df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont)
                 df_w = self._normalize(df_w, namespace, ne_w)

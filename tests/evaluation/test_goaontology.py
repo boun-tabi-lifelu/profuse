@@ -1,0 +1,401 @@
+"""
+Unit tests for GOOntology class.
+
+Tests the core GO ontology functionality including loading, propagation,
+term mapping, and topology validation.
+"""
+import pytest
+import numpy as np
+from pathlib import Path
+from profuse.evaluation.goaontology import GOOntology, OntologyAspect
+
+
+@pytest.fixture(scope="module")
+def go_obo_file():
+    """Path to test GO OBO file."""
+    obo_path = Path("data/cafa5/go-basic.obo")
+    if not obo_path.exists():
+        pytest.skip(f"GO OBO file not found: {obo_path}")
+    return obo_path
+
+
+@pytest.fixture(scope="module")
+def go_ontology(go_obo_file):
+    """Loaded GO ontology for reuse across tests."""
+    return GOOntology(
+        valid_rel=("is_a", "part_of"),
+        allow_orphans=True
+    ).load(obo_file=go_obo_file)
+
+
+class TestGOOntologyLoading:
+    """Test GO ontology loading and initialization."""
+    
+    def test_load_basic_ontology(self, go_obo_file):
+        """Test basic ontology loading."""
+        go = GOOntology(valid_rel=("is_a", "part_of")).load(obo_file=go_obo_file)
+        
+        # Should have all three aspects
+        assert go.has_aspect("MFO")
+        assert go.has_aspect("BPO")
+        assert go.has_aspect("CCO")
+        
+    def test_load_with_custom_relations(self, go_obo_file):
+        """Test loading with custom valid relations."""
+        go = GOOntology(valid_rel=("is_a",)).load(obo_file=go_obo_file)
+        
+        # Should still load successfully
+        assert go.has_aspect("MFO")
+        
+    def test_load_with_orphans_disabled(self, go_obo_file):
+        """Test loading with orphans excluded."""
+        go = GOOntology(allow_orphans=False).load(obo_file=go_obo_file)
+        
+        # Should have filtered orphans
+        for aspect in ["MFO", "BPO", "CCO"]:
+            if go.has_aspect(aspect):
+                ont = go._ont[aspect]
+                # TOI should not include all terms
+                assert not np.array_equal(ont.toi, np.arange(len(ont.ids)))
+
+
+class TestGOOntologyTermMapping:
+    """Test GO term ID mapping and resolution."""
+    
+    def test_primary_id_resolution(self, go_ontology):
+        """Test primary ID resolution for canonical terms."""
+        # Root terms should resolve to themselves
+        mf_root = "GO:0003674"  # molecular_function
+        assert go_ontology.primary_id(mf_root) == mf_root
+        
+    def test_aspect_of_root_terms(self, go_ontology):
+        """Test aspect identification for root terms."""
+        assert go_ontology.aspect_of("GO:0003674") == "MFO"  # molecular_function
+        assert go_ontology.aspect_of("GO:0008150") == "BPO"  # biological_process
+        assert go_ontology.aspect_of("GO:0005575") == "CCO"  # cellular_component
+        
+    def test_aspect_of_child_terms(self, go_ontology):
+        """Test aspect identification for child terms."""
+        # Common GO terms
+        if "GO:0005515" in go_ontology._ont["MFO"].ids:
+            assert go_ontology.aspect_of("GO:0005515") == "MFO"  # protein binding
+        if "GO:0006810" in go_ontology._ont["BPO"].ids:
+            assert go_ontology.aspect_of("GO:0006810") == "BPO"  # transport
+        if "GO:0005634" in go_ontology._ont["CCO"].ids:
+            assert go_ontology.aspect_of("GO:0005634") == "CCO"  # nucleus
+            
+    def test_aspect_of_invalid_term(self, go_ontology):
+        """Test aspect_of returns None for invalid terms."""
+        assert go_ontology.aspect_of("GO:9999999") is None
+        
+    def test_primary_id_invalid_term(self, go_ontology):
+        """Test primary_id returns input for invalid terms."""
+        invalid = "GO:9999999"
+        assert go_ontology.primary_id(invalid) == invalid
+
+
+class TestGOOntologyStructure:
+    """Test GO ontology graph structure and topology."""
+    
+    def test_dag_is_boolean(self, go_ontology):
+        """Test that DAG matrices are boolean."""
+        for aspect in ["MFO", "BPO", "CCO"]:
+            if go_ontology.has_aspect(aspect):
+                dag = go_ontology._ont[aspect].dag
+                assert dag.dtype == bool
+                
+    def test_topological_ordering(self, go_ontology):
+        """Test that topological ordering is valid (children before parents)."""
+        for aspect in ["MFO", "BPO", "CCO"]:
+            if not go_ontology.has_aspect(aspect):
+                continue
+                
+            ont = go_ontology._ont[aspect]
+            order = ont.order
+            dag = ont.dag
+            
+            # Build position map
+            pos = {int(k): int(i) for i, k in enumerate(order)}
+            
+            # Check that parents appear after children in ordering
+            N = dag.shape[0]
+            for i in range(N):
+                parent_indices = np.where(dag[i])[0]
+                for j in parent_indices:
+                    assert pos[i] < pos[j], (
+                        f"[{aspect}] Topological order invalid: "
+                        f"child {ont.ids[i]} (pos {pos[i]}) not before "
+                        f"parent {ont.ids[j]} (pos {pos[j]})"
+                    )
+                    
+    def test_term_counts_reasonable(self, go_ontology):
+        """Test that each aspect has reasonable number of terms."""
+        for aspect in ["MFO", "BPO", "CCO"]:
+            if go_ontology.has_aspect(aspect):
+                ont = go_ontology._ont[aspect]
+                num_terms = len(ont.ids)
+                # GO typically has thousands of terms per aspect
+                assert num_terms > 10, f"{aspect} has suspiciously few terms: {num_terms}"
+                
+    def test_root_terms_exist(self, go_ontology):
+        """Test that root terms exist in their respective aspects."""
+        roots = {
+            "MFO": "GO:0003674",
+            "BPO": "GO:0008150",
+            "CCO": "GO:0005575"
+        }
+        
+        for aspect, root in roots.items():
+            if go_ontology.has_aspect(aspect):
+                assert root in go_ontology._ont[aspect].ids
+
+
+class TestGOOntologyPropagation:
+    """Test GO term propagation functionality."""
+    
+    def test_propagate_set_basic(self, go_ontology):
+        """Test basic set propagation."""
+        # Use a known child term
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        if "GO:0005515" not in ont.ids:  # protein binding
+            pytest.skip("Test term not in ontology")
+            
+        # Propagate a single term (disable generic exclusion to include root)
+        original = {"GO:0005515"}
+        propagated = go_ontology.propagate_set(aspect, original, exclude_generic=False)
+        
+        # Should include original term
+        assert "GO:0005515" in propagated
+        # Should include root
+        assert "GO:0003674" in propagated
+        # Should have more terms than original
+        assert len(propagated) > len(original)
+        
+    def test_propagate_set_empty(self, go_ontology):
+        """Test propagating empty set."""
+        propagated = go_ontology.propagate_set("MFO", set())
+        assert propagated == set()
+        
+    def test_propagate_set_root_only(self, go_ontology):
+        """Test propagating root term."""
+        root = "GO:0003674"
+        propagated = go_ontology.propagate_set("MFO", {root}, exclude_generic=False)
+        # Root has no parents, should return just the root
+        assert propagated == {root}
+        
+    def test_propagate_matrix_shape(self, go_ontology):
+        """Test matrix propagation preserves shape."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        n_proteins, n_terms = 5, len(ont.ids)
+        
+        # Create random prediction matrix
+        matrix = np.random.rand(n_proteins, n_terms)
+        
+        # Create index mapping: GO ID -> matrix column index
+        idx_topo = {ont.ids[i]: i for i in range(len(ont.ids))}
+        
+        # Propagate with max mode
+        propagated = go_ontology.propagate_matrix(
+            aspect, matrix, 
+            idx_topo=idx_topo,
+            mode="max"
+        )
+        
+        # Shape should be preserved
+        assert propagated.shape == matrix.shape
+        
+    def test_propagate_matrix_max_mode(self, go_ontology):
+        """Test max propagation increases or maintains values."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        n_proteins, n_terms = 3, len(ont.ids)
+        
+        # Create matrix with specific values
+        matrix = np.random.rand(n_proteins, n_terms) * 0.5
+        
+        # Create index mapping: GO ID -> matrix column index
+        idx_topo = {ont.ids[i]: i for i in range(len(ont.ids))}
+        
+        propagated = go_ontology.propagate_matrix(
+            aspect, matrix,
+            idx_topo=idx_topo,
+            mode="max"
+        )
+        
+        # Propagated values should be >= original (max mode)
+        assert np.all(propagated >= matrix - 1e-10)  # Allow tiny FP errors
+        
+    def test_propagate_matrix_fill_mode(self, go_ontology):
+        """Test fill propagation marks ancestors as 1.0."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        n_proteins, n_terms = 3, len(ont.ids)
+        
+        # Create sparse binary matrix
+        matrix = np.zeros((n_proteins, n_terms))
+        # Set a few random terms to 1
+        for i in range(n_proteins):
+            j = np.random.choice(n_terms)
+            matrix[i, j] = 1.0
+        
+        # Create index mapping: GO ID -> matrix column index
+        idx_topo = {ont.ids[i]: i for i in range(len(ont.ids))}
+        
+        propagated = go_ontology.propagate_matrix(
+            aspect, matrix,
+            idx_topo=idx_topo,
+            mode="fill"
+        )
+        
+        # All values should be 0 or 1 in fill mode
+        assert np.all((propagated == 0) | (propagated == 1))
+        
+    def test_propagate_matrix_empty_raises(self, go_ontology):
+        """Test that empty matrix raises ValueError."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        
+        # Empty matrix
+        matrix = np.zeros((0, len(ont.ids)))
+        
+        # Create index mapping: GO ID -> matrix column index
+        idx_topo = {ont.ids[i]: i for i in range(len(ont.ids))}
+        
+        with pytest.raises(ValueError, match="Matrix is empty"):
+            go_ontology.propagate_matrix(
+                aspect, matrix,
+                idx_topo=idx_topo,
+                mode="max"
+            )
+
+
+class TestGOOntologyLabelSpace:
+    """Test label space functionality."""
+    
+    def test_to_label_space_basic(self, go_ontology):
+        """Test converting GO terms to label space."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        
+        # Use root term
+        root = "GO:0003674"
+        if root not in ont.ids:
+            pytest.skip("Root term not in ontology")
+            
+        # to_label_space returns (term_list, term_to_index_dict)
+        terms, idx_map = go_ontology.to_label_space(aspect, order="topo")
+        
+        assert root in terms
+        assert root in idx_map
+        assert isinstance(idx_map[root], int)
+        assert 0 <= idx_map[root] < len(ont.ids)
+        
+    def test_to_label_space_multiple_terms(self, go_ontology):
+        """Test label space with different orderings."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        ont = go_ontology._ont[aspect]
+        
+        # Test both orderings
+        terms_topo, idx_topo = go_ontology.to_label_space(aspect, order="topo")
+        terms_sorted, idx_sorted = go_ontology.to_label_space(aspect, order="sorted")
+        
+        # Should have same number of terms
+        assert len(terms_topo) == len(terms_sorted) == len(ont.ids)
+        # But different orders
+        assert terms_sorted == sorted(terms_sorted)  # Alphabetical
+        
+    def test_to_label_space_sorted_order(self, go_ontology):
+        """Test sorted order is alphabetical."""
+        aspect = "MFO"
+        if not go_ontology.has_aspect(aspect):
+            pytest.skip(f"Aspect {aspect} not available")
+            
+        terms_sorted, _ = go_ontology.to_label_space(aspect, order="sorted")
+        
+        # Should be in alphabetical order
+        assert terms_sorted == sorted(terms_sorted)
+
+
+class TestGOOntologyIA:
+    """Test Information Accretion (IA) functionality."""
+    
+    def test_load_with_ia_file(self, go_obo_file, tmp_path):
+        """Test loading with IA file."""
+        # Create a minimal IA file
+        ia_file = tmp_path / "test_ia.txt"
+        with open(ia_file, 'w') as f:
+            f.write("GO:0003674\t1.0\n")
+            f.write("GO:0008150\t1.0\n")
+            f.write("GO:0005575\t1.0\n")
+            f.write("GO:0005515\t5.2\n")
+            
+        go = GOOntology().load(obo_file=go_obo_file, ia_file=ia_file)
+        
+        # Should load successfully
+        assert go.has_aspect("MFO")
+        
+        # IC values should be loaded (stored as ic_arr)
+        ont_mfo = go._ont["MFO"]
+        assert ont_mfo.ic_arr is not None
+        assert len(ont_mfo.ic_arr) == len(ont_mfo.ids)
+        
+    def test_ia_values_positive(self, go_obo_file, tmp_path):
+        """Test that IC values are positive."""
+        ia_file = tmp_path / "test_ia.txt"
+        with open(ia_file, 'w') as f:
+            f.write("GO:0003674\t1.0\n")
+            f.write("GO:0005515\t3.5\n")
+            
+        go = GOOntology().load(obo_file=go_obo_file, ia_file=ia_file)
+        
+        for aspect in ["MFO", "BPO", "CCO"]:
+            if go.has_aspect(aspect):
+                ont = go._ont[aspect]
+                if ont.ic_arr is not None:
+                    # All IC values should be >= 0
+                    assert np.all(ont.ic_arr >= 0)
+
+
+class TestGOOntologyEdgeCases:
+    """Test edge cases and error handling."""
+    
+    def test_invalid_aspect(self, go_ontology):
+        """Test handling of invalid aspect."""
+        assert not go_ontology.has_aspect("INVALID")
+        assert go_ontology.aspect_of("GO:9999999") is None
+        
+    def test_propagate_invalid_aspect(self, go_ontology):
+        """Test propagation with invalid aspect raises error."""
+        with pytest.raises((KeyError, AttributeError)):
+            go_ontology.propagate_set("INVALID", {"GO:0003674"})
+            
+    def test_empty_ontology_operations(self, go_obo_file):
+        """Test operations on freshly created ontology before loading."""
+        go = GOOntology()
+        
+        # Should not crash, but have no aspects
+        assert not go.has_aspect("MFO")
+        assert go.aspect_of("GO:0003674") is None
