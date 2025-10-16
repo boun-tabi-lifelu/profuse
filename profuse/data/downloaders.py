@@ -1,5 +1,7 @@
 from importlib.abc import PathEntryFinder
 import logging
+import os
+import time
 from click import Option
 import requests
 import pandas as pd
@@ -7,6 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Union, Literal, Tuple
 from abc import ABC, abstractmethod
 import re
+from collections import defaultdict
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.dataset import OntologyAspect, StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
 from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
@@ -706,6 +709,128 @@ class GODownloader(BaseDownloader):
         obo_path = self.download(go_version)
         return self.extract_terms(obo_path)
 
+class UniProtCurrentFastaDownloader(BaseDownloader):
+    """
+    Downloader for UniProt SwissProt Current FASTA sequence files.
+    Downloads the current release of uniprot_sprot.fasta.gz from UniProt FTP.
+    """
+    
+    def __init__(self, output_dir: Path):
+        super().__init__(output_dir)
+        self.url = "https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/complete/uniprot_sprot.fasta.gz"
+
+    def download(self) -> Path:
+        """
+        Download UniProt SwissProt FASTA file from current release.
+        
+        Returns:
+            Path to the downloaded FASTA file
+        """
+        logger.info(f"Starting UniProt FASTA download to {self.output_dir}")
+        
+        output_path = self.output_dir / "uniprot_sprot.fasta.gz"
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Check if file already exists and is complete
+        if output_path.exists():
+            if self._is_file_complete(output_path):
+                logger.info(f"UniProt FASTA file already exists and is complete: {output_path}")
+                return output_path
+            else:
+                logger.info("Existing file is incomplete, re-downloading...")
+                output_path.unlink()
+        
+        # Download the file
+        logger.info(f"Downloading UniProt FASTA from {self.url}")
+        self._download_file(output_path)
+        
+        return output_path
+
+    def _is_file_complete(self, file_path: Path) -> bool:
+        """Check if downloaded file is complete by comparing sizes."""
+        try:
+            response = requests.head(self.url, timeout=30)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            return actual_size >= expected_size
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file size: {e}. Assuming file is complete.")
+            return True
+        
+    def _download_file(self, output_path: Path) -> None:
+        """Download a file with progress bar."""
+        try:
+            response = requests.get(self.url, stream=True, timeout=30)
+            response.raise_for_status()
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
+            
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc="Downloading UniProt FASTA", 
+                ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
+                        
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {self.url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise
+
+    def extract(self, fasta_gz_path: Path, keep_compressed: bool = True) -> Path:
+        """
+        Extract the downloaded FASTA.gz file.
+        
+        Args:
+            fasta_gz_path: Path to the compressed FASTA file
+            keep_compressed: Whether to keep the original .gz file after extraction
+            
+        Returns:
+            Path to the extracted FASTA file
+        """
+        logger.info(f"Extracting FASTA file: {fasta_gz_path}")
+        
+        extracted_path = fasta_gz_path.with_suffix('')  # Remove .gz extension
+        
+        if extracted_path.exists():
+            logger.info(f"Extracted FASTA file already exists: {extracted_path}")
+            return extracted_path
+        
+        try:
+            extracted_path = decompress_gz_file(fasta_gz_path)
+            
+            if not keep_compressed and fasta_gz_path.exists():
+                fasta_gz_path.unlink()
+                logger.info(f"Removed compressed file: {fasta_gz_path}")
+            
+            logger.info(f"Successfully extracted FASTA to: {extracted_path}")
+            return extracted_path
+            
+        except Exception as e:
+            logger.error(f"Failed to extract FASTA file: {e}")
+            raise
+
+    def download_and_extract(self, keep_compressed: bool = True) -> Path:
+        """
+        Download and extract UniProt FASTA file in one step.
+        
+        Args:
+            keep_compressed: Whether to keep the original .gz file after extraction
+            
+        Returns:
+            Path to the extracted FASTA file
+        """
+        fasta_gz_path = self.download()
+        return self.extract(fasta_gz_path, keep_compressed=keep_compressed)
+
+
 class GOADownloader(BaseDownloader):
     """
     Downloader for Gene Ontology Annotation (GOA) files from UniProt.
@@ -878,12 +1003,10 @@ class GOADownloader(BaseDownloader):
         Use bash streaming pipeline for maximum performance.
         Equivalent to: zcat file.gz | grep "^UniProtKB" | grep -P "(\\tEXP\\t)|(\\tIDA\\t)" > output.gaf
         """
-        output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered.gaf"
-        
+        output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered_by_{'_'.join(evidence_codes)}.gaf"
+
         if output_path.exists():
             logger.info(f"Filtered GOA file already exists: {output_path}")
-            #if input_path.exists():
-            #    input_path.unlink()  # Remove the original gz file to save space
             return output_path
         
         if not evidence_codes:
@@ -893,12 +1016,16 @@ class GOADownloader(BaseDownloader):
         for code in evidence_codes:
             evidence_patterns.append(f"(\\t{code}\\t)")
         pattern = "|".join(evidence_patterns)
-        
-        bash_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E "{pattern}" > "{output_path}"'''
+        evidence_pattern = "|".join(evidence_codes)
+     
+        import shlex
+        inner_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({evidence_pattern})\\t' > "{output_path}"'''
+        bash_command = f"bash -lc {shlex.quote(inner_command)}"
         
         logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
         logger.info(f"Command: {bash_command}")
-        
+        #logger.info(f"Command: {awk_bash_command}")
+
         import subprocess
         try:
             result = subprocess.run(
@@ -920,5 +1047,234 @@ class GOADownloader(BaseDownloader):
             return output_path
             
         except subprocess.CalledProcessError as e:
-            logger.error(f"Bash filtering failed: {e.stderr}")
-            raise RuntimeError(f"GOA filtering failed: {e.stderr}")
+            logger.error(f"Bash filtering failed with return code {e.returncode}")
+            logger.error(f"STDOUT: {e.stdout}")
+            logger.error(f"STDERR: {e.stderr}")
+            
+            # Clean up partial output file
+            if output_path.exists():
+                output_path.unlink()
+                
+            raise RuntimeError(f"GOA filtering failed: {e.stderr}")    
+        
+    def parse_goa(self, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+        """
+        Parse GOA GAF file into a ProteinDataset.
+
+        Args:
+            goa_version: Version of GOA data to use
+            evidence_codes: Optional evidence codes filter used during download
+        Returns:
+            ProteinDataset containing GOA annotations    
+        """
+        # Get filtered GOA data path
+        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
+        if evidence_codes:
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
+        else:
+            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        
+        if not goa_csv_path.exists():
+            logger.error(f"GOA file not found: {goa_csv_path}")
+            raise FileNotFoundError(f"GOA file not found: {goa_csv_path}")
+        
+        dataset = ProteinDataset()
+        goa_annotations = defaultdict(list)
+        protein_taxons = {}  # Store taxon IDs per protein
+        aspect_map = {
+            "F": "MFO",
+            "P": "BPO",
+            "C": "CCO",
+        }
+
+        try:
+            # Read GOA file (either .gaf or .gaf.gz)
+            import gzip
+            opener = gzip.open if goa_csv_path.suffix == '.gz' else open
+            
+            with opener(goa_csv_path, 'rt') as goa_file:
+                for line in goa_file:
+                    if line.startswith('!') or line.strip() == '':
+                        continue  # Skip comments and empty lines
+                    
+                    parts = line.strip().split('\t')
+                    cleaned_parts = [p.strip() for p in parts if p.strip() != '']
+                    if len(cleaned_parts) >= 3:
+                        db_object_id = cleaned_parts[1]  # UniProt ID
+                        i = 0
+                        if not cleaned_parts[3].startswith("GO"):
+                            i = 1
+                        go_id = cleaned_parts[3 + i]         # GO term
+                        evidence_code = cleaned_parts[5 + i] # Evidence code
+
+                        if not str(cleaned_parts[6]) in aspect_map:
+                            i = i + 1
+                        goa_aspect = cleaned_parts[6 + i] if cleaned_parts[6 + i] in aspect_map else None  # Aspect (F, P, C)
+                        if goa_aspect is None:
+                            goa_aspect = cleaned_parts[6 + i - 1] if cleaned_parts[6 + i - 1] in aspect_map else None  # try - 1
+                            if goa_aspect is None:
+                                goa_aspect = cleaned_parts[6 + i + 1] if cleaned_parts[6 + i + 1] in aspect_map else None  # try + 1
+                        aspect = aspect_map.get(goa_aspect, None)
+                        
+                        taxon_field = cleaned_parts[-3] # Taxon field is second last
+                        taxon_id = None
+                        if taxon_field.startswith("taxon:"):
+                            taxon_id = taxon_field.split(":")[1]
+
+                        goa_annotations[db_object_id].append(
+                            GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=evidence_code)
+                        )
+                        # Store taxon ID for this protein
+                        if taxon_id and db_object_id not in protein_taxons:
+                            protein_taxons[db_object_id] = taxon_id 
+            
+        except Exception as e:
+            logger.error(f"Failed to parse GOA file: {e}")
+            raise RuntimeError(f"Failed to parse GOA file: {e}")
+
+        for uniprot_id, annotations in goa_annotations.items():
+            # Get taxon ID if available
+            taxon_id = protein_taxons.get(uniprot_id, None)
+            
+            record = ProteinRecord(
+                uid=uniprot_id,
+                sequence=None,
+                labels=None,
+                go_annotations=annotations,
+                structures=[],
+                preferred_structure_id=None,
+                taxon_id=taxon_id,
+                taxon_name=None,
+                metadata={}
+            )
+            dataset.add_record(record)
+        
+        logger.info(f"Parsed {len(dataset.records)} protein records with {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
+        return dataset
+
+    def filter_current_swissprot(self, goa_dataset: ProteinDataset, fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+        """
+        Filter GOA annotations for proteins in current SwissProt FASTA file to create a ProteinDataset.
+        
+        Args:
+            goa_dataset: ProteinDataset containing GOA annotations
+            fasta_path: Path to the current SwissProt FASTA file
+            goa_version: Version of GOA data to use for filtering
+            evidence_codes: Optional evidence codes filter
+            
+        Returns:
+            ProteinDataset containing proteins from FASTA with GOA annotations
+        """
+        logger.info(f"Parsing current SwissProt FASTA: {fasta_path}")
+        
+        # Read FASTA file to get protein IDs and sequences
+        fasta_proteins = {}
+        try:
+            from Bio import SeqIO
+            with open(fasta_path, 'r') as fasta_file:
+                for record in SeqIO.parse(fasta_file, 'fasta'):
+                    # Extract UniProt ID from FASTA header
+                    # Format: >sp|P12345|PROTEIN_SPECIES or >tr|Q9XYZ1|PROTEIN_SPECIES
+                    header_parts = record.id.split('|')
+                    if len(header_parts) >= 2:
+                        uniprot_id = header_parts[1]
+                        fasta_proteins[uniprot_id] = str(record.seq)
+               
+        except Exception as e:
+            logger.error(f"Failed to parse FASTA file: {e}")
+            raise RuntimeError(f"Failed to parse FASTA file: {e}")
+
+        logger.info(f"Found {len(fasta_proteins)} proteins in FASTA file")
+        
+        dataset = ProteinDataset()
+        # Create ProteinRecord for proteins that have GO annotations
+        for uniprot_id, record in goa_dataset.records.items():
+            if uniprot_id in fasta_proteins:
+                # Get sequence from FASTA (we already filtered GOA by FASTA proteins)
+                sequence = fasta_proteins[uniprot_id]
+                record.sequence = sequence
+                dataset.add_record(record)
+        
+        logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
+        return dataset
+
+    def filter_cafa5(self, goa_dataset: ProteinDataset, cafa5_fasta_path: Path, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+        """
+        Filter GOA annotations for proteins in the CAFA5 FASTA file to create a ProteinDataset.
+        
+        Args:
+            goa_dataset: ProteinDataset containing GOA annotations
+            cafa5_fasta_path: Path to the CAFA5 FASTA file
+            goa_version: Version of GOA data to use for filtering
+            evidence_codes: Optional evidence codes filter
+            
+        Returns:
+            ProteinDataset containing proteins from CAFA5 FASTA with GOA annotations
+        """
+        logger.info(f"Parsing CAFA5 FASTA: {cafa5_fasta_path}")
+        
+        # Read CAFA5 FASTA file to get protein IDs and sequences
+        from profuse.data.io.cafa5 import load_cafa5_fasta
+        cafa5_dataset = load_cafa5_fasta(cafa5_fasta_path)
+        cafa5_proteins = {record.uid: record.sequence for record in cafa5_dataset.records.values()}
+        
+        logger.info(f"Found {len(cafa5_proteins)} proteins in CAFA5 FASTA file")
+
+        dataset = ProteinDataset()
+        # Create ProteinRecord for proteins that have GO annotations
+        for uniprot_id, record in goa_dataset.records.items():
+            if uniprot_id in cafa5_proteins:
+                # Get sequence from CAFA5 dataset
+                sequence = cafa5_proteins[uniprot_id]
+                
+                # Also get metadata from original CAFA5 dataset
+                original_record = cafa5_dataset.records[uniprot_id]
+                metadata = original_record.metadata.copy()
+                metadata['source'] = 'cafa5'
+
+                record.metadata = metadata
+                record.taxon_id = record.taxon_id or original_record.taxon_id
+                
+                dataset.add_record(record)
+        
+        logger.info(f"Created dataset with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
+        return dataset
+
+
+class UniProtRestAPIDownloader:
+    """Downloads protein sequences from UniProt REST API."""
+    
+    def get_sequence(self, uniprot_id: str) -> Optional[str]:   
+        """
+        Retrieve protein sequence from UniProt REST API.
+        
+        Args:
+            uniprot_id: UniProt protein identifier
+            
+        Returns:
+            Protein sequence or None if not found
+        """  
+
+        url = f"https://rest.uniprot.org/unisave/{uniprot_id}?format=fasta&versions=1"
+        
+        try:
+            response = requests.get(url, timeout=30)
+            response.raise_for_status()
+            
+            content = response.text.strip()
+            if not content or 'Error' in content:
+                logger.warning(f"UniProt ID {uniprot_id} not found in REST API")
+                return None
+            
+            # Parse FASTA format
+            lines = content.split('\n')
+            if len(lines) < 2:
+                return None
+                
+            sequence = ''.join(line.strip() for line in lines[1:])
+            return sequence
+            
+        except Exception as e:
+            logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
+            return None
+    
