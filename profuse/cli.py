@@ -58,11 +58,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             If set, downloads the current UniProt FASTA dataset.
             Useful for obtaining the latest sequences.
 
-        --cafa5
-            Downloads the CAFA5 benchmark dataset.
-
-        --blast-knn
-            Downloads the BlastKNN dataset.
+        --benchmark TEXT
+            Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn).
+            Available benchmarks: cafa5, blast_knn.
 
         --dataset-file TEXT
             Path to an existing protein dataset (JSON or pickle format) containing protein records.
@@ -97,10 +95,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         profuse download-dataset --current-fasta
 
         - Download CAFA5 dataset
-        profuse download-dataset --cafa5
+        profuse download-dataset --benchmark cafa5
 
-        - Download BLAST KNN dataset
-        profuse download-dataset --blast-knn
+        - Download BlastKNN dataset
+        profuse download-dataset --benchmark blast_knn
+
+        - Download multiple benchmark datasets
+        profuse download-dataset --benchmark cafa5,blast_knn
 
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
