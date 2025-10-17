@@ -563,3 +563,190 @@ def test_evaluate_method_with_save_dir(tmp_path):
     assert isinstance(result, EvaluationResults)
 
 
+# AUPR and AUC tests
+def test_compute_aupr_perfect_classifier():
+    """Test AUPR for perfect classifier (precision=1, recall increases from 0 to 1)."""
+    recall = np.array([0.0, 0.25, 0.5, 0.75, 1.0])
+    precision = np.array([1.0, 1.0, 1.0, 1.0, 1.0])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    
+    assert aupr == pytest.approx(1.0, abs=1e-6)
+
+
+def test_compute_aupr_random_classifier():
+    """Test AUPR for random classifier (constant precision)."""
+    recall = np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    precision = np.array([0.5, 0.5, 0.5, 0.5, 0.5, 0.5])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    
+    assert aupr == pytest.approx(0.5, abs=1e-6)
+
+
+def test_compute_aupr_typical_curve():
+    """Test AUPR for typical PR curve (precision decreases as recall increases)."""
+    recall = np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    precision = np.array([1.0, 0.9, 0.75, 0.6, 0.4, 0.2])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    
+    assert 0.5 < aupr < 0.8
+
+
+def test_compute_aupr_unsorted_inputs():
+    """Test AUPR handles unsorted recall values correctly."""
+    recall = np.array([0.5, 0.0, 1.0, 0.25, 0.75])
+    precision = np.array([0.8, 1.0, 0.4, 0.9, 0.6])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    
+    assert 0.0 < aupr < 1.0
+
+
+def test_compute_aupr_empty_arrays():
+    """Test AUPR with empty arrays."""
+    recall = np.array([])
+    precision = np.array([])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    
+    assert aupr == 0.0
+
+
+def test_compute_aupr_two_points():
+    """Test AUPR with two points."""
+    recall = np.array([0.0, 1.0])
+    precision = np.array([1.0, 0.5])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    
+    # Area = (1.0 - 0.0) * (1.0 + 0.5) / 2 = 0.75
+    assert aupr == pytest.approx(0.75, abs=1e-6)
+
+
+def test_compute_auc_perfect_classifier():
+    """Test AUC for perfect classifier (TPR=1 at FPR=0)."""
+    fpr = np.array([0.0, 0.0, 0.1, 0.2, 1.0])
+    tpr = np.array([0.0, 1.0, 1.0, 1.0, 1.0])
+    
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert auc > 0.95
+
+
+def test_compute_auc_random_classifier():
+    """Test AUC for random classifier (diagonal line)."""
+    fpr = np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    tpr = np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert auc == pytest.approx(0.5, abs=1e-6)
+
+
+def test_compute_auc_good_classifier():
+    """Test AUC for good classifier (above diagonal)."""
+    fpr = np.array([0.0, 0.1, 0.2, 0.3, 0.4, 1.0])
+    tpr = np.array([0.0, 0.5, 0.7, 0.85, 0.95, 1.0])
+    
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert auc > 0.7
+
+
+def test_compute_auc_unsorted_inputs():
+    """Test AUC handles unsorted FPR values correctly."""
+    fpr = np.array([0.5, 0.0, 1.0, 0.25, 0.75])
+    tpr = np.array([0.6, 0.0, 1.0, 0.3, 0.8])
+    
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert 0.0 < auc < 1.0
+
+
+def test_compute_auc_empty_arrays():
+    """Test AUC with empty arrays."""
+    fpr = np.array([])
+    tpr = np.array([])
+    
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert auc == 0.0
+
+
+def test_compute_auc_two_points():
+    """Test AUC with two points forming diagonal."""
+    fpr = np.array([0.0, 1.0])
+    tpr = np.array([0.0, 1.0])
+    
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert auc == pytest.approx(0.5, abs=1e-6)
+
+
+def test_aupr_vs_auc_comparison():
+    """Test that AUPR and AUC can be computed and compared."""
+    recall = np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    precision = np.array([1.0, 0.9, 0.8, 0.7, 0.6, 0.5])
+    
+    tpr = recall
+    fpr = np.array([0.0, 0.05, 0.1, 0.2, 0.4, 1.0])
+    
+    aupr = MetricsCalculator._compute_aupr(precision, recall)
+    auc = MetricsCalculator._compute_auc(fpr, tpr)
+    
+    assert 0.0 <= aupr <= 1.0
+    assert 0.0 <= auc <= 1.0
+    assert aupr > 0.5
+    assert auc > 0.5
+
+
+def test_aupr_integration_in_evaluate():
+    """Test that AUPR is computed and populated in evaluation results."""
+    mc = MetricsCalculator(tau_step=0.2)  # Larger steps for faster test
+    
+    # Create mock data with multiple thresholds
+    mock_pred = Mock(spec=Prediction)
+    mock_pred.matrix = np.array([[0.9, 0.7], [0.6, 0.4]])
+    mock_pred.propagated_matrix = mock_pred.matrix.copy()
+    mock_pred.idx_topo = {"GO:1": 0, "GO:2": 1}
+    
+    mock_gt = Mock(spec=GroundTruth)
+    mock_gt.matrix = np.array([[1, 0], [1, 1]], dtype=bool)
+    mock_gt.propagated_matrix = mock_gt.matrix.copy()
+    mock_gt.idx_topo = {"GO:1": 0, "GO:2": 1}
+    
+    predictions = {"MFO": mock_pred}
+    ground_truth = {"MFO": mock_gt}
+    
+    # Mock ontology
+    mock_ontology = Mock()
+    mock_ont_ns = Mock()
+    mock_ont_ns.ids = ["GO:1", "GO:2"]
+    mock_ont_ns.ic_arr = None
+    mock_ont_ns.get_ic = Mock(return_value=1.0)
+    mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
+    
+    # Execute
+    result = mc.evaluate(
+        predictions=predictions,
+        ground_truth=ground_truth,
+        go_ontology=mock_ontology,
+        filename="aupr_test",
+        save_dir=None
+    )
+    
+    # Verify AUPR is computed
+    assert isinstance(result, EvaluationResults)
+    assert len(result.items) == 1
+    ns_eval = result.items[0]
+    
+    # Check that AUPR was computed
+    assert ns_eval.aupr is not None, "AUPR should be computed"
+    assert isinstance(ns_eval.aupr, float), "AUPR should be a float"
+    assert 0.0 <= ns_eval.aupr <= 1.0, f"AUPR should be between 0 and 1, got {ns_eval.aupr}"
+    
+    print(f"✅ AUPR successfully integrated: {ns_eval.aupr:.4f}")
+
+
