@@ -76,19 +76,19 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"Starting UniProt download to {self.output_dir}")
 
         # Check if we can reuse existing filtered dataset
-        if evidence_codes and dataset_name and not extract_pdb_chains:
-            existing_dataset_path = self._check_existing_filtered_dataset(
-                dataset_name, evidence_codes
-            )
-            print(f"Existing dataset path: {existing_dataset_path}")
-            if existing_dataset_path:
-                logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
-                
-                # Load the existing dataset
-                dataset = ProteinDataset()
-                dataset.load(input_path=existing_dataset_path)                
-                return (existing_dataset_path, dataset)
         
+        existing_dataset_path = self._check_existing_filtered_dataset(
+            evidence_codes, version
+        )
+        print(f"Existing dataset path: {existing_dataset_path}")
+        if existing_dataset_path:
+            logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
+            
+            # Load the existing dataset
+            dataset = ProteinDataset()
+            dataset.load(input_path=existing_dataset_path)                
+            return (existing_dataset_path, dataset)
+    
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
@@ -98,7 +98,7 @@ class UniProtDownloader(BaseDownloader):
         filter: str = None
         if evidence_codes:
             filter = f"{','.join(sorted(evidence_codes))}"
-        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", dataset_name, evidence_codes is not None)
+        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", version)
 
         # Save results
         self._save_dataset(filtered_dataset, output_path)
@@ -218,14 +218,10 @@ class UniProtDownloader(BaseDownloader):
             
         return filtered_dataset
 
-    def _get_output_path(self, output_filename: str, dataset_name: Optional[str], 
-                        is_filtered: bool) -> Path:
+    def _get_output_path(self, output_filename: str, version: str) -> Path:
         """Determine the appropriate output path based on filtering and dataset name."""
-        if is_filtered and dataset_name:
-            return get_data_root() / "benchmarks" / dataset_name / output_filename
-        else:
-            return self.output_dir / output_filename
-        
+        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / output_filename 
+
     def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
         """Save dataset in both CSV and JSON formats."""
         # Ensure output directory exists
@@ -242,8 +238,7 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"  - CSV: {csv_path}")
         logger.info(f"  - JSON: {json_path}")
     
-    def _check_existing_filtered_dataset(self, dataset_name: str, 
-                                   evidence_codes: List[str]) -> Optional[Path]:
+    def _check_existing_filtered_dataset(self, evidence_codes: List[str], version: str) -> Optional[Path]:
         """
         Check if a filtered dataset already exists for the given parameters.
         
@@ -254,8 +249,9 @@ class UniProtDownloader(BaseDownloader):
         Returns:
             Path to existing dataset if found, None otherwise
         """
-        expected_path: Path = get_data_root() / "benchmarks" / dataset_name / f"uniprot-filtered-by-{','.join(sorted(evidence_codes))}.json"
-        
+
+        expected_path: Path = get_data_root() / "raw" / "uniprot" / f"release_{version}" / f"uniprot_{version}-filtered-by-{','.join(sorted(evidence_codes)) if evidence_codes else 'None'}.json"
+
         if not expected_path.exists():
             logger.debug(f"No existing filtered dataset found at: {expected_path}")
             return None
