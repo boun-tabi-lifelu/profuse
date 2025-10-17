@@ -399,3 +399,69 @@ class TestGOOntologyEdgeCases:
         # Should not crash, but have no aspects
         assert not go.has_aspect("MFO")
         assert go.aspect_of("GO:0003674") is None
+
+
+class TestIACalculator:
+    """Tests for IA computation functionality."""
+    
+    @pytest.fixture
+    def sample_annotations(self, tmp_path):
+        """Create sample annotation file."""
+        import pandas as pd
+        
+        annot_df = pd.DataFrame({
+            'EntryID': ['P1', 'P1', 'P2', 'P2', 'P3'],
+            'term': ['GO:0003824', 'GO:0008150', 'GO:0003674', 'GO:0003824', 'GO:0005575']
+        })
+        
+        annot_file = tmp_path / "test_annotations.tsv"
+        annot_df.to_csv(annot_file, sep='\t', index=False)
+        
+        return annot_file
+    
+    def test_ia_calculator_basic_computation(self, go_obo_file, sample_annotations, tmp_path):
+        """Test basic IA computation."""
+        from profuse.evaluation.goaontology import IACalculator
+        
+        ont = GOOntology().load(obo_file=go_obo_file)
+        output_file = tmp_path / "ia_output.txt"
+        
+        ia_map = IACalculator.from_annotations(
+            ontology=ont,
+            annotations_path=sample_annotations,
+            output_path=output_file,
+            propagate=False
+        )
+        
+        assert isinstance(ia_map, dict)
+        assert len(ia_map) > 0
+        assert output_file.exists()
+        
+        # Root terms should have IA = 0
+        assert ia_map.get('GO:0008150') == 0.0
+        assert ia_map.get('GO:0003674') == 0.0
+    
+    def test_ia_file_format(self, go_obo_file, sample_annotations, tmp_path):
+        """Test IA file is saved in correct format."""
+        from profuse.evaluation.goaontology import IACalculator
+        
+        ont = GOOntology().load(obo_file=go_obo_file)
+        output_file = tmp_path / "ia.txt"
+        
+        IACalculator.from_annotations(
+            ontology=ont,
+            annotations_path=sample_annotations,
+            output_path=output_file,
+            propagate=False
+        )
+        
+        # Verify file format
+        with open(output_file) as f:
+            lines = f.readlines()
+        
+        assert len(lines) > 0
+        for line in lines:
+            parts = line.strip().split('\t')
+            assert len(parts) == 2
+            assert parts[0].startswith('GO:')
+            assert float(parts[1]) >= 0.0

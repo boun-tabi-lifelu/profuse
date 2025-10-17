@@ -158,7 +158,23 @@ GO:0003674	1.2345
 
 Benchmarks that include a precomputed IA typically place it at `data/benchmarks/<name>/IA.txt`. If you don't need weighted metrics, you can omit `--ia-file`.
 
-A small IA calculator utility will be added to the evaluation module in a future release; until then, precompute and pass an IA file when needed.
+For more information about IA computation and its role in CAFA evaluation, see the [CAFA5 evaluation discussion on Kaggle](https://www.kaggle.com/competitions/cafa-5-protein-function-prediction/discussion/405237).
+
+#### Computing IA Values
+
+For benchmark datasets, IA values can be computed automatically from training annotations:
+
+```python
+from profuse.evaluation.goaontology import IACalculator
+
+# Automatically computes from benchmark/train_terms.tsv and saves to benchmark/IA.txt
+ia_map = IACalculator.from_benchmark(
+    benchmark_path="data/benchmarks/cafa5",
+    propagate=True
+)
+```
+
+The IA file will be saved in the benchmark directory and reused in future evaluations.
 
 ## Performance Optimization
 
