@@ -172,8 +172,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         # Split by comma and clean up whitespace
         benchmark_list = [name.strip().lower() for name in benchmark.split(',')]
         
-        # Validate benchmark names
-        valid_benchmarks = ['cafa5', 'blast_knn']
+        # Validate benchmark names using registry
+        from profuse.data.benchmarks.registry import benchmark_registry
+        valid_benchmarks = list(benchmark_registry.names())
         for bench_name in benchmark_list:
             if bench_name not in valid_benchmarks:
                 raise click.BadParameter(f"Invalid benchmark: {bench_name}. Valid options: {', '.join(valid_benchmarks)}")
