@@ -174,7 +174,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         
         # Validate benchmark names using registry
         from profuse.data.benchmarks.registry import benchmark_registry
-        valid_benchmarks = list(benchmark_registry.names())
+        valid_benchmarks = benchmark_registry.names()
         for bench_name in benchmark_list:
             if bench_name not in valid_benchmarks:
                 raise click.BadParameter(f"Invalid benchmark: {bench_name}. Valid options: {', '.join(valid_benchmarks)}")
