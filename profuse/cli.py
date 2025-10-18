@@ -119,8 +119,6 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
-    click.echo(f"Downloading data to {output_path}")
-
     # Step 1: - Download required data
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
@@ -190,6 +188,16 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
                 cafa5_path = benchmark_downloader.download("cafa5")
                 click.echo(f"Downloaded CAFA5 data to {cafa5_path}")
+            
+            elif benchmark_name == 'cafa6':
+                click.echo("Step 1: Downloading CAFA6 dataset...")
+
+                from profuse.data.benchmarks.downloader import BenchmarkDownloader
+                benchmark_dir = output_path.parent / "benchmarks"
+                benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa6")
+
+                cafa6_path = benchmark_downloader.download("cafa6")
+                click.echo(f"Downloaded CAFA6 data to {cafa6_path}")
 
             elif benchmark_name == 'blast_knn':
                 click.echo("Step 1: Downloading BlastKNN dataset...")

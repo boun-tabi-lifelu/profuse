@@ -24,3 +24,13 @@ benchmark_registry.register(BenchmarkSpec(
     format="blast_knn", 
     loader_fn=load_blastknn
 ))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa6",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-6-protein-function-prediction.zip",
+    expected_size=85 * 1024 * 1024,
+    extracted_dir="cafa-6-protein-function-prediction",
+    description="CAFA6 benchmark dataset",
+    format="cafa6",
+    loader_fn=None,  # We should call cafa5 loader for cafa6 but there are some differences in datasets
+))
