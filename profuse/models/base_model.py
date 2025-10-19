@@ -64,7 +64,7 @@ class BaseModel(nn.Module, abc.ABC):
             protein_input = self.task_transform(protein_input)
 
         protein_repr = self.protein_encoder(protein_input)
-        print(protein_repr.embeddings.shape)
+
         if "early" in self.fusions:
             protein_repr = self.fusions["early"](protein_repr)
 
@@ -74,7 +74,7 @@ class BaseModel(nn.Module, abc.ABC):
             pass
         else:
             raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
-        print(protein_repr.embeddings.shape)
+
         if go_input is not None:
             if self.go_encoder is None:
                 raise ValueError("go_encoder is required when go_input is provided")
