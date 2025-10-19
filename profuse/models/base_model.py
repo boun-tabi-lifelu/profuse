@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 from typing import Union, List, Optional, Dict
 from hydra.utils import instantiate
-from omegaconf import OmegaConf, DictConfig, ListConfig
+from omegaconf import OmegaConf, ListConfig
 
 from .encoders.base import BaseProteinEncoder, MultiModalEncoder
 from .prediction_heads.base import BasePredictionHead
@@ -64,7 +64,7 @@ class BaseModel(nn.Module, abc.ABC):
             protein_input = self.task_transform(protein_input)
 
         protein_repr = self.protein_encoder(protein_input)
-
+        print(protein_repr.embeddings.shape)
         if "early" in self.fusions:
             protein_repr = self.fusions["early"](protein_repr)
 
@@ -74,7 +74,7 @@ class BaseModel(nn.Module, abc.ABC):
             pass
         else:
             raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
-
+        print(protein_repr.embeddings.shape)
         if go_input is not None:
             if self.go_encoder is None:
                 raise ValueError("go_encoder is required when go_input is provided")
@@ -182,16 +182,17 @@ class BaseModel(nn.Module, abc.ABC):
 
 
 if __name__ == "__main__":
-    from .encoders.sequence.esm import ESMProteinEncoder
-    from .pooling.base import MeanPooling
-    from .prediction_heads.classifier import FunctionPredictionHead
+    from profuse.models.encoders.sequence.esm import ESMProteinEncoder
+    from profuse.models.encoders.structure.gnn import GNNModel
+    from profuse.models.pooling.base import MeanPooling
+    from profuse.models.prediction_heads.classifier import FunctionPredictionHead
     
     
     protein_encoder = ESMProteinEncoder(path="~/.cache/profuse/esm", model="ESM-2-8M")
     pooling = MeanPooling()
     head = FunctionPredictionHead(input_dim=320, output_dim=10, hidden_dims=[100, 100])
     
-    model = BaseModel(protein_encoder, pooling, [head], go_encoder=None, fusion=None)
+    model = BaseModel(protein_encoder, pooling, [head], go_encoder=None, fusion=None, featuriser=None, task_transform=None)
     print(model)
 
    
@@ -199,4 +200,62 @@ if __name__ == "__main__":
     print(output)
     # run python -m profuse.models.base_model
     
+    from profuse.models.encoders.structure.gnn import GNNLayerType, ActivationType
+    structure_encoder = GNNModel(
+        model_name= "GCN",
+        layer_types= "GCN",
+        n_hid= [128, 128],
+        activations= ["relu"] * 2,
+        dropout= 0.1,
+        edge_types= 1,
+        use_edge_weight= False,
+        use_edge_features= False,   # use edge_attr
+        heads= None,       # for GAT/GATv2/TransformerConv
+        return_concat= True,        # also return concat per protein
+    )
+    from profuse.features.featurizer import ProteinFeaturizerConfig, StructureConfig, SequenceConfig, ProteinFeaturizer
+    featurizer_cfg = ProteinFeaturizerConfig(
+        mode="structure",
+        str_cfg= StructureConfig(
+            representation= "ca",
+            scalar_node_features= ["amino_acid_one_hot", "alpha", "kappa"],
+            vector_node_features= ["orientation"],
+            edge_types= ["seq_forward", "seq_backward", "knn_16"],
+            scalar_edge_features= ["edge_distance","edge_type","sequence_distance","pos_emb"],
+            vector_edge_features= ["edge_vectors"],
+            nan_to_num= True,
+        )
+    )
+    featurizer = ProteinFeaturizer(featurizer_cfg)
+    head = FunctionPredictionHead(input_dim=256, output_dim=489, hidden_dims=[100, 100])
+    structure_model = BaseModel(structure_encoder, pooling, [head], go_encoder=None, fusion=None, featuriser=featurizer, task_transform=None)
+    print(structure_model)
 
+    from torch.utils.data import DataLoader
+    from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.data.modules.structure_dataset import StructureDataset
+    mgr = ProteinDatasetManager(
+            source="data/benchmarks/PDBch",
+            format="pdbch",
+            aspect="MFO",
+            dataset_name="pdbch",
+            download_if_missing=True,
+            transform_labels=True,
+            num_classes=489,
+            report_stats=True,
+        )
+    
+
+    ds = StructureDataset(
+        records=list(mgr.get_split_records("train")),
+        device="cpu",
+        raw_dir="data/benchmarks/PDBch/cif",
+        processed_dir="data/benchmarks/PDBch/graphs",
+        build_if_missing=True,
+    )
+    loader = DataLoader(ds, batch_size=4, shuffle=False, collate_fn=ds.collate_fn)
+    batch = next(iter(loader))
+
+    output = structure_model(batch)
+    print(output)
+    # run python -m profuse
