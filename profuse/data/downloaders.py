@@ -1,7 +1,6 @@
 from importlib.abc import PathEntryFinder
 import logging
-import os
-import time
+from tokenize import String
 from click import Option
 import requests
 import pandas as pd
@@ -53,7 +52,8 @@ class UniProtDownloader(BaseDownloader):
                  dataset_name : Optional[str] = None, 
                  extract_pdb_chains: bool = False,
                  aspect_source: str = "uniprot",       # 'uniprot' | 'go' | 'none'
-                 go_csv_path: Optional[Path] = None
+                 go_csv_path: Optional[Path] = None,
+                 go_source: str = "uniprot" 
                  ) -> Tuple[Path, ProteinDataset]:
         
         """
@@ -91,7 +91,7 @@ class UniProtDownloader(BaseDownloader):
     
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
-        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
+        dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains, go_source=go_source)
         
         filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
 
@@ -273,11 +273,11 @@ class UniProtDownloader(BaseDownloader):
             logger.warning(f"Could not load existing dataset {expected_path}: {e}")
             return None
 
-    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
-        logger.info(f"Parsing SwissProt file: {swissprot_path}")
+    def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False, go_source: str = "uniprot") -> ProteinDataset:
+        logger.info(f"Parsing SwissProt file: {swissprot_path} with GO source: {go_source}")
         dataset = ProteinDataset()
         pdb_chain_data = {}  # Store PDB chain mapping for extraction
-        
+
         with open(swissprot_path, 'r') as infile:
             entry_id = ""
             afdb_id = ""
@@ -286,14 +286,14 @@ class UniProtDownloader(BaseDownloader):
             go_annotation_list = []
             evidence_code_list = []
             sequence = ""
-            protein_entry = ""
-            current_pdb_chains = []  # Track PDB chains for current entry
-            
+            current_pdb_chains = []
+
             for line in infile:
                 if line.startswith("ID"):
+                    # If we have an existing entry, process and store it
                     if entry_id:
                         go_annotations = [
-                            GOAnnotation(term_id=go, aspect=None, evidence_code=ev)  # Placeholder: aspect can be inferred more accurately if needed
+                            GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
                             for go, ev in zip(go_annotation_list, evidence_code_list)
                         ]
                         record = ProteinRecord(
@@ -304,15 +304,22 @@ class UniProtDownloader(BaseDownloader):
                                        ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
                             taxon_id=taxonomy_list[0] if taxonomy_list else None
                         )
+
+                        # Perform SIFTS update if specified
+                        if go_source == "sifts":
+                            record = self._get_sifts_mappings(record)
+
+                        # Add the processed record to the dataset
                         dataset.add_record(record)
-                        
-                        # Store PDB chain data if extraction is enabled
+
+                        # Save PDB chain data if extraction is enabled
                         if extract_pdb_chains and current_pdb_chains:
                             pdb_chain_data[entry_id] = {
                                 'sequence': sequence.replace(" ", "").replace("\n", ""),
                                 'pdb_chains': current_pdb_chains
                             }
 
+                    # Reset for new entry
                     entry_id = ""
                     afdb_id = ""
                     pdb_code_list = []
@@ -340,8 +347,8 @@ class UniProtDownloader(BaseDownloader):
 
                 elif line.startswith("DR   PDB;"):
                     pdb_code = line.split(";")[1].strip()
-                    pdb_code_list.append(pdb_code)
-                    
+                    pdb_code_list.append(pdb_code.lower())
+
                     # Extract PDB chain information if enabled
                     if extract_pdb_chains and len(line.split(";")) >= 5:
                         chain_info = line.split(";")[4].strip().rstrip(".")
@@ -363,30 +370,36 @@ class UniProtDownloader(BaseDownloader):
                     if match:
                         taxonomy_list.append(match.group(1))
 
-            # Process last entry
-            if entry_id:
-                go_annotations = [
-                    GOAnnotation(term_id=go, aspect = None, evidence_code=ev)
-                    for go, ev in zip(go_annotation_list, evidence_code_list)
-                ]
-                record = ProteinRecord(
-                    uid=entry_id,
-                    sequence=sequence.replace(" ", "").replace("\n", ""),
-                    go_annotations=go_annotations,
-                    structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                               ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
-                    taxon_id=taxonomy_list[0] if taxonomy_list else None
-                )
-                dataset.add_record(record)
-                
-                # Store PDB chain data for last entry if extraction is enabled
-                if extract_pdb_chains and current_pdb_chains:
-                    pdb_chain_data[entry_id] = {
-                        'sequence': sequence.replace(" ", "").replace("\n", ""),
-                        'pdb_chains': current_pdb_chains
-                    }
+        # Parse the last entry if exists
+        if entry_id:
+            go_annotations = [
+                GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
+                for go, ev in zip(go_annotation_list, evidence_code_list)
+            ]
+            record = ProteinRecord(
+                uid=entry_id,
+                sequence=sequence.replace(" ", "").replace("\n", ""),
+                go_annotations=go_annotations,
+                structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
+                           ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                taxon_id=taxonomy_list[0] if taxonomy_list else None
+            )
 
-        # Generate PDB chain sequences file if extraction is enabled
+            # Perform SIFTS update if specified
+            if go_source == "sifts":
+                record = self._get_sifts_mappings(record)
+
+            # Add the processed record to the dataset
+            dataset.add_record(record)
+
+            # Save PDB chain data if extraction is enabled
+            if extract_pdb_chains and current_pdb_chains:
+                pdb_chain_data[entry_id] = {
+                    'sequence': sequence.replace(" ", "").replace("\n", ""),
+                    'pdb_chains': current_pdb_chains
+                }
+
+        
         if extract_pdb_chains and pdb_chain_data:
             self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
 
@@ -442,6 +455,67 @@ class UniProtDownloader(BaseDownloader):
         chain_dataset.save(output_path)
         logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
         return output_path
+    
+    def _get_sifts_mappings(self, protein_record: ProteinRecord) -> ProteinRecord:
+        """
+        Update GO annotations for a given protein record using SIFTS API.
+
+        Args:
+            protein_record (ProteinRecord): The protein record containing PDB IDs.
+
+        Returns:
+            ProteinRecord: Updated protein record with GO annotations replaced by SIFTS API data.
+        """
+        sifts_url = "https://www.ebi.ac.uk/pdbe/api/mappings/go"
+        updated_go_annotations = []
+        updated_ids = []  # List to track updated IDs
+
+        try:
+            for structure in protein_record.structures:
+                # Only process PDB structures
+                if structure.source != "pdb":
+                    logger.debug(f"Skipping structure with source {structure.source} for protein_record {protein_record.uid}")
+                    continue
+
+                pdb_id = structure.structure_id
+                if not pdb_id:
+                    logger.warning(f"Empty PDB ID for structure in protein_record: {protein_record.uid}")
+                    continue
+
+                logger.debug(f"Fetching SIFTS data for PDB ID: {pdb_id}")
+                try:
+                    response = requests.get(f"{sifts_url}/{pdb_id.lower()}", timeout=30)  # PDB ID'yi küçük harfe dönüştür
+                    response.raise_for_status()
+                    sifts_data = response.json()
+
+                    if pdb_id.lower() in sifts_data and "GO" in sifts_data[pdb_id.lower()]:
+                        go_terms = sifts_data[pdb_id.lower()]["GO"]
+                        for go_id, go_data in go_terms.items():
+                            updated_go_annotations.append(
+                                GOAnnotation(
+                                    term_id=go_id,
+                                    aspect=go_data.get("category"),
+                                    evidence_code=None  # Evidence code is not provided by SIFTS
+                                )
+                            )
+                        updated_ids.append(pdb_id)
+                    else:
+                        logger.warning(f"No GO data found for PDB ID: {pdb_id}")
+
+                except requests.RequestException as e:
+                    logger.warning(f"Skipping PDB ID {pdb_id} due to error: {e}")
+                    continue
+
+            # Replace GO annotations in the protein record
+            protein_record.go_annotations = updated_go_annotations
+            logger.info(f"Updated GO annotations for {protein_record.uid} using SIFTS API")
+            logger.info(f"Updated PDB IDs: {', '.join(updated_ids)}")  # Log updated IDs
+
+        except Exception as e:
+            logger.error(f"Unexpected error while fetching SIFTS data for {protein_record.uid}: {e}")
+            raise RuntimeError(f"Error fetching SIFTS data for PDB ID: {protein_record.uid}")
+
+        return protein_record
 
 
 class PDBDownloader(BaseDownloader):

@@ -30,10 +30,13 @@ def cli(ctx):
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
+@click.option('--go-source', default='uniprot', type=click.Choice(['uniprot', 'sifts']),
+              help='Source for GO annotations (default: uniprot). Options: uniprot, sifts.')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
-                     dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
-                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], dataset_name: Optional[str]):
+                     dataset_file: Optional[str], output_dir: str, cafa5: bool, blast_knn: bool,
+                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str],
+                     dataset_name: Optional[str], go_source: str):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the ProteinDataset schema for interoperability.
@@ -136,8 +139,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         uniprot_json_path = uniprot_downloader.download(
             dataset_name=dataset_name,
             version=uniprot_version,
-            output_filename=f"uniprot_{uniprot_version}",
-            evidence_codes=evidence_codes_list
+            output_filename=f"uniprot",
+            evidence_codes=evidence_codes_list,
+            go_source=go_source
         )[0]
         click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
     
@@ -260,13 +264,15 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
+@click.option('--go-source', default='uniprot', type=click.Choice(['uniprot', 'sifts']),
+              help='Source for GO annotations (default: uniprot). Options: uniprot, sifts.')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], seq_sources: Optional[str],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,
-                   download_structures: bool):
+                   download_structures: bool, go_source: str):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -403,7 +409,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             evidence_codes=evidence_codes_list,
             dataset_name=name, 
             output_filename=f"uniprot_{uniprot_version}",
-            extract_pdb_chains=extract_pdb_chains
+            extract_pdb_chains=extract_pdb_chains,
+            go_source=go_source  # Pass the go_source parameter
         )[1]
         
         # If protein IDs are specified, filter the dataset
