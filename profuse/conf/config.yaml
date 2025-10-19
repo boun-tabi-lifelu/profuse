@@ -1,6 +1,6 @@
 defaults:
   - model: default_model
-  - trainer: mps
+  - trainer: gpu 
   - dataset: cafa5
   - objective: bce
   - logger: default
