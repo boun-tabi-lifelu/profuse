@@ -13,7 +13,7 @@ from graphein.protein.tensor.angles import alpha, dihedrals, kappa, sidechain_to
 from graphein.protein.tensor.data import Protein, ProteinBatch  # type: ignore
 
 from profuse.models.schema.inputs import BatchProteinInput  
-from profuse.features.sequence_features import amino_acid_one_hot
+from profuse.features.sequence import amino_acid_one_hot
 
 
 ScalarNodeFeature = str

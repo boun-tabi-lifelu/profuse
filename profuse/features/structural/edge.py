@@ -30,7 +30,7 @@ import torch
 from torch_geometric.data import Batch, Data
 from torch_geometric.nn import knn_graph, radius_graph
 from graphein.protein.tensor.types import CoordTensor, EdgeTensor  
-from profuse.data.features.structural.node import _normalize
+from profuse.features.structural.node import _normalize
 
 EDGE_FEATURES: List[str] = [
     "edge_distance",
