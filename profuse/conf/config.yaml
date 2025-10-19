@@ -1,6 +1,6 @@
 defaults:
   - model: default_model
-  - trainer: gpu
+  - trainer: gpu 
   - dataset: cafa5
   - objective: bce
   - logger: default
@@ -13,5 +13,7 @@ defaults:
 # Any other global settings (e.g., training loop, dataset)
 train:
   batch_size: 16
-  max_epochs: 10
+
+
+test: true
 

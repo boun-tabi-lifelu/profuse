@@ -83,6 +83,8 @@ class BatchResidueEmbeddingOutput(BatchEmbeddingOutput):
     """List of residue index lists per protein (None if not used)."""
     sources: Optional[List[str]] = None
     """Sources of embeddings, can be shared or inferred from model."""
+    batch_info: Optional[torch.Tensor] = None
+    """Tensor indicating protein membership for each residue in the batch."""
 
 
 @dataclass
