@@ -62,7 +62,7 @@ class GNNModel(nn.Module):
 
         # first
         self.convs.append(self._conv_ctor(self.model_name, -1, self.n_hid[0]))
-        self.acts.append(get_actiresidue_indicesvation(self.activations[0]))
+        self.acts.append(get_activation(self.activations[0]))
         self.drops.append(nn.Dropout(self.dropout))
 
         # middle
@@ -106,11 +106,14 @@ class GNNModel(nn.Module):
                 raise ValueError(f"structures Batch missing '{k}'. Got: {list(b.keys()) if hasattr(b,'keys') else dir(b)}")
 
     def forward(self, protein_input: BatchProteinInput) -> BatchResidueEmbeddingOutput:
-        b = protein_input.structures
+        b = protein_input.features
+        # print(b.x)
+        # print(b.edge_index)
+        # print(b.edge_weight)
         if b is None:
-            raise ValueError("Expected `BatchProteinInput.structures` to be a PyG Batch; got None.")
+            raise ValueError("Expected `BatchProteinInput.features` to be a PyG Batch; got None.")
         if not isinstance(b, Batch):
-            raise TypeError(f"`structures` must be torch_geometric.data.Batch; got {type(b)}")
+            raise TypeError(f"`features` must be torch_geometric.data.Batch; got {type(b)}")
         self._check_pyg_batch(b)
 
         x = b.x
@@ -127,57 +130,103 @@ class GNNModel(nn.Module):
             x = drop(x)
             layer_acts.append(x)
 
-        # Unbatch to per-protein lists
-        # per_layer_embs[i] = List[Tensor], one tensor per protein (L_i, d_i)
-        per_layer_embs: List[List[torch.Tensor]] = [unbatch(h, b.batch) for h in layer_acts]
-
-        # Transpose to per-protein, per-layer: List[List[Tensor]]
-        # proteins_embs[p] = [h1_p, h2_p, ..., hL_p]
-        num_proteins = len(per_layer_embs[0])
-        proteins_embs: List[List[torch.Tensor]] = [
-            [per_layer_embs[l][p] for l in range(len(per_layer_embs))]
-            for p in range(num_proteins)
-        ]
-
-        # Optional concatenation (DeepFRI style)
-        concat_per_protein: Optional[List[torch.Tensor]] = None
+        # ---- Flat representation + batch index ----
         if self.return_concat:
-            concat_per_protein = [torch.cat(layers, dim=-1) for layers in proteins_embs]
-            return BatchResidueEmbeddingOutput(
-                embeddings=concat_per_protein,          # List[Tensor] (N_p, D_total)
-                residue_indices=[None] * num_proteins,  # TODO: Missing because we use PyG Batch rather than ProteinBatcnh
-                sources=[f"{self.source_tag}.concat"]   # single source
-            )
-        # Residue indices per protein (optional; here: None to keep it lightweight)
-        residue_indices = [None] * num_proteins
+            # concatenate all layers per-residue → [N_total, sum(d_l)]
+            h = torch.cat(layer_acts, dim=-1)
+            src = [f"{self.source_tag}.concat"]
+        else:
+            # last layer only → [N_total, d_last]
+            h = layer_acts[-1]
+            src = [f"{self.source_tag}.layer{len(layer_acts)}"]
 
-        # Sources per layer; consumers can read & align if needed
-        sources = [f"{self.source_tag}.layer{i+1}" for i in range(len(per_layer_embs))]
-
-        # Package as BatchResidueEmbeddingOutput
-        # embeddings: List[List[Tensor]] (per protein -> per layer),
         return BatchResidueEmbeddingOutput(
-            embeddings=proteins_embs,                 # per-protein, per-layer
-            residue_indices=residue_indices,
-            sources=sources
+            embeddings=h,             # Tensor [N_total, D]
+            batch_info=b.batch,       # LongTensor [N_total] with values 0..B-1
+            sources=src
         )
+
+        # # Unbatch to per-protein lists
+        # # per_layer_embs[i] = List[Tensor], one tensor per protein (L_i, d_i)
+        # per_layer_embs: List[List[torch.Tensor]] = [unbatch(h, b.batch) for h in layer_acts]
+
+        # # Transpose to per-protein, per-layer: List[List[Tensor]]
+        # # proteins_embs[p] = [h1_p, h2_p, ..., hL_p]
+        # num_proteins = len(per_layer_embs[0])
+        # proteins_embs: List[List[torch.Tensor]] = [
+        #     [per_layer_embs[l][p] for l in range(len(per_layer_embs))]
+        #     for p in range(num_proteins)
+        # ]
+        # #print(protein_input.structures.residue_id)
+        # # Optional concatenation 
+        # concat_per_protein: Optional[List[torch.Tensor]] = None
+        # if self.return_concat:
+        #     concat_per_protein = [torch.cat(layers, dim=-1) for layers in proteins_embs]
+        #     print("Concat emb shapes:", [n.shape for n in concat_per_protein])
+        #     return BatchResidueEmbeddingOutput(
+        #         embeddings=concat_per_protein,          # List[Tensor] (N_p, D_total)
+        #         residue_indices=[None] * num_proteins,  # TODO: Missing because we use PyG Batch rather than ProteinBatcnh
+        #         sources=[f"{self.source_tag}.concat"]   # single source
+        #     )
+        # # Residue indices per protein (optional; here: None to keep it lightweight)
+        # residue_indices = [None] * num_proteins
+
+        # # Sources per layer; consumers can read & align if needed
+        # sources = [f"{self.source_tag}.layer{i+1}" for i in range(len(per_layer_embs))]
+
+        # # Package as BatchResidueEmbeddingOutput
+        # # embeddings: List[List[Tensor]] (per protein -> per layer),
+        # # print(proteins_embs.shape)
+        # return BatchResidueEmbeddingOutput(
+        #     embeddings=proteins_embs,                 # per-protein, per-layer
+        #     residue_indices=residue_indices,
+        #     sources=sources
+        # )
+    
+    
+    
 
 if __name__ == "__main__":
     # Simple test
     from torch_geometric.data import Data, Batch
     import torch
-
+    from profuse.data.modules.structure_dataset import StructureDataset
     # Create a simple graph batch with 2 graphs
-    g1 = Data(x=torch.randn(3, 5), edge_index=torch.tensor([[0,1,2],[1,2,0]]), edge_weight=torch.tensor([1.0, 2.0, 3.0]), batch=torch.zeros(3, dtype=torch.long))
-    g2 = Data(x=torch.randn(4, 5), edge_index=torch.tensor([[0,1,2,3],[1,2,3,0]]), edge_weight=torch.tensor([1.0, 2.0, 3.0, 4.0]), batch=torch.ones(4, dtype=torch.long))
-    batch = Batch.from_data_list([g1, g2])
+    # g1 = Data(x=torch.randn(3, 5), edge_index=torch.tensor([[0,1,2],[1,2,0]]), edge_weight=torch.tensor([1.0, 2.0, 3.0]), batch=torch.zeros(3, dtype=torch.long))
+    # g2 = Data(x=torch.randn(4, 5), edge_index=torch.tensor([[0,1,2,3],[1,2,3,0]]), edge_weight=torch.tensor([1.0, 2.0, 3.0, 4.0]), batch=torch.ones(4, dtype=torch.long))
+    # batch = Batch.from_data_list([g1, g2])
 
-    protein_input = BatchProteinInput(
-        protein_ids=["prot1", "prot2"],
-        sequences=None,
-        structures=batch,
-        labels=torch.tensor([0, 1])
+    # protein_input = BatchProteinInput(
+    #     protein_ids=["prot1", "prot2"],
+    #     sequences=None,
+    #     structures=batch,
+    #     labels=torch.tensor([0, 1])
+    # )
+    from profuse.data.io import load_pdbch
+    from torch.utils.data import DataLoader
+    from profuse.data.dataset_manager import ProteinDatasetManager
+
+    mgr = ProteinDatasetManager(
+            source="data/benchmarks/PDBch",
+            format="pdbch",
+            aspect="MFO",
+            dataset_name="pdbch",
+            download_if_missing=True,
+            transform_labels=True,
+            num_classes=489,
+            report_stats=True,
+        )
+    
+
+    ds = StructureDataset(
+        records=list(mgr.get_split_records("train")),
+        device="cpu",
+        raw_dir="data/benchmarks/PDBch/cif",
+        processed_dir="data/benchmarks/PDBch/graphs",
+        build_if_missing=True,
     )
+    loader = DataLoader(ds, batch_size=4, shuffle=False, collate_fn=ds.collate_fn)
+    batch = next(iter(loader))
 
     model = GNNModel(
         model_name="GAT",
@@ -186,10 +235,10 @@ if __name__ == "__main__":
         activations=["relu", "relu"],
         dropout=0.1,
         edge_types=1,
-        use_edge_weight=True,
+        use_edge_weight=False,
         use_edge_features=False,
         heads=4
     )
 
-    output = model(protein_input)
+    output = model(batch)
     print("Output embeddings shape:", output.embeddings.shape)  # Should be (7, 16) for 7 nodes total in batch  
