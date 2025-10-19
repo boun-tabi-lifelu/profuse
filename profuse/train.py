@@ -1,5 +1,7 @@
 import hydra
 import logging
+import copy
+import json
 from omegaconf import DictConfig
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
@@ -7,6 +9,7 @@ from profuse.models.losses.base import BaseObjective
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
+from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
 logging.basicConfig(level=logging.INFO)
@@ -32,20 +35,34 @@ def main(cfg: DictConfig):
     callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
     trainer_logger = BaseLogger.from_config(cfg.logger)
 
-    trainer = Trainer(**cfg.trainer, 
-                      callbacks=callbacks, 
-                      logger=trainer_logger)
-    
-    if trainer.checkpoint_callback.dirpath is not None:
-        logger.info(f"Saving go_terms_to_ids.json to {trainer.checkpoint_callback.dirpath}")
-        output_dir = Path(trainer.checkpoint_callback.dirpath)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        loader.save_go_terms_to_ids(output_dir / "go_terms_to_ids.json")
+    trainer = Trainer(**cfg.trainer,
+        callbacks=callbacks,
+        logger=trainer_logger,
+        # limit_train_batches=3,    #  only 10 training batches
+        # limit_val_batches=3,       # only 10 validation batches
+        # limit_test_batches=10,      # only 10 test batches
+    )
 
     trainer_logger.log_hyperparams(cfg)
     logger.info("Starting training")
     trainer.fit(lightning_module, loader)
 
+    if cfg.get("test"):
+        logger.info("Starting testing!")
+        # resolve best checkpoint (or use provided)
+        ckpt_path = cfg.get("ckpt_path") or trainer.checkpoint_callback.best_model_path or None
+        if ckpt_path is None or ckpt_path == "":
+            logger.warning("No best checkpoint found; using current weights for prediction.")
+            ckpt_path = None
+
+        loader.setup(stage="test")
+
+        dataloader = loader.test_dataloader() if hasattr(loader, "test_dataloader") else loader.get_test_loader()
+        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
+
+        output_dir = Path(trainer.checkpoint_callback.dirpath or ".")
+        csv_path = save_predictions_to_csv(predictions, output_dir, loader.mgr.go_terms_to_ids)
+        logger.info(f"Predictions saved to {csv_path}")
 
 if __name__ == "__main__":
     main()
