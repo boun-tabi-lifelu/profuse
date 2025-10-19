@@ -30,5 +30,5 @@ def _transform_representation(
 
     raise ValueError(
         f"Unsupported representation: {representation_type}. "
-        f"Must be one of ['CA','BB','FA','BB_SC','CA_SC']."
+        f"Must be one of ['ca', 'bb', 'fa', 'bb_sc', 'ca_sc']."
     )
