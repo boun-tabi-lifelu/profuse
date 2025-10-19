@@ -286,16 +286,24 @@ class ProteinDataset:
             if rec.get_best_structure() is not None
         }
 
-    def add_record(self, record: ProteinRecord):
+    def add_record(self, record: ProteinRecord, overwrite: bool = True) -> None:
         """
         Add a protein record to the dataset.
+
         Args:
             record (ProteinRecord): Protein record to add to the dataset.
-        Returns:
-            None
+            overwrite (bool): If True, overwrite existing record with same UID. Default: False.
+
+        Behavior:
+            - If a record with the same UID exists and overwrite=False -> skip and log.
+            - If overwrite=True -> replace the existing record.
         """
         if record.uid in self.records:
-            raise ValueError(f"Protein record with UID {record.uid} already exists in the dataset.")
+            if overwrite:
+                logger.warning(f"Overwriting existing protein record with UID {record.uid}")
+            else:
+                logger.warning(f"Protein record with UID {record.uid} already exists — skipping add_record")
+                return
         self.records[record.uid] = record
     
 

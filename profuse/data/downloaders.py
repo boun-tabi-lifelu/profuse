@@ -307,7 +307,7 @@ class UniProtDownloader(BaseDownloader):
 
                         # Perform SIFTS update if specified
                         if go_source == "sifts":
-                            record = self._get_sifts_mappings(record)
+                            record = self._get_sifts_mappings(record, "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv")
 
                         # Add the processed record to the dataset
                         dataset.add_record(record)
@@ -387,7 +387,7 @@ class UniProtDownloader(BaseDownloader):
 
             # Perform SIFTS update if specified
             if go_source == "sifts":
-                record = self._get_sifts_mappings(record)
+                record = self._get_sifts_mappings(record, "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv")
 
             # Add the processed record to the dataset
             dataset.add_record(record)
@@ -456,64 +456,123 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
         return output_path
     
-    def _get_sifts_mappings(self, protein_record: ProteinRecord) -> ProteinRecord:
-        """
-        Update GO annotations for a given protein record using SIFTS API.
 
-        Args:
-            protein_record (ProteinRecord): The protein record containing PDB IDs.
-
-        Returns:
-            ProteinRecord: Updated protein record with GO annotations replaced by SIFTS API data.
+    def _load_sifts_csv(self, csv_path: str) -> dict:
         """
-        sifts_url = "https://www.ebi.ac.uk/pdbe/api/mappings/go"
+        Load SIFTS CSV once and return mapping: pdb_id_lower -> list of (GO_ID, EVIDENCE).
+        Uses usecols to avoid mixed-type columns and lowercases PDB codes.
+        Handles files with leading comment/metadata lines and variant column names.
+        """
+        if getattr(self, "_sifts_map", None) is not None and getattr(self, "_sifts_csv_path", None) == str(csv_path):
+            return self._sifts_map
+
+        usecols = ["PDB", "GO_ID", "EVIDENCE"]
+        # first attempt: try reading only the needed columns, skipping comment lines
+        try:
+            df = pd.read_csv(
+                csv_path,
+                usecols=usecols,
+                dtype={"PDB": str, "GO_ID": str, "EVIDENCE": str},
+                low_memory=False,
+                comment="#",
+            )
+        except ValueError as e:
+            # fallback: read whole header/body, detect equivalent column names, then select/rename
+            logger.debug(f"pd.read_csv usecols failed ({e}), falling back to full read to detect columns")
+            df_full = pd.read_csv(csv_path, dtype=str, low_memory=False, comment="#")
+            cols_normalized = {c: c.strip().upper() for c in df_full.columns}
+
+            # helper to find actual column name by case-insensitive match
+            def find_col(target):
+                target_up = target.strip().upper()
+                for actual, norm in cols_normalized.items():
+                    if norm == target_up:
+                        return actual
+                # also try contains (e.g., "GO_ID" might appear as "GO ID")
+                for actual, norm in cols_normalized.items():
+                    if target_up.replace("_", "") in norm.replace("_", ""):
+                        return actual
+                return None
+
+            pdb_col = find_col("PDB")
+            go_col = find_col("GO_ID") or find_col("GO")
+            evidence_col = find_col("EVIDENCE") or find_col("EVID")
+
+            if not pdb_col or not go_col or not evidence_col:
+                logger.error(
+                    "SIFTS CSV does not contain required columns. "
+                    f"Detected columns: {list(df_full.columns)}"
+                )
+                raise ValueError(
+                    f"Required columns not found in SIFTS CSV. Found: {list(df_full.columns)}"
+                )
+
+            # select and rename to canonical names
+            df = df_full[[pdb_col, go_col, evidence_col]].rename(
+                columns={pdb_col: "PDB", go_col: "GO_ID", evidence_col: "EVIDENCE"}
+            )
+
+        # normalize pdb ids to lowercase and strip
+        df["PDB"] = df["PDB"].astype(str).str.strip().str.lower()
+        sifts_map = defaultdict(list)
+        for _, r in df.iterrows():
+            pdb = r["PDB"]
+            if pd.isna(pdb) or pdb == "":
+                continue
+            sifts_map[pdb].append((r["GO_ID"], r["EVIDENCE"]))
+        # cache on downloader instance
+        self._sifts_map = sifts_map
+        self._sifts_csv_path = str(csv_path)
+        return sifts_map
+
+    def _get_sifts_mappings(self, protein_record: ProteinRecord, csv_path: str) -> ProteinRecord:
+        """
+        Update GO annotations for a given protein record using SIFTS data from a CSV file.
+        Uses prebuilt dict lookup for speed.
+        """
         updated_go_annotations = []
-        updated_ids = []  # List to track updated IDs
+        updated_ids = []
 
         try:
+            sifts_map = self._load_sifts_csv(csv_path)
+
+            # collect GO annotations per protein without repeated full-DF filtering
+            seen = set()  # avoid duplicate GO terms
             for structure in protein_record.structures:
-                # Only process PDB structures
                 if structure.source != "pdb":
                     logger.debug(f"Skipping structure with source {structure.source} for protein_record {protein_record.uid}")
                     continue
 
-                pdb_id = structure.structure_id
+                pdb_id = (structure.structure_id or "").strip().lower()
                 if not pdb_id:
                     logger.warning(f"Empty PDB ID for structure in protein_record: {protein_record.uid}")
                     continue
 
-                logger.debug(f"Fetching SIFTS data for PDB ID: {pdb_id}")
-                try:
-                    response = requests.get(f"{sifts_url}/{pdb_id.lower()}", timeout=30)  # PDB ID'yi küçük harfe dönüştür
-                    response.raise_for_status()
-                    sifts_data = response.json()
-
-                    if pdb_id.lower() in sifts_data and "GO" in sifts_data[pdb_id.lower()]:
-                        go_terms = sifts_data[pdb_id.lower()]["GO"]
-                        for go_id, go_data in go_terms.items():
-                            updated_go_annotations.append(
-                                GOAnnotation(
-                                    term_id=go_id,
-                                    aspect=go_data.get("category"),
-                                    evidence_code=None  # Evidence code is not provided by SIFTS
-                                )
-                            )
-                        updated_ids.append(pdb_id)
-                    else:
-                        logger.warning(f"No GO data found for PDB ID: {pdb_id}")
-
-                except requests.RequestException as e:
-                    logger.warning(f"Skipping PDB ID {pdb_id} due to error: {e}")
+                logger.debug(f"Lookup SIFTS rows for PDB ID: {pdb_id}")
+                entries = sifts_map.get(pdb_id)
+                if not entries:
+                    logger.warning(f"No GO data found for PDB ID: {pdb_id}")
                     continue
 
-            # Replace GO annotations in the protein record
+                for go_id, evidence in entries:
+                    if not go_id:
+                        continue
+                    key = (go_id, evidence)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    updated_go_annotations.append(
+                        GOAnnotation(term_id=str(go_id), aspect=None, evidence_code=str(evidence) if pd.notna(evidence) else None)
+                    )
+                updated_ids.append(pdb_id)
+
             protein_record.go_annotations = updated_go_annotations
-            logger.info(f"Updated GO annotations for {protein_record.uid} using SIFTS API")
-            logger.info(f"Updated PDB IDs: {', '.join(updated_ids)}")  # Log updated IDs
+            logger.info(f"Updated GO annotations for {protein_record.uid} using SIFTS CSV")
+            logger.info(f"Updated PDB IDs: {', '.join(sorted(set(updated_ids))) if updated_ids else 'None'}")
 
         except Exception as e:
-            logger.error(f"Unexpected error while fetching SIFTS data for {protein_record.uid}: {e}")
-            raise RuntimeError(f"Error fetching SIFTS data for PDB ID: {protein_record.uid}")
+            logger.error(f"Unexpected error while processing SIFTS data for {protein_record.uid}: {e}")
+            raise RuntimeError(f"Error processing SIFTS data for PDB ID: {protein_record.uid}")
 
         return protein_record
 
@@ -1052,17 +1111,6 @@ class GOADownloader(BaseDownloader):
             response = requests.get(url, stream=True)
             total_size = int(response.headers.get('Content-Length', 0))
             response.raise_for_status()
-            block_size = 1024 * 256
-            
-            with open(output_path, 'wb') as f, tqdm(
-                total=total_size, unit='B', unit_scale=True, desc="Downloading GOA", ncols=80
-            ) as bar:
-                for chunk in response.iter_content(chunk_size=block_size):
-                    f.write(chunk)
-                    bar.update(len(chunk))
-            
-            logger.info(f"Downloaded GOA to {output_path}")
-            return output_path
 
         except Exception as e:
             logger.error(f"Failed to download GOA: {e}")
@@ -1347,4 +1395,4 @@ class UniProtRestAPIDownloader:
         except Exception as e:
             logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
             return None
-    
+
