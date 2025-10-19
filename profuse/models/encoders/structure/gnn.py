@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 from torch_geometric.data import Batch
 from torch_geometric.nn import (
-    GATConv, GATv2Conv, GCNConv, TransformerConv, RGCNConv
+    GATConv, GATv2Conv, GCNConv, TransformerConv
 )
 
 from torch_geometric.utils import unbatch
@@ -21,7 +21,6 @@ def _get_gnn_class(kind: GNNLayerType):
     if kind == "GAT":               return GATConv
     if kind == "GATv2":             return GATv2Conv
     if kind == "GRAPH_TRANSFORMER": return TransformerConv
-    if kind == "RGCN":              return RGCNConv
     raise ValueError(f"Unknown layer: {kind}")
 
 class GNNModel(nn.Module):
