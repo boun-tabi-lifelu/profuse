@@ -1,5 +1,4 @@
 from __future__ import annotations
-from turtle import position
 from typing import List, Literal, Optional
 import torch
 import torch.nn as nn
@@ -89,7 +88,7 @@ class StructureFeaturizer(BaseFeaturizer):
         self.cfg = cfg
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
-        if not batch.structures:
+        if batch.structures is None:
             return batch
         
         if batch.features is not None:

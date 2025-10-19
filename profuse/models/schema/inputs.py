@@ -55,7 +55,7 @@ class BatchProteinInput:
 
     @classmethod
     def from_list(cls, inputs: List[ProteinInput]) -> "BatchProteinInput":
-        # TODO: handle structrures that are pyg batch objects
+        # TODO: handle structures that are pyg batch objects
         return cls(
             sequences=[inp.sequence for inp in inputs if inp.sequence is not None],
             structures=[inp.structure for inp in inputs if inp.structure is not None],
