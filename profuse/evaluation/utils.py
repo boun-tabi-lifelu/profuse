@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import List, Dict, Union, Optional
 import logging
 
+from profuse.models.schema.outputs import BatchAnnotationOutput
 logger = logging.getLogger(__name__)
 
 def save_predictions_to_csv(
-    predictions: List[Dict[str, Union[List[str], torch.Tensor]]],
+    predictions: List[BatchAnnotationOutput],
     output_dir: Union[str, Path],
     go_terms_to_ids: Optional[Dict[str, int]] = None,
     go_terms_to_ids_path: Optional[Union[str, Path]] = None,
@@ -23,11 +24,10 @@ def save_predictions_to_csv(
     Args:
     ----------
     predictions : list of dict
-        Output from `trainer.predict()`. Each element should contain:
-            {
+        Output from `trainer.predict()`. Each element should contain the following fields:
                 "protein_ids": list[str] or list[int],
-                "probs": torch.Tensor [B, C]
-            }
+                "logits": torch.Tensor [B, C]
+            
     output_dir : str or Path
         Directory to save the CSV.
     go_terms_to_ids : dict, optional
