@@ -88,7 +88,7 @@ class StructureFeaturizer(BaseFeaturizer):
         self.cfg = cfg
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
-        if not batch.structures:
+        if batch.structures is None:
             return batch
         
         if batch.features is not None:
