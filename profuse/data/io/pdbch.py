@@ -37,7 +37,7 @@ def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
         header = seq_record.description
         pdb_id = header.split(" ")[0][1:]
         records[pdb_id] = str(seq_record.seq)
-    return ProteinDataset(sequences=records)
+    return ProteinDataset.from_records(records)
 
 def load_pdbch(path: str) -> ProteinDataset:
     """

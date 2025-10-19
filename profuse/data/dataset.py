@@ -480,6 +480,19 @@ class ProteinDataset:
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
         pass # TODO: implement this
 
+    def from_records(records: List[ProteinRecord]) -> "ProteinDataset":
+        """
+        Create a ProteinDataset from a list of ProteinRecords.
+        Args:
+            records (List[ProteinRecord]): List of ProteinRecords.
+        Returns:
+            ProteinDataset: Created ProteinDataset.
+        """
+        dataset = ProteinDataset()
+        for record in records:
+            dataset.add_record(record)
+        return dataset
+
     def _as_rows(self) -> Iterator[Dict[str, Any]]:
         """Yield one flat dict per protein record (for CSV export)."""
         for rec in self.records.values():
