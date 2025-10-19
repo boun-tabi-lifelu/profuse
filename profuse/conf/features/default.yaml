@@ -1,8 +1,8 @@
-_target_: profuse.features.featurizer.StructureFeaturizer
-# seq_cfg:
-#   _target_: profuse.features.featurizer.SequenceConfig
-#   use_positional_encoding: false
-#   pos_emb_dim: 16
+_target_: profuse.features.featurizer.ProteinFeaturizer
+seq_cfg:
+  _target_: profuse.features.featurizer.SequenceConfig
+  use_positional_encoding: false
+  pos_emb_dim: 16
 str_cfg:
   _target_: profuse.features.featurizer.StructureConfig
   representation: "ca"         # or "ca"|"bb"|"fa"|"bb_sc"|"ca_sc"
