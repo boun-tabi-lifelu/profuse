@@ -9,7 +9,7 @@ from torch_geometric.data import Data
 from graphein.protein.tensor.io import protein_to_pyg
 from profuse.data.dataset import ProteinRecord, StructureInfo
 from profuse.models.schema.inputs import BatchProteinInput
-from profuse.data.features.sequence import amino_acid_one_hot
+from profuse.features.sequence import amino_acid_one_hot
 from torch_geometric.data import Batch, Data
 
 logging.basicConfig(
@@ -61,7 +61,7 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
         return None
     stem = si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id
     # AFDB files are typically like: AF-P00533-F1-model_v4.cif (or .cif.gz)
-    print(f"Looking for raw files for {stem} in {raw_dir}")
+    logger.info(f"Looking for raw files for {stem} in {raw_dir}")
     candidates = []
     if si.source == "pdb":
         candidates = [
@@ -89,6 +89,7 @@ def pyg_to_batch_input(
     #exclude_keys: Optional[list[str]] = None,
     ) -> BatchProteinInput:
     # Build a PyG Batch (supports follow_batch/exclude_keys in PyG >= 2.3)
+    # print(graphs[0])
     pyg_batch = Batch.from_data_list(
         graphs,
         # follow_batch=follow_batch,  # Lightning < 1.6
@@ -157,8 +158,8 @@ class StructureDataset(Dataset):
         if not self.build_if_missing or not self.raw_dir or not self.processed_dir:
             return None
         raw = _find_raw_file(si, self.raw_dir)
-        print(f"Found raw file for {si.structure_id}: {raw}")
-        print(f"Building graph for {si.structure_id} from raw file: {raw}")
+        logger.info(f"Found raw file for {si.structure_id}: {raw}")
+        logger.info(f"Building graph for {si.structure_id} from raw file: {raw}")
         if raw is None:
             return None
         chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
@@ -205,6 +206,7 @@ class StructureDataset(Dataset):
             )
 
         g: Data = torch.load(gpath, weights_only=False, map_location=self.device)
+        assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
         if (not hasattr(g, "graph_y")) and (r.labels is not None):
             g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
         return self._batch_format(g)
@@ -213,19 +215,19 @@ class StructureDataset(Dataset):
         return pyg_to_batch_input(batch)
         
 
-if __name__ == "__main__":
-    # simple test
-    from profuse.data.io import load_pdbch
-    dataset = load_pdbch("data/PDBch")
+# if __name__ == "__main__":
+#     # simple test
+#     from profuse.data.io import load_pdbch
+#     dataset = load_pdbch("data/benchmarks/PDBch")
 
-    ds = StructureDataset(
-        records=list(dataset.records.values()),
-        device="cpu",
-        raw_dir="data/PDBch/cif",
-        processed_dir="data/PDBch/graphs",
-        build_if_missing=True,
-    )
-    print(f"Dataset size: {len(ds)}")
-    for i in range(min(30, len(ds))):
-        g = ds[i]
-        print(f"Graph {i}: {g}")
+#     ds = StructureDataset(
+#         records=list(dataset.records.values()),
+#         device="cpu",
+#         raw_dir="data/benchmarks/PDBch/cif",
+#         processed_dir="data/benchmarks/PDBch/graphs",
+#         build_if_missing=True,
+#     )
+#     print(f"Dataset size: {len(ds)}")
+#     for i in range(min(30, len(ds))):
+#         g = ds[i]
+#         print(f"Graph {i}: {g}")
