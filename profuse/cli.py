@@ -1,6 +1,8 @@
+from __future__ import annotations
 import click
 from typing import List, Optional
 from pathlib import Path
+
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx):
@@ -134,7 +136,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         uniprot_json_path = uniprot_downloader.download(
             dataset_name=dataset_name,
             version=uniprot_version,
-            output_filename=f"uniprot",
+            output_filename=f"uniprot_{uniprot_version}",
             evidence_codes=evidence_codes_list
         )[0]
         click.echo(f"Downloaded UniProt data to {uniprot_json_path}")

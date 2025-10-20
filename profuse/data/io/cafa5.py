@@ -56,7 +56,11 @@ def load_cafa5(path: str) -> ProteinDataset:
             taxon_id=taxon_id,
             metadata={"split": "train"}
         )
-    return ProteinDataset(records)
+
+    dataset = ProteinDataset(records)
+    dataset.metadata['name'] = 'cafa5'
+    dataset.metadata['type'] = 'sequence'
+    return dataset
 
 def write_cafa5(dataset: ProteinDataset, path: str):
     """

@@ -160,7 +160,8 @@ def load_blastknn_split(data_dir: Union[str, Path], split: str = "train") -> Pro
         )
         
         dataset.add_record(record)
-    
+    dataset.metadata['name'] = 'blastknn'
+    dataset.metadata['type'] = 'sequence'
     logger.info(f"Created BlastKNN {split} dataset with {len(dataset.records)} proteins")
     return dataset
 

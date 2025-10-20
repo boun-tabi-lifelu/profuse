@@ -1,6 +1,7 @@
 from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
 from profuse.data.io.cafa5 import load_cafa5
 from profuse.data.io.blastknn import load_blastknn
+from profuse.data.io.pdbch import load_pdbch    
 
 
 
@@ -33,4 +34,12 @@ benchmark_registry.register(BenchmarkSpec(
     description="CAFA6 benchmark dataset",
     format="cafa6",
     loader_fn=None,  # We should call cafa5 loader for cafa6 but there are some differences in datasets
+))
+    name="pdbch",
+    url="https://zenodo.org/records/6622158/files/GeneOntology.zip",
+    expected_size=45 * 1024 * 1024,
+    extracted_dir="GeneOntology",
+    description="PDBCH dataset",
+    format="pdbch", 
+    loader_fn=load_pdbch
 ))

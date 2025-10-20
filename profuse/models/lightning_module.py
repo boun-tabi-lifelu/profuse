@@ -8,7 +8,8 @@ from omegaconf import DictConfig
 from omegaconf import OmegaConf
 from typing import Optional
 from hydra.utils import instantiate
-
+from pathlib import Path
+from pytorch_lightning.callbacks.model_checkpoint import ModelCheckpoint
 import logging
 
 # set logging level to INFO
@@ -92,10 +93,13 @@ class BaseLightningModule(pl.LightningModule):
         if hasattr(self, "cfg"):
             logger.info("Saving config")
             logger.info(f"Config: {self.cfg}")
-            save_dir = self.trainer.checkpoint_callback.dirpath
-            config_path = os.path.join(save_dir, "config.yaml")
-            if not os.path.exists(config_path):
-                OmegaConf.save(self.cfg, config_path)
+
+            ckpt_cb = next((c for c in self.trainer.callbacks if isinstance(c, ModelCheckpoint)), None)
+            # Fallbacks in case ModelCheckpoint is not found
+            base_dir = Path(ckpt_cb.dirpath) if (ckpt_cb and ckpt_cb.dirpath) else Path(self.trainer.default_root_dir)
+            out_dir = base_dir 
+            out_dir.mkdir(parents=True, exist_ok=True)  
+            OmegaConf.save(self.cfg, out_dir / "config.yaml")
 
     @classmethod
     def load_from_dir(
