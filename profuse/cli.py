@@ -187,7 +187,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             benchmark_downloader = BenchmarkDownloader(benchmark_dir / benchmark_name)
 
             benchmark_path = benchmark_downloader.download(benchmark_name)
-            click.echo(f"Downloaded CAFA5 data to {benchmark_path}")
+            click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
 
     # Step 2: Download GO data
     if go_version:
