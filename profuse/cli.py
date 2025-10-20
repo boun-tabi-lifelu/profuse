@@ -177,37 +177,17 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             if bench_name not in valid_benchmarks:
                 raise click.BadParameter(f"Invalid benchmark: {bench_name}. Valid options: {', '.join(valid_benchmarks)}")
 
+        from profuse.data.benchmarks.downloader import BenchmarkDownloader
+
         # Download benchmark datasets
         for benchmark_name in benchmark_list:
-            if benchmark_name == 'cafa5':
-                click.echo("Step 1: Downloading CAFA5 dataset...")
+            click.echo(f"Step 1: Downloading {benchmark_name} dataset...")
 
-                from profuse.data.benchmarks.downloader import BenchmarkDownloader
-                benchmark_dir = output_path.parent / "benchmarks"
-                benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
+            benchmark_dir = output_path.parent / "benchmarks"
+            benchmark_downloader = BenchmarkDownloader(benchmark_dir / benchmark_name)
 
-                cafa5_path = benchmark_downloader.download("cafa5")
-                click.echo(f"Downloaded CAFA5 data to {cafa5_path}")
-            
-            elif benchmark_name == 'cafa6':
-                click.echo("Step 1: Downloading CAFA6 dataset...")
-
-                from profuse.data.benchmarks.downloader import BenchmarkDownloader
-                benchmark_dir = output_path.parent / "benchmarks"
-                benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa6")
-
-                cafa6_path = benchmark_downloader.download("cafa6")
-                click.echo(f"Downloaded CAFA6 data to {cafa6_path}")
-
-            elif benchmark_name == 'blast_knn':
-                click.echo("Step 1: Downloading BlastKNN dataset...")
-
-                from profuse.data.benchmarks.downloader import BenchmarkDownloader
-                benchmark_dir = output_path.parent / "benchmarks"
-                benchmark_downloader = BenchmarkDownloader(benchmark_dir / "blast_knn")
-
-                blast_knn_path = benchmark_downloader.download("blast_knn")
-                click.echo(f"Downloaded BlastKNN data to {blast_knn_path}")
+            benchmark_path = benchmark_downloader.download(benchmark_name)
+            click.echo(f"Downloaded CAFA5 data to {benchmark_path}")
 
     # Step 2: Download GO data
     if go_version:
