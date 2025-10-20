@@ -35,6 +35,8 @@ benchmark_registry.register(BenchmarkSpec(
     format="cafa6",
     loader_fn=None,  # We should call cafa5 loader for cafa6 but there are some differences in datasets
 ))
+
+benchmark_registry.register(BenchmarkSpec(
     name="pdbch",
     url="https://zenodo.org/records/6622158/files/GeneOntology.zip",
     expected_size=45 * 1024 * 1024,
