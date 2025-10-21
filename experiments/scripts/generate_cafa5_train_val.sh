@@ -23,7 +23,7 @@ profuse create-dataset \
   --name cafa5_train \
   --goa-version 2022-11-17 \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
-  --seq-sources current-swissprot
+  --seq-sources current-swissprot,cafa5
 
 # VAL reference (GOA 216 — 2023-07-12; cumulative, covers 213–216)
 profuse create-dataset \
