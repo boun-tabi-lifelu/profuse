@@ -30,6 +30,6 @@ profuse create-dataset \
   --name cafa5_val_ref \
   --goa-version 2023-07-12 \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
-  --seq-sources current-swissprot
+  --seq-sources current-swissprot,cafa5
 
 profuse create-split temporal --dataset cafa5_train --dataset-2 cafa5_val_ref 
