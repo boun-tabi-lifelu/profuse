@@ -56,7 +56,7 @@ class BaseModel(nn.Module, abc.ABC):
             f"pooling={pooling.__class__.__name__}, "
             f"heads={[h.__class__.__name__ for h in (heads if isinstance(heads, list) else [heads])]}, "
             f"go_encoder={None if go_encoder is None else go_encoder.__class__.__name__}, "
-            f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion)}, "
+            f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion) if fusion is not None else []}, "
             f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
             f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
         )
