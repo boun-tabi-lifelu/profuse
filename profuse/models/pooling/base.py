@@ -50,7 +50,7 @@ class ReducePooling(BasePooling):
         self,
         residue_embeddings: BatchResidueEmbeddingOutput
     ) -> BatchProteinEmbeddingOutput:
-        if residue_embeddings.batch_info is not None:
+        if hasattr(residue_embeddings, "batch_info") and residue_embeddings.batch_info is not None:
             batch_info = residue_embeddings.batch_info
         else:
             batch_info = None
