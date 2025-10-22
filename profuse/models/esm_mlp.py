@@ -195,7 +195,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             base.update({
                 "kind": "generic",
                 "esm_mlp_config": {
-                    "encoder": asdict(c.encoder),
+                    "protein_encoder": asdict(c.protein_encoder),
                     "pooling": asdict(c.pooling),
                     "head": asdict(c.head),
                     "layer_merge": c.layer_merge,
@@ -210,7 +210,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
         base.update({
             "kind": "di",
             "di": {
-                "encoder": getattr(self.protein_encoder, "layers", None),
+                "protein_encoder": getattr(self.protein_encoder, "layers", None),
                 "pooling": {"kind": getattr(self.pooling, "kind", "mean")},
                 "head": {
                     "type": "FunctionPredictionHead",
@@ -233,7 +233,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             em = cfg["esm_mlp_config"]
             return cls.from_config(
                 ESMMLPConfig(
-                    encoder=ESMEncoderConfig(**em["protein_encoder"]),
+                    protein_encoder=ESMEncoderConfig(**em["protein_encoder"]),
                     pooling=ReducePoolingConfig(**em["pooling"]),
                     head=FunctionHeadConfig(**em["head"]),
                     layer_merge=em.get("layer_merge", "concat"),
@@ -274,3 +274,8 @@ if __name__ == "__main__":
     batch = BatchProteinInput(sequences=["MALWMRLLPLLALLALWGPDPAAA", "MALWMRLLPLLALLALWGPDPAAA"])
     out = model(batch)
     print("scores:", out)  # → (2, 2)
+
+    model = ESMMLP.from_config_dict(model.to_config_dict())
+    out = model(batch)
+    print("scores:", out)  # → (2, 2)
+    model.push_to_hub("gokceuludogan/test-esm-mlp", private=True)
