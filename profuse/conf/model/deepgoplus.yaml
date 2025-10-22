@@ -1,0 +1,42 @@
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.deepgoplus.DeepGOPlusEncoder
+  in_channels: 23
+  nb_filters: 512
+  max_kernel: 129  
+  MAXLEN: 2000
+  initializer: glorot_normal
+ 
+pooling: null
+
+heads:
+  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: 8192 
+    output_dim: ${dataset.num_classes}
+    hidden_dims: [100, 100]
+
+go_encoder: null 
+  
+fusion: null
+
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg: 
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: sequence
+    seq_cfg:
+      _target_: profuse.features.featurizer.SequenceConfig
+      amino_acid_one_hot: true
+      use_positional_encoding: false
+    # str_cfg:
+    #   _target_: profuse.features.featurizer.StructureConfig
+    #   representation: "ca"         # or "ca"|"bb"|"fa"|"bb_sc"
+    #   scalar_node_features: ["amino_acid_one_hot", "alpha", "kappa"]
+    #   vector_node_features: ["orientation"]
+    #   edge_types: ["seq_forward", "seq_backward", "knn_16"]
+    #   scalar_edge_features: ["edge_distance", "edge_type", "pos_emb"]
+    #   vector_edge_features: ["edge_vectors"]
+    # ppi_cfg: null   # add later if you have PPI graphs
+
+task_transform: null
