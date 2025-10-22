@@ -63,7 +63,7 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
         out_file = Path(tmpdir) / "output.fasta"
 
         with open(in_file, 'w') as f:
-            for id_, seq in zip(ids, sequences):
+            for id_, seq in sequences.items():
                 f.write(f">{id_}\n{seq}\n")
 
         cmd = [
@@ -132,9 +132,12 @@ def filter_by_similarity(train_seqs: Dict[str, str], test_seqs: Dict[str, str], 
         SeqIO.write(all_records, fasta_file, "fasta")
 
         cmd = [
-            "cd-hit", "-i", str(fasta_file), "-o", str(tmpdir / "clustered"),
-            "-c", str(threshold), "-n", str(_cdhit_word_size(threshold)),
-            "-T", str(n_jobs), "-M", "16000"
+            "cd-hit", "-i", str(fasta_file), 
+            "-o", str(tmpdir / "clustered"),
+            "-c", str(threshold), 
+            "-n", str(_cdhit_word_size(threshold)),
+            "-T", str(n_jobs), 
+            "-M", "16000"
         ]
         subprocess.run(cmd, check=True)
 
