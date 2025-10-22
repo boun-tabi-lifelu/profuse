@@ -1,0 +1,13 @@
+# conf/model/fusion/mlp_fusion.yaml
+_target_: profuse.models.fusion.mlp_fusion.MLPFusion
+branch_hidden: [1024]       # per-branch: [..., output_dim] -> output_dim=1024
+branch_dropout: 0.3
+branch_activation: "elu"
+shared_weights: true        # set false if branch input dims differ
+pre_input_norm: "bn"        # or "ln" for tiny batches
+
+post_concat_dim: null       # keep concat size; set e.g. 1024 to bottleneck
+add_residual: true
+residual_dropout: 0.1
+residual_activation: "elu"
+residual_norm: "bn"

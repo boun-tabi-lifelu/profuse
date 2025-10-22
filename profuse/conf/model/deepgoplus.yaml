@@ -1,7 +1,7 @@
 _target_: profuse.models.base_model.BaseModel
 
 protein_encoder:
-  _target_: profuse.models.encoders.sequence.deepgoplus.DeepGOPlusEncoder
+  _target_: profuse.models.encoders.sequence.cnn.ProteinCNNEncoder
   in_channels: 23
   nb_filters: 512
   max_kernel: 129  
