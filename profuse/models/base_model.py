@@ -50,14 +50,17 @@ class BaseModel(nn.Module, abc.ABC):
             self.fusions = nn.ModuleDict({"default": fusion})
         else:
             self.fusions = nn.ModuleDict()
+            
+        logger.info(
+            f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
+            f"pooling={pooling.__class__.__name__}, "
+            f"heads={[h.__class__.__name__ for h in (heads if isinstance(heads, list) else [heads])]}, "
+            f"go_encoder={None if go_encoder is None else go_encoder.__class__.__name__}, "
+            f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion)}, "
+            f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
+            f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
+        )
 
-        logger.info(f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
-                    f"pooling={pooling.__class__.__name__}, heads={[h.__class__.__name__ for h in self.heads]}, "
-                    f"go_encoder={go_encoder.__class__.__name__ if go_encoder else None}, "
-                    f"fusions={list(self.fusions.keys())}, "
-                    f"featuriser={featuriser.__class__.__name__ if featuriser else None}, ",
-                    f"task_transform={task_transform.__class__.__name__ if task_transform else None}"
-                    )
 
     def forward(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Forward pass."""
