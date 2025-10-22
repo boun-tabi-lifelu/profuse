@@ -36,17 +36,15 @@ def _cdhit_word_size(threshold: float) -> int:
     else:
         return 2
 
-def cdhit_wrapper(ids: List[str], sequences: Dict[str, str], threshold: float = 0.95, n_jobs: int = 1) -> List[List[str]]:
+def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_jobs: int = 1) -> List[List[str]]:
     """
     CD-HIT wrapper.
     Args:
-        ids (List[str]): List of protein IDs.
-        sequences (Dict[str, str]): Dictionary of protein ID -> sequence.
+        sequences (Dict[str, str | None]): Dictionary of protein ID -> sequence.
         threshold (float): Threshold for CD-HIT clustering.
         n_jobs (int): Number of threads for CD-HIT.
     Returns:
-        Dict[str, str]: Dictionary of protein ID -> cluster ID.
-        Dict[str, List[str]]: Dictionary of cluster ID -> list of protein IDs.
+        List[List[str]]: List of clusters, each cluster is a list of protein IDs.
 
     Example:
         >>> ids = ["P00533", "P00534", "P00535"]
@@ -79,18 +77,20 @@ def cdhit_wrapper(ids: List[str], sequences: Dict[str, str], threshold: float = 
         ]
         subprocess.run(cmd, check=True)
 
-        pdb2cluster = {}
-        cluster2pdb = defaultdict(list)
+        cluster2pdb = []
         with open(str(out_file) + ".clstr", 'r') as f:
-            cluster_id = -1
+            cluster = None
             for line in f:
                 if line.startswith('>Cluster'):
-                    cluster_id += 1
+                    if cluster is not None:
+                        cluster2pdb.append(cluster)
+                    cluster = []
                 else:
                     pdb_id = line.split('>')[1].split('.')[0]
-                    pdb2cluster[pdb_id] = cluster_id
-                    cluster2pdb[cluster_id].append(pdb_id)
-        return pdb2cluster, cluster2pdb
+                    cluster.append(pdb_id)
+            if cluster is not None and len(cluster) > 0:
+                cluster2pdb.append(cluster)
+        return cluster2pdb
 
 def filter_by_similarity(train_seqs: Dict[str, str], test_seqs: Dict[str, str], threshold: float, n_jobs: int = 8) -> List[str]:
     """
