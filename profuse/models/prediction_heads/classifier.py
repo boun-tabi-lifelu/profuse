@@ -45,7 +45,7 @@ if __name__ == "__main__":
     from ..schema.inputs import ProteinInput, BatchProteinInput
     from ..schema.outputs import BatchResidueEmbeddingOutput
     from ..encoders.sequence.esm import ESMProteinEncoder
-    from ..architectures.pooling.base import MeanPooling
+    from ..pooling.base import MeanPooling
 
     encoder = ESMProteinEncoder(path="~/.cache/profuse/esm", model="ESM-2-8M")
     protein_input = ProteinInput(sequence="MALWMRLLPLLALLALWGPDPAAA")
