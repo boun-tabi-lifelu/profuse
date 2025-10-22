@@ -12,7 +12,8 @@ residue-level representations to protein-level representations.
 
 import torch
 import torch.nn as nn
-from typing import Optional, List
+from typing import Optional, List, Any, Dict
+from dataclasses import dataclass
 from ..schema.outputs import BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput
 try:
     from torch_scatter import scatter_reduce  # torch-scatter >= 2.1
@@ -28,6 +29,13 @@ class BasePooling(nn.Module):
 
     def forward(self, residue_embeddings: BatchResidueEmbeddingOutput, **kwargs) -> BatchProteinEmbeddingOutput:
         raise NotImplementedError("Pooling strategy must implement the forward method.")
+
+
+@dataclass
+class ReducePoolingConfig:
+    reduce_fn: str = "mean"  # "mean", "sum", "max"
+    def to_kwargs(self) -> Dict[str, Any]:
+        return {"reduce_fn": self.reduce_fn}
 
 
 class ReducePooling(BasePooling):
@@ -54,6 +62,7 @@ class ReducePooling(BasePooling):
                 self._reduce(emb, batch_info)
                 for emb in residue_embeddings.embeddings
             ]
+
         return BatchProteinEmbeddingOutput(
             embeddings=pooled,
             sources=residue_embeddings.sources,
