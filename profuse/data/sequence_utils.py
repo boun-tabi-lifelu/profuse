@@ -33,12 +33,10 @@ def _cdhit_word_size(threshold: float) -> int:
         return 4
     elif threshold >= 0.5:
         return 3
-    elif threshold >= 0.4:
-        return 2
     else:
         return 2
 
-def cdhit_wrapper(ids: List[str], sequences: Dict[str, str], threshold: float = 0.95, n_jobs: int = 1) -> Tuple[Dict[str, str], Dict[str, List[str]]]:
+def cdhit_wrapper(ids: List[str], sequences: Dict[str, str], threshold: float = 0.95, n_jobs: int = 1) -> List[List[str]]:
     """
     CD-HIT wrapper.
     Args:
@@ -58,8 +56,7 @@ def cdhit_wrapper(ids: List[str], sequences: Dict[str, str], threshold: float = 
         >>> pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, threshold, n_jobs)
         >>> print(pdb2cluster)
     """
-    # TODO: check if 0.3 - 0.4 range is valid.
-    assert 0.3 <= threshold <= 1.0, "Threshold must be in [0.3, 1.0]"
+    assert 0.4 <= threshold <= 1.0, "Threshold must be in [0.4, 1.0]"
     word_size = _cdhit_word_size(threshold)
     assert shutil.which("cd-hit"), "CD-HIT must be installed and in PATH"
 
@@ -72,9 +69,13 @@ def cdhit_wrapper(ids: List[str], sequences: Dict[str, str], threshold: float = 
                 f.write(f">{id_}\n{seq}\n")
 
         cmd = [
-            "cd-hit", "-i", str(in_file), "-o", str(out_file),
-            "-c", str(threshold), "-n", str(word_size),
-            "-T", str(n_jobs), "-M", "0"
+            "cd-hit", 
+            "-i", str(in_file), 
+            "-o", str(out_file),
+            "-c", str(threshold), 
+            "-n", str(word_size),
+            "-T", str(n_jobs), # Number of threads
+            "-M", "0" # 0 means no memory limit
         ]
         subprocess.run(cmd, check=True)
 
