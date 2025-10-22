@@ -78,7 +78,7 @@ class UniProtDownloader(BaseDownloader):
         # Check if we can reuse existing filtered dataset
         
         existing_dataset_path = self._check_existing_filtered_dataset(
-            evidence_codes, version
+            evidence_codes, version, go_source
         )
         print(f"Existing dataset path: {existing_dataset_path}")
         if existing_dataset_path:
@@ -98,11 +98,12 @@ class UniProtDownloader(BaseDownloader):
         filter: str = None
         if evidence_codes:
             filter = f"{','.join(sorted(evidence_codes))}"
-        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", version)
+        # include go_source in the output filename to avoid name collisions
+        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", version, go_source)
 
         # Save results
-        self._save_dataset(filtered_dataset, output_path)
-        
+        self._save_dataset(filtered_dataset, output_path, go_source)
+         
         return (output_path, dataset)
     
     def _download_swissprot(self, version) -> Path:
@@ -218,27 +219,41 @@ class UniProtDownloader(BaseDownloader):
             
         return filtered_dataset
 
-    def _get_output_path(self, output_filename: str, version: str) -> Path:
-        """Determine the appropriate output path based on filtering and dataset name."""
-        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / output_filename 
+    def _get_output_path(self, output_filename: str, version: str, go_source: str = "uniprot") -> Path:
+        """Determine the appropriate output path based on filtering and dataset name.
 
-    def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
-        """Save dataset in both CSV and JSON formats."""
+        Appends a -gosrc-{go_source} tag to the filename to separate datasets by GO source.
+        """
+        base_dir = get_data_root() / "raw" / "uniprot" / f"release_{version}"
+        filename = f"{output_filename}-gosrc-{go_source}"
+        return base_dir / filename
+
+    def _save_dataset(self, dataset: ProteinDataset, output_path: Path, go_source: str = "uniprot") -> None:
+        """Save dataset in both CSV and JSON formats.
+
+        If output_path already contains the gosrc tag, it is used as-is; otherwise the tag is appended.
+        """
         # Ensure output directory exists
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        
-        # Save in both formats
-        csv_path = output_path.with_suffix(".csv")
-        json_path = output_path.with_suffix(".json")
-        
+
+        # If caller didn't include gosrc in output_path name, append it to keep naming consistent
+        gosrc_tag = f"-gosrc-{go_source}"
+        if gosrc_tag not in output_path.name:
+            base_path = output_path.parent / f"{output_path.name}{gosrc_tag}"
+        else:
+            base_path = output_path
+
+        csv_path = base_path.with_suffix(".csv")
+        json_path = base_path.with_suffix(".json")
+
         dataset.save(csv_path, fmt="csv")
         dataset.save(json_path, fmt="json")
-        
+
         logger.info(f"Saved dataset with {len(dataset.records)} records:")
         logger.info(f"  - CSV: {csv_path}")
         logger.info(f"  - JSON: {json_path}")
     
-    def _check_existing_filtered_dataset(self, evidence_codes: List[str], version: str) -> Optional[Path]:
+    def _check_existing_filtered_dataset(self, evidence_codes: Optional[List[str]], version: str, go_source: str = "uniprot") -> Optional[Path]:
         """
         Check if a filtered dataset already exists for the given parameters.
         
@@ -250,7 +265,10 @@ class UniProtDownloader(BaseDownloader):
             Path to existing dataset if found, None otherwise
         """
 
-        expected_path: Path = get_data_root() / "raw" / "uniprot" / f"release_{version}" / f"uniprot_{version}-filtered-by-{','.join(sorted(evidence_codes)) if evidence_codes else 'None'}.json"
+        # build expected base path using _get_output_path so naming is consistent
+        filename_base = f"uniprot_{version}-filtered-by-{','.join(sorted(evidence_codes)) if evidence_codes else 'None'}"
+        expected_base = self._get_output_path(filename_base, version, go_source)
+        expected_path: Path = expected_base.with_suffix(".json")
 
         if not expected_path.exists():
             logger.debug(f"No existing filtered dataset found at: {expected_path}")
