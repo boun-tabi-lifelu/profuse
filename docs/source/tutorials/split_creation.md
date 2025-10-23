@@ -1,0 +1,189 @@
+# Dataset Splitting Tutorial
+
+This tutorial explains how to split protein datasets into train/validation/test subsets using the `profuse create-split` command.  
+Different split strategies are supported, including random, sequence-based, structure-based, temporal, and species-level splits.
+
+## Overview
+
+Dataset splitting is a critical step for evaluating protein function prediction models.  
+The `create-split` command allows users to create reproducible and standardized dataset partitions for benchmarking.
+
+Each split method serves a specific purpose:
+
+- **random**: randomly divides data into train/val/test sets.  
+  Useful for quick baselines or balanced datasets.
+
+- **sequence_similarity**: groups proteins by sequence identity using CD-HIT.  
+  Prevents data leakage between homologous sequences.
+
+- **structural_similarity**: groups proteins by 3D structure similarity using Foldseek.  
+  Tests model generalization across structural diversity.
+
+- **temporal**: splits by time using two dataset releases.  
+  Evaluates model generalization to newly annotated proteins.
+
+- **species**: splits by organism (train on one, test on another).  
+  Useful for cross-species or domain adaptation studies.
+
+
+## Example Workflows
+
+### 1. Random Split
+A simple baseline split that divides data randomly.
+```bash
+profuse create-split random \
+--dataset exp_seq_only
+```
+
+Creates train, validation, and test splits under:
+`data/benchmarks/exp_seq_only/random_split/`
+
+
+### 2. Sequence Similarity Split
+Split based on sequence identity thresholds using CD-HIT clustering.
+```bash
+profuse create-split sequence_similarity \
+--dataset exp_seq_only \
+--thresholds 0.4,0.6,0.9
+```
+- Uses CD-HIT to cluster proteins by sequence identity.  
+- Proteins from the same cluster are placed in the same subset to prevent leakage.  
+- Multiple thresholds can be specified for different similarity regimes.
+
+Output directory:
+`data/benchmarks/exp_seq_only/sequence_similarity_split/`
+
+
+### 3. Structural Similarity Split
+Split proteins based on 3D structure similarity using Foldseek.
+```bash
+profuse create-split structural_similarity \
+--dataset pdb_structures \
+--thresholds 0.4,0.6,0.9
+```
+Requirements:
+- Foldseek must be installed and accessible in your PATH.
+- The dataset must contain valid PDB or AlphaFold structure files.
+
+Output directory:
+`data/benchmarks/pdb_structures/structural_similarity_split/`
+
+
+### 4. Temporal Split
+Split datasets based on time, comparing two UniProt/GOA releases.
+```bash
+profuse create-split temporal \
+--dataset exp_seq_only \
+--dataset-2 exp_seq_only_next
+```
+
+- `--dataset` is the older release (train/val).  
+- `--dataset-2` is the newer release (test).  
+- Useful for evaluating generalization to newly annotated proteins.
+
+Output directory:
+`data/benchmarks/exp_seq_only/temporal_split/`
+
+
+### 5. Species Split
+Create splits by species — train on one organism and test on another.
+```bash
+profuse create-split species \
+--dataset exp_seq_only \
+--species "Homo sapiens" \
+--test-species "Mus musculus"
+```
+
+Note: Species-based splitting is currently under development.  
+Supported species will be listed in the documentation.
+
+Output directory:
+`data/benchmarks/exp_seq_only/species_split/`
+
+
+## 🔧 Command Parameters
+
+The `profuse create-split` command supports these parameters:
+
+- `split_type`: (required, positional)
+  One of: random, sequence_similarity, structural_similarity, temporal, species.
+
+- `--dataset`: (required)
+  Name of the dataset folder under `./data/benchmarks/` containing dataset.json.
+
+- `--dataset-2`: (optional)
+  Name of the second dataset (required for temporal split).
+
+- `--output`: (optional)
+  Output directory for the split. Defaults to `<data_root>/benchmarks/<dataset>/<split_type>_split/`.
+
+- `--test-ratio`: (optional, default: 0.1)
+  Fraction of samples used for the test set.
+
+- `--val-ratio`: (optional, default: 0.1)
+  Fraction of samples used for the validation set.
+
+- `--seed`: (optional, default: 42)
+  Random seed for reproducibility.
+
+- `--thresholds`: (optional, default: "0.4,0.5,0.7,0.95")
+  Similarity thresholds for sequence or structure splits.  
+  Accepts multiple comma-separated values, e.g. `--thresholds 0.4,0.6,0.9`.
+
+- `--species`: (optional)
+  Species name (train/val source) for the species split.
+
+- `--test-species`: (optional)
+  Species name (test target) for the species split.
+
+## Notes
+
+- The dataset folder must contain a valid `dataset.json`.  
+- Sequence and structure splits require CD-HIT or Foldseek installed.  
+- Thresholds define similarity cutoffs — lower means stricter clustering.  
+- Temporal splits require two consistent dataset releases.  
+- If `--output` is not provided, results are saved automatically under the dataset folder.
+
+
+## Troubleshooting
+
+### Common Issues
+
+1. **FileNotFoundError: dataset.json not found**: The dataset name does not exist under `./data/benchmarks/`. Create it first using `profuse create-dataset`.
+
+2. **ValueError: Invalid split_type**: The first argument must be one of: random, sequence_similarity, structural_similarity, temporal, species.
+
+3. **CD-HIT executable not found**: CD-HIT is required for sequence splits. Install it with:
+     ```
+     conda install -c bioconda cd-hit
+     ```
+
+4. **Foldseek not found**: Required for structural splits. Install it with:
+     ```
+     conda install -c conda-forge foldseek
+     ```
+
+5. **--dataset-2 missing for temporal split**: Temporal split needs two datasets (old and new). Example:
+     ```
+     profuse create-split temporal --dataset old_release --dataset-2 new_release
+     ```
+
+6. **Species not recognized**: The species name is missing in the dataset metadata. Check available species:
+     ```
+     cat data/benchmarks/<dataset>/dataset.json | grep "species"
+     ```
+
+7. **Output directory already exists**: Delete or rename it before re-running:
+     ```
+     rm -rf data/benchmarks/<dataset>/<split_type>_split/
+     ```
+
+## Next Steps
+
+After successfully splitting your dataset, you can proceed with the following steps:
+
+1. **Model Training**:
+   Use the generated splits to train your protein function prediction models. Refer to the training tutorial for detailed instructions.
+
+2. **Evaluation**:
+   Evaluate your trained models on the test splits using the `profuse evaluate` command. This benchmarks their performance with metrics like Fmax, AUPR, and AUC. For advanced evaluation options, parameter details, and performance tuning, see the [Evaluation Tutorial](evaluation.md).

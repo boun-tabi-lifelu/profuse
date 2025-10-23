@@ -10,6 +10,8 @@ from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
 from profuse.data.io import load_cafa5, load_pdbch
 from profuse.data.benchmarks.downloader import BenchmarkDownloader  
+from profuse.data.io.loader_registry import get_loader
+from profuse.data.benchmarks.registry import benchmark_registry
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,16 +52,16 @@ class ProteinDatasetManager:
 
     def __init__(
         self,
-        source: Path | str,
-        format: DatasetFormat,
-        aspect: OntologyAspect,
-        dataset_name: Optional[str] = None,
+        source: Optional[Path | str] = None,
+        format: Optional[DatasetFormat] = None,
+        aspect: Optional[OntologyAspect] = None,
+        dataset_name: Optional[str] = None, 
         download_if_missing: bool = True,
         transform_labels: bool = True,
         num_classes: Optional[int] = None,
         report_stats: bool = False,
     ) -> None:
-        self.root = Path(source)
+        self.root = Path(source) if source else None
         self.format = format
         self.aspect = aspect
         self.dataset_name = dataset_name
@@ -109,32 +111,39 @@ class ProteinDatasetManager:
         self.ensure_ready()
         return dict(self.go_terms_to_ids)
 
-    # ---------- Internals ----------
     def _exists_locally(self) -> bool:
-        return self.root.exists() and any(self.root.iterdir())
+        return self.root is not None and self.root.exists() and any(self.root.iterdir())
 
     def _load(self) -> None:
         logger.info("Loading dataset '%s' from %s", self.format, self.root)
-        # TODO: add a loader registry
-        # this can be used to load any dataset format
-        # loader = get_loader(self.format)       
-        # self.dataset = loader(str(self.root))
-        if self.format == "cafa5":
-            self.dataset = load_cafa5(str(self.root))
-        elif self.format == "pdbch":
-            self.dataset = load_pdbch(str(self.root))
-        elif self.format == "json":
-            self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
+        # TODO: decide on when to use benchmark loader and when to use local loader
+        if self.dataset_name:
+            spec = benchmark_registry.get(self.dataset_name)
+            # Priority order: custom loader_fn > registry format loader > fallback by format string
+            if spec.loader_fn is not None:
+                logger.info("Using custom loader_fn for dataset '%s'", spec.name)
+                loader = spec.loader_fn
+                self.dataset = loader(self.root)
+            else: 
+                loader = get_loader(self.dataset_name)
+                self.dataset = loader(self.root)
         else:
-            raise ValueError(f"Unsupported format: {self.format}")
-
+            if self.format == "cafa5":
+                self.dataset = load_cafa5(str(self.root))
+            elif self.format == "pdbch":
+                self.dataset = load_pdbch(str(self.root))
+            elif self.format == "json":
+                self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
+            else:
+                raise ValueError(f"Unsupported format: {self.format}")
+        self.dataset._log_statistics()
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
         self.dataset.filter_by_aspect(self.aspect, inplace=True)
-        
+       
+        self.dataset._log_statistics()
         logger.info(f"Transforming labels")
         self.go_terms_to_ids = {t: i for i, t in enumerate(self.dataset.get_go_terms(self.aspect))}
-
         if self.num_classes is not None and self.num_classes != len(self.go_terms_to_ids):
             raise ValueError(
                 f"num_classes={self.num_classes} != aspect label space size {len(self.go_terms_to_ids)}"

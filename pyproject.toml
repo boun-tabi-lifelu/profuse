@@ -49,12 +49,15 @@ dependencies = [
     "torch-geometric",
     "graphein",
     "click>=8.0.0",
+    "goatools",
     "pytest>=6.0",
     "pytest-cov>=2.0",
     "sphinx>=4.0",
     "sphinx-rtd-theme",
     "myst-parser",
     "sphinx-click",
+    "sphinx_copybutton",
+    "furo",
 ]
 
 [project.optional-dependencies]
@@ -65,6 +68,7 @@ dev = [
     "sphinx-rtd-theme",
     "myst-parser",
     "sphinx-click",
+    "furo"
 ]
 
 [project.urls]

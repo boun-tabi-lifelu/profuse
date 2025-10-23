@@ -125,12 +125,12 @@ class TemporalSplit(BaseSplit):
     For every protein we compare its annotations at t₀ and t₁.
 
     * No-Knowledge (NK) brand-new UniProt IDs that acquire ≥ 1 EXP‐evidence
-    annotation in any ontology between t₀→t₁.
+      annotation in any ontology between t₀→t₁.
     * Limited-Knowledge (LK) IDs that already had EXP evidence in one or two
-    ontologies at t₀ but none in the evaluated ontology, and that gain at
-    least one new EXP term in that ontology by t₁.
+      ontologies at t₀ but none in the evaluated ontology, and that gain at
+      least one new EXP term in that ontology by t₁.
     * All other proteins (no new EXP evidence in the evaluated ontology) remain in
-    the training pool.
+      the training pool.
 
     This reproduces the CAFA benchmark protocol: models train on everything known
     at t₀ and are evaluated only on genuinely *novel* evidence accumulated between
@@ -144,7 +144,8 @@ class TemporalSplit(BaseSplit):
     * ``test_datasets``: dictionary of test datasets. 
     * ``test_datasets['nk_lk']``: union of NK + LK
     * ``test_datasets['nk']``: NK datasets, keyed by the aspect. e.g. ``test_datasets['nk']['MFO']``
-    * ``test_datasets['lk']``: LK datasets, keyed by the aspect. e.g. ``test_datasets['lk']['MFO']``    
+    * ``test_datasets['lk']``: LK datasets, keyed by the aspect. e.g. ``test_datasets['lk']['MFO']``
+
     """
 
     EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}          # EXP-class evidences
@@ -285,7 +286,7 @@ class TemporalSplit(BaseSplit):
         }
 
         logger.info(
-            f"[TemporalSplit] train:{len(self.train_dataset.records)}\n"
+            f"[TemporalSplit]\ntrain:{len(self.train_dataset.records)}\n"
             f"val:{len(self.val_dataset.records)}\n"
             f"test_NKLK:{len(self.test_datasets['nk_lk'].records)}\n"
             f"test_nk_MFO:{len(self.test_datasets['nk']['MFO'].records)} \n"
