@@ -287,7 +287,7 @@ Benchmarks are special datasets with standardized evaluation protocols, managed 
 benchmark_registry = {
     "cafa5": {
         "description": "Critical Assessment of Functional Annotation 5",
-        "url": "https://www.biofunctionprediction.org/cafa/",
+        "url": "...",
         "format": "cafa5"
     },
     "blast_knn": {

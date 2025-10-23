@@ -1,6 +1,8 @@
+from __future__ import annotations
 import click
 from typing import List, Optional
 from pathlib import Path
+
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx):
@@ -15,8 +17,7 @@ def cli(ctx):
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
-@click.option('--cafa5', is_flag=True, help='Download CAFA5 dataset')
-@click.option('--blast-knn', is_flag=True, help='Download BlastKNN dataset') 
+@click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
@@ -31,7 +32,7 @@ def cli(ctx):
 @click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
-                     dataset_file: Optional[str], output_dir: str, current_fasta: bool, cafa5: bool, blast_knn: bool,
+                     dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
                      structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], dataset_name: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
@@ -59,11 +60,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             If set, downloads the current UniProt FASTA dataset.
             Useful for obtaining the latest sequences.
 
-        --cafa5
-            Downloads the CAFA5 benchmark dataset.
-
-        --blast-knn
-            Downloads the BlastKNN dataset.
+        --benchmark TEXT
+            Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn).
+            Available benchmarks: cafa5, blast_knn.
 
         --dataset-file TEXT
             Path to an existing protein dataset (JSON or pickle format) containing protein records.
@@ -98,10 +97,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         profuse download-dataset --current-fasta
 
         - Download CAFA5 dataset
-        profuse download-dataset --cafa5
+        profuse download-dataset --benchmark cafa5
 
-        - Download BLAST KNN dataset
-        profuse download-dataset --blast-knn
+        - Download BlastKNN dataset
+        profuse download-dataset --benchmark blast_knn
+
+        - Download multiple benchmark datasets
+        profuse download-dataset --benchmark cafa5,blast_knn
 
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
@@ -112,14 +114,12 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
-    if not any([uniprot_version, go_version, dataset_file, goa_version, current_fasta, cafa5, blast_knn]):
+    if not any([uniprot_version, go_version, dataset_file, goa_version, current_fasta, benchmark]):
         click.echo(ctx.get_help())
         ctx.exit()
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-
-    click.echo(f"Downloading data to {output_path}")
 
     # Step 1: - Download required data
     if uniprot_version:
@@ -136,7 +136,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         uniprot_json_path = uniprot_downloader.download(
             dataset_name=dataset_name,
             version=uniprot_version,
-            output_filename=f"uniprot",
+            output_filename=f"uniprot_{uniprot_version}",
             evidence_codes=evidence_codes_list
         )[0]
         click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
@@ -166,25 +166,30 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         fasta_path = uniprot_downloader.download_and_extract()
         click.echo(f"Downloaded current UniProt FASTA data to {fasta_path}")
 
-    if cafa5:
-        click.echo("Step 1: Downloading CAFA5 dataset...")
+    # Parse benchmark datasets
+    benchmark_list = []
+    if benchmark:
+        # Split by comma and clean up whitespace
+        benchmark_list = [name.strip().lower() for name in benchmark.split(',')]
+        
+        # Validate benchmark names using registry
+        from profuse.data.benchmarks.registry import benchmark_registry
+        valid_benchmarks = benchmark_registry.names()
+        for bench_name in benchmark_list:
+            if bench_name not in valid_benchmarks:
+                raise click.BadParameter(f"Invalid benchmark: {bench_name}. Valid options: {', '.join(valid_benchmarks)}")
 
         from profuse.data.benchmarks.downloader import BenchmarkDownloader
-        benchmark_dir = output_path.parent / "benchmarks"
-        benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
 
-        cafa5_path = benchmark_downloader.download("cafa5")
-        click.echo(f"Downloaded CAFA5 data to {cafa5_path}")
+        # Download benchmark datasets
+        for benchmark_name in benchmark_list:
+            click.echo(f"Step 1: Downloading {benchmark_name} dataset...")
 
-    if blast_knn:
-        click.echo("Step 1: Downloading BlastKNN dataset...")
+            benchmark_dir = output_path.parent / "benchmarks"
+            benchmark_downloader = BenchmarkDownloader(benchmark_dir / benchmark_name)
 
-        from profuse.data.benchmarks.downloader import BenchmarkDownloader
-        benchmark_dir = output_path.parent / "benchmarks"
-        benchmark_downloader = BenchmarkDownloader(benchmark_dir / "blast_knn")
-
-        blast_knn_path = benchmark_downloader.download("blast_knn")
-        click.echo(f"Downloaded BlastKNN data to {blast_knn_path}")
+            benchmark_path = benchmark_downloader.download(benchmark_name)
+            click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
 
     # Step 2: Download GO data
     if go_version:

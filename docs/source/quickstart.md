@@ -127,6 +127,8 @@ profuse create-dataset \
   --protein-ids-file protein_list.txt
 ```
 
+For advanced dataset options and parameter details, see the [Dataset Tutorial](tutorials/dataset_creation.md).
+
 ### 3. Create Dataset Splits (`create-split`)
 
 Split datasets for machine learning evaluation.
@@ -165,6 +167,7 @@ profuse create-split sequence_similarity \
   --seed 123 \
   --output custom_split_dir/
 ```
+For advanced splitting options and parameter details, see the [Split Tutorial](tutorials/split_creation.md).
 
 ### 4. Evaluate Predictions (`evaluate`)
 
@@ -242,7 +245,6 @@ P67890	GO:0005575	0.72
 
 ### Protein IDs File (TXT)
 ```
-# Lines starting with # are comments
 P12345
 P67890
 Q99999
