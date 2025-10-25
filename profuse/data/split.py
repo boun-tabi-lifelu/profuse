@@ -1,7 +1,7 @@
 import logging
 from pathlib import Path
 import pandas as pd
-from typing import Optional, ClassVar
+from typing import Optional, ClassVar, Dict, List
 from enum import Enum
 from abc import ABC, abstractmethod
 from typing import List, Literal
@@ -367,13 +367,9 @@ class SequenceSimilaritySplit(BaseSplit):
         max_thresh = max(self.thresholds)
         logger.info(f"Using max threshold {max_thresh} for main clustering")
 
-        sequences = self.dataset.get_sequences()
-        ids = list(sequences.keys())
-        pdb2cluster, cluster2pdb = cdhit_wrapper(ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8)
+        sequences: Dict[str, str | None] = self.dataset.get_sequences()
+        clusters: List[List[str]] = cdhit_wrapper(sequences, threshold=max_thresh, n_jobs=8)
 
-
-        # split train and test
-        clusters = list(cluster2pdb.values())
         clusters = [c for c in clusters if len(c) > 1] # Filter out clusters with only one member to avoid splitting errors
         if len(clusters) < 3: # Ensure enough clusters exist for train/val/test split
             raise ValueError("Not enough clusters to perform a train/val/test split. Try with more data or adjust CD-HIT threshold.")
