@@ -118,6 +118,37 @@ class UniProtDownloader(BaseDownloader):
             dataset = ProteinDataset()
             dataset.load(input_path=existing_dataset_path)
 
+            # If GO source is 'sifts', update annotations using SIFTS CSV mappings
+            if go_source == "sifts":
+                # Try to locate a SIFTS CSV: cached path, output_dir, data root, or repo path
+                csv_path = None
+                candidates = [
+                    getattr(self, "_sifts_csv_path", None),
+                    str(self.output_dir / "pdb_chain_go.csv"),
+                    str(get_data_root() / "pdb_chain_go.csv"),
+                    "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv",
+                ]
+                for c in candidates:
+                    if c and Path(c).exists():
+                        csv_path = str(c)
+                        break
+                if csv_path:
+                    logger.info(f"Applying SIFTS mappings from {csv_path} to reused dataset")
+                    for uid, rec in list(dataset.records.items()):
+                        try:
+                            dataset.records[uid] = self._get_sifts_mappings(rec, csv_path)
+                        except Exception as e:
+                            logger.warning(f"Failed to apply SIFTS mapping for {uid}: {e}")
+                    # Attempt to overwrite existing saved dataset with updated annotations
+                    try:
+                        save_base = Path(existing_dataset_path).with_suffix('')
+                        self._save_dataset(dataset, save_base, go_source)
+                        logger.info(f"Updated existing filtered dataset with SIFTS annotations: {existing_dataset_path}")
+                    except Exception as e:
+                        logger.warning(f"Could not overwrite existing filtered dataset with SIFTS updates: {e}")
+                else:
+                    logger.warning("SIFTS CSV not found; skipping SIFTS remapping for reused dataset")
+
             # Ensure chain info is present in-memory when requested.
             if extract_pdb_chains:
                 chain_path = self.output_dir / "pdb_chain_dataset.json"
@@ -402,10 +433,16 @@ class UniProtDownloader(BaseDownloader):
                 if line.startswith("ID"):
                     # If we have an existing entry, process and store it
                     if entry_id:
-                        go_annotations = [
-                            GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
-                            for go, ev in zip(go_annotation_list, evidence_code_list)
-                        ]
+                        # Merge same GO IDs by collecting evidence codes
+                        go_map = defaultdict(set)  # go_id -> set(evidence)
+                        for go, ev in zip(go_annotation_list, evidence_code_list):
+                            if not go:
+                                continue
+                            if ev and ev != "":
+                                go_map[go].add(str(ev))
+                            else:
+                                _ = go_map[go]
+                        go_annotations = [GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(es))) for g, es in go_map.items()]
 
                         # Build basic structure list (no chain info yet), keep unique pdb ids (lowercased)
                         seen = set()
@@ -505,10 +542,15 @@ class UniProtDownloader(BaseDownloader):
 
         # Parse the last entry if exists
         if entry_id:
-            go_annotations = [
-                GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
-                for go, ev in zip(go_annotation_list, evidence_code_list)
-            ]
+            go_map = defaultdict(set)
+            for go, ev in zip(go_annotation_list, evidence_code_list):
+                if not go:
+                    continue
+                if ev and ev != "":
+                    go_map[go].add(str(ev))
+                else:
+                    _ = go_map[go]
+            go_annotations = [GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(es))) for g, es in go_map.items()]
             seen = set()
             base_structs = []
             for p in pdb_code_list:
@@ -701,7 +743,8 @@ class UniProtDownloader(BaseDownloader):
         Update GO annotations for a given protein record using SIFTS data from a CSV file.
         Uses prebuilt dict lookup for speed.
         """
-        updated_go_annotations = []
+        # accumulate GO_ID -> set(evidence)
+        go_evidence_map: Dict[str, set] = defaultdict(set)
         updated_ids = []
 
         try:
@@ -728,16 +771,20 @@ class UniProtDownloader(BaseDownloader):
                 for go_id, evidence in entries:
                     if not go_id:
                         continue
-                    key = (go_id, evidence)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    updated_go_annotations.append(
-                        GOAnnotation(term_id=str(go_id), aspect=None, evidence_code=str(evidence) if pd.notna(evidence) else None)
-                    )
+                    ev = str(evidence) if pd.notna(evidence) and evidence is not None else None
+                    if ev:
+                        go_evidence_map[str(go_id)].add(ev)
+                    else:
+                        _ = go_evidence_map[str(go_id)]
                 updated_ids.append(pdb_id)
 
-            protein_record.go_annotations = updated_go_annotations
+            # convert to GOAnnotation objects with evidence_code list
+            final_annotations = []
+            for go_id, ev_set in go_evidence_map.items():
+                ev_list = sorted(list(ev_set)) if ev_set else []
+                final_annotations.append(GOAnnotation(term_id=go_id, aspect=None, evidence_code=ev_list))
+
+            protein_record.go_annotations = final_annotations
             logger.info(f"Updated GO annotations for {protein_record.uid} using SIFTS CSV")
             logger.info(f"Updated PDB IDs: {', '.join(sorted(set(updated_ids))) if updated_ids else 'None'}")
 
@@ -1368,7 +1415,8 @@ class GOADownloader(BaseDownloader):
             raise FileNotFoundError(f"GOA file not found: {goa_csv_path}")
         
         dataset = ProteinDataset()
-        goa_annotations = defaultdict(list)
+        # db_object_id -> go_id -> set(evidence_codes)
+        goa_annotations = defaultdict(lambda: defaultdict(set))
         protein_taxons = {}  # Store taxon IDs per protein
         aspect_map = {
             "F": "MFO",
@@ -1410,9 +1458,13 @@ class GOADownloader(BaseDownloader):
                         if taxon_field.startswith("taxon:"):
                             taxon_id = taxon_field.split(":")[1]
 
-                        goa_annotations[db_object_id].append(
-                            GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=evidence_code)
-                        )
+                        if evidence_code and evidence_code != "":
+                            goa_annotations[db_object_id][go_id].add(str(evidence_code))
+                        else:
+                            _ = goa_annotations[db_object_id][go_id]
+                        #goa_annotations[db_object_id].append(
+                        #    GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=evidence_code)
+                        #)
                         # Store taxon ID for this protein
                         if taxon_id and db_object_id not in protein_taxons:
                             protein_taxons[db_object_id] = taxon_id 
@@ -1421,10 +1473,13 @@ class GOADownloader(BaseDownloader):
             logger.error(f"Failed to parse GOA file: {e}")
             raise RuntimeError(f"Failed to parse GOA file: {e}")
 
-        for uniprot_id, annotations in goa_annotations.items():
-            # Get taxon ID if available
+        # convert map -> list of GOAnnotation with merged evidence lists
+        for uniprot_id, go_map in goa_annotations.items():
+            annotations = []
+            for go_id, ev_set in go_map.items():
+                ev_list = sorted(list(ev_set)) if ev_set else []
+                annotations.append(GOAnnotation(term_id=go_id, aspect=None, evidence_code=ev_list))
             taxon_id = protein_taxons.get(uniprot_id, None)
-            
             record = ProteinRecord(
                 uid=uniprot_id,
                 sequence=None,

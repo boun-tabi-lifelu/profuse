@@ -44,7 +44,8 @@ class GOAnnotation:
     """
     term_id: str
     aspect: Optional[OntologyAspect] = None
-    evidence_code: Optional[str] = None
+    # store evidence codes as a list (may be empty)
+    evidence_code: List[str] = field(default_factory=list)
 
 @dataclass
 class ProteinRecord:
@@ -93,10 +94,22 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
+    # Normalize evidence_code to list if input uses string
+    go_annotations = []
+    for a in d.get("go_annotations", []):
+        ev = a.get("evidence_code", [])
+        if ev is None:
+            ev_list = []
+        elif isinstance(ev, list):
+            ev_list = [str(x) for x in ev if x is not None and x != ""]
+        else:
+            ev_list = [str(ev)] if str(ev) != "" else []
+        go_annotations.append(GOAnnotation(term_id=a.get("term_id"), aspect=a.get("aspect"), evidence_code=ev_list))
+
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
-        go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
+        go_annotations=go_annotations,
         structures=[StructureInfo(**s) for s in d.get("structures", [])],
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
@@ -373,13 +386,17 @@ class ProteinDataset:
             inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
-        """        
-        allowed_codes = [code.upper() for code in evidence_codes]
+        """
+        allowed_codes = {code.upper() for code in evidence_codes}
         def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
             out = {}
             for uid, record in records.items():
-                kept = [a for a in record.go_annotations
-                        if (a.evidence_code or "").upper() in allowed_codes]
+                kept = []
+                for a in record.go_annotations:
+                    # normalize to list
+                    evs = a.evidence_code if isinstance(a.evidence_code, list) else ([a.evidence_code] if a.evidence_code else [])
+                    if any((str(ev).upper() in allowed_codes) for ev in evs):
+                        kept.append(a)
                 if not kept:
                     continue  # drop this protein
                 if inplace:

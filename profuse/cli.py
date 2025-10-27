@@ -364,6 +364,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     from profuse.data.dataset import ProteinDataset
     # Initialize dataset
     dataset = ProteinDataset()
+    # Ensure evidence_codes_list is always defined for metadata/statistics
+    evidence_codes_list: Optional[List[str]] = None
 
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
@@ -636,6 +638,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "total_structures": sum(len(rec.structures) for rec in dataset.records.values()),
         "uniprot_version": uniprot_version,
         "go_version": go_version,
+        "go_source": go_source,
         "evidence_codes": evidence_codes_list,
         "structure_source": structure_source,
         "sequence_only": sequence_only,
@@ -668,6 +671,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         # Write GO source (go_source param) into statistics
         f.write(f"GO annotations source: {go_source}\n")
+        # Write evidence codes used (if any)
+        f.write(f"GO evidence codes: {', '.join(evidence_codes_list) if evidence_codes_list else 'None'}\n")
 
         # Count by GO aspect
         aspects = {"MFO": 0, "BPO": 0, "CCO": 0}
