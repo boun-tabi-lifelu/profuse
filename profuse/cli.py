@@ -666,6 +666,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         else:
             f.write("Sequence-only dataset (no structures)\n")
 
+        # Write GO source (go_source param) into statistics
+        f.write(f"GO annotations source: {go_source}\n")
+
         # Count by GO aspect
         aspects = {"MFO": 0, "BPO": 0, "CCO": 0}
         for rec in dataset.records.values():
