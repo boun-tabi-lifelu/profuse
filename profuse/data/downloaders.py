@@ -43,7 +43,37 @@ class UniProtDownloader(BaseDownloader):
     def __init__(self, output_dir: Path):
         super().__init__(output_dir)
         self.base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
-
+    
+    def _merge_structure_into_list(self, structures: List[StructureInfo], new: StructureInfo) -> bool:
+        """
+        Merge `new` into `structures` by matching (source, structure_id).
+        If a match exists update missing fields (chain, metadata, resolution, coverage, length, path).
+        If no match, append new and return True. If merged into existing, return False.
+        """
+        new_id = (getattr(new, "structure_id", "") or "").lower()
+        new_source = getattr(new, "source", None)
+        for existing in structures:
+            try:
+                if (getattr(existing, "source", None) == new_source and
+                        ((getattr(existing, "structure_id", "") or "").lower() == new_id)):
+                    # update chain if missing
+                    if getattr(existing, "chain", None) is None and getattr(new, "chain", None) is not None:
+                        existing.chain = new.chain
+                    # update scalar fields if missing
+                    for attr in ("resolution", "coverage", "length", "path"):
+                        if getattr(existing, attr, None) is None and getattr(new, attr, None) is not None:
+                            setattr(existing, attr, getattr(new, attr))
+                    # merge metadata dicts (new overrides)
+                    existing_meta = dict(getattr(existing, "metadata", {}) or {})
+                    new_meta = dict(getattr(new, "metadata", {}) or {})
+                    merged_meta = {**existing_meta, **new_meta}
+                    existing.metadata = merged_meta
+                    return False
+            except Exception:
+                continue
+        # no existing match -> append
+        structures.append(new)
+        return True
 
     def download(self, protein_ids: Optional[List[str]] = None, 
                  version: Optional[str] = None,
@@ -81,12 +111,56 @@ class UniProtDownloader(BaseDownloader):
             evidence_codes, version, go_source
         )
         print(f"Existing dataset path: {existing_dataset_path}")
-        if existing_dataset_path:
+        
+        if existing_dataset_path and existing_dataset_path != None:
             logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
-            
             # Load the existing dataset
             dataset = ProteinDataset()
-            dataset.load(input_path=existing_dataset_path)                
+            dataset.load(input_path=existing_dataset_path)
+
+            # Ensure chain info is present in-memory when requested.
+            if extract_pdb_chains:
+                chain_path = self.output_dir / "pdb_chain_dataset.json"
+                # try to (re)generate chain file from swissprot if missing and version provided
+                if not chain_path.exists() and version:
+                    try:
+                        swissprot_path = self._download_swissprot(version)
+                        self._parse_swissprot(swissprot_path, extract_pdb_chains=True, go_source=go_source)
+                    except Exception as e:
+                        logger.warning(f"Could not (re)parse SwissProt to generate chain file: {e}")
+
+                # merge chain dataset into the loaded dataset (in-memory)
+                if chain_path.exists():
+                    try:
+                        chain_ds = ProteinDataset()
+                        chain_ds.load(input_path=chain_path)
+                        merged_structs = 0
+                        added_records = 0
+                        for uid, chain_rec in chain_ds.records.items():
+                            if uid in dataset.records:
+                                target = dataset.records[uid]
+                                for s in (chain_rec.structures or []):
+                                    # merge helper updates existing pdb entry or appends
+                                    before = len(target.structures or [])
+                                    self._merge_structure_into_list(target.structures, s)
+                                    after = len(target.structures or [])
+                                    if after > before:
+                                        merged_structs += 1
+                            else:
+                                dataset.add_record(chain_rec)
+                                added_records += 1
+
+                        logger.info("Merged chain info into reused dataset — chain structures updated/added where applicable")
+                        # Overwrite existing filtered files so callers get chain-enriched JSON on disk
+                        try:
+                            save_base = Path(existing_dataset_path).with_suffix('')
+                            self._save_dataset(dataset, save_base, go_source)
+                            logger.info(f"Updated existing filtered dataset with chain info: {existing_dataset_path}")
+                        except Exception as e:
+                            logger.warning(f"Could not overwrite existing filtered dataset with merged chain info: {e}")
+                    except Exception as e:
+                        logger.warning(f"Failed to load/merge pdb_chain_dataset.json: {e}")
+
             return (existing_dataset_path, dataset)
     
         # Download and parse SwissProt data
@@ -94,6 +168,24 @@ class UniProtDownloader(BaseDownloader):
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains, go_source=go_source)
         
         filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
+
+        # If extract_pdb_chains was requested, merge chain dataset into the filtered dataset
+        if extract_pdb_chains:
+            chain_path = self.output_dir / "pdb_chain_dataset.json"
+            if chain_path.exists():
+                try:
+                    chain_ds = ProteinDataset()
+                    chain_ds.load(input_path=chain_path)
+                    for uid, chain_rec in chain_ds.records.items():
+                        if uid in filtered_dataset.records:
+                            target = filtered_dataset.records[uid]
+                            for s in (chain_rec.structures or []):
+                                self._merge_structure_into_list(target.structures, s)
+                        else:
+                            filtered_dataset.add_record(chain_rec)
+                    logger.info(f"Merged chain info from {chain_path} into filtered dataset")
+                except Exception as e:
+                    logger.warning(f"Failed to merge chain dataset: {e}")
 
         filter: str = None
         if evidence_codes:
@@ -314,28 +406,51 @@ class UniProtDownloader(BaseDownloader):
                             GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
                             for go, ev in zip(go_annotation_list, evidence_code_list)
                         ]
+
+                        # Build basic structure list (no chain info yet), keep unique pdb ids (lowercased)
+                        seen = set()
+                        base_structs: List[StructureInfo] = []
+                        for p in pdb_code_list:
+                            pid = (p or "").lower()
+                            if not pid or pid in seen:
+                                continue
+                            seen.add(pid)
+                            base_structs.append(StructureInfo(source="pdb", structure_id=pid))
+                        if afdb_id:
+                            base_structs.append(StructureInfo(source="afdb", structure_id=afdb_id))
+
                         record = ProteinRecord(
                             uid=entry_id,
                             sequence=sequence.replace(" ", "").replace("\n", ""),
                             go_annotations=go_annotations,
-                            structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                                       ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                            structures=base_structs,
                             taxon_id=taxonomy_list[0] if taxonomy_list else None
                         )
 
-                        # Perform SIFTS update if specified
+                        # If SIFTS mapping requested, update GO annotations from SIFTS
                         if go_source == "sifts":
                             record = self._get_sifts_mappings(record, "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv")
 
-                        # Add the processed record to the dataset
-                        dataset.add_record(record)
-
-                        # Save PDB chain data if extraction is enabled
+                        # If chain extraction enabled, attach chain-level StructureInfo objects to the same record
                         if extract_pdb_chains and current_pdb_chains:
+                            for pdb_code, chain_id, start, end in current_pdb_chains:
+                                new_struct = StructureInfo(
+                                    source="pdb",
+                                    structure_id=(pdb_code or "").lower(),
+                                    chain=chain_id,
+                                    metadata={"start": start, "end": end}
+                                )
+                                # merge into record.structures (update existing structure if same pdb id)
+                                self._merge_structure_into_list(record.structures, new_struct)
+
+                            # keep data for separate chain dataset file as well
                             pdb_chain_data[entry_id] = {
                                 'sequence': sequence.replace(" ", "").replace("\n", ""),
-                                'pdb_chains': current_pdb_chains
+                                'pdb_chains': list(current_pdb_chains)
                             }
+
+                        # Add the processed record to the dataset
+                        dataset.add_record(record)
 
                     # Reset for new entry
                     entry_id = ""
@@ -376,7 +491,7 @@ class UniProtDownloader(BaseDownloader):
                                 chain_id = match.group(1)
                                 start = int(match.group(2))
                                 end = int(match.group(3))
-                                current_pdb_chains.append((pdb_code, chain_id, start, end))
+                                current_pdb_chains.append((pdb_code.lower(), chain_id, start, end))
 
                 elif line.startswith("SQ   SEQUENCE"):
                     sequence = ""
@@ -394,80 +509,118 @@ class UniProtDownloader(BaseDownloader):
                 GOAnnotation(term_id=go, aspect=None, evidence_code=ev)
                 for go, ev in zip(go_annotation_list, evidence_code_list)
             ]
+            seen = set()
+            base_structs = []
+            for p in pdb_code_list:
+                pid = (p or "").lower()
+                if not pid or pid in seen:
+                    continue
+                seen.add(pid)
+                base_structs.append(StructureInfo(source="pdb", structure_id=pid))
+            if afdb_id:
+                base_structs.append(StructureInfo(source="afdb", structure_id=afdb_id))
+
             record = ProteinRecord(
                 uid=entry_id,
                 sequence=sequence.replace(" ", "").replace("\n", ""),
                 go_annotations=go_annotations,
-                structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                           ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                structures=base_structs,
                 taxon_id=taxonomy_list[0] if taxonomy_list else None
             )
 
-            # Perform SIFTS update if specified
             if go_source == "sifts":
                 record = self._get_sifts_mappings(record, "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv")
 
-            # Add the processed record to the dataset
-            dataset.add_record(record)
-
-            # Save PDB chain data if extraction is enabled
             if extract_pdb_chains and current_pdb_chains:
+                for pdb_code, chain_id, start, end in current_pdb_chains:
+                    new_struct = StructureInfo(
+                        source="pdb",
+                        structure_id=(pdb_code or "").lower(),
+                        chain=chain_id,
+                        metadata={"start": start, "end": end}
+                    )
+                    self._merge_structure_into_list(record.structures, new_struct)
                 pdb_chain_data[entry_id] = {
                     'sequence': sequence.replace(" ", "").replace("\n", ""),
-                    'pdb_chains': current_pdb_chains
+                    'pdb_chains': list(current_pdb_chains)
                 }
 
-        
+            dataset.add_record(record)
+
         if extract_pdb_chains and pdb_chain_data:
-            self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
+            # Generate an aggregated chain dataset where uid stays as UniProt ID and structures are appended
+            self._save_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
 
         logger.info(f"Parsed {len(dataset.records)} protein records")
         return dataset
 
-    def _generate_pdb_chain_dataset(self,
+    def _save_pdb_chain_dataset(self,
                                     pdb_chain_data: Dict[str, Dict],
                                     output_dir: Path,
                                     original_dataset: ProteinDataset) -> Path:
         """
         Save extracted PDB chains as a ProteinDataset in JSON format.
 
-        Args:
-            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end)
-            output_dir: Where to save the dataset
-            original_dataset: The original UniProt ProteinDataset (for GO annotations, etc.)
-
-        Returns:
-            Path to the saved dataset
+        New behavior:
+         - Keep UID as the original UniProt ID (do NOT create uid_pdb_chain records).
+         - For proteins with multiple PDB/chain entries, aggregate the StructureInfo entries under the same record.
         """
-        logger.info("Saving PDB chains as ProteinDataset")
+        logger.info("Saving PDB chains as aggregated ProteinDataset")
         chain_dataset = ProteinDataset()
 
         for uniprot_id, data in pdb_chain_data.items():
-            full_sequence = data["sequence"]
-            chain_info_list = data["pdb_chains"]
+            full_sequence = data.get("sequence")
+            chain_info_list = data.get("pdb_chains", [])
+
+            # Try to reuse original record metadata if available
             parent_record = original_dataset.records.get(uniprot_id)
 
-            for pdb_id, chain_id, start, end in chain_info_list:
-                uid = f"{uniprot_id}_{pdb_id}_{chain_id}"
-                subseq = full_sequence[start - 1:end]
-
-                record = ProteinRecord(
-                    uid=uid,
-                    sequence=subseq,
-                    go_annotations=parent_record.go_annotations if parent_record else [],
-                    taxon_id=parent_record.taxon_id if parent_record else None,
-                    taxon_name=parent_record.taxon_name if parent_record else None,
-                    structures=[
-                        StructureInfo(
-                            source="pdb",
-                            structure_id=pdb_id,
-                            chain=chain_id,
-                            metadata={"start": start, "end": end}
-                        )
-                    ],
-                    metadata={"parent_uid": uniprot_id}
+            # Create or reuse a chain_record with the same UID as UniProt ID
+            if parent_record:
+                chain_record = ProteinRecord(
+                    uid=parent_record.uid,
+                    sequence=full_sequence or parent_record.sequence,
+                    go_annotations=list(parent_record.go_annotations) if parent_record.go_annotations else [],
+                    taxon_id=parent_record.taxon_id,
+                    taxon_name=parent_record.taxon_name,
+                    structures=[s for s in (parent_record.structures or [])],  # shallow copy
+                    metadata=dict(parent_record.metadata or {})
                 )
-                chain_dataset.add_record(record)
+            else:
+                chain_record = ProteinRecord(
+                    uid=uniprot_id,
+                    sequence=full_sequence,
+                    go_annotations=[],
+                    taxon_id=None,
+                    taxon_name=None,
+                    structures=[],
+                    metadata={}
+                )
+
+            # Append chain-level StructureInfo entries, avoiding duplicates
+            for pdb_id, chain_id, start, end in chain_info_list:
+                new_struct = StructureInfo(
+                    source="pdb",
+                    structure_id=(pdb_id or "").lower(),
+                    chain=chain_id,
+                    metadata={"start": start, "end": end}
+                )
+                self._merge_structure_into_list(chain_record.structures, new_struct)
+
+            # Add or merge the chain_record into the chain_dataset (avoid duplicate UIDs)
+            if uniprot_id in chain_dataset.records:
+                existing = chain_dataset.records[uniprot_id]
+                # merge sequence if missing
+                if not existing.sequence and chain_record.sequence:
+                    existing.sequence = chain_record.sequence
+                # merge annotations if missing
+                if not existing.go_annotations and chain_record.go_annotations:
+                    existing.go_annotations = chain_record.go_annotations
+                # merge structures
+                for s in chain_record.structures:
+                    self._merge_structure_into_list(existing.structures, s)
+            else:
+                chain_dataset.add_record(chain_record)
 
         output_path = output_dir / "pdb_chain_dataset.json"
         chain_dataset.save(output_path)
