@@ -1,12 +1,12 @@
 # Evaluation Tutorial
 
-This tutorial covers advanced evaluation options and parameter details for protein function prediction evaluation.
+Learn how to evaluate your protein function prediction models using ProFuSE's evaluation framework. This tutorial covers running benchmarks, customizing evaluation metrics, and understanding your model's performance.
 
 ## Benchmark Evaluation
 
-This section describes commands and conventions for running registered benchmarks.
 
 ### Using the Benchmark Commands
+This section describes commands and conventions for running registered benchmarks.
 
 #### List Available Benchmarks
 ```bash
@@ -36,7 +36,7 @@ profuse benchmark run blast_knn your_predictions.tsv \
 
 Note: the `predictions` argument may be either a single TSV or CSV prediction file, or a directory containing multiple `*.tsv` and/or `*.csv` prediction files. When a directory is provided, ProFuSE will evaluate all matching `*.tsv` and `*.csv` files inside it.
 
-### Benchmark file layout and ontology/IA convention
+### Benchmark file layout and ontology / IA convention
 
 Benchmarks shipped with ProFuSE include canonical ontology and IA files alongside the ground truth. The convention we use is to place ontology and IA files at the top level of the benchmark directory so code can find them reliably. Example layout for a benchmark named `cafa5`:
 

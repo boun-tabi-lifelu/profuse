@@ -335,9 +335,9 @@ P77777	GO:0005575	0.75
         
         try:
             ground_truth = evaluator.ground_truth
-            # Should raise ValueError due to empty matrix when no proteins match
-            with pytest.raises(ValueError, match="Matrix is empty"):
-                result = evaluator._parse_prediction_file(nomatch_pred_file, ground_truth)
+            # Should return empty dict when no proteins match (graceful handling)
+            result = evaluator._parse_prediction_file(nomatch_pred_file, ground_truth)
+            assert result == {}, "Expected empty dict when no proteins match ground truth"
             
         finally:
             nomatch_pred_file.unlink(missing_ok=True)

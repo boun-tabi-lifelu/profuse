@@ -289,7 +289,11 @@ class Evaluator:
 
         with pred_file.open("r", encoding="utf-8") as f:
             for raw in f:
-                parts = raw.strip().split()
+                # Support both comma and whitespace-separated formats
+                if ',' in raw:
+                    parts = raw.strip().split(',')
+                else:
+                    parts = raw.strip().split()
                 if len(parts) < 3:
                     continue
                 pid, term_in, prob_s = parts[0], parts[1], parts[2]
@@ -322,6 +326,9 @@ class Evaluator:
         preds: Dict[OntologyAspect, Prediction] = {}
         for aspect, mat in matrices.items():
             if not ids_map[aspect]:
+                continue
+            # Skip aspects with no predictions (empty matrix)
+            if np.count_nonzero(mat) == 0:
                 continue
             pred = Prediction(ids=ids_map[aspect], matrix=mat, namespace=aspect, idx_topo=idx_topo[aspect])
             pred.propagated_matrix = self.go.propagate_matrix(aspect, pred.matrix, idx_topo=idx_topo[aspect], mode=self.propagate_mode)
