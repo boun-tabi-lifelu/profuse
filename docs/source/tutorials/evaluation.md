@@ -2,17 +2,6 @@
 
 This tutorial covers advanced evaluation options and parameter details for protein function prediction evaluation.
 
-## Evaluate vs Benchmark Commands
-
-ProFuSE provides two evaluation entry points: `profuse benchmark` for running registered, standardized benchmarks, and `profuse evaluate` for flexible, path-based evaluations.
-
-Important: `profuse evaluate` requires a filesystem path and does not accept registry names. That path may be either a dataset directory (for example a local dataset or the filesystem directory of a registered benchmark, e.g. `data/benchmarks/cafa5/`) or an explicit ground-truth file (TSV/CSV). Crucially, unlike `profuse benchmark run`, `profuse evaluate` does not assume or automatically load bundled ontology (`go-basic.obo`) or IA (`IA.txt`) files — you must explicitly provide `--go-obo` and/or `--ia-file` when running `profuse evaluate` if those inputs are required. If you want the convenience of resolving a benchmark name and using its bundled files, use `profuse benchmark run <name>`, which resolves registry names to dataset paths and supplies bundled files as part of the benchmark flow.
-
-### Quick comparison
-
-- `profuse benchmark run <name>` — Registry-driven. Uses the benchmark's registered dataset (via the dataset manager) and will use bundled ontology/IA values if the benchmark supplies them. Ideal for packaged, standardized benchmark runs with fewer arguments.
-- `profuse evaluate <dataset_path_or_file> <predictions>` — Path-based. The first positional argument must be either a dataset directory path (local dataset or a filesystem path to a registered benchmark) or an explicit ground-truth file (TSV/CSV). `profuse evaluate` does not accept registry names and will not automatically use any `go-basic.obo` or `IA.txt` files that happen to be next to the dataset — pass `--go-obo` and `--ia-file` to point to the exact ontology and IA files you want used.
-
 ## Benchmark Evaluation
 
 This section describes commands and conventions for running registered benchmarks.
@@ -52,16 +41,21 @@ Note: the `predictions` argument may be either a single TSV or CSV prediction fi
 Benchmarks shipped with ProFuSE include canonical ontology and IA files alongside the ground truth. The convention we use is to place ontology and IA files at the top level of the benchmark directory so code can find them reliably. Example layout for a benchmark named `cafa5`:
 
 ```
-data/benchmarks/cafa5/
-├── dataset.json        # Dataset metadata used by the dataset manager
+$PROFUSE_DATA_DIR/benchmarks/cafa5/
 ├── go-basic.obo        # GO ontology used for this benchmark
 ├── IA.txt              # Information Accretion / Information Content values (GO -> float)
+└── Train/
+    ├── train_sequences.fasta
+    ├── train_terms.tsv
+    └── train_taxonomy.tsv
 ```
 
+Where `$PROFUSE_DATA_DIR` defaults to `~/.profuse/data/` unless configured via environment variable.
+
 Notes:
-- The CLI `profuse benchmark run <name>` will by default use `data/benchmarks/<name>/go-basic.obo` and `data/benchmarks/<name>/IA.txt` when present as part of the registered benchmark.
+- The CLI `profuse benchmark run <name>` will by default use `$PROFUSE_DATA_DIR/benchmarks/<name>/go-basic.obo` and `$PROFUSE_DATA_DIR/benchmarks/<name>/IA.txt` when present as part of the registered benchmark.
 - You can override the GO OBO used for evaluation with `--go-obo <path>` and the IA file with `--ia-file <path>`
-- When adding a new registered benchmark, include `dataset.json` and any optional `go-basic.obo` / `IA.txt` files under `data/benchmarks/<name>/` so `profuse benchmark run` can use them automatically.
+- When adding a new registered benchmark, include any optional `go-basic.obo` / `IA.txt` files under `$PROFUSE_DATA_DIR/benchmarks/<name>/` so `profuse benchmark run` can use them automatically.
 
 ### Advanced options for benchmark runs
 
@@ -87,11 +81,22 @@ The `profuse benchmark run` command supports all evaluation parameters:
 - `--exclude-generic`: Exclude generic terms (default: False)
 - `--save-dir`: Directory to save evaluation results
 
+## Evaluate vs Benchmark Commands
+
+ProFuSE provides two evaluation entry points: `profuse benchmark` for running registered, standardized benchmarks, and `profuse evaluate` for flexible, path-based evaluations.
+
+Important: `profuse evaluate` requires a filesystem path and does not accept registry names. That path may be either a dataset directory (for example a local dataset or the filesystem directory of a registered benchmark, e.g. `$PROFUSE_DATA_DIR/benchmarks/cafa5/`) or an explicit ground-truth file (TSV/CSV). Crucially, unlike `profuse benchmark run`, `profuse evaluate` does not assume or automatically load bundled ontology (`go-basic.obo`) or IA (`IA.txt`) files — you must explicitly provide `--go-obo` and/or `--ia-file` when running `profuse evaluate` if those inputs are required. If you want the convenience of resolving a benchmark name and using its bundled files, use `profuse benchmark run <name>`, which resolves registry names to dataset paths and supplies bundled files as part of the benchmark flow.
+
+### Quick comparison
+
+- `profuse benchmark run <name>` — Registry-driven. Uses the benchmark's registered dataset (via the dataset manager) and will use bundled ontology/IA values if the benchmark supplies them. Ideal for packaged, standardized benchmark runs with fewer arguments.
+- `profuse evaluate <dataset_path_or_file> <predictions>` — Path-based. The first positional argument must be either a dataset directory path (local dataset or a filesystem path to a registered benchmark) or an explicit ground-truth file (TSV/CSV). `profuse evaluate` does not accept registry names and will not automatically use any `go-basic.obo` or `IA.txt` files that happen to be next to the dataset — pass `--go-obo` and `--ia-file` to point to the exact ontology and IA files you want used.
+
 ## Evaluate (flexible, path-based input)
 
 Use `profuse evaluate` with a filesystem path: either a dataset directory/path or an explicit ground-truth file. The command accepts two kinds of inputs for the ground truth (first positional argument):
 
-- A dataset directory/path — ProFuSE will read the dataset layout (e.g., `dataset.json`) and derive ground truth; this path may point to a local/unregistered dataset or to the filesystem directory of a registered benchmark (for example `data/benchmarks/cafa5/`).
+- A dataset directory/path — ProFuSE will read the dataset files and derive ground truth; this path may point to a local/unregistered dataset or to the filesystem directory of a registered benchmark (for example `$PROFUSE_DATA_DIR/benchmarks/cafa5/`).
 - An explicit ground-truth file (TSV/CSV) — use this when you only have a single ground-truth file.
 
 Example (dataset directory path — local or path to registered benchmark):
@@ -108,8 +113,8 @@ profuse evaluate /path/to/local_dataset_dir your_predictions.tsv \
 Example (explicit files):
 ```bash
 profuse evaluate path/to/ground_truth.tsv path/to/predictions.tsv \
-  --go-obo data/my_obo/go-basic.obo \
-  --ia-file data/my_ia/IA.txt \
+  --go-obo $PROFUSE_DATA_DIR/go-basic.obo \
+  --ia-file $PROFUSE_DATA_DIR/IA.txt \
   --save-dir results/
 ```
 
@@ -156,20 +161,21 @@ GO:0008150	0.0000
 GO:0003674	1.2345
 ```
 
-Benchmarks that include a precomputed IA typically place it at `data/benchmarks/<name>/IA.txt`. If you don't need weighted metrics, you can omit `--ia-file`.
+Benchmarks that include a precomputed IA typically place it at `$PROFUSE_DATA_DIR/benchmarks/<name>/IA.txt`. If you don't need weighted metrics, you can omit `--ia-file`.
 
 For more information about IA computation and its role in CAFA evaluation, see the [CAFA5 evaluation discussion on Kaggle](https://www.kaggle.com/competitions/cafa-5-protein-function-prediction/discussion/405237).
 
 #### Computing IA Values
 
-For benchmark datasets, IA values can be computed automatically from training annotations:
+For benchmark datasets, IA values can be computed automatically from training annotations using `IACalculator`:
 
 ```python
 from profuse.evaluation.goaontology import IACalculator
 
-# Automatically computes from benchmark/train_terms.tsv and saves to benchmark/IA.txt
+# Automatically loads training data via ProteinDatasetManager and saves to IA.txt
 ia_map = IACalculator.from_benchmark(
-    benchmark_path="data/benchmarks/cafa5",
+    benchmark_path="$PROFUSE_DATA_DIR/benchmarks/cafa5",
+    dataset_name="cafa5",  # Uses ProteinDatasetManager to load training split
     propagate=True
 )
 ```

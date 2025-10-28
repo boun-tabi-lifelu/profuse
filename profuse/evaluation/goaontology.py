@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional, Set, Tuple, Literal, Mapping
+from typing import Dict, Iterable, List, Optional, Set, Tuple, Literal, Mapping, TYPE_CHECKING
 from pathlib import Path
 import logging
 import re
 import numpy as np
 
 from goatools.obo_parser import GODag
+
+if TYPE_CHECKING:
+    from profuse.data.dataset import ProteinDataset
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -456,114 +459,116 @@ class IACalculator:
     
     Higher IA values indicate more specific/informative terms.
     
-    Reference: https://www.kaggle.com/competitions/cafa-5-protein-function-prediction/discussion/405237
+    References:
+        - CAFA Methodology: https://www.kaggle.com/competitions/cafa-5-protein-function-prediction/discussion/405237
+        - Original Implementation: https://github.com/BioComputingUP/CAFA-evaluator
+    
+    Note: This implementation follows the CAFA methodology but uses a different computational approach
+    (sparse matrices for efficiency). Results should be comparable to the original implementation.
     """
     
     ontology: GOOntology
     
     def compute_ia(
         self,
-        annotations_df: 'pd.DataFrame',
+        dataset: 'ProteinDataset',
         propagate: bool = False,
     ) -> Dict[str, float]:
         """
         Compute Information Accretion for all GO terms based on annotation frequency.
         
         Args:
-            annotations_df: DataFrame with columns 'EntryID' (protein ID) and 'term' (GO ID).
-                           Optional 'aspect' column; if missing, will be inferred.
+            dataset: ProteinDataset containing protein records with GO annotations.
             propagate: If True, propagate terms to ancestors before computing IA.
                       Should match whether your annotations are already propagated.
         
         Returns:
             Dict mapping GO term ID -> IA value (float)
+            
+        Example:
+            >>> from profuse.data.dataset import ProteinDataset
+            >>> from profuse.data.dataset_manager import ProteinDatasetManager
+            >>> 
+            >>> # Load dataset using manager
+            >>> mgr = ProteinDatasetManager(dataset_name="cafa5")
+            >>> train_records = mgr.get_split_records("train")
+            >>> train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
+            >>> 
+            >>> # Compute IA
+            >>> calculator = IACalculator(ontology=ont)
+            >>> ia_map = calculator.compute_ia(train_dataset, propagate=True)
         """
-        import pandas as pd
         from scipy.sparse import dok_matrix
         from collections import Counter
         
-        # Validate input
-        if 'EntryID' not in annotations_df.columns or 'term' not in annotations_df.columns:
-            raise ValueError("annotations_df must have columns 'EntryID' and 'term'")
-        
-        # Add aspect column if missing
-        if 'aspect' not in annotations_df.columns:
-            annotations_df = self._lookup_aspect(annotations_df)
-        
-        # Propagate terms if requested
-        if propagate:
-            logger.info("Propagating terms to ancestors")
-            annotations_df = self._propagate_terms(annotations_df)
-        
         # Compute IA per aspect
-        logger.info("Computing Information Accretion")
+        logger.info("Computing Information Accretion from ProteinDataset")
         ia_results = {}
         
         for aspect in ["MFO", "BPO", "CCO"]:
             if not self.ontology.has_aspect(aspect):
                 continue
             
-            aspect_df = annotations_df[annotations_df['aspect'] == aspect]
-            if len(aspect_df) == 0:
+            # Extract annotations for this aspect
+            protein_terms = {}  # protein_id -> List[term_id]
+            for protein_id, record in dataset.records.items():
+                terms = [ann.term_id for ann in record.go_annotations if ann.aspect == aspect]
+                if terms:
+                    protein_terms[protein_id] = terms
+            
+            if not protein_terms:
                 continue
             
-            aspect_ia = self._compute_aspect_ia(aspect, aspect_df)
+            # Propagate if requested
+            if propagate:
+                logger.info(f"Propagating {aspect} terms to ancestors")
+                protein_terms = self._propagate_protein_terms(aspect, protein_terms)
+            
+            # Compute IA for this aspect
+            aspect_ia = self._compute_aspect_ia_from_dict(aspect, protein_terms)
             ia_results.update(aspect_ia)
         
         return ia_results
     
-    def _lookup_aspect(self, annotations_df: 'pd.DataFrame') -> 'pd.DataFrame':
-        """Add aspect column by looking up each term's namespace."""
-        import pandas as pd
+    def _propagate_protein_terms(
+        self,
+        aspect: OntologyAspect,
+        protein_terms: Dict[str, List[str]]
+    ) -> Dict[str, List[str]]:
+        """
+        Propagate GO terms for each protein to include all ancestors.
         
-        all_terms = annotations_df['term'].unique()
-        term_aspects = [(t, self.ontology.aspect_of(t)) for t in all_terms]
-        lookup_df = pd.DataFrame(term_aspects, columns=['term', 'aspect'])
+        Args:
+            aspect: Ontology aspect
+            protein_terms: Dict mapping protein_id -> List[term_id]
         
-        # Merge with original dataframe
-        result_df = annotations_df.merge(lookup_df, on='term', how='left')
-        
-        # Drop rows with unknown terms (aspect=None)
-        result_df = result_df.dropna(subset=['aspect'])
-        
-        return result_df
-    
-    def _propagate_terms(self, annotations_df: 'pd.DataFrame') -> 'pd.DataFrame':
-        """Propagate all terms to their ancestors within each aspect."""
-        import pandas as pd
-        
-        propagated_records = []
-        
-        for (protein, aspect), group_df in annotations_df.groupby(['EntryID', 'aspect']):
-            if aspect is None:
-                continue
-            
-            # Get all terms for this protein in this aspect
-            protein_terms = set(group_df['term'].values)
-            
-            # Propagate each term to ancestors
+        Returns:
+            Dict mapping protein_id -> List[term_id] (with ancestors included)
+        """
+        propagated = {}
+        for protein_id, terms in protein_terms.items():
             all_terms = set()
-            for term in protein_terms:
-                propagated = self.ontology.propagate_set(
-                    aspect, 
-                    [term], 
-                    exclude_generic=False  # Keep roots for IA calculation
-                )
-                all_terms.update(propagated)
-            
-            # Add records for all propagated terms
-            for term in all_terms:
-                propagated_records.append({
-                    'EntryID': protein,
-                    'term': term,
-                    'aspect': aspect
-                })
-        
-        return pd.DataFrame(propagated_records)
+            for term in terms:
+                all_terms.add(term)
+                all_terms.update(self.ontology.propagate_set(aspect, {term}))
+            propagated[protein_id] = list(all_terms)
+        return propagated
     
-    def _compute_aspect_ia(self, aspect: OntologyAspect, annotations_df: 'pd.DataFrame') -> Dict[str, float]:
-        """Compute IA for all terms in a single aspect."""
-        import pandas as pd
+    def _compute_aspect_ia_from_dict(
+        self,
+        aspect: OntologyAspect,
+        protein_terms: Dict[str, List[str]]
+    ) -> Dict[str, float]:
+        """
+        Compute IA for all terms in a single aspect from protein-term dictionary.
+        
+        Args:
+            aspect: Ontology aspect
+            protein_terms: Dict mapping protein_id -> List[term_id]
+        
+        Returns:
+            Dict mapping GO term ID -> IA value
+        """
         from scipy.sparse import dok_matrix
         from collections import Counter
         
@@ -574,7 +579,7 @@ class IACalculator:
         term_to_idx = {t: i for i, t in enumerate(all_terms)}
         
         # Build term count matrix: [num_proteins x num_terms]
-        unique_proteins = annotations_df['EntryID'].unique()
+        unique_proteins = list(protein_terms.keys())
         protein_to_idx = {p: i for i, p in enumerate(unique_proteins)}
         
         num_proteins = len(unique_proteins)
@@ -585,9 +590,9 @@ class IACalculator:
         count_matrix[-1, :] = 1  # Dummy protein to avoid division by zero
         
         # Fill count matrix
-        for protein, group_df in annotations_df.groupby('EntryID'):
-            protein_idx = protein_to_idx[protein]
-            term_counts = Counter(group_df['term'])
+        for protein_id, terms in protein_terms.items():
+            protein_idx = protein_to_idx[protein_id]
+            term_counts = Counter(terms)
             
             for term, count in term_counts.items():
                 if term in term_to_idx:
@@ -687,7 +692,7 @@ class IACalculator:
         propagate: bool = False,
     ) -> Dict[str, float]:
         """
-        Compute IA from an annotation file.
+        Compute IA from an annotation file (legacy convenience method).
         
         Args:
             annotations_path: Path to TSV file with columns 'EntryID' and 'term'.
@@ -696,8 +701,13 @@ class IACalculator:
         
         Returns:
             Dictionary mapping GO term ID -> IA value
+            
+        Note:
+            This is a convenience method that converts file data to ProteinDataset internally.
+            For better integration with the codebase, prefer using compute_ia() with ProteinDataset directly.
         """
         import pandas as pd
+        from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
         
         logger.info(f"Loading annotations from {annotations_path}")
         
@@ -715,7 +725,27 @@ class IACalculator:
             else:
                 raise ValueError(f"Annotation file must have at least 2 columns, found {len(annotations_df.columns)}")
         
-        return self.compute_ia(annotations_df, propagate=propagate)
+        # Add aspect column if missing
+        if 'aspect' not in annotations_df.columns:
+            annotations_df['aspect'] = annotations_df['term'].apply(
+                lambda term: self.ontology.aspect_of(self.ontology.primary_id(term))
+            )
+        
+        # Convert to ProteinDataset
+        records = {}
+        for protein_id, group_df in annotations_df.groupby('EntryID'):
+            go_annotations = [
+                GOAnnotation(term_id=row['term'], aspect=row['aspect'])
+                for _, row in group_df.iterrows()
+                if row['aspect'] in ['MFO', 'BPO', 'CCO']
+            ]
+            records[protein_id] = ProteinRecord(
+                uid=protein_id,
+                go_annotations=go_annotations
+            )
+        
+        dataset = ProteinDataset(records=records)
+        return self.compute_ia(dataset, propagate=propagate)
     
     @classmethod
     def from_annotations(
@@ -760,24 +790,21 @@ class IACalculator:
     def from_benchmark(
         cls,
         benchmark_path: Path | str,
-        annotations_file: Optional[str] = None,
+        dataset_name: Optional[str] = None,
         obo_file: str = "go-basic.obo",
         output_file: str = "IA.txt",
         propagate: bool = True,
         force_recompute: bool = False,
     ) -> Dict[str, float]:
         """
-        Compute or load IA for a benchmark dataset.
+        Compute or load IA for a benchmark dataset using ProteinDatasetManager.
         
-        Checks if IA file exists, loads if found, otherwise computes from training annotations.
+        Checks if IA file exists, loads if found, otherwise computes from training data.
         
         Args:
             benchmark_path: Path to benchmark directory (e.g., data/benchmarks/cafa5)
-            annotations_file: Name or relative path to training annotations file. 
-                            If None, auto-discovers from common patterns:
-                            - Train/train_terms.tsv (CAFA5 format)
-                            - train_terms.tsv
-                            - annotations.tsv (PDBch format)
+            dataset_name: Name of the dataset to load via ProteinDatasetManager.
+                        If None, attempts to infer from benchmark_path directory name.
             obo_file: Name of GO OBO file (default: go-basic.obo)
             output_file: Name of IA output file (default: IA.txt)
             propagate: Whether to propagate terms before computing IA
@@ -787,19 +814,22 @@ class IACalculator:
             Dictionary mapping GO term ID -> IA value
         
         Example:
-            >>> # Auto-discover annotations file
+            >>> # Using dataset name (recommended)
+            >>> ia_map = IACalculator.from_benchmark(
+            ...     benchmark_path="data/benchmarks/cafa5",
+            ...     dataset_name="cafa5",
+            ...     propagate=True
+            ... )
+            >>> 
+            >>> # Auto-infer dataset name from path
             >>> ia_map = IACalculator.from_benchmark(
             ...     benchmark_path="data/benchmarks/cafa5",
             ...     propagate=True
             ... )
-            >>> 
-            >>> # Explicit annotations file
-            >>> ia_map = IACalculator.from_benchmark(
-            ...     benchmark_path="data/benchmarks/pdbch",
-            ...     annotations_file="annotations.tsv",
-            ...     propagate=True
-            ... )
         """
+        from profuse.data.dataset_manager import ProteinDatasetManager
+        from profuse.data.dataset import ProteinDataset
+        
         benchmark_path = Path(benchmark_path)
         ia_path = benchmark_path / output_file
         
@@ -808,35 +838,10 @@ class IACalculator:
             logger.info(f"Loading existing IA file from {ia_path}")
             return _ia_parser(ia_path)
         
-        # Need to compute IA - find annotations file
-        if annotations_file is None:
-            # Auto-discover from common patterns
-            candidates = [
-                "Train/train_terms.tsv",  # CAFA5 format
-                "train_terms.tsv",
-                "train.tsv",
-                "annotations.tsv",        # PDBch format
-                "train_annotations.tsv",
-            ]
-            annot_path = None
-            for candidate in candidates:
-                candidate_path = benchmark_path / candidate
-                if candidate_path.exists():
-                    annot_path = candidate_path
-                    logger.info(f"Auto-discovered training annotations: {candidate}")
-                    break
-            
-            if annot_path is None:
-                raise FileNotFoundError(
-                    f"Could not find training annotations file in {benchmark_path}. "
-                    f"Tried: {', '.join(candidates)}. "
-                    "Please provide annotations_file parameter explicitly."
-                )
-        else:
-            # User explicitly provided annotations file
-            annot_path = benchmark_path / annotations_file
-            if not annot_path.exists():
-                raise FileNotFoundError(f"Training annotations file not found: {annot_path}")
+        # Infer dataset name from path if not provided
+        if dataset_name is None:
+            dataset_name = benchmark_path.name
+            logger.info(f"Inferring dataset name from path: {dataset_name}")
         
         # Find OBO file
         obo_path = benchmark_path / obo_file
@@ -849,13 +854,29 @@ class IACalculator:
         ont = GOOntology(valid_rel=("is_a", "part_of"), allow_orphans=True)
         ont.load(obo_file=obo_path)
         
-        # Compute and save IA
-        return cls.from_annotations(
-            ontology=ont,
-            annotations_path=annot_path,
-            output_path=ia_path,
-            propagate=propagate
+        # Load training data using ProteinDatasetManager
+        logger.info(f"Loading training data via ProteinDatasetManager (dataset={dataset_name})")
+        mgr = ProteinDatasetManager(
+            source=benchmark_path,
+            dataset_name=dataset_name,
+            download_if_missing=False,
+            transform_labels=False  # We only need raw annotations for IA
         )
+        
+        # Get training split records
+        train_records = mgr.get_split_records("train")
+        train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
+        
+        logger.info(f"Loaded {len(train_dataset.records)} training proteins")
+        
+        # Compute IA
+        calculator = cls(ontology=ont)
+        ia_map = calculator.compute_ia(train_dataset, propagate=propagate)
+        
+        # Save IA file
+        calculator.save_ia_file(ia_map, ia_path)
+        
+        return ia_map
 
 
 if __name__ == "__main__":

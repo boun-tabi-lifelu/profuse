@@ -6,8 +6,9 @@ Tests the core parsing functionality using a real but minimal Evaluator setup:
 - _parse_prediction_file  
 - _build_ground_truth_from_pid2gos
 
-Uses real OBO file from data/cafa5/go-basic.obo for realistic ontology setup,
-but tests parsing methods with controlled temporary files.
+Uses inline minimal OBO stub for reproducible and self-contained testing.
+This avoids external dependencies on CAFA5 data paths or bundled files.
+Tests parsing methods with controlled temporary files.
 """
 
 import pytest
@@ -23,12 +24,43 @@ class TestEvaluatorParsing:
     
     @pytest.fixture(scope="class")
     def evaluator_with_real_obo(self):
-        """Create Evaluator with real OBO file for testing parsing methods."""
-        # Use existing OBO file from test data
-        obo_path = Path(__file__).parent.parent.parent / "data" / "cafa5" / "go-basic.obo"
+        """Create Evaluator with real OBO file for testing parsing methods.
         
-        if not obo_path.exists():
-            pytest.skip(f"OBO file not found at {obo_path}")
+        Uses inline minimal OBO stub for reproducible and self-contained testing.
+        This avoids external dependencies on CAFA5 data paths.
+        """
+        # Create minimal inline OBO stub for testing
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.obo', delete=False) as f:
+            f.write("""format-version: 1.2
+data-version: test
+default-namespace: gene_ontology
+ontology: go
+
+[Term]
+id: GO:0003674
+name: molecular_function
+namespace: molecular_function
+
+[Term]
+id: GO:0003824
+name: catalytic activity
+namespace: molecular_function
+is_a: GO:0003674
+
+[Term]
+id: GO:0008150
+name: biological_process
+namespace: biological_process
+
+[Term]
+id: GO:0005575
+name: cellular_component
+namespace: cellular_component
+""")
+            obo_path = Path(f.name)
+        
+        # Track that OBO was created as temp file for cleanup
+        temp_obo_created = True
         
         # Create minimal temporary ground truth file for initialization (MFO only for simplicity)
         with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
@@ -54,6 +86,8 @@ class TestEvaluatorParsing:
             # Cleanup
             Path(temp_gt_file).unlink(missing_ok=True)
             Path(temp_pred_file).unlink(missing_ok=True)
+            if temp_obo_created:
+                obo_path.unlink(missing_ok=True)
 
     @pytest.fixture
     def sample_ground_truth_file(self):

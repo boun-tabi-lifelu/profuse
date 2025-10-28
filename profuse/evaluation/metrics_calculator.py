@@ -177,8 +177,8 @@ class MetricsCalculator:
         columns = ["n", "tp", "fp", "fn", "pr", "rc"]
         return pd.DataFrame(metrics, columns=columns)
 
-    def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray) -> pd.DataFrame:
-        """Normalize metrics per CAFA convention."""
+    def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray, n_proteins: int = None, n_terms: int = None, compute_tn: bool = True) -> pd.DataFrame:
+        """Normalize metrics per CAFA convention and compute additional metrics like TN and FPR."""
         for column in metrics.columns:
             if column != "n":
                 denominator = ne
@@ -206,7 +206,20 @@ class MetricsCalculator:
         metrics['f_micro'] = self._compute_f(metrics['pr_micro'], metrics['rc_micro'])
         
         # TPR (True Positive Rate) = recall = TP / (TP + FN)
+        # Stored separately for AUC-ROC computation which requires both TPR and FPR curves
         metrics['tpr'] = metrics['rc_micro']
+        
+        # Compute TN (True Negatives) and FPR (False Positive Rate) for AUC-ROC
+        # Note: Only computed for unweighted metrics as weighted TN is not well-defined
+        if compute_tn and n_proteins is not None and n_terms is not None:
+            # Total possible cases = N_proteins × N_terms
+            T = n_proteins * n_terms
+            # TN = Total - TP - FP - FN (only valid for unweighted counts)
+            metrics['tn'] = T - metrics['tp'] - metrics['fp'] - metrics['fn']
+            # FPR (False Positive Rate) = FP / (FP + TN)
+            metrics['fpr'] = np.divide(metrics['fp'], metrics['fp'] + metrics['tn'],
+                                      out=np.zeros_like(metrics['fp'], dtype=float),
+                                      where=(metrics['fp'] + metrics['tn']) > 0)
 
         return metrics
 
@@ -248,15 +261,18 @@ class MetricsCalculator:
             # ontolgoy ids and ground truth ids are different. 
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
            
-            ne = np.full(len(self.tau_arr), ground_truth[namespace].propagated_matrix[:, gt_ns_ids].shape[0])
+            gt_matrix = ground_truth[namespace].propagated_matrix[:, gt_ns_ids]
+            n_proteins, n_terms = gt_matrix.shape
+            ne = np.full(len(self.tau_arr), n_proteins)
+            
             df_unw = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont)
-            df_unw = self._normalize(df_unw, namespace, ne)
+            df_unw = self._normalize(df_unw, namespace, ne, n_proteins, n_terms)
             dfs.append(df_unw)
 
             if ont.ic_arr is not None:
-                ne_w = np.full(len(self.tau_arr), ground_truth[namespace].propagated_matrix[:, gt_ns_ids].shape[0])
+                ne_w = np.full(len(self.tau_arr), n_proteins)
                 df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont)
-                df_w = self._normalize(df_w, namespace, ne_w)
+                df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
 
         dfs = pd.concat(dfs)
@@ -304,9 +320,22 @@ class MetricsCalculator:
                 if valid_mask_w.sum() > 1:
                     ns_eval.aupr_w = self._compute_aupr(pr_w_vals[valid_mask_w], rc_w_vals[valid_mask_w])
             
-            # Note: AUC-ROC requires FPR which needs TN (True Negatives) to be properly computed
-            # For now, we skip AUC-ROC computation as we don't track TN in the current implementation
-            # To add AUC-ROC, we would need to modify _confusion_for_tau to also return TN
+            # Compute AUC-ROC (Area Under ROC Curve)
+            if 'fpr' in ns_data.columns and 'tpr' in ns_data.columns:
+                fpr_vals = ns_data['fpr'].values
+                tpr_vals = ns_data['tpr'].values
+                # Filter out NaN values
+                valid_mask = ~(np.isnan(fpr_vals) | np.isnan(tpr_vals))
+                if valid_mask.sum() > 1:
+                    ns_eval.auc_roc = self._compute_auc(fpr_vals[valid_mask], tpr_vals[valid_mask])
+            
+            # Compute weighted AUC-ROC if available
+            if 'fpr_w' in ns_data.columns and 'tpr_w' in ns_data.columns:
+                fpr_w_vals = ns_data['fpr_w'].values
+                tpr_w_vals = ns_data['tpr_w'].values
+                valid_mask_w = ~(np.isnan(fpr_w_vals) | np.isnan(tpr_w_vals))
+                if valid_mask_w.sum() > 1:
+                    ns_eval.auc_roc_w = self._compute_auc(fpr_w_vals[valid_mask_w], tpr_w_vals[valid_mask_w])
             
             results_struct.items.append(ns_eval)
 
