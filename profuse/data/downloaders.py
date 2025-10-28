@@ -120,23 +120,18 @@ class UniProtDownloader(BaseDownloader):
 
             # If GO source is 'sifts', update annotations using SIFTS CSV mappings
             if go_source == "sifts":
-                # Try to locate a SIFTS CSV: cached path, output_dir, data root, or repo path
-                csv_path = None
-                candidates = [
-                    getattr(self, "_sifts_csv_path", None),
-                    str(self.output_dir / "pdb_chain_go.csv"),
-                    str(get_data_root() / "pdb_chain_go.csv"),
-                    "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv",
-                ]
-                for c in candidates:
-                    if c and Path(c).exists():
-                        csv_path = str(c)
-                        break
-                if csv_path:
-                    logger.info(f"Applying SIFTS mappings from {csv_path} to reused dataset")
+                # Ensure SIFTS CSV is available (download if missing) and apply mappings
+                try:
+                    sifts_path = self._download_sifts_csv()
+                except Exception as e:
+                    logger.warning(f"Could not obtain SIFTS CSV: {e}")
+                    sifts_path = None
+
+                if sifts_path and Path(sifts_path).exists():
+                    logger.info(f"Applying SIFTS mappings from {sifts_path} to reused dataset")
                     for uid, rec in list(dataset.records.items()):
                         try:
-                            dataset.records[uid] = self._get_sifts_mappings(rec, csv_path)
+                            dataset.records[uid] = self._get_sifts_mappings(rec, str(sifts_path))
                         except Exception as e:
                             logger.warning(f"Failed to apply SIFTS mapping for {uid}: {e}")
                     # Attempt to overwrite existing saved dataset with updated annotations
@@ -147,7 +142,7 @@ class UniProtDownloader(BaseDownloader):
                     except Exception as e:
                         logger.warning(f"Could not overwrite existing filtered dataset with SIFTS updates: {e}")
                 else:
-                    logger.warning("SIFTS CSV not found; skipping SIFTS remapping for reused dataset")
+                    logger.warning("SIFTS CSV not available; skipping SIFTS remapping for reused dataset")
 
             # Ensure chain info is present in-memory when requested.
             if extract_pdb_chains:
@@ -261,6 +256,62 @@ class UniProtDownloader(BaseDownloader):
         # Extract and return path to .dat file
         return self._extract_swissprot(compressed_path)
         
+    def _download_sifts_csv(self,
+                           csv_url: str = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_go.csv",
+                           output_path: Optional[Path] = None) -> Path:
+        """
+        Download the SIFTS pdb_chain_go.csv file.
+
+        Behaviour:
+         - If output_path is not provided, prefer self.output_dir / "pdb_chain_go.csv".
+         - If file exists, try to verify completeness via HEAD Content-Length; reuse if complete.
+         - If incomplete or missing, download and cache _sifts_csv_path and clear any in-memory sifts map.
+
+        Returns:
+            Path to the downloaded (or existing) CSV file.
+        """
+        # choose default location: prefer downloader's output_dir
+        if output_path is None:
+            output_path = self.output_dir / "pdb_chain_go.csv"
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # If file exists try to verify completeness
+        if output_path.exists():
+            try:
+                resp = requests.head(csv_url, timeout=30)
+                expected = int(resp.headers.get("Content-Length", 0))
+                actual = output_path.stat().st_size
+                if expected and actual >= expected:
+                    logger.info(f"SIFTS CSV already exists and appears complete: {output_path}")
+                    # cache path for other methods
+                    self._sifts_csv_path = str(output_path)
+                    return output_path
+                else:
+                    logger.info("Existing SIFTS CSV appears incomplete; removing and re-downloading")
+                    output_path.unlink()
+            except Exception as e:
+                # If we cannot verify, assume existing file is usable (match other methods' leniency)
+                logger.warning(f"Could not verify SIFTS CSV completeness ({e}); reusing existing file: {output_path}")
+                self._sifts_csv_path = str(output_path)
+                return output_path
+
+        # Download file
+        logger.info(f"Downloading SIFTS CSV from {csv_url} to {output_path}")
+        try:
+            # reuse _download_file helper (description string shown in progress bar)
+            self._download_file(csv_url, output_path, "Downloading SIFTS CSV")
+        except Exception as e:
+            logger.error(f"Failed to download SIFTS CSV: {e}")
+            raise
+
+        # cache and clear any previously loaded map so callers reload fresh data
+        self._sifts_csv_path = str(output_path)
+        self._sifts_map = None
+
+        logger.info(f"SIFTS CSV saved to {output_path}")
+        return output_path
+
     def _is_file_complete(self, file_path: Path, url: str) -> bool:
         """Check if downloaded file is complete by comparing sizes."""
         try:
@@ -466,7 +517,15 @@ class UniProtDownloader(BaseDownloader):
 
                         # If SIFTS mapping requested, update GO annotations from SIFTS
                         if go_source == "sifts":
-                            record = self._get_sifts_mappings(record, "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv")
+                            try:
+                                sifts_path = self._download_sifts_csv()
+                            except Exception as e:
+                                logger.warning(f"Could not obtain SIFTS CSV for parsing: {e}")
+                                sifts_path = None
+                            if sifts_path and Path(sifts_path).exists():
+                                record = self._get_sifts_mappings(record, str(sifts_path))
+                            else:
+                                logger.warning("SIFTS CSV not available; keeping original GO annotations")
 
                         # If chain extraction enabled, attach chain-level StructureInfo objects to the same record
                         if extract_pdb_chains and current_pdb_chains:
@@ -571,7 +630,15 @@ class UniProtDownloader(BaseDownloader):
             )
 
             if go_source == "sifts":
-                record = self._get_sifts_mappings(record, "/Users/nealaadin/Desktop/lab-repo/pdb_chain_go.csv")
+                try:
+                    sifts_path = self._download_sifts_csv()
+                except Exception as e:
+                    logger.warning(f"Could not obtain SIFTS CSV for parsing: {e}")
+                    sifts_path = None
+                if sifts_path and Path(sifts_path).exists():
+                    record = self._get_sifts_mappings(record, str(sifts_path))
+                else:
+                    logger.warning("SIFTS CSV not available; keeping original GO annotations")
 
             if extract_pdb_chains and current_pdb_chains:
                 for pdb_code, chain_id, start, end in current_pdb_chains:
@@ -1322,7 +1389,6 @@ class GOADownloader(BaseDownloader):
             except requests.RequestException as e:
                 logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
                 return output_path
-        
         
         logger.info(f"Downloading GOA from {url}")
         try:
