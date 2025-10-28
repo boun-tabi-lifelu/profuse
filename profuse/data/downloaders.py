@@ -1328,7 +1328,7 @@ class UniProtRestAPIDownloader:
         return results
     
     def get_sequences_with_records(self, 
-                                 protein_ids: List[str], 
+                                 protein_ids: Union[List[str], set[str]], 
                                  goa_dataset: ProteinDataset,
                                  max_workers: int = 8) -> List[ProteinRecord]:
         """
@@ -1342,7 +1342,8 @@ class UniProtRestAPIDownloader:
         Returns:
             List of ProteinRecord objects with sequences added
         """
-        sequences = self.get_sequences_parallel(protein_ids, max_workers)
+        protein_ids_list = list(protein_ids)
+        sequences = self.get_sequences_parallel(protein_ids_list, max_workers)
         
         updated_records = []
         for protein_id, sequence in sequences.items():

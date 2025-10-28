@@ -520,7 +520,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 from profuse.data.downloaders import UniProtRestAPIDownloader
                 rest_downloader = UniProtRestAPIDownloader()
                 updated_records = rest_downloader.get_sequences_with_records(
-                    protein_ids=list(missing_proteins),
+                    protein_ids=missing_proteins,
                     goa_dataset=goa_dataset,
                     max_workers=max_workers
                 )
