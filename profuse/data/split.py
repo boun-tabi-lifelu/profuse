@@ -286,7 +286,7 @@ class TemporalSplit(BaseSplit):
         }
 
         logger.info(
-            f"[TemporalSplit] train:{len(self.train_dataset.records)}\n"
+            f"[TemporalSplit]\ntrain:{len(self.train_dataset.records)}\n"
             f"val:{len(self.val_dataset.records)}\n"
             f"test_NKLK:{len(self.test_datasets['nk_lk'].records)}\n"
             f"test_nk_MFO:{len(self.test_datasets['nk']['MFO'].records)} \n"

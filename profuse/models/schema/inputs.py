@@ -16,6 +16,8 @@ class ProteinInput:
     """Interaction network data (e.g., graph of protein-protein interactions)"""
     text: Optional[str] = None
     """Textual description or literature context for the protein (if available)"""
+    features: Optional[Any] = None
+    """Precomputed features (if any)"""
 
 @dataclass
 class GOInput:
@@ -37,7 +39,7 @@ class BatchProteinInput:
     """List of protein identifiers"""
     sequences: Optional[List[str]] = None
     """List of amino acid sequences"""
-    structures: Optional[List[Any]] = None
+    structures: Optional[Union[List[Any], Any]] = None 
     """List of structural data (e.g., graphs or coordinate sets)"""
     domains: Optional[List[List[str]]] = None
     """List of domain/family feature lists"""
@@ -48,8 +50,12 @@ class BatchProteinInput:
     labels: Optional[List[List[int]]] = None
     """List of one-hot encoded labels for each protein"""
 
+    features: Optional[List[Any]] = None
+    """List of precomputed features for each protein"""
+
     @classmethod
     def from_list(cls, inputs: List[ProteinInput]) -> "BatchProteinInput":
+        # TODO: handle structures that are pyg batch objects
         return cls(
             sequences=[inp.sequence for inp in inputs if inp.sequence is not None],
             structures=[inp.structure for inp in inputs if inp.structure is not None],
@@ -57,6 +63,7 @@ class BatchProteinInput:
             interactions=[inp.interactions for inp in inputs if inp.interactions is not None],
             texts=[inp.text for inp in inputs if inp.text is not None],
             labels=[inp.labels for inp in inputs if inp.labels is not None],
+            features=[inp.features for inp in inputs if inp.features is not None],
         )
 
 @dataclass

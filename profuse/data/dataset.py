@@ -55,8 +55,8 @@ class ProteinRecord:
     sequence: Optional[str] = None
     labels: Optional[List[int]] = None
     go_annotations: List[GOAnnotation] = field(default_factory=list)
-    structures: List[StructureInfo] = field(default_factory=list)
-    preferred_structure_id: Optional[str] = None
+    structures: Dict[str, StructureInfo] = field(default_factory=dict)
+    preferred_structure_id: Optional[str] = None  # key into `structures`
     taxon_id: Optional[str] = None
     taxon_name: Optional[str] = None
     metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
@@ -110,10 +110,14 @@ class ProteinDataset:
     Protein dataset containing protein records.
     """
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     def get_protein_ids(self) -> List[str]:
         """
-        Get protein IDs for a dataset.
+        Get all protein IDs in the dataset.
+        
+        Returns:
+            List of protein IDs
         """
         return list(self.records.keys())
     
@@ -168,10 +172,10 @@ class ProteinDataset:
             if all(isinstance(x, (int, float)) for x in record.labels):
                 label_matrix.append(record.labels)
             else:
-                raise ValueError("Expected labels to be one-hot encoded. Call transform_labels(..., one_hot=True) first.")
+                raise ValueError("Expected labels to be multi-hot encoded. Call transform_labels(..., multi_hot=True) first.")
 
         if not label_matrix:
-            raise ValueError("No label data found. Make sure you called transform_labels with one_hot=True.")
+            raise ValueError("No label data found. Make sure you called transform_labels with multi_hot=True.")
 
         label_matrix = np.array(label_matrix)
         n_samples, n_classes = label_matrix.shape
@@ -189,15 +193,6 @@ class ProteinDataset:
 
         return weights
     
-    def get_protein_ids(self) -> List[str]:
-        """
-        Get all protein IDs in the dataset.
-        
-        Returns:
-            List of protein IDs
-        """
-        return list(self.records.keys())
-
     def get_total_proteins(self) -> int:
         """
         Get the total number of proteins in the dataset.
@@ -485,6 +480,19 @@ class ProteinDataset:
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
         pass # TODO: implement this
 
+    def from_records(records: List[ProteinRecord]) -> "ProteinDataset":
+        """
+        Create a ProteinDataset from a list of ProteinRecords.
+        Args:
+            records (List[ProteinRecord]): List of ProteinRecords.
+        Returns:
+            ProteinDataset: Created ProteinDataset.
+        """
+        dataset = ProteinDataset()
+        for record in records:
+            dataset.add_record(record)
+        return dataset
+
     def _as_rows(self) -> Iterator[Dict[str, Any]]:
         """Yield one flat dict per protein record (for CSV export)."""
         for rec in self.records.values():
@@ -604,7 +612,7 @@ class ProteinDataset:
         afdb_codes = []
 
         for record in self.records.values():
-            for structure in record.structures:
+            for s_id, structure in record.structures.items():
                 if structure.source == "pdb":
                     pdb_codes.append(structure.structure_id.split("_")[0])
                 elif structure.source == "afdb":
@@ -617,7 +625,7 @@ class ProteinDataset:
         if pdb_codes:
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
-                out_dir=output_path / "pdb",
+                out_dir=output_path,
                 format=format,
                 overwrite=overwrite,
                 max_workers=max_workers,
@@ -629,7 +637,7 @@ class ProteinDataset:
             for uniprot_id in afdb_codes:
                 download_alphafold_structure(
                     uniprot_id=uniprot_id,
-                    out_dir=str(output_path / "afdb"),
+                    out_dir=str(output_path),
                     version=2,
                     rename=True,
                     pdb=format == "pdb",

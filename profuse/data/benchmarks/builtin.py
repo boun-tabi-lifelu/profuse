@@ -1,0 +1,47 @@
+from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
+from profuse.data.io.cafa5 import load_cafa5
+from profuse.data.io.blastknn import load_blastknn
+from profuse.data.io.pdbch import load_pdbch    
+
+
+
+# Register built-in benchmarks (can be placed in a module import side-effect)
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa5",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip",
+    expected_size=110 * 1024 * 1024,
+    extracted_dir="cafa-5-protein-function-prediction",
+    description="CAFA5 benchmark dataset",
+    format="cafa5",
+    loader_fn=load_cafa5,
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="blast_knn",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/blast-knn-benchmark.zip",
+    expected_size=45 * 1024 * 1024,
+    extracted_dir="sequence",
+    description="BlastKNN dataset",
+    format="blast_knn", 
+    loader_fn=load_blastknn
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa6",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-6-protein-function-prediction.zip",
+    expected_size=85 * 1024 * 1024,
+    extracted_dir="cafa-6-protein-function-prediction",
+    description="CAFA6 benchmark dataset",
+    format="cafa6",
+    loader_fn=None,  # We should call cafa5 loader for cafa6 but there are some differences in datasets
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="pdbch",
+    url="https://zenodo.org/records/6622158/files/GeneOntology.zip",
+    expected_size=45 * 1024 * 1024,
+    extracted_dir="GeneOntology",
+    description="PDBCH dataset",
+    format="pdbch", 
+    loader_fn=load_pdbch
+))

@@ -1,79 +1,12 @@
 import torch 
 from pathlib import Path
-from typing import Dict, List, Optional, Literal, Union
+from typing import Dict, Optional, Literal, Union
 from torch.utils.data import Dataset, DataLoader
-from profuse.data.dataset import ProteinRecord
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
-from profuse.models.schema.inputs import BatchProteinInput
 from pytorch_lightning import LightningDataModule
-# ======================================
-# Lightning-friendly DataModule (thin)
-# ======================================
+from profuse.data.modules.base_dataset import SequenceDataset
+from profuse.data.modules.structure_dataset import StructureDataset
 
-class TorchProteinDataset(Dataset):
-    def __init__(self, records: List[ProteinRecord], **kwargs):
-        """"
-        Dataset for protein datasets.
-
-        Args:
-            protein_dataset: The protein dataset.
-            split: The split of the dataset.
-        """
-        self.records = [
-            record for record in records
-        ]
-
-    def __len__(self):
-        return len(self.records)
-    
-    def __getitem__(self, idx):
-        return self.records[idx]
-
-
-class SequenceDataset(TorchProteinDataset):
-    
-    def __init__(self, records: List[ProteinRecord], device: str = "cpu", **kwargs):
-        super().__init__(records, **kwargs)
-        self.device = device
-
-    def __getitem__(self, idx):
-        record = self.records[idx]
-        return {
-            'protein_id': record.uid,
-            'sequence': record.sequence,
-            'labels': record.labels
-        }
-
-    def collate_fn(self, batch: List[Dict]) -> BatchProteinInput:
-        labels = torch.tensor([item["labels"] for item in batch], dtype=torch.float32) #, device=self.device)
-        return BatchProteinInput(
-            protein_ids=[item['protein_id'] for item in batch],
-            sequences=[item['sequence'] for item in batch],  # raw strings
-            labels=labels
-        )
-
-class StructureDataset(TorchProteinDataset):
-    def __init__(self, records: List[ProteinRecord], device: str = "cpu", **kwargs):
-        super().__init__(records, **kwargs)
-        self.device = device
-        # TODO: implement structure datasets
-        raise NotImplementedError("Structure datasets are not implemented yet")
-
-    def __getitem__(self, idx):
-        record = self.records[idx]
-        return {
-            'protein_id': record.uid,
-            'structure': record.structures,
-            'labels': record.labels
-        }
-    
-    def collate_fn(self, batch: List[Dict]) -> BatchProteinInput:
-        labels = torch.tensor([item["labels"] for item in batch], dtype=torch.float32) #, device=self.device)
-        return BatchProteinInput(
-            protein_ids=[item['protein_id'] for item in batch],
-            structures=[item['structure'] for item in batch],
-            labels=labels
-        )
 
 DatasetType = Literal["sequence", "structure"]
 DATASET_BY_TYPE: Dict[DatasetType, type] = {
@@ -190,13 +123,21 @@ class ProteinDataModule(LightningDataModule):
         )
 
 if __name__ == "__main__":
-    manager = ProteinDataModule(
-        manager=ProteinDatasetManager(
-            source="data/cafa5",
-            format="cafa5",
-            aspect="MFO",
+    # Test direct Hydra config interpolation syntax
+    import hydra
+    from omegaconf import DictConfig, OmegaConf
+    
+    # Initialize Hydra to test interpolation
+    with hydra.initialize(version_base=None, config_path="../../conf"):
+        cfg = hydra.compose(config_name="config", overrides=["dataset=pdb"])
+        
+        # check if it is correct
+        print(f"Dataset config source: {cfg.dataset.source}")
+        print(f"This demonstrates that '${{env.paths.benchmarks_dir}}/pdb' resolves correctly!")
+        
+        manager = ProteinDataModule(
+            **cfg.dataset
         )
-    )
     manager.setup()
     train_loader = manager.train_dataloader()
     for batch in train_loader:

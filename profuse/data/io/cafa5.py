@@ -5,8 +5,8 @@ from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from tqdm import tqdm
 from collections import defaultdict
-from typing import Optional
-from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
+from typing import Optional, Union
+import re
 
 def load_cafa5(path: str) -> ProteinDataset:
     """
@@ -56,7 +56,11 @@ def load_cafa5(path: str) -> ProteinDataset:
             taxon_id=taxon_id,
             metadata={"split": "train"}
         )
-    return ProteinDataset(records)
+
+    dataset = ProteinDataset(records)
+    dataset.metadata['name'] = 'cafa5'
+    dataset.metadata['type'] = 'sequence'
+    return dataset
 
 def write_cafa5(dataset: ProteinDataset, path: str):
     """
@@ -78,3 +82,104 @@ def write_cafa5(dataset: ProteinDataset, path: str):
         for uid, rec in dataset.records.items():
             for ann in rec.go_annotations:
                 writer.writerow([uid, ann.term_id, ann.aspect])
+
+
+def load_cafa5_fasta(fasta_path: Union[str, Path]) -> ProteinDataset:
+    """
+    Load CAFA5 dataset from a FASTA file only (sequence-only dataset without annotations).
+    
+    Parses FASTA headers in CAFA5 format to extract UniProt IDs and other metadata.
+    CAFA5 FASTA headers have the format:
+    >P20536 sp|P20536|UNG_VACCC Uracil-DNA glycosylase OS=Vaccinia virus (strain Copenhagen) OX=10249 GN=UNG PE=1 SV=1
+    
+    Args:
+        fasta_path (Union[str, Path]): Path to the CAFA5 FASTA file.
+        
+    Returns:
+        ProteinDataset: ProteinDataset object containing sequences with extracted metadata.
+    """
+    fasta_path = Path(fasta_path)
+    
+    if not fasta_path.exists():
+        raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
+    
+    records = {}
+    
+    for seq_record in tqdm(SeqIO.parse(fasta_path, "fasta"), desc="Loading FASTA sequences"):
+        # Parse the FASTA header
+        # Example: >P20536 sp|P20536|UNG_VACCC Uracil-DNA glycosylase OS=Vaccinia virus (strain Copenhagen) OX=10249 GN=UNG PE=1 SV=1
+        header = seq_record.description
+        
+        # Extract UniProt ID - it appears at the beginning and in the sp|ID|NAME format
+        uniprot_id = seq_record.id  # This should be P20536
+        
+        # Extract additional metadata from the header using regex
+        metadata = {}
+        
+        # Extract organism (OS=...)
+        os_match = re.search(r'OS=([^=]+?)(?:\s+(?:OX|GN|PE|SV)=|$)', header)
+        if os_match:
+            metadata['organism'] = os_match.group(1).strip()
+        
+        # Extract organism taxonomy ID (OX=...)
+        ox_match = re.search(r'OX=(\d+)', header)
+        if ox_match:
+            taxon_id = ox_match.group(1)
+        else:
+            taxon_id = None
+        
+        # Extract gene name (GN=...)
+        gn_match = re.search(r'GN=([^\s]+)', header)
+        if gn_match:
+            metadata['gene_name'] = gn_match.group(1)
+        
+        # Extract protein existence (PE=...)
+        pe_match = re.search(r'PE=(\d+)', header)
+        if pe_match:
+            metadata['protein_existence'] = int(pe_match.group(1))
+        
+        # Extract sequence version (SV=...)
+        sv_match = re.search(r'SV=(\d+)', header)
+        if sv_match:
+            metadata['sequence_version'] = int(sv_match.group(1))
+        
+        # Extract protein name (between UniProt format and OS=)
+        # Pattern: sp|ID|NAME Protein Name OS=...
+        name_match = re.search(r'sp\|[^|]+\|[^\s]+\s+(.+?)\s+OS=', header)
+        if name_match:
+            metadata['protein_name'] = name_match.group(1).strip()
+        
+        # Create ProteinRecord
+        records[uniprot_id] = ProteinRecord(
+            uid=uniprot_id,
+            sequence=str(seq_record.seq),
+            go_annotations=[],  # No annotations in FASTA-only mode
+            taxon_id=taxon_id,
+            metadata=metadata
+        )
+    
+    return ProteinDataset(records)
+
+
+def load_cafa5_auto(path: Union[str, Path]) -> ProteinDataset:
+    """
+    Automatically load CAFA5 dataset from either a directory (full format) or a FASTA file.
+    
+    Args:
+        path (Union[str, Path]): Path to either:
+            - A directory containing Train/train_sequences.fasta, Train/train_terms.tsv, Train/train_taxonomy.tsv
+            - A single FASTA file
+            
+    Returns:
+        ProteinDataset: ProteinDataset object containing the CAFA5 dataset.
+    """
+    path = Path(path)
+    
+    if path.is_dir():
+        # Directory format - use full CAFA5 loader
+        return load_cafa5(str(path))
+    elif path.is_file() and path.suffix.lower() in ['.fasta', '.fa', '.fas']:
+        # Single FASTA file - use FASTA-only loader
+        return load_cafa5_fasta(path)
+    else:
+        raise ValueError(f"Invalid path: {path}. Must be either a directory with CAFA5 format or a FASTA file.")

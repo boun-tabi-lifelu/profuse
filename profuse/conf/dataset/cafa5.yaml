@@ -1,4 +1,4 @@
-source: /users/gokce.uludogan/profuse/data/benchmarks/cafa5
+source: ${env.paths.benchmarks_dir}/cafa5
 format: cafa5
 aspect: MFO
 dataset_name: cafa5
