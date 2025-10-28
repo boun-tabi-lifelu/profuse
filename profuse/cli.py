@@ -519,12 +519,17 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             if missing_proteins:
                 from profuse.data.downloaders import UniProtRestAPIDownloader
                 rest_downloader = UniProtRestAPIDownloader()
-                for protein_id in missing_proteins:
-                    sequence = rest_downloader.get_sequence(protein_id)
-                    if sequence is not None:
-                        goa_dataset.records[protein_id].sequence = sequence
-                        dataset.add_record(goa_dataset.records[protein_id])
-                        click.echo(f"    - Added missing protein {protein_id} with sequence from UniProt REST API")
+                updated_records = rest_downloader.get_sequences_with_records(
+                    protein_ids=list(missing_proteins),
+                    goa_dataset=goa_dataset,
+                    max_workers=max_workers
+                )
+                
+                # Add all successful downloads to the dataset
+                for record in updated_records:
+                    dataset.add_record(record)
+                
+                click.echo(f"  - Successfully added {len(updated_records)} missing proteins with sequences from UniProt REST API")
                 click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
                 click.echo(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
 

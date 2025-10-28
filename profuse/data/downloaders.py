@@ -1274,3 +1274,82 @@ class UniProtRestAPIDownloader:
             logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
             return None
     
+
+    def get_sequences_parallel(self, protein_ids: List[str], max_workers: int = 8) -> Dict[str, Optional[str]]:
+        """
+        Download multiple protein sequences in parallel.
+        
+        Args:
+            protein_ids: List of UniProt protein identifiers
+            max_workers: Number of parallel workers for downloads
+            
+        Returns:
+            Dictionary mapping protein_id -> sequence (or None if failed)
+        """
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        import threading
+        
+        results = {}
+        lock = threading.Lock()
+        processed_count = 0
+        total_count = len(protein_ids)
+        
+        def download_single(protein_id: str) -> Tuple[str, Optional[str]]:
+            """Download sequence for a single protein."""
+            nonlocal processed_count
+            
+            sequence = self.get_sequence(protein_id)
+            
+            with lock:
+                processed_count += 1
+                # Show progress every 20 downloads
+                if processed_count % 20 == 0:
+                    logger.info(f"    - Downloaded {processed_count}/{total_count} sequences")
+            
+            return protein_id, sequence
+        
+        logger.info(f"Downloading sequences for {total_count} proteins using {max_workers} workers...")
+        
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all download tasks
+            future_to_protein = {
+                executor.submit(download_single, protein_id): protein_id 
+                for protein_id in protein_ids
+            }
+            
+            # Collect results as they complete
+            for future in as_completed(future_to_protein):
+                protein_id, sequence = future.result()
+                results[protein_id] = sequence
+        
+        successful_downloads = sum(1 for seq in results.values() if seq is not None)
+        logger.info(f"Successfully downloaded {successful_downloads}/{total_count} sequences")
+
+        return results
+    
+    def get_sequences_with_records(self, 
+                                 protein_ids: List[str], 
+                                 goa_dataset: ProteinDataset,
+                                 max_workers: int = 8) -> List[ProteinRecord]:
+        """
+        Download sequences and return updated ProteinRecord objects.
+        
+        Args:
+            protein_ids: List of UniProt protein identifiers
+            goa_dataset: Dataset containing the protein records to update
+            max_workers: Number of parallel workers for downloads
+            
+        Returns:
+            List of ProteinRecord objects with sequences added
+        """
+        sequences = self.get_sequences_parallel(protein_ids, max_workers)
+        
+        updated_records = []
+        for protein_id, sequence in sequences.items():
+            if sequence is not None and protein_id in goa_dataset.records:
+                # Update the record with the sequence
+                record = goa_dataset.records[protein_id]
+                record.sequence = sequence
+                updated_records.append(record)
+        
+        return updated_records
