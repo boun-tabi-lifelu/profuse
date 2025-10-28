@@ -816,7 +816,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
             raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
         from profuse.data.split import TemporalSplit
         TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
-                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save(protein_ids=True, go_annotations=True, annotation_format="cafa5")
     elif split_type == 'species':
         from profuse.data.split import SpeciesSplit
         SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
