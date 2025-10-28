@@ -797,13 +797,15 @@ class IACalculator:
         force_recompute: bool = False,
     ) -> Dict[str, float]:
         """
-        Compute or load IA for a benchmark dataset using ProteinDatasetManager.
+        Compute or load IA for a benchmark dataset using registered dataset loaders.
         
         Checks if IA file exists, loads if found, otherwise computes from training data.
+        Uses the dataset loader registry to load the full dataset (all aspects) before
+        filtering to training split.
         
         Args:
             benchmark_path: Path to benchmark directory (e.g., data/benchmarks/cafa5)
-            dataset_name: Name of the dataset to load via ProteinDatasetManager.
+            dataset_name: Name of the dataset to load via loader registry.
                         If None, attempts to infer from benchmark_path directory name.
             obo_file: Name of GO OBO file (default: go-basic.obo)
             output_file: Name of IA output file (default: IA.txt)
@@ -827,7 +829,6 @@ class IACalculator:
             ...     propagate=True
             ... )
         """
-        from profuse.data.dataset_manager import ProteinDatasetManager
         from profuse.data.dataset import ProteinDataset
         
         benchmark_path = Path(benchmark_path)
@@ -855,16 +856,21 @@ class IACalculator:
         ont.load(obo_file=obo_path)
         
         # Load training data using ProteinDatasetManager
+        # Important: We need ALL aspects for IA computation, so we load the raw dataset
+        # and then access the underlying dataset directly before aspect filtering
         logger.info(f"Loading training data via ProteinDatasetManager (dataset={dataset_name})")
-        mgr = ProteinDatasetManager(
-            source=benchmark_path,
-            dataset_name=dataset_name,
-            download_if_missing=False,
-            transform_labels=False  # We only need raw annotations for IA
-        )
+        
+        # Load dataset without aspect filtering by accessing the loader directly
+        from profuse.data.io.loader_registry import get_loader
+        loader_fn = get_loader(dataset_name)
+        if loader_fn is None:
+            raise ValueError(f"No loader found for dataset: {dataset_name}")
+        
+        logger.info(f"Using custom loader_fn for dataset '{dataset_name}'")
+        full_dataset = loader_fn(str(benchmark_path))
         
         # Get training split records
-        train_records = mgr.get_split_records("train")
+        train_records = [r for r in full_dataset.records.values() if r.metadata.get("split") == "train"]
         train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
         
         logger.info(f"Loaded {len(train_dataset.records)} training proteins")

@@ -13,7 +13,7 @@ from profuse.evaluation.goaontology import GOOntology, OntologyAspect
 @pytest.fixture(scope="module")
 def go_obo_file():
     """Path to test GO OBO file."""
-    obo_path = Path("data/cafa5/go-basic.obo")
+    obo_path = Path("data/benchmarks/cafa5/go-basic.obo")
     if not obo_path.exists():
         pytest.skip(f"GO OBO file not found: {obo_path}")
     return obo_path
