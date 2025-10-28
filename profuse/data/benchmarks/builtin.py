@@ -45,3 +45,23 @@ benchmark_registry.register(BenchmarkSpec(
     format="pdbch", 
     loader_fn=load_pdbch
 ))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa3",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-3-protein-function-prediction.zip",
+    expected_size=50 * 1024 * 1024,
+    extracted_dir="cafa-3-protein-function-prediction",
+    description="CAFA3 benchmark dataset",
+    format="cafa3",
+    loader_fn=None,  # We should implement new loaders since structure is quite different
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa4",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-4-protein-function-prediction.zip",
+    expected_size=80 * 1024 * 1024,
+    extracted_dir="cafa-4-protein-function-prediction",
+    description="CAFA4 benchmark dataset",
+    format="cafa4",
+    loader_fn=None,  # We should implement new loaders since structure is quite different
+))
