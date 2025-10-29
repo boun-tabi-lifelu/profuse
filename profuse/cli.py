@@ -15,6 +15,7 @@ def cli(ctx):
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
 @click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
@@ -30,13 +31,13 @@ def cli(ctx):
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
-@click.option('--go-source', default='uniprot', type=click.Choice(['uniprot', 'sifts']),
-              help='Source for GO annotations (default: uniprot). Options: uniprot, sifts.')
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='If set, keep only structures from this source; omit for sequence-only.'),
+@click.option('--structure-strategy', type=click.Choice(['best', 'all']), default='best', help='Strategy for selecting structures (default: best).')    
 @click.pass_context
-def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
-                     dataset_file: Optional[str], output_dir: str, cafa5: bool, blast_knn: bool,
-                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str],
-                     dataset_name: Optional[str], go_source: str):
+def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
+                     dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
+                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], 
+                     dataset_name: Optional[str], structure_source: Optional[str], structure_strategy: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the ProteinDataset schema for interoperability.
@@ -58,6 +59,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --goa-version TEXT
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
+
+        --sifts 
+            If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --current-fasta
             If set, downloads the current UniProt FASTA dataset.
@@ -136,14 +140,42 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         if evidence_codes:
             evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(',')]
 
-        uniprot_json_path = uniprot_downloader.download(
-            dataset_name=dataset_name,
-            version=uniprot_version,
-            output_filename=f"uniprot",
+        if structure_source is None or structure_strategy is None:
+            uniprot_json_path = uniprot_downloader.download(
+                dataset_name=dataset_name,
+                version=uniprot_version,
+                output_filename=f"uniprot_{uniprot_version}",
+                evidence_codes=evidence_codes_list
+            )[0]
+            click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
+        elif sifts:
+            from profuse.data.downloaders import SIFTSDownloader
+            import time
+            date = time.strftime("%Y-%m-%d")
+            sifts_dir = output_path / "sifts" / f"release_{date}"
+            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mapping()
+            uniprot_json_path = uniprot_downloader.download(
+                dataset_name=dataset_name,
+                version=uniprot_version,
+                output_filename=f"uniprot_{uniprot_version}",
+                evidence_codes=evidence_codes_list,
+                structure_source=structure_source,
+                structure_strategy=structure_strategy
+                pdb_go_mapping=pdb_go_mapping
+            )[0]
+            click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
+    if sifts: 
+        click.echo(f"Step 1: Downloading SIFTS mappings...")
+        
+        from profuse.data.downloaders import SIFTSDownloader
+        sifts_dir = output_path / "sifts"
+        sifts_downloader = SIFTSDownloader(sifts_dir)
+        
+        sifts_mappings_path = sifts_downloader.download(
             evidence_codes=evidence_codes_list,
-            go_source=go_source
-        )[0]
-        click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
+            output_filename="sifts_pdb_chain_go"
+        )
+        click.echo(f"Downloaded SIFTS mappings to {sifts_mappings_path}")
     
     if goa_version:
         click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
@@ -264,15 +296,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
-@click.option('--go-source', default='uniprot', type=click.Choice(['uniprot', 'sifts']),
-              help='Source for GO annotations (default: uniprot). Options: uniprot, sifts.')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], seq_sources: Optional[str],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,
-                   download_structures: bool, go_source: str):
+                   download_structures: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -364,8 +394,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     from profuse.data.dataset import ProteinDataset
     # Initialize dataset
     dataset = ProteinDataset()
-    # Ensure evidence_codes_list is always defined for metadata/statistics
-    evidence_codes_list: Optional[List[str]] = None
 
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
@@ -411,8 +439,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             evidence_codes=evidence_codes_list,
             dataset_name=name, 
             output_filename=f"uniprot_{uniprot_version}",
-            extract_pdb_chains=extract_pdb_chains,
-            go_source=go_source  # Pass the go_source parameter
+            extract_pdb_chains=extract_pdb_chains
         )[1]
         
         # If protein IDs are specified, filter the dataset
@@ -638,7 +665,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "total_structures": sum(len(rec.structures) for rec in dataset.records.values()),
         "uniprot_version": uniprot_version,
         "go_version": go_version,
-        "go_source": go_source,
         "evidence_codes": evidence_codes_list,
         "structure_source": structure_source,
         "sequence_only": sequence_only,
@@ -669,11 +695,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         else:
             f.write("Sequence-only dataset (no structures)\n")
 
-        # Write GO source (go_source param) into statistics
-        f.write(f"GO annotations source: {go_source}\n")
-        # Write evidence codes used (if any)
-        f.write(f"GO evidence codes: {', '.join(evidence_codes_list) if evidence_codes_list else 'None'}\n")
-
         # Count by GO aspect
         aspects = {"MFO": 0, "BPO": 0, "CCO": 0}
         for rec in dataset.records.values():
@@ -696,7 +717,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"  - Mode: {structure_source.upper()} structure dataset")
     else:
         click.echo(f"  - Mode: Mixed structure dataset")
-
 
 
 @cli.command()
