@@ -3,9 +3,9 @@ from collections import defaultdict
 from typing import List, Dict, Optional, Any, Literal, Tuple
 from profuse.data.dataset import ProteinDataset
 from profuse.models.baselines.base import Baseline
-
-
-class AlignmentBasedBaseline(Baseline):
+from profuse.models.hub import ProfuseHubArtifactMixin
+import os
+class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
     """
     Abstract base class for alignment-based baseline function predictors.
 
@@ -33,6 +33,8 @@ class AlignmentBasedBaseline(Baseline):
         k: int = 5,
         coverage_threshold: float = 0.5,
         evalue_threshold: float = 1e-5,
+        work_dir: str = "./models/baselines/alignment_based",
+        db_basename: str = "database",
     ):
         """
         Initialize alignment-based baseline.
@@ -80,6 +82,49 @@ class AlignmentBasedBaseline(Baseline):
         self.coverage_threshold = coverage_threshold
         self.evalue_threshold = evalue_threshold
         self.train_records = None
+
+        # Hub / artifact state (shared for all alignment baselines)
+        self._work_dir = os.path.abspath(work_dir)
+        os.makedirs(self._work_dir, exist_ok=True)
+        self.db_path = os.path.join(self._work_dir, db_basename)
+
+    @property
+    def work_dir(self) -> str:
+        return self._work_dir
+
+    def artifact_dir(self) -> str:
+        return self._work_dir
+
+    def restore_artifact(self, root: str) -> None:
+        self._work_dir = os.path.abspath(root)
+        # keep same db basename if subclass changed it at init
+        base = os.path.basename(self.db_path) if hasattr(self, "db_path") else "database"
+        self.db_path = os.path.join(self._work_dir, base)
+
+    def _extra_config(self) -> Dict[str, Any]:
+        """
+        Subclasses override to inject tool-specific fields
+        (e.g., executable path, sensitivity, output_format).
+        """
+        return {}
+
+    def to_config_dict(self) -> Dict[str, Any]:
+        base = dict(
+            max_predictions=self.max_predictions,
+            scoring_scheme=self.scoring_scheme,
+            k=self.k,
+            coverage_threshold=self.coverage_threshold,
+            evalue_threshold=self.evalue_threshold,
+            work_dir=self._work_dir,
+            db_basename=os.path.basename(self.db_path),
+        )
+        base.update(self._extra_config())
+        return base
+
+    @classmethod
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "AlignmentBasedBaseline":
+        # Note: concrete subclasses should override this to pass all params
+        return cls(**cfg)
 
     @abstractmethod
     def _build_database(self, train_data: ProteinDataset) -> None:
