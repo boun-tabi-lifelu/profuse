@@ -64,8 +64,9 @@ class BaseSplit(ABC):
         self.save(protein_ids, annotations, annotation_format, sequences)
 
     def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
-        """"
-        Save the split to a file. PRoteins ? anotations? sequences? 
+        """
+        Save the split to a file. Proteins? annotations? sequences? 
+        Files are organized by extension into subdirectories.
         Args:
             protein_ids (bool): Whether to save the protein IDs.
             annotations (bool): Whether to save the annotations.
@@ -75,20 +76,32 @@ class BaseSplit(ABC):
         self.output_path = Path(self.output_path)
         self.output_path.mkdir(parents=True, exist_ok=True)
 
-        def save_part(name: str, dataset):
+        # Create subdirectories for different file types
+        protein_ids_dir = self.output_path / "protein_ids"
+        annotations_dir = self.output_path / "annotations"
+        sequences_dir = self.output_path / "sequences"
+        
+        if protein_ids:
+            protein_ids_dir.mkdir(exist_ok=True)
+        if annotations:
+            annotations_dir.mkdir(exist_ok=True)
+        if sequences:
+            sequences_dir.mkdir(exist_ok=True)
+
+        def save_part(name: str, dataset: ProteinDataset):
             if protein_ids:
-                dataset.save_protein_ids(self.output_path / f"{name}.txt")
+                dataset.save_protein_ids(protein_ids_dir / f"{name}.txt")
             if annotations:
                 if annotation_format == "json":
-                    dataset.save(self.output_path / f"{name}.json")
+                    dataset.save(annotations_dir / f"{name}.json")
                 elif annotation_format == "cafa5":
-                    write_cafa5(dataset, str(self.output_path / f"{name}.tsv"))
+                    write_cafa5(dataset, str(annotations_dir / f"{name}.tsv"))
                 elif annotation_format == "pdbch":
-                    write_pdbch(dataset, str(self.output_path / f"{name}.tsv"))
+                    write_pdbch(dataset, str(annotations_dir / f"{name}.tsv"))
                 else:
                     raise ValueError(f"Unsupported annotation format: {annotation_format}")
             if sequences:
-                dataset.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
+                dataset.save_sequences_as_fasta(sequences_dir / f"{name}.fasta")
 
         if self.train_dataset:
             save_part("train", self.train_dataset)
