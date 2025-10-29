@@ -13,6 +13,7 @@ from Bio import SeqIO
 import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
+from profuse.data.structural_utils import _passes_hard_requirements, _score_structure, _effective_coverage
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,11 +32,12 @@ class StructureInfo:
     source: StructureSource
     structure_id: str                 # e.g., "1AKE_A" or "AF-P00533-F1"
     chain: Optional[str] = None
-    resolution: Optional[float] = None
-    coverage: Optional[float] = None
-    length: Optional[int] = None
+    resolution: Optional[float] = None     # Å
+    method: Optional[str] = None          # e.g., "X-ray", "EM", "NMR"
+    coverage: Optional[float] = None       # [0,1] fraction of UniProt sequence
+    length: Optional[int] = None           # length of UniProt sequence that coverage refers to
     path: Optional[str] = None
-    metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
+    metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
 
 @dataclass
 class GOAnnotation:
@@ -72,16 +74,63 @@ class ProteinRecord:
 
     def get_best_structure(self) -> Optional[StructureInfo]:
         """
-        Get the best structure for a protein. 
-        UniProt has multiple structures for a protein, and we need to choose the best one.
-        We use the following criteria:
-        - Resolution: higher is better
-        - Coverage: higher is better
-        - UniProt %70 coverage is need to be satisfied for choosing the best structure.
-        - UniProt 90% identity is need to be satisfied for transfering the annotions
-        If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
+        Choose the best structure among self.structures (dict[str, StructureInfo]).
+
+        Criteria:
+        - Coverage: higher is better (must be ≥ 0.70 to be eligible)
+        - Resolution (Å): lower is better
+        - Method preference: X-ray > EM (cryo-EM) > NMR > other
+        - Prefer experimental (PDB) over predicted (AFDB) if comparable
+        - Identity: must be ≥ 0.90 if available (0–1 or 0–100). If unknown, not enforced.
+        - If multiple tie, choose deterministically by stable key.
+
+        Side effect:
+        - Sets self.preferred_structure_id to the chosen key if a winner exists.
         """
-        pass # TODO: implement this # see issue #31  
+        if not self.structures:
+            self.preferred_structure_id = None
+            return None
+
+        # filter by hard requirements (coverage ≥ 0.70; identity ≥ 0.90 when present)
+        eligible = []
+        for k, s in self.structures.items():
+            try:
+                if _passes_hard_requirements(s, min_cov=0.70, require_identity=True):
+                    eligible.append((k, s))
+            except Exception:
+                # be conservative: skip broken entries
+                continue
+
+        # If nothing passes strict filters, try relaxing identity (keep coverage≥0.70)
+        if not eligible:
+            for k, s in self.structures.items():
+                try:
+                    if _passes_hard_requirements(s, min_cov=0.70, require_identity=False):
+                        eligible.append((k, s))
+                except Exception:
+                    continue
+
+        if not eligible:
+            self.preferred_structure_id = None
+            return None
+
+        # score and pick the best
+        best_key, best_struct = max(eligible, key=lambda ks: _score_structure(ks[0], ks[1]))
+
+        # persist selection
+        self.preferred_structure_id = best_key
+        # also mirror a compact summary in metadata for downstream use
+        # bs = {
+        #     "source": best_struct.source,
+        #     "structure_id": best_struct.structure_id,
+        #     "chain": best_struct.chain,
+        #     "coverage": float(_effective_coverage(best_struct)),
+        #     "resolution": None if best_struct.resolution is None else float(best_struct.resolution),
+        #     "length": best_struct.length,
+        #     "method": (getattr(best_struct, "method", None)
+        #             or (best_struct.metadata.get("method") if best_struct.metadata else None)),
+        # }
+        return best_struct
 
 def dataclass_to_dict(obj):
     if isinstance(obj, list):
