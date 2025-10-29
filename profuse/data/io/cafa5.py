@@ -78,10 +78,11 @@ def write_cafa5(dataset: ProteinDataset, path: str):
     with open(path, "w", newline="") as f:
         writer = csv.writer(f, delimiter="\t")
         # Write header row
-        writer.writerow(["Entry ID", "term", "aspect"])
+        writer.writerow(["EntryID", "term", "aspect"])
         for uid, rec in dataset.records.items():
-            for ann in rec.go_annotations:
-                writer.writerow([uid, ann.term_id, ann.aspect])
+            unique_annotations = set((uid, ann.term_id, ann.aspect) for ann in rec.go_annotations)
+            for ann in unique_annotations:
+                writer.writerow(list(ann))
 
 
 def load_cafa5_fasta(fasta_path: Union[str, Path]) -> ProteinDataset:
