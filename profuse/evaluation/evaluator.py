@@ -107,7 +107,12 @@ class Evaluator:
 
     def _build_ground_truth_from_pid2gos(self, pid2gos_per_aspect: Dict[OntologyAspect, Dict[str, List[str]]], replaced_count: Dict[OntologyAspect, int]
     ) -> Dict[OntologyAspect, GroundTruth]:
-        """Shared internal helper for building GroundTruth objects."""
+        """Shared internal helper for building GroundTruth objects.
+        1. For each aspect, get the list of GO terms in topological order.
+        2. If exclude_generic is set, filter out generic terms from this list.
+        3. Construct a binary matrix of shape (P, T) where P is the number of proteins
+        and T is the number of GO terms. Each entry (i, j) is True if protein i is annotated with term j.
+        """
         gts: Dict[OntologyAspect, GroundTruth] = {}
         self._label_space_terms.clear()
 
@@ -131,12 +136,12 @@ class Evaluator:
                 pid_index[pid] = i
                 for g in gos:
                     j = idx_topo.get(g)
-                    if j is not None:
+                    if j is not None: # necessary because pid2gos may contain GO terms from different aspects hence not in this idx_topo
                         mat[i, j] = True
 
             gt = GroundTruth(
                 ids=pid_index,
-                matrix=mat,
+                matrix=mat, # for each aspect we have a matrix of proteins x GO terms from the Go-obo file
                 namespace=aspect,
                 idx_topo=idx_topo
             )
@@ -156,6 +161,18 @@ class Evaluator:
 
     def _get_ground_truth_from_manager(self, dataset_name: str, split: str = "test"
     ) -> Dict[OntologyAspect, GroundTruth]:
+        """Load ground truth from registered datasets via ProteinDatasetManager.
+        
+        Args:
+            dataset_name: Name of registered dataset (e.g., "cafa5", "blast_knn") 
+            split: Dataset split to use ("test", "train", "validation")
+            
+        Returns:
+            GroundTruth objects by ontology aspect with processed annotations
+            
+        Note:
+            Converts alternative GO IDs to primary IDs and filters invalid terms.
+        """
         pid2gos = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced = {"MFO": 0, "BPO": 0, "CCO": 0}
         # TODO: add support for local loaders as well, with filepath, and other parameters. 
@@ -177,6 +194,11 @@ class Evaluator:
         return self._build_ground_truth_from_pid2gos(pid2gos, replaced)
 
     def _parse_ground_truth(self, gt_file: Path) -> Dict[OntologyAspect, GroundTruth]:
+        """
+        Parse ground truth annotations from a file.
+        The file should have lines formatted as "<protein_id> <GO:term>".
+        Converts alternative GO IDs to primary IDs and filters invalid terms.
+        """
         per: Dict[OntologyAspect, Dict[str, List[str]]] = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced: Dict[OntologyAspect, int] = {"MFO": 0, "BPO": 0, "CCO": 0}
 
@@ -243,6 +265,16 @@ class Evaluator:
     def _parse_prediction_file(
         self, pred_file: Path, gts: Mapping[OntologyAspect, GroundTruth],
     ) -> Dict[OntologyAspect, Prediction]:
+        """
+        Parse a prediction file into Prediction objects aligned with the provided GroundTruth.
+        The prediction file should have lines formatted as "<protein_id> <GO:term> <score>".
+        Args:
+            pred_file: Path to the prediction file.
+            gts: Mapping of OntologyAspect to GroundTruth for alignment.
+            Example : BPO -> Matrix with proteins x GO terms
+        Returns:
+            A dictionary mapping OntologyAspect to Prediction objects.
+        """
         ids_map: Dict[OntologyAspect, Dict[str, int]] = {}
         matrices: Dict[OntologyAspect, np.ndarray] = {}
         idx_topo: Dict[OntologyAspect, Dict[str, int]] = {}
@@ -257,7 +289,11 @@ class Evaluator:
 
         with pred_file.open("r", encoding="utf-8") as f:
             for raw in f:
-                parts = raw.strip().split()
+                # Support both comma and whitespace-separated formats
+                if ',' in raw:
+                    parts = raw.strip().split(',')
+                else:
+                    parts = raw.strip().split()
                 if len(parts) < 3:
                     continue
                 pid, term_in, prob_s = parts[0], parts[1], parts[2]
@@ -290,6 +326,9 @@ class Evaluator:
         preds: Dict[OntologyAspect, Prediction] = {}
         for aspect, mat in matrices.items():
             if not ids_map[aspect]:
+                continue
+            # Skip aspects with no predictions (empty matrix)
+            if np.count_nonzero(mat) == 0:
                 continue
             pred = Prediction(ids=ids_map[aspect], matrix=mat, namespace=aspect, idx_topo=idx_topo[aspect])
             pred.propagated_matrix = self.go.propagate_matrix(aspect, pred.matrix, idx_topo=idx_topo[aspect], mode=self.propagate_mode)

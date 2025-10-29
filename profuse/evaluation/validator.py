@@ -43,6 +43,11 @@ class EvaluationValidator:
         """
 
         cls.validate_ground_truth_file(ground_truth)
+        
+        # For evaluate command, require either go_obo or go_obo_version
+        if go_obo is None and go_obo_version is None:
+            raise click.BadParameter("Either --go-obo or --go-obo-version must be provided for evaluate command.")
+        
         cls.common_validations(ia_file, go_obo, go_obo_version, valid_rel, propagate_mode, norm, output_file)
 
     @classmethod
@@ -86,9 +91,7 @@ class EvaluationValidator:
             cls.validate_go_obo_file(go_obo)
         if go_obo_version is not None:
             cls.validate_go_obo_version(go_obo_version)
-        if go_obo is None and go_obo_version is None:
-            # if neither go_obo nor go_obo_version is provided, raise an error
-            raise click.BadParameter("Either go_obo or go_obo_version must be provided.")
+
         if ia_file is not None:
             cls.validate_ia_file(ia_file)
         cls.validate_relations(valid_rel)
@@ -134,6 +137,8 @@ class EvaluationValidator:
         """
         if isinstance(ia_file, str):
             path_to_ia = Path(ia_file)
+        else:
+            path_to_ia = ia_file
 
         if not path_to_ia.exists():
             raise click.BadParameter(f"Input file {path_to_ia} does not exist.")

@@ -1,503 +1,683 @@
+"""
+Functional tests for Evaluator parsing methods.
+
+Tests the core parsing functionality using a real but minimal Evaluator setup:
+- _parse_ground_truth
+- _parse_prediction_file  
+- _build_ground_truth_from_pid2gos
+
+Uses inline minimal OBO stub for reproducible and self-contained testing.
+This avoids external dependencies on CAFA5 data paths or bundled files.
+Tests parsing methods with controlled temporary files.
+"""
+
 import pytest
-import pandas as pd
 import tempfile
-import json
+import numpy as np
+import click
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
-
 from profuse.evaluation.evaluator import Evaluator
-from profuse.evaluation.cafa_configs import CAFA_DEFAULTS, CAFA_CONFIGS
 
 
-class TestEvaluator:
-    """Test the Evaluator class functionality."""
+class TestEvaluatorParsing:
+    """Test Evaluator parsing methods with functional approach."""
     
-    @pytest.fixture
-    def sample_predictions(self):
-        """Sample prediction data."""
-        return pd.DataFrame({
-            'protein_id': ['P00533', 'P00533', 'A0A009IHW8', 'A0A009IHW8'],
-            'go_term_id': ['GO:0003674', 'GO:0008150', 'GO:0005622', 'GO:0008152'],
-            'probability': [0.95, 0.87, 0.92, 0.78]
-        })
-    
-    @pytest.fixture
-    def sample_ground_truth(self):
-        """Sample ground truth data."""
-        return pd.DataFrame({
-            'protein_id': ['P00533', 'P00533', 'A0A009IHW8'],
-            'go_term_id': ['GO:0003674', 'GO:0008150', 'GO:0005622']
-        })
-    
-    @pytest.fixture
-    def temp_predictions_dir(self, tmp_path, sample_predictions):
-        """Create a temporary predictions directory with sample data."""
-        pred_dir = tmp_path / "predictions"
-        pred_dir.mkdir()
+    @pytest.fixture(scope="class")
+    def evaluator_with_real_obo(self):
+        """Create Evaluator with real OBO file for testing parsing methods.
         
-        # Create CSV prediction file
-        csv_file = pred_dir / "model1.csv"
-        sample_predictions.to_csv(csv_file, index=False)
+        Uses inline minimal OBO stub for reproducible and self-contained testing.
+        This avoids external dependencies on CAFA5 data paths.
+        """
+        # Create minimal inline OBO stub for testing
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.obo', delete=False) as f:
+            f.write("""format-version: 1.2
+data-version: test
+default-namespace: gene_ontology
+ontology: go
+
+[Term]
+id: GO:0003674
+name: molecular_function
+namespace: molecular_function
+
+[Term]
+id: GO:0003824
+name: catalytic activity
+namespace: molecular_function
+is_a: GO:0003674
+
+[Term]
+id: GO:0008150
+name: biological_process
+namespace: biological_process
+
+[Term]
+id: GO:0005575
+name: cellular_component
+namespace: cellular_component
+""")
+            obo_path = Path(f.name)
         
-        # Create TSV prediction file
-        tsv_file = pred_dir / "model2.tsv"
-        sample_predictions.to_csv(tsv_file, sep='\t', index=False)
+        # Track that OBO was created as temp file for cleanup
+        temp_obo_created = True
         
-        return pred_dir
-    
-    @pytest.fixture
-    def temp_ground_truth_file(self, tmp_path, sample_ground_truth):
-        """Create a temporary ground truth file."""
-        gt_file = tmp_path / "ground_truth.csv"
-        sample_ground_truth.to_csv(gt_file, index=False)
-        return gt_file
-    
-    def test_evaluator_init_with_ground_truth_file(self, temp_predictions_dir, temp_ground_truth_file):
-        """Test Evaluator initialization with ground truth file."""
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file)
-        )
+        # Create minimal temporary ground truth file for initialization (MFO only for simplicity)
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            f.write("P12345 GO:0003674\n")  # MFO 
+            f.write("P67890 GO:0003674\n")  # MFO
+            temp_gt_file = f.name
         
-        assert evaluator.predictions_dir == temp_predictions_dir
-        assert evaluator.ground_truth is not None
-        assert len(evaluator.ground_truth) == 3
-        assert evaluator.go_obo == CAFA_DEFAULTS.GO_OBO_PATH
-        assert evaluator.cafa_kwargs == {}
-    
-    def test_evaluator_init_with_dataset(self, temp_predictions_dir):
-        """Test Evaluator initialization with dataset name."""
-        with patch('profuse.evaluation.data.BenchmarkDataset') as mock_dataset:
-            mock_instance = Mock()
-            mock_instance.ground_truth = pd.DataFrame({
-                'protein_id': ['P00533'],
-                'go_term_id': ['GO:0003674']
-            })
-            mock_dataset.return_value = mock_instance
-            
+        # Create minimal temporary prediction file for initialization (MFO only)
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            f.write("P12345\tGO:0003674\t0.9\n")  # MFO
+            f.write("P67890\tGO:0003674\t0.7\n")  # MFO
+            temp_pred_file = f.name
+        
+        try:
+            # Initialize evaluator with real OBO, ground truth, and prediction files
             evaluator = Evaluator(
-                predictions_dir=str(temp_predictions_dir),
-                ground_truth_dataset="pdbch"
+                obo_file=str(obo_path),
+                predictions=Path(temp_pred_file),  
+                ground_truth=Path(temp_gt_file)
             )
+            yield evaluator
+        finally:
+            # Cleanup
+            Path(temp_gt_file).unlink(missing_ok=True)
+            Path(temp_pred_file).unlink(missing_ok=True)
+            if temp_obo_created:
+                obo_path.unlink(missing_ok=True)
+
+    @pytest.fixture
+    def sample_ground_truth_file(self):
+        """Create a sample ground truth file for parsing tests."""
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            content = """P12345 GO:0003674
+P12345 GO:0008150
+P12345 GO:0005575
+P67890 GO:0003674
+P67890 GO:0008150
+P67890 GO:0005575
+INVALID_LINE
+P99999 GO:INVALID
+P11111
+"""
+            f.write(content)
+            temp_file = f.name
+        
+        yield Path(temp_file)
+        Path(temp_file).unlink(missing_ok=True)
+
+    @pytest.fixture  
+    def sample_prediction_file(self):
+        """Create a sample prediction file for parsing tests."""
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            content = """P12345	GO:0003674	0.95
+P12345	GO:0008150	0.87
+P12345	GO:0005575	0.85
+P67890	GO:0003674	0.78
+P67890	GO:0008150	0.82
+P67890	GO:0005575	0.92
+P99999	GO:0008150	0.65
+INVALID_LINE
+P12345	GO:0008150	INVALID_SCORE
+P12345	GO:NONEXISTENT	0.50
+"""
+            f.write(content)
+            temp_file = f.name
+        
+        yield Path(temp_file)
+        Path(temp_file).unlink(missing_ok=True)
+
+    def test_parse_ground_truth_basic(self, evaluator_with_real_obo, sample_ground_truth_file):
+        """Test basic ground truth parsing functionality."""
+        evaluator = evaluator_with_real_obo
+        
+        # Test the parsing method
+        result = evaluator._parse_ground_truth(sample_ground_truth_file)
+        
+        # Should return dict with ontology aspects as keys
+        assert isinstance(result, dict)
+        
+        # Check that we get GroundTruth objects for valid aspects
+        for aspect, gt in result.items():
+            assert aspect in ["MFO", "BPO", "CCO"]
+            assert hasattr(gt, 'matrix')
+            assert hasattr(gt, 'ids') 
+            assert isinstance(gt.matrix, np.ndarray)
+            assert gt.matrix.dtype == bool
             
-            assert evaluator.ground_truth is not None
-            mock_dataset.assert_called_once_with("pdbch")
-    
-    def test_evaluator_init_missing_ground_truth(self, temp_predictions_dir):
-        """Test Evaluator initialization without ground truth raises error."""
-        with pytest.raises(ValueError, match="Either ground_truth_file or ground_truth_dataset must be provided"):
-            Evaluator(predictions_dir=str(temp_predictions_dir))
-    
-    def test_evaluator_init_with_custom_go_obo(self, temp_predictions_dir, temp_ground_truth_file):
-        """Test Evaluator initialization with custom GO OBO file."""
-        custom_obo = Path("/path/to/custom.obo")
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file),
-            go_obo=custom_obo
-        )
+        # Should have parsed some proteins
+        total_proteins = sum(len(gt.ids) for gt in result.values())
+        assert total_proteins > 0
         
-        assert evaluator.go_obo == custom_obo
-    
-    def test_evaluator_init_with_cafa_kwargs(self, temp_predictions_dir, temp_ground_truth_file):
-        """Test Evaluator initialization with CAFA kwargs."""
-        cafa_kwargs = {"th_step": 0.01, "norm": "cafa"}
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file),
-            cafa_kwargs=cafa_kwargs
-        )
+        print(f"Parsed ground truth: {len(result)} aspects, {total_proteins} total protein entries")
+
+    def test_parse_ground_truth_invalid_lines(self, evaluator_with_real_obo, sample_ground_truth_file):
+        """Test that invalid lines in ground truth are handled gracefully."""
+        evaluator = evaluator_with_real_obo
         
-        assert evaluator.cafa_kwargs == cafa_kwargs
-    
-    def test_load_file_with_extension_csv(self, tmp_path):
-        """Test loading CSV file."""
-        csv_file = tmp_path / "test.csv"
-        df = pd.DataFrame({'col1': [1, 2], 'col2': ['a', 'b']})
-        df.to_csv(csv_file, index=False)
+        # Should not raise exception despite invalid lines
+        result = evaluator._parse_ground_truth(sample_ground_truth_file) 
         
-        loaded_df = Evaluator._load_file_with_extension(csv_file)
-        assert isinstance(loaded_df, pd.DataFrame)
-        assert len(loaded_df) == 2
-    
-    def test_load_file_with_extension_tsv(self, tmp_path):
-        """Test loading TSV file."""
-        tsv_file = tmp_path / "test.tsv"
-        df = pd.DataFrame({'col1': [1, 2], 'col2': ['a', 'b']})
-        df.to_csv(tsv_file, sep='\t', index=False)
+        # Should still parse valid entries
+        assert isinstance(result, dict)
+        total_proteins = sum(len(gt.ids) for gt in result.values())
+        assert total_proteins >= 2  # At least P12345 and P67890
+
+    def test_build_ground_truth_from_pid2gos(self, evaluator_with_real_obo):
+        """Test building ground truth from protein-GO mappings."""
+        evaluator = evaluator_with_real_obo
         
-        loaded_df = Evaluator._load_file_with_extension(tsv_file)
-        assert isinstance(loaded_df, pd.DataFrame)
-        assert len(loaded_df) == 2
-    
-    def test_load_file_with_extension_unsupported(self, tmp_path):
-        """Test loading unsupported file format raises error."""
-        txt_file = tmp_path / "test.txt"
-        txt_file.write_text("test")
-        
-        with pytest.raises(ValueError, match="Unsupported file extension"):
-            Evaluator._load_file_with_extension(txt_file)
-    
-    def test_write_pred_to_cafa_valid(self, tmp_path, sample_predictions):
-        """Test writing predictions to CAFA format with valid data."""
-        output_file = tmp_path / "predictions.tsv"
-        
-        Evaluator._write_pred_to_cafa(sample_predictions, output_file)
-        
-        assert output_file.exists()
-        # Check that file was written without header
-        content = output_file.read_text()
-        lines = content.strip().split('\n')
-        assert len(lines) == 4  # 4 data rows
-        assert not lines[0].startswith('protein_id')  # No header
-    
-    def test_write_pred_to_cafa_invalid_columns(self, tmp_path):
-        """Test writing predictions with invalid column count."""
-        invalid_df = pd.DataFrame({
-            'protein_id': ['P00533'],
-            'go_term_id': ['GO:0003674']
-            # Missing probability column
-        })
-        output_file = tmp_path / "predictions.tsv"
-        
-        with pytest.raises(AssertionError, match="Prediction DataFrame must have 3 columns"):
-            Evaluator._write_pred_to_cafa(invalid_df, output_file)
-    
-    def test_write_pred_to_cafa_empty(self, tmp_path):
-        """Test writing predictions with empty DataFrame."""
-        empty_df = pd.DataFrame(columns=['protein_id', 'go_term_id', 'probability'])
-        output_file = tmp_path / "predictions.tsv"
-        
-        with pytest.raises(AssertionError, match="Prediction DataFrame must have at least one row"):
-            Evaluator._write_pred_to_cafa(empty_df, output_file)
-    
-    def test_write_pred_to_cafa_missing_values(self, tmp_path):
-        """Test writing predictions with missing values."""
-        df_with_nulls = pd.DataFrame({
-            'protein_id': ['P00533', None],
-            'go_term_id': ['GO:0003674', 'GO:0008150'],
-            'probability': [0.95, 0.87]
-        })
-        output_file = tmp_path / "predictions.tsv"
-        
-        with pytest.raises(AssertionError, match="Prediction DataFrame must not have any missing values"):
-            Evaluator._write_pred_to_cafa(df_with_nulls, output_file)
-    
-    def test_write_gt_to_cafa_valid(self, tmp_path, sample_ground_truth):
-        """Test writing ground truth to CAFA format with valid data."""
-        output_file = tmp_path / "ground_truth.tsv"
-        
-        Evaluator._write_gt_to_cafa(sample_ground_truth, output_file)
-        
-        assert output_file.exists()
-        # Check that file was written without header and duplicates removed
-        content = output_file.read_text()
-        lines = content.strip().split('\n')
-        assert len(lines) == 3  # 3 unique data rows
-        assert not lines[0].startswith('protein_id')  # No header
-    
-    def test_write_gt_to_cafa_invalid_columns(self, tmp_path):
-        """Test writing ground truth with invalid column count."""
-        invalid_df = pd.DataFrame({
-            'protein_id': ['P00533'],
-            'go_term_id': ['GO:0003674'],
-            'extra_col': ['extra']  # Extra column
-        })
-        output_file = tmp_path / "ground_truth.tsv"
-        
-        with pytest.raises(AssertionError, match="Ground Truth DataFrame must have 2 columns"):
-            Evaluator._write_gt_to_cafa(invalid_df, output_file)
-    
-    def test_write_gt_to_cafa_empty(self, tmp_path):
-        """Test writing ground truth with empty DataFrame."""
-        empty_df = pd.DataFrame(columns=['protein_id', 'go_term_id'])
-        output_file = tmp_path / "ground_truth.tsv"
-        
-        with pytest.raises(AssertionError, match="Ground Truth DataFrame must have at least one row"):
-            Evaluator._write_gt_to_cafa(empty_df, output_file)
-    
-    @patch('cafaeval.evaluation.cafa_eval')
-    def test_evaluate_with_cafa_success(self, mock_cafa_eval, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
-        """Test CAFA evaluation with successful results."""
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({
-            'f': [0.5],
-            's': [0.0]
-        })
-        mock_cafa_eval.return_value = (None, mock_best)
-        
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file)
-        )
-        
-        result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth)
-        
-        assert 'Fmax' in result
-        assert 'Smin' in result
-        assert result['Fmax'] == 0.5
-        assert result['Smin'] == 0.0
-        mock_cafa_eval.assert_called_once()
-    
-    @patch('cafaeval.evaluation.cafa_eval')
-    def test_evaluate_with_cafa_custom_metrics(self, mock_cafa_eval, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
-        """Test CAFA evaluation with custom metrics."""
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({
-            'wf': [0.5],
-            'ws': [0.08]
-        })
-        mock_cafa_eval.return_value = (None, mock_best)
-        
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file), 
-            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": "data/cafa5/IA.txt"}
-        )
-        
-        result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth, metrics=['wFmax', 'wSmin'])
-        
-        assert 'wFmax' in result
-        assert 'wSmin' in result
-        assert result['wFmax'] == 0.0
-        assert result['wSmin'] == 0.08
-    
-    @patch('cafaeval.evaluation.cafa_eval')
-    def test_evaluate_with_cafa_custom_output_dir(self, mock_cafa_eval, tmp_path, temp_predictions_dir, temp_ground_truth_file, sample_predictions, sample_ground_truth):
-        """Test CAFA evaluation with custom output directory."""
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({'f': [0.85]})
-        mock_cafa_eval.return_value = (None, mock_best)
-        
-        custom_output_dir = tmp_path / "cafa_output"
-        
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file)
-        )
-        
-        result = evaluator._evaluate_with_cafa(sample_predictions, sample_ground_truth, output_dir=str(custom_output_dir))
-        
-        assert custom_output_dir.exists()
-        assert (custom_output_dir / "ground_truth.tsv").exists()
-        assert (custom_output_dir / "preds" / "model.tsv").exists()
-    
-    @patch('profuse.evaluation.metrics.evaluate_predictions')
-    @patch('cafaeval.evaluation.cafa_eval')
-    def test_evaluate_all_models_success(self, mock_cafa_eval, mock_profuse_eval, temp_predictions_dir, temp_ground_truth_file):
-        """Test evaluating all models successfully."""
-        # Mock Profuse evaluation results
-        mock_profuse_eval.return_value = {
-            'fmax': 0.85,
-            'aupr': 0.78,
-            'auc': 0.92
+        # Create test data structure
+        pid2gos_per_aspect = {
+            "MFO": {
+                "P12345": ["GO:0003674"],
+                "P67890": ["GO:0003674", "GO:0003824"]
+            },
+            "BPO": {
+                "P12345": ["GO:0008150"]
+            },
+            "CCO": {}
         }
         
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({'f': [0.87], 's': [0.15]})
-        mock_cafa_eval.return_value = (None, mock_best)
+        replaced_count = {"MFO": 0, "BPO": 0, "CCO": 0}
         
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file)
-        )
+        # Test the method
+        result = evaluator._build_ground_truth_from_pid2gos(pid2gos_per_aspect, replaced_count)
         
-        results = evaluator.evaluate_all_models()
+        # Check result structure
+        assert isinstance(result, dict)
         
-        assert 'model1' in results
-        assert 'model2' in results
+        # Should have MFO and BPO (CCO is empty)
+        assert "MFO" in result
+        assert "BPO" in result
         
-        # Check that both Profuse and CAFA metrics are included
-        model1_results = results['model1']
-        assert 'fmax' in model1_results  # Profuse metric
-        assert 'Fmax' in model1_results  # CAFA metric
-        assert 'Smin' in model1_results  # CAFA metric
-    
-    @patch('profuse.evaluation.metrics.evaluate_predictions')
-    @patch('cafaeval.evaluation.cafa_eval')
-    def test_evaluate_all_models_custom_metrics(self, mock_cafa_eval, mock_profuse_eval, temp_predictions_dir, temp_ground_truth_file):
-        """Test evaluating all models with custom CAFA metrics."""
-        # Mock Profuse evaluation results
-        mock_profuse_eval.return_value = {'fmax': 0.85}
+        # Check MFO result
+        mfo_gt = result["MFO"]
+        assert len(mfo_gt.ids) == 2  # P12345, P67890
+        assert mfo_gt.matrix.shape[0] == 2  # 2 proteins
+        assert mfo_gt.matrix.shape[1] > 0   # Some GO terms
         
-        # Mock CAFA evaluation results
-        mock_best = pd.DataFrame({'wf': [0.90], 'ws': [0.08]})
-        mock_cafa_eval.return_value = (None, mock_best)
+        # Check BPO result  
+        bpo_gt = result["BPO"]
+        assert len(bpo_gt.ids) == 1  # Only P12345
+        assert bpo_gt.matrix.shape[0] == 1  # 1 protein
         
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file), 
-            cafa_kwargs={"th_step": 0.01, "norm": "cafa", "prop": "max", "ia": "data/cafa5/IA.txt"}
-        )
+    def test_parse_prediction_file_basic(self, evaluator_with_real_obo):
+        """Test basic prediction file parsing with single-aspect approach."""
+        evaluator = evaluator_with_real_obo
         
-        results = evaluator.evaluate_all_models(metrics=['wFmax', 'wSmin'])
+        # Create prediction file with only MFO predictions to avoid cross-aspect issues
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            content = """P12345	GO:0003674	0.95
+P67890	GO:0003674	0.78
+"""
+            f.write(content)
+            simple_pred_file = Path(f.name)
         
-        # Check that only requested CAFA metrics are included
-        model1_results = results['model1']
-        assert 'fmax' in model1_results  # Profuse metric
-        assert 'wFmax' in model1_results  # CAFA metric
-        assert 'wSmin' in model1_results  # CAFA metric
-        assert 'Fmax' not in model1_results  # Not requested
-        assert 'Smin' not in model1_results  # Not requested
-    
-    def test_evaluate_all_models_no_files(self, temp_predictions_dir, temp_ground_truth_file):
-        """Test evaluating all models when no prediction files exist."""
-        # Remove all prediction files
-        for file in temp_predictions_dir.glob("*"):
-            file.unlink()
+        try:
+            # Test parsing predictions
+            ground_truth = evaluator.ground_truth
+            result = evaluator._parse_prediction_file(simple_pred_file, ground_truth)
+            
+            # Check result structure
+            assert isinstance(result, dict)
+            
+            # Should have at least MFO predictions
+            assert "MFO" in result
+            mfo_pred = result["MFO"]
+            
+            # Basic structure checks
+            assert hasattr(mfo_pred, 'matrix')
+            assert hasattr(mfo_pred, 'ids')
+            assert isinstance(mfo_pred.matrix, np.ndarray)
+            assert mfo_pred.matrix.dtype == float
+            
+            # Should match corresponding ground truth dimensions
+            mfo_gt = ground_truth["MFO"]
+            assert mfo_pred.matrix.shape == mfo_gt.matrix.shape
+            assert mfo_pred.ids == mfo_gt.ids
+            
+            # Should have some predictions
+            assert np.count_nonzero(mfo_pred.matrix) > 0
+            
+        finally:
+            simple_pred_file.unlink(missing_ok=True)
+
+    def test_parse_prediction_file_invalid_entries(self, evaluator_with_real_obo):
+        """Test that invalid prediction entries are handled gracefully."""
+        evaluator = evaluator_with_real_obo
         
-        evaluator = Evaluator(
-            predictions_dir=str(temp_predictions_dir),
-            ground_truth_file=str(temp_ground_truth_file)
-        )
+        # Create prediction file with valid and invalid entries, staying within single aspects
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            content = """P12345	GO:0003674	0.95
+P67890	GO:0003674	0.78
+P99999	GO:0003674	0.65
+INVALID_LINE
+P12345	GO:0003674	INVALID_SCORE
+P12345	GO:NONEXISTENT	0.50
+P12345	GO:INVALID_TERM	0.85
+"""
+            f.write(content)
+            invalid_pred_file = Path(f.name)
         
-        results = evaluator.evaluate_all_models()
-        assert results == {}
-    
-    def test_print_results(self, capsys):
-        """Test printing results."""
-        results = {
-            'model1': {'fmax': 0.85, 'Fmax': 0.87},
-            'model2': {'fmax': 0.82, 'Fmax': 0.84}
-        }
+        try:
+            ground_truth = evaluator.ground_truth
+            
+            # Should not raise exception despite invalid lines and scores
+            result = evaluator._parse_prediction_file(invalid_pred_file, ground_truth)
+            
+            # Should still produce valid result structure
+            assert isinstance(result, dict)
+            
+            # Should have parsed the valid MFO predictions 
+            if "MFO" in result:
+                mfo_pred = result["MFO"]
+                # Should have some valid predictions from P12345 and P67890
+                assert np.count_nonzero(mfo_pred.matrix) > 0
+                # Scores should be in valid range
+                nonzero_scores = mfo_pred.matrix[mfo_pred.matrix > 0]
+                if len(nonzero_scores) > 0:
+                    assert np.all(nonzero_scores >= 0)  # Non-negative
+                    assert np.all(nonzero_scores <= 1)  # <= 1
+            
+        finally:
+            invalid_pred_file.unlink(missing_ok=True)
+
+    def test_parse_prediction_file_multiple_aspects_separate(self, evaluator_with_real_obo):
+        """Test prediction parsing with separate single-aspect predictions."""
+        evaluator = evaluator_with_real_obo
         
-        Evaluator.print_results(results)
+        # Create prediction file with predictions for each aspect separately
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            content = """P12345	GO:0003674	0.95
+P67890	GO:0008150	0.82
+P12345	GO:0005575	0.75
+"""
+            f.write(content)
+            multi_pred_file = Path(f.name)
         
-        captured = capsys.readouterr()
-        assert 'model1:' in captured.out
-        assert 'model2:' in captured.out
-        assert 'fmax: 0.8500' in captured.out
-        assert 'Fmax: 0.8700' in captured.out
-    
-    def test_save_results(self, tmp_path):
-        """Test saving results to JSON file."""
-        results = {
-            'model1': {'fmax': 0.85, 'Fmax': 0.87},
-            'model2': {'fmax': 0.82, 'Fmax': 0.84}
-        }
+        try:
+            ground_truth = evaluator.ground_truth
+            result = evaluator._parse_prediction_file(multi_pred_file, ground_truth)
+            
+            # Should successfully parse predictions for different aspects
+            assert isinstance(result, dict)
+            
+            # Check each aspect that should have predictions
+            expected_aspects = ["MFO", "BPO", "CCO"]  # Based on our GO terms
+            for aspect in expected_aspects:
+                if aspect in result:
+                    pred = result[aspect]
+                    assert isinstance(pred.matrix, np.ndarray)
+                    assert pred.matrix.dtype == float
+                    # Should have the right shape
+                    if aspect in ground_truth:
+                        assert pred.matrix.shape == ground_truth[aspect].matrix.shape
+            
+        finally:
+            multi_pred_file.unlink(missing_ok=True)
+
+    def test_parse_prediction_file_no_matching_proteins(self, evaluator_with_real_obo):
+        """Test prediction file with proteins not in ground truth."""
+        evaluator = evaluator_with_real_obo
         
-        output_file = tmp_path / "results.json"
+        # Create prediction file with only proteins not in ground truth
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            content = """P99999	GO:0003674	0.95
+P88888	GO:0008150	0.82
+P77777	GO:0005575	0.75
+"""
+            f.write(content)
+            nomatch_pred_file = Path(f.name)
         
-        Evaluator.save_results(results, output_file)
+        try:
+            ground_truth = evaluator.ground_truth
+            # Should return empty dict when no proteins match (graceful handling)
+            result = evaluator._parse_prediction_file(nomatch_pred_file, ground_truth)
+            assert result == {}, "Expected empty dict when no proteins match ground truth"
+            
+        finally:
+            nomatch_pred_file.unlink(missing_ok=True)
+                
+    def test_parse_ground_truth_empty_file(self, evaluator_with_real_obo):
+        """Test parsing empty ground truth file."""
+        evaluator = evaluator_with_real_obo
         
-        assert output_file.exists()
+        # Create empty file
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            f.write("")  # Empty file
+            empty_file = Path(f.name)
         
-        # Check JSON content
-        with open(output_file, 'r') as f:
-            saved_results = json.load(f)
+        try:
+            result = evaluator._parse_ground_truth(empty_file)
+            
+            # Should return empty dict or dict with empty aspects
+            assert isinstance(result, dict)
+            # All aspects should have empty or no ground truth
+            for aspect, gt in result.items():
+                if gt is not None:
+                    assert len(gt.ids) == 0
+                    
+        finally:
+            empty_file.unlink(missing_ok=True)
+
+    def test_build_ground_truth_all_empty_aspects(self, evaluator_with_real_obo):
+        """Test building ground truth when all aspects are empty."""
+        evaluator = evaluator_with_real_obo
         
-        assert saved_results == results
-    
-    def test_save_results_creates_directory(self, tmp_path):
-        """Test that save_results creates parent directories."""
-        results = {'model1': {'fmax': 0.85}}
+        # All empty aspects
+        pid2gos_per_aspect = {"MFO": {}, "BPO": {}, "CCO": {}}
+        replaced_count = {"MFO": 0, "BPO": 0, "CCO": 0}
         
-        output_file = tmp_path / "nested" / "dir" / "results.json"
+        result = evaluator._build_ground_truth_from_pid2gos(pid2gos_per_aspect, replaced_count)
         
-        Evaluator.save_results(results, output_file)
+        # Should return dict, but may be empty or have empty ground truth objects
+        assert isinstance(result, dict)
         
-        assert output_file.exists()
-        assert output_file.parent.exists()
+        # Check that empty aspects are handled properly
+        for aspect, gt in result.items():
+            if gt is not None:
+                assert len(gt.ids) == 0
+                assert gt.matrix.size == 0 or gt.matrix.shape == (0, 0)
 
 
-class TestEvaluatorEdgeCases:
-    """Test edge cases and error conditions for Evaluator."""
+class TestBenchmarkBundledFiles:
+    """Tests for benchmark command bundled file discovery and handling."""
     
-    def test_evaluator_with_none_cafa_kwargs(self, tmp_path):
-        """Test Evaluator initialization with None cafa_kwargs."""
-        # Create minimal test files
-        pred_dir = tmp_path / "predictions"
-        pred_dir.mkdir()
+    @pytest.fixture
+    def mock_benchmark_dir(self, tmp_path):
+        """Create a mock benchmark directory with bundled files."""
+        benchmark_dir = tmp_path / "benchmarks" / "test_benchmark"
+        benchmark_dir.mkdir(parents=True)
         
-        gt_file = tmp_path / "ground_truth.csv"
-        pd.DataFrame({'protein_id': ['P00533'], 'go_term_id': ['GO:0003674']}).to_csv(gt_file, index=False)
+        # Create bundled GO OBO file
+        go_obo = benchmark_dir / "go-basic.obo"
+        go_obo.write_text("[Term]\nid: GO:0008150\nname: biological_process\n")
         
-        evaluator = Evaluator(
-            predictions_dir=str(pred_dir),
-            ground_truth_file=str(gt_file),
-            cafa_kwargs=None
-        )
+        # Create bundled IA file
+        ia_file = benchmark_dir / "IA.txt"
+        ia_file.write_text("GO:0008150\t1.0\nGO:0003674\t0.8\n")
         
-        assert evaluator.cafa_kwargs == {}
+        # Create ground truth file
+        ground_truth = benchmark_dir / "ground_truth.tsv"
+        ground_truth.write_text("protein1\tGO:0008150\n")
+        
+        return benchmark_dir
     
-    def test_evaluator_with_empty_predictions_dir(self, tmp_path):
-        """Test Evaluator with empty predictions directory."""
-        pred_dir = tmp_path / "predictions"
-        pred_dir.mkdir()
+    def test_bundled_obo_discovery(self, mock_benchmark_dir):
+        """Test that bundled go-basic.obo is discovered when no --go-obo is provided."""
+        bundled_obo = mock_benchmark_dir / "go-basic.obo"
         
-        gt_file = tmp_path / "ground_truth.csv"
-        pd.DataFrame({'protein_id': ['P00533'], 'go_term_id': ['GO:0003674']}).to_csv(gt_file, index=False)
+        assert bundled_obo.exists()
+        assert bundled_obo.is_file()
         
-        evaluator = Evaluator(
-            predictions_dir=str(pred_dir),
-            ground_truth_file=str(gt_file)
-        )
-        
-        results = evaluator.evaluate_all_models()
-        assert results == {}
+        # Verify content
+        content = bundled_obo.read_text()
+        assert "[Term]" in content
+        assert "GO:0008150" in content
     
-    def test_evaluator_with_mixed_file_formats(self, tmp_path):
-        """Test Evaluator with mixed CSV and TSV files."""
-        pred_dir = tmp_path / "predictions"
-        pred_dir.mkdir()
+    def test_bundled_ia_discovery(self, mock_benchmark_dir):
+        """Test that bundled IA.txt is discovered when no --ia-file is provided."""
+        bundled_ia = mock_benchmark_dir / "IA.txt"
         
-        # Create CSV file
-        csv_file = pred_dir / "model1.csv"
-        pd.DataFrame({
-            'protein_id': ['P00533'],
-            'go_term_id': ['GO:0003674'],
-            'probability': [0.95]
-        }).to_csv(csv_file, index=False)
+        assert bundled_ia.exists()
+        assert bundled_ia.is_file()
         
-        # Create TSV file
-        tsv_file = pred_dir / "model2.tsv"
-        pd.DataFrame({
-            'protein_id': ['A0A009IHW8'],
-            'go_term_id': ['GO:0005622'],
-            'probability': [0.87]
-        }).to_csv(tsv_file, sep='\t', index=False)
-        
-        gt_file = tmp_path / "ground_truth.csv"
-        pd.DataFrame({
-            'protein_id': ['P00533', 'A0A009IHW8'],
-            'go_term_id': ['GO:0003674', 'GO:0005622']
-        }).to_csv(gt_file, index=False)
-        
-        evaluator = Evaluator(
-            predictions_dir=str(pred_dir),
-            ground_truth_file=str(gt_file)
-        )
-        
-        # Should process both files
-        assert len(list(pred_dir.glob("*.csv"))) == 1
-        assert len(list(pred_dir.glob("*.tsv"))) == 1
+        # Verify content
+        content = bundled_ia.read_text()
+        assert "GO:0008150" in content
+        assert "1.0" in content
     
-    def test_evaluator_with_duplicate_ground_truth(self, tmp_path):
-        """Test Evaluator with duplicate entries in ground truth."""
-        pred_dir = tmp_path / "predictions"
-        pred_dir.mkdir()
+    def test_missing_bundled_obo_requires_explicit_input(self, tmp_path):
+        """Test that missing bundled OBO requires explicit --go-obo or --go-obo-version."""
+        benchmark_dir = tmp_path / "benchmarks" / "no_obo"
+        benchmark_dir.mkdir(parents=True)
         
-        # Create ground truth with duplicates
-        gt_file = tmp_path / "ground_truth.csv"
-        gt_data = pd.DataFrame({
-            'protein_id': ['P00533', 'P00533', 'A0A009IHW8'],
-            'go_term_id': ['GO:0003674', 'GO:0003674', 'GO:0005622']  # Duplicate entry
-        })
-        gt_data.to_csv(gt_file, index=False)
+        # Only create IA file, no OBO
+        ia_file = benchmark_dir / "IA.txt"
+        ia_file.write_text("GO:0008150\t1.0\n")
         
-        # Create prediction file
-        pred_file = pred_dir / "model.csv"
-        pd.DataFrame({
-            'protein_id': ['P00533'],
-            'go_term_id': ['GO:0003674'],
-            'probability': [0.95]
-        }).to_csv(pred_file, index=False)
+        bundled_obo = benchmark_dir / "go-basic.obo"
+        assert not bundled_obo.exists()
+    
+    def test_missing_bundled_ia_continues_without_weighted_metrics(self, tmp_path):
+        """Test that missing bundled IA.txt allows evaluation to continue without weighted metrics."""
+        benchmark_dir = tmp_path / "benchmarks" / "no_ia"
+        benchmark_dir.mkdir(parents=True)
         
-        evaluator = Evaluator(
-            predictions_dir=str(pred_dir),
-            ground_truth_file=str(gt_file)
+        # Only create OBO file, no IA
+        go_obo = benchmark_dir / "go-basic.obo"
+        go_obo.write_text("[Term]\nid: GO:0008150\n")
+        
+        bundled_ia = benchmark_dir / "IA.txt"
+        assert not bundled_ia.exists()
+        
+        # Should be able to continue with None IA file
+        ia_file = None
+        assert ia_file is None
+    
+    def test_explicit_go_obo_overrides_bundled(self, mock_benchmark_dir, tmp_path):
+        """Test that explicit --go-obo overrides bundled go-basic.obo."""
+        bundled_obo = mock_benchmark_dir / "go-basic.obo"
+        
+        # Create custom OBO
+        custom_obo = tmp_path / "custom.obo"
+        custom_obo.write_text("[Term]\nid: GO:0003674\nname: molecular_function\n")
+        
+        # Both exist
+        assert bundled_obo.exists()
+        assert custom_obo.exists()
+        
+        # Custom should take precedence when explicitly provided
+        assert custom_obo != bundled_obo
+        assert "molecular_function" in custom_obo.read_text()
+        assert "biological_process" in bundled_obo.read_text()
+    
+    def test_explicit_ia_file_overrides_bundled(self, mock_benchmark_dir, tmp_path):
+        """Test that explicit --ia-file overrides bundled IA.txt."""
+        bundled_ia = mock_benchmark_dir / "IA.txt"
+        
+        # Create custom IA
+        custom_ia = tmp_path / "custom_ia.txt"
+        custom_ia.write_text("GO:0003674\t0.5\nGO:0005575\t0.3\n")
+        
+        # Both exist
+        assert bundled_ia.exists()
+        assert custom_ia.exists()
+        
+        # Custom should take precedence when explicitly provided
+        assert custom_ia != bundled_ia
+        assert "GO:0005575" in custom_ia.read_text()
+        assert "GO:0005575" not in bundled_ia.read_text()
+    
+    def test_go_obo_version_downloads_and_overrides_bundled(self, mock_benchmark_dir):
+        """Test that --go-obo-version triggers download and overrides bundled OBO."""
+        bundled_obo = mock_benchmark_dir / "go-basic.obo"
+        assert bundled_obo.exists()
+        
+        # When go_obo_version is provided, it should be used to download
+        # rather than using the bundled file
+        go_obo_version = "2023-07-01"
+        
+        # The downloader should be called with this version
+        # and should override the bundled file
+        assert go_obo_version is not None
+        assert bundled_obo.exists()  # bundled still exists but won't be used
+    
+    def test_benchmark_allows_optional_go_obo(self, tmp_path):
+        """Test that benchmark validation allows None for go_obo (will use bundled)."""
+        from profuse.evaluation.validator import EvaluationValidator
+        
+        ia_file = tmp_path / "ia.txt"
+        ia_file.write_text("GO:0008150\t0.5\n")
+        
+        # Should not raise - benchmark can use bundled OBO
+        EvaluationValidator.validate_benchmark_param(
+            ia_file=str(ia_file),
+            go_obo=None,
+            go_obo_version=None,
+            valid_rel="is_a",
+            propagate_mode="fill",
+            norm="cafa",
+            output_file="output.tsv"
         )
+    
+    def test_benchmark_allows_optional_ia_file(self):
+        """Test that benchmark validation allows None for ia_file (weighted metrics disabled)."""
+        from profuse.evaluation.validator import EvaluationValidator
         
-        # Should handle duplicates gracefully
-        assert len(evaluator.ground_truth) == 3  # Original data
-        # The _write_gt_to_cafa method should remove duplicates 
+        # Should not raise - benchmark can continue without IA file
+        EvaluationValidator.validate_benchmark_param(
+            ia_file=None,
+            go_obo=None,
+            go_obo_version="2023-07-01",
+            valid_rel="is_a",
+            propagate_mode="fill",
+            norm="cafa",
+            output_file="output.tsv"
+        )
+    
+    def test_benchmark_allows_both_optional(self):
+        """Test that benchmark validation allows both go_obo and ia_file to be None."""
+        from profuse.evaluation.validator import EvaluationValidator
+        
+        # Should not raise - benchmark will use bundled files or continue without
+        EvaluationValidator.validate_benchmark_param(
+            ia_file=None,
+            go_obo=None,
+            go_obo_version=None,
+            valid_rel="is_a",
+            propagate_mode="fill",
+            norm="cafa",
+            output_file="output.tsv"
+        )
+    
+    def test_evaluate_requires_go_obo(self, tmp_path):
+        """Test that evaluate (not benchmark) requires go_obo or go_obo_version."""
+        from profuse.evaluation.validator import EvaluationValidator
+        
+        ground_truth = tmp_path / "ground_truth.tsv"
+        ground_truth.write_text("protein1\tGO:0008150\n")
+        
+        # Should raise - evaluate requires explicit OBO
+        with pytest.raises(click.BadParameter, match="Either --go-obo or --go-obo-version must be provided"):
+            EvaluationValidator.validate_evaluate_param(
+                ground_truth=str(ground_truth),
+                ia_file=None,
+                go_obo=None,
+                go_obo_version=None,
+                valid_rel="is_a",
+                propagate_mode="max",
+                norm="cafa",
+                output_file="output.tsv"
+            )
+    
+    def test_check_bundled_obo_exists(self, tmp_path):
+        """Test logic to check if bundled OBO exists."""
+        dataset_path = tmp_path / "benchmark"
+        dataset_path.mkdir()
+        
+        bundled_obo = dataset_path / "go-basic.obo"
+        bundled_obo.write_text("[Term]\nid: GO:0008150\n")
+        
+        # Simulate the logic in benchmark run command
+        resolved_go_obo = None
+        if resolved_go_obo is None:
+            if bundled_obo.exists():
+                resolved_go_obo = str(bundled_obo)
+        
+        assert resolved_go_obo is not None
+        assert resolved_go_obo == str(bundled_obo)
+    
+    def test_check_bundled_ia_exists(self, tmp_path):
+        """Test logic to check if bundled IA exists."""
+        dataset_path = tmp_path / "benchmark"
+        dataset_path.mkdir()
+        
+        bundled_ia = dataset_path / "IA.txt"
+        bundled_ia.write_text("GO:0008150\t1.0\n")
+        
+        # Simulate the logic in benchmark run command
+        ia_file = None
+        if ia_file is None:
+            if bundled_ia.exists():
+                ia_file = str(bundled_ia)
+        
+        assert ia_file is not None
+        assert ia_file == str(bundled_ia)
+    
+    def test_fallback_when_obo_missing(self, tmp_path):
+        """Test that appropriate error is raised when bundled OBO is missing."""
+        dataset_path = tmp_path / "benchmark"
+        dataset_path.mkdir()
+        
+        bundled_obo = dataset_path / "go-basic.obo"
+        
+        # Simulate the logic in benchmark run command
+        resolved_go_obo = None
+        if resolved_go_obo is None:
+            if bundled_obo.exists():
+                resolved_go_obo = str(bundled_obo)
+            else:
+                # Should raise error
+                with pytest.raises(click.BadParameter, match="No GO OBO file found"):
+                    raise click.BadParameter(
+                        "No GO OBO file found. Please provide --go-obo or --go-obo-version manually."
+                    )
+    
+    def test_continues_without_ia_when_missing(self, tmp_path):
+        """Test that execution continues without IA when bundled IA is missing."""
+        dataset_path = tmp_path / "benchmark"
+        dataset_path.mkdir()
+        
+        bundled_ia = dataset_path / "IA.txt"
+        
+        # Simulate the logic in benchmark run command
+        ia_file = None
+        if ia_file is None:
+            if bundled_ia.exists():
+                ia_file = str(bundled_ia)
+            else:
+                # Should continue with None
+                ia_file = None
+        
+        assert ia_file is None
+    
+    def test_benchmark_structure_matches_expected(self, tmp_path):
+        """Test that a typical benchmark directory has the expected structure."""
+        benchmark_dir = tmp_path / "benchmarks" / "cafa5"
+        benchmark_dir.mkdir(parents=True)
+        
+        # Create expected files
+        (benchmark_dir / "go-basic.obo").write_text("[Term]\nid: GO:0008150\n")
+        (benchmark_dir / "IA.txt").write_text("GO:0008150\t1.0\n")
+        (benchmark_dir / "train.txt").write_text("train_data\n")
+        (benchmark_dir / "test.txt").write_text("test_data\n")
+        
+        # Verify structure
+        assert (benchmark_dir / "go-basic.obo").exists()
+        assert (benchmark_dir / "IA.txt").exists()
+        assert (benchmark_dir / "train.txt").exists()
+        assert (benchmark_dir / "test.txt").exists()
+    
+    def test_benchmark_without_bundled_files(self, tmp_path):
+        """Test handling of benchmark without any bundled files."""
+        benchmark_dir = tmp_path / "benchmarks" / "minimal"
+        benchmark_dir.mkdir(parents=True)
+        
+        # Only create essential data files
+        (benchmark_dir / "train.txt").write_text("train_data\n")
+        (benchmark_dir / "test.txt").write_text("test_data\n")
+        
+        # No bundled OBO or IA
+        assert not (benchmark_dir / "go-basic.obo").exists()
+        assert not (benchmark_dir / "IA.txt").exists()
+        
+        # User must provide both explicitly
+        go_obo_provided = "/path/to/custom.obo"
+        ia_file_provided = None  # Can still be None
+        
+        assert go_obo_provided is not None

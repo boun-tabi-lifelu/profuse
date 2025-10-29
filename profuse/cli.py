@@ -837,9 +837,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     """
     Evaluate protein function prediction models using external ground truth files.
 
-    This command evaluates protein function prediction models using the Profuse evaluation framework.
-    It works with external ground truth files (TSV/CSV) and prediction files, making it suitable
-    for custom datasets and local evaluations.
+    This command runs evaluations against local data. IMPORTANT: `profuse evaluate` requires explicit ontology/IA inputs and will not silently use bundled files.
 
     GROUND_TRUTH: Path to a ground truth file (TSV/CSV) or Path to a dataset containing ground truth associations
     to be extracted.
@@ -857,6 +855,10 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
         # Evaluation with GO version (auto-downloads if needed)
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
+
+    # Note: when running registered benchmarks via `profuse benchmark run`, the command will prefer
+    # the benchmark's bundled `go-basic.obo` and `IA.txt` if present. Use --go-obo or --ia-file here
+    # to explicitly override which ontology or IA values to use for an evaluation.
 
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
@@ -940,9 +942,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     Parameters:
         NAME: Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
         PREDICTIONS: Path to prediction file or directory
-        --go-obo: Path to custom GO OBO file (overrides version)
-        --go-obo-version: GO OBO version
-        --ia-file: Path to Information Accretion file
+
+        --go-obo: Path to custom GO OBO file (overrides version). OPTIONAL — when omitted, the benchmark's bundled `go-basic.obo` will be used if present.
+        --go-obo-version: GO OBO version (if provided, the specified OBO version will be downloaded and used)
+        --ia-file: Path to Information Accretion file. OPTIONAL — when omitted, the benchmark's bundled `IA.txt` will be used if present.
         --valid-rel: Valid relations for propagation (default: is_a, part_of)
         --allow-orphans: Allow orphan terms (default: True)
         --max-terms: Maximum number of terms to evaluate
@@ -954,7 +957,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --save-dir: Path to save evaluation results
 
     Example:
-        profuse benchmark run cafa5 predictions.tsv --go-obo-version 2024-01-01 --save-dir results/
+        # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
@@ -995,6 +999,24 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
     dataset_path = benchmark_downloader.download(name)
 
+    # If go_obo not provided, check for bundled go-basic.obo in benchmark directory
+    if resolved_go_obo is None:
+        bundled_obo = dataset_path / "go-basic.obo"
+        if bundled_obo.exists():
+            resolved_go_obo = str(bundled_obo)
+            click.echo(f"Using bundled GO OBO from benchmark: {resolved_go_obo}")
+        else:
+            raise click.BadParameter(f"No GO OBO file found. Please provide --go-obo or --go-obo-version manually.")
+    
+    # If ia_file not provided, check for bundled IA.txt in benchmark directory
+    if ia_file is None:
+        bundled_ia = dataset_path / "IA.txt"
+        if bundled_ia.exists():
+            ia_file = str(bundled_ia)
+            click.echo(f"Using bundled IA file from benchmark: {ia_file}")
+        else:
+            click.echo(f"No IA file provided with the registered dataset, continueing without weighted metrics.")
+            ia_file = None  # Explicitly set to None if not found
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
