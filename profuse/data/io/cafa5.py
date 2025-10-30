@@ -281,20 +281,20 @@ def load_cafa_fasta(fasta_path: Union[str, Path], version: Optional[Literal["5",
         raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
     
     records = {}
-    detected_version = None
+
+    # Auto-detect version from first sequence if not specified
+    current_version = version
+    if current_version is None:
+        # Read just the first sequence to detect version
+        first_record = next(SeqIO.parse(fasta_path, "fasta"))
+        current_version = "5" if re.match(r'^[A-Z0-9]+\s+sp\|', first_record.description) else "6"
+        print(f"Auto-detected CAFA FASTA version: {current_version}")
     
     for seq_record in tqdm(SeqIO.parse(fasta_path, "fasta"), desc="Loading FASTA sequences"):
         # Parse the FASTA header
         header = seq_record.description
         seq_id = seq_record.id
-        
-        # Auto-detect version from first header if not specified
-        if version is None and detected_version is None:
-            detected_version = _detect_fasta_version(header, seq_id)
-            print(f"Auto-detected CAFA FASTA version: {detected_version}")
-        
-        current_version = version or detected_version
-        
+                
         # Extract UniProt ID from FASTA header
         uniprot_id = _extract_uniprot_id(seq_id)
         
@@ -350,32 +350,6 @@ def load_cafa_fasta(fasta_path: Union[str, Path], version: Optional[Literal["5",
     dataset.metadata['type'] = 'sequence'
     dataset.metadata['cafa_version'] = current_version
     return dataset
-
-
-def _detect_fasta_version(header: str, seq_id: str) -> str:
-    """
-    Auto-detect CAFA version from FASTA header format.
-    
-    CAFA5: >P20536 sp|P20536|UNG_VACCC Uracil-DNA...
-    CAFA6: >sp|A0A0C5B5G6|MOTSC_HUMAN Mitochondrial-derived...
-    
-    Args:
-        header: Full FASTA header line
-        seq_id: FASTA sequence ID (first part after >)
-        
-    Returns:
-        str: "5" or "6"
-    """
-    # CAFA5 pattern: starts with UniProt ID, then has sp|ID|NAME
-    # CAFA6 pattern: starts directly with sp|ID|NAME
-    
-    if seq_id.startswith(('sp|', 'tr|')):
-        # Starts with Swiss-Prot format -> likely CAFA6
-        return "6"
-    else:
-        # Starts with plain UniProt ID -> likely CAFA5
-        return "5"
-
 
 def _extract_protein_name(header: str, version: str) -> Optional[str]:
     """
@@ -476,10 +450,3 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
         ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
     """
     return load_cafa_auto(path, version="6")
-
-
-if __name__ == "__main__":
-    # Example usage
-    dataset = load_cafa("data/benchmarks/cafa6", version="6")
-    print(f"Loaded CAFA6 dataset with {len(dataset.records)} records.")
-    print(dataset)
