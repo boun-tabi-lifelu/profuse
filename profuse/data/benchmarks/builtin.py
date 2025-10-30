@@ -65,3 +65,13 @@ benchmark_registry.register(BenchmarkSpec(
     format="cafa4",
     loader_fn=None,  # We should implement new loaders since structure is quite different
 ))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-cafa5",
+    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/profuse-cafa5.zip",
+    expected_size=65 * 1024 * 1024,
+    extracted_dir="profuse-cafa5",
+    description="profuse CAFA5 benchmark dataset",
+    format="profuse-cafa5",
+    loader_fn=None,  
+))
