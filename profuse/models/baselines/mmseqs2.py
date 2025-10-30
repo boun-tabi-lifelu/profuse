@@ -36,14 +36,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
         sensitivity: str = "sensitive",
         mmseqs_exe: str = "mmseqs",
         output_format: Literal[
-            "query,target,bits",
-            "query,target,evalue",
-            "query,target,pident,bits",
-            "query,target,evalue,pident",
-            "query,target,qcov,bits",
-            "query,target,qcov,evalue",
-            "query,target,pident,qcov,bits",
-        ] = "query,target,bits",
+            "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen",
+        ] = "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen",
     ):
         """
         Initialize MMSeqs2 baseline predictor for GO term prediction.
@@ -185,6 +179,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                         line = line.strip()
                         if line:
                             parts = line.split("\t")
+                            
+                            # Only handle comprehensive format (9 fields)
                             if len(parts) >= 9:
                                 (
                                     query_name,

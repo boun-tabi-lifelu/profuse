@@ -35,14 +35,8 @@ class BlastBaseline(AlignmentBasedBaseline):
         evalue_threshold: float = 1e-5,
         blast_exe: str = "blastp",
         output_format: Literal[
-            "6 sseqid bitscore",
-            "6 sseqid evalue",
-            "6 sseqid pident",
-            "6 sseqid bitscore evalue",
-            "6 sseqid bitscore pident",
-            "6 sseqid evalue pident",
-            "6 sseqid bitscore evalue pident",
-        ] = "6 sseqid bitscore",
+            "6 qseqid sseqid bitscore evalue pident qcovs qlen slen length",
+        ] = "6 qseqid sseqid bitscore evalue pident qcovs qlen slen length",
     ):
         """
         Initialize BLAST baseline predictor for GO term prediction.
@@ -57,13 +51,14 @@ class BlastBaseline(AlignmentBasedBaseline):
             evalue_threshold: Maximum e-value for hits
             blast_exe: BLAST executable name (blastp by default)
             output_format: BLAST output format string. Available options:
-                - "6 sseqid bitscore": Subject ID + bit score (default, best for similarity)
-                - "6 sseqid evalue": Subject ID + E-value (statistical significance)
-                - "6 sseqid pident": Subject ID + percent identity (sequence similarity %)
-                - "6 sseqid bitscore evalue": Subject ID + bit score + E-value
-                - "6 sseqid bitscore pident": Subject ID + bit score + percent identity
-                - "6 sseqid evalue pident": Subject ID + E-value + percent identity
-                - "6 sseqid bitscore evalue pident": Subject ID + all three scores
+                - "6 qseqid sseqid bitscore evalue pident qcovs qlen slen length": Full format (default, recommended)
+                - "6 sseqid bitscore": Subject ID + bit score (limited compatibility)
+                - "6 sseqid evalue": Subject ID + E-value (limited compatibility)
+                - "6 sseqid pident": Subject ID + percent identity (limited compatibility)
+                - "6 sseqid bitscore evalue": Subject ID + bit score + E-value (limited compatibility)
+                - "6 sseqid bitscore pident": Subject ID + bit score + percent identity (limited compatibility)
+                - "6 sseqid evalue pident": Subject ID + E-value + percent identity (limited compatibility)
+                - "6 sseqid bitscore evalue pident": Subject ID + all three scores (limited compatibility)
 
                 Format explanation:
                 - Format 6 = tabular output (tab-separated values)
@@ -142,13 +137,15 @@ class BlastBaseline(AlignmentBasedBaseline):
         )
         hits = []
 
-        # Parse output - format: qseqid sseqid evalue bitscore qcovs pident qlen slen length
+        # Parse output - comprehensive format: qseqid sseqid bitscore evalue pident qcovs qlen slen length
         for line in result.stdout.strip().split("\n"):
             if line:
                 parts = line.split("\t")
+                
+                # Only handle comprehensive format (9 fields)
                 if len(parts) >= 9:
-                    qseqid, sseqid, evalue, bitscore, qcovs, pident, qlen, slen, length = parts[:9]
-
+                    qseqid, sseqid, bitscore, evalue, pident, qcovs, qlen, slen, length = parts[:9]
+                    
                     if sseqid != query_id:  # Exclude self-hits
                         hit = {
                             "qseqid": qseqid,
@@ -163,7 +160,7 @@ class BlastBaseline(AlignmentBasedBaseline):
                         }
 
                         # Apply coverage threshold
-                        if hit["qcovs"] >= self.coverage_threshold * 100:  # qcovs is percentage
+                        if hit["qcovs"] >= self.coverage_threshold * 100:
                             hits.append(hit)
 
         # Sort hits by bitscore (higher is better)

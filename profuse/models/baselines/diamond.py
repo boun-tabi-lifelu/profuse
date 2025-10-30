@@ -44,13 +44,6 @@ class DiamondBaseline(AlignmentBasedBaseline):
         diamond_exe: str = "diamond",
         output_format: Literal[
             "6",
-            "6 sseqid bitscore",
-            "6 sseqid evalue",
-            "6 sseqid pident bitscore",
-            "6 sseqid evalue pident",
-            "6 sseqid qcovhsp bitscore",
-            "6 sseqid qcovhsp evalue",
-            "6 sseqid pident qcovhsp bitscore",
         ] = "6",
     ):
         """
@@ -67,6 +60,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
             sensitivity: DIAMOND sensitivity mode for speed vs accuracy trade-off
             diamond_exe: DIAMOND executable name (diamond by default)
             output_format: DIAMOND output format for alignment results
+                - "6": Standard tabular format (qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore)
         """
         super().__init__(
             max_predictions=max_predictions,
@@ -155,6 +149,8 @@ class DiamondBaseline(AlignmentBasedBaseline):
                 line = line.strip()
                 if line:
                     parts = line.split("\t")
+                    
+                    # Handle standard format 6 (12 fields)
                     if len(parts) >= 12:
                         (
                             qseqid,
@@ -172,10 +168,8 @@ class DiamondBaseline(AlignmentBasedBaseline):
                         ) = parts[:12]
 
                         if sseqid != query_id:  # Exclude self-hits
-                            # Calculate query coverage manually
-                            qlen = len(
-                                query_seq
-                            )  # We need to pass query_seq to this method
+                            # Calculate query coverage manually (Diamond doesn't provide qcovhsp in standard format)
+                            qlen = len(query_seq)
                             qcovs = (int(qend) - int(qstart) + 1) / qlen * 100
 
                             hit = {
@@ -183,10 +177,10 @@ class DiamondBaseline(AlignmentBasedBaseline):
                                 "sseqid": sseqid,
                                 "evalue": float(evalue),
                                 "bitscore": float(bitscore),
-                                "qcovs": qcovs,  # Calculated coverage
+                                "qcovs": qcovs,
                                 "pident": float(pident),
                                 "qlen": qlen,
-                                "slen": int(send) - int(sstart) + 1,  # Approximate subject length
+                                "slen": int(length),  # Approximation - length is alignment length, not subject length
                                 "length": int(length),
                             }
 
