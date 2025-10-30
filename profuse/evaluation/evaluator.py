@@ -38,6 +38,7 @@ class Evaluator:
         norm: str = "cafa",
         n_cpu: int = 0,
         exclude_generic: bool = False,
+        split: str = "test",
     ):
         """
         Initialize the evaluator.
@@ -55,6 +56,7 @@ class Evaluator:
             norm: Normalization method tag (kept for compatibility).
             n_cpu: Worker hint (kept for compatibility).
             exclude_generic: If True, drop umbrella terms (e.g., GO:0008150, GO:0009987, GO:0003674).
+            split: Dataset split to use when loading from manager ("train", "test", "val").
         """
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
             obo_file=Path(obo_file),
@@ -68,6 +70,7 @@ class Evaluator:
         self.max_terms = max_terms
         self.propagate_mode = propagate_mode or "max"
         self.exclude_generic = exclude_generic
+        self.split = split
 
         # Cached state
         self._label_space_terms: Dict[OntologyAspect, List[str]] = {}  # columns actually used in GT
@@ -79,7 +82,7 @@ class Evaluator:
             self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(Path(ground_truth))
         else:
             try: 
-                self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._get_ground_truth_from_manager(ground_truth)
+                self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._get_ground_truth_from_manager(ground_truth, split=self.split)
             except Exception as e:
                 raise ValueError(f"Error getting ground truth from manager: {e}")
 
@@ -176,7 +179,7 @@ class Evaluator:
         pid2gos = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced = {"MFO": 0, "BPO": 0, "CCO": 0}
         # TODO: add support for local loaders as well, with filepath, and other parameters. 
-        mgr = ProteinDatasetManager(dataset_name=dataset_name)
+        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False)
         for rec in mgr.get_split_records(split):
             for ann in rec.go_annotations:
                 primary = self.go.primary_id(ann.term_id)

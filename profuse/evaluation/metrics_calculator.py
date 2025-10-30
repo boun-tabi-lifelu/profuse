@@ -343,5 +343,22 @@ class MetricsCalculator:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)
             dfs.to_csv(save_dir / "metrics_full.csv", index=False)
+            
+            # Save best rows per metric (following CAFA-evaluator convention)
+            # For each metric, save one row per namespace with the best threshold
+            for metric in ["f", "f_w", "s", "f_micro", "f_micro_w"]:
+                if metric not in dfs.columns:
+                    continue
+                try:
+                    # For S-score, lower is better (min); for F-scores, higher is better (max)
+                    if metric == "s":
+                        best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmin()].reset_index(drop=True)
+                    else:
+                        best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmax()].reset_index(drop=True)
+                    
+                    best_rows.to_csv(save_dir / f"metrics_best_{metric}.csv", index=False)
+                except Exception:
+                    # Skip this metric if extraction fails
+                    pass
 
         return results_struct

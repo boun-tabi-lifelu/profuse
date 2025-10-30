@@ -86,11 +86,18 @@ class ProteinDatasetManager:
                     f"Dataset not found at {self.root}. "
                     f"Set download_if_missing=True and provide dataset_name to auto-fetch."
                 )
+            # Get benchmarks directory from data utils if root is None
+            from profuse.data.utils import get_data_root
+            if self.root is None:
+                benchmarks_dir = get_data_root() / "benchmarks" / self.dataset_name
+            else:
+                benchmarks_dir = self.root
             logger.info("Dataset not found at %s — invoking BenchmarkDownloader('%s')", self.root, self.dataset_name)
-            dl = BenchmarkDownloader(self.root)
+            dl = BenchmarkDownloader(benchmarks_dir)
             extracted = dl.download(self.dataset_name)
-            # align root to extracted dataset directory if needed
-            self.root = extracted
+            # For benchmarks, use the benchmark root directory (where files are actually located after flattening)
+            # not the extracted subdirectory path
+            self.root = benchmarks_dir
 
         self._load()
         self._loaded = True
@@ -139,7 +146,8 @@ class ProteinDatasetManager:
         self.dataset._log_statistics()
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
-        self.dataset.filter_by_aspect(self.aspect, inplace=True)
+        if self.aspect is not None:
+            self.dataset.filter_by_aspect(self.aspect, inplace=True)
        
         self.dataset._log_statistics()
         logger.info(f"Transforming labels")
