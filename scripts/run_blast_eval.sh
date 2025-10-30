@@ -6,7 +6,7 @@
 #SBATCH --container-image gokceuludogan/profuse:latest-cpu
 #SBATCH --container-mounts /users/omer.ornek:/users/omer.ornek
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=32G
+#SBATCH --mem=50G
 
 set -euo pipefail
 
