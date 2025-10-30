@@ -979,55 +979,6 @@ def create_split(
 @click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")
 @click.option("--mmseqs-exe", default="mmseqs", help="MMSeqs2 executable name")
 @click.option(
-    "--blast-output-format",
-    type=click.Choice(
-        [
-            "6 sseqid bitscore",
-            "6 sseqid evalue",
-            "6 sseqid pident bitscore",
-            "6 sseqid evalue pident",
-            "6 sseqid qcovs bitscore",
-            "6 sseqid qcovs evalue",
-            "6 sseqid pident qcovs bitscore",
-        ]
-    ),
-    default="6 sseqid bitscore",
-    help="BLAST output format for alignment results (default: '6 sseqid bitscore')",
-)
-@click.option(
-    "--diamond-output-format",
-    type=click.Choice(
-        [
-            "6",
-            "6 sseqid bitscore",
-            "6 sseqid evalue",
-            "6 sseqid pident bitscore",
-            "6 sseqid evalue pident",
-            "6 sseqid qcovhsp bitscore",
-            "6 sseqid qcovhsp evalue",
-            "6 sseqid pident qcovhsp bitscore",
-        ]
-    ),
-    default="6",
-    help="DIAMOND output format for alignment results (default: '6')",
-)
-@click.option(
-    "--mmseqs2-output-format",
-    type=click.Choice(
-        [
-            "query,target,bits",
-            "query,target,evalue",
-            "query,target,pident,bits",
-            "query,target,evalue,pident",
-            "query,target,qcov,bits",
-            "query,target,qcov,evalue",
-            "query,target,pident,qcov,bits",
-        ]
-    ),
-    default="query,target,bits",
-    help="MMSeqs2 output format for alignment results (default: 'query,target,bits')",
-)
-@click.option(
     "--test-size", default=10, type=int, help="Number of proteins to test (for quick evaluation)"
 )
 @click.option("--random-seed", default=42, type=int, help="Random seed for reproducibility")
@@ -1044,9 +995,6 @@ def train_baseline(
     blast_exe: str,
     diamond_exe: str,
     mmseqs_exe: str,
-    blast_output_format: str,
-    diamond_output_format: str,
-    mmseqs2_output_format: str,
     test_size: int,
     random_seed: int,
 ):
@@ -1176,7 +1124,6 @@ def train_baseline(
             k=k,
             e_value=e_value,
             blast_exe=blast_exe,
-            output_format=blast_output_format,
         )
     elif baseline_type == "diamond":
         model = BaselineModel(
@@ -1185,7 +1132,6 @@ def train_baseline(
             e_value=e_value,
             sensitivity=sensitivity,
             diamond_exe=diamond_exe,
-            output_format=diamond_output_format,
         )
     elif baseline_type == "mmseqs2":
         model = BaselineModel(
@@ -1194,7 +1140,6 @@ def train_baseline(
             e_value=e_value,
             sensitivity=sensitivity,
             mmseqs_exe=mmseqs_exe,
-            output_format=mmseqs2_output_format,
         )
 
     click.echo(f"\nTraining {baseline_type} baseline...")
@@ -1294,55 +1239,6 @@ def train_baseline(
 @click.option("--blast-exe", default="blastp", help="BLAST executable name")
 @click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")
 @click.option("--mmseqs-exe", default="mmseqs", help="MMSeqs2 executable name")
-@click.option(
-    "--blast-output-format",
-    type=click.Choice(
-        [
-            "6 sseqid bitscore",
-            "6 sseqid evalue",
-            "6 sseqid pident bitscore",
-            "6 sseqid evalue pident",
-            "6 sseqid qcovs bitscore",
-            "6 sseqid qcovs evalue",
-            "6 sseqid pident qcovs bitscore",
-        ]
-    ),
-    default="6 sseqid bitscore",
-    help="BLAST output format for alignment results (default: '6 sseqid bitscore')",
-)
-@click.option(
-    "--diamond-output-format",
-    type=click.Choice(
-        [
-            "6",
-            "6 sseqid bitscore",
-            "6 sseqid evalue",
-            "6 sseqid pident bitscore",
-            "6 sseqid evalue pident",
-            "6 sseqid qcovhsp bitscore",
-            "6 sseqid qcovhsp evalue",
-            "6 sseqid pident qcovhsp bitscore",
-        ]
-    ),
-    default="6",
-    help="DIAMOND output format for alignment results (default: '6')",
-)
-@click.option(
-    "--mmseqs2-output-format",
-    type=click.Choice(
-        [
-            "query,target,bits",
-            "query,target,evalue",
-            "query,target,pident,bits",
-            "query,target,evalue,pident",
-            "query,target,qcov,bits",
-            "query,target,qcov,evalue",
-            "query,target,pident,qcov,bits",
-        ]
-    ),
-    default="query,target,bits",
-    help="MMSeqs2 output format for alignment results (default: 'query,target,bits')",
-)
 def predict_baseline(
     baseline_type: str,
     train_dataset: str,
@@ -1356,9 +1252,6 @@ def predict_baseline(
     blast_exe: str,
     diamond_exe: str,
     mmseqs_exe: str,
-    blast_output_format: str,
-    diamond_output_format: str,
-    mmseqs2_output_format: str,
 ):
     """
     Generate predictions using baseline models for evaluation.
@@ -1455,7 +1348,6 @@ def predict_baseline(
             k=k,
             e_value=e_value,
             blast_exe=blast_exe,
-            output_format=blast_output_format,
         )
     elif baseline_type == "diamond":
         model = BaselineModel(
@@ -1464,7 +1356,6 @@ def predict_baseline(
             e_value=e_value,
             sensitivity=sensitivity,
             diamond_exe=diamond_exe,
-            output_format=diamond_output_format,
         )
     elif baseline_type == "mmseqs2":
         model = BaselineModel(
@@ -1515,7 +1406,7 @@ def evaluate():
     pass
 
 
-"""
+
 @cli.command()
 @click.argument("ground_truth")
 @click.argument("predictions", type=click.Path(exists=True))
