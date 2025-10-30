@@ -4,14 +4,14 @@
 #SBATCH --output=logs/eval_%j.log
 #SBATCH --time=2-00:00:00
 #SBATCH --container-image gokceuludogan/profuse:latest-cpu
-#SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
+#SBATCH --container-mounts $HOME:$HOME
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 
 set -euo pipefail
 
-export PROFUSE_DATA_DIR=/stratch/lifelu/profuse_data
-export XDG_CACHE_HOME=/stratch/lifelu/.cache/$USER
+export PROFUSE_DATA_DIR=$HOME/profuse_data
+export XDG_CACHE_HOME=$HOME/.cache
 
 mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" "$XDG_CACHE_HOME"
 
