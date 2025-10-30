@@ -1040,6 +1040,14 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 calculator = IACalculator(ontology=go_ontology)
                 computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)
                 
+                # Free memory after IA computation
+                del train_dataset
+                del train_records
+                del mgr
+                import gc
+                gc.collect()
+                click.echo(f"✓ Computed IA for training data now deleting training dataset from memory.")
+                
                 # Save to file in benchmark root directory
                 computed_ia_file = benchmark_root / "IA_computed.txt"
                 with open(computed_ia_file, "w") as f:
