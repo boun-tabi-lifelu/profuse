@@ -1031,8 +1031,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                     obo_file=resolved_go_obo
                 )
                 
-                # Load training data
-                mgr = ProteinDatasetManager(dataset_name=name)
+                # Load training data (without transforming labels to save memory)
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False)
                 train_records = mgr.get_split_records("train")
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
                 
