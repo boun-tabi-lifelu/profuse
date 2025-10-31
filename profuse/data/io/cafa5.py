@@ -456,5 +456,7 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
 
 if __name__ == "__main__":
     # Example usage
-    dataset = load_cafa6_fasta("data/benchmarks/cafa6/Train/train_sequences.fasta")
+    dataset = load_cafa("data/benchmarks/cafa5", version="5")
     print(f"Loaded dataset with {len(dataset.records)} records.")
+    for uid, record in dataset.records.items():
+        print(record)
