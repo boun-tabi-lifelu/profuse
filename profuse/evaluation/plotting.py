@@ -378,6 +378,8 @@ def plot_pr_curves(
     linestyles = ['-', '--', '-.', ':'] * 3
     for ont in ontologies:
         fig, ax = plt.subplots(figsize=figsize)
+        # Force square axes so x and y scales are equal
+        ax.set_aspect('equal', adjustable='box')
         # Draw F-score isolines
         recall_vals = np.linspace(0.01, 1, 100)
         for f_val in [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]:
@@ -406,8 +408,9 @@ def plot_pr_curves(
         ax.set_xlabel('Recall', fontsize=13, fontweight='bold')
         ax.set_ylabel('Precision', fontsize=13, fontweight='bold')
         ax.set_title(f'{ont} Precision-Recall Curves', fontsize=14, fontweight='bold', pad=20)
-        ax.set_xlim([0, 1.05])
-        ax.set_ylim([0, 1.05])
+        # Use [0,1] limits so the plot area is square and consistent
+        ax.set_xlim([0, 1])
+        ax.set_ylim([0, 1])
         ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), framealpha=0.9, fontsize=10)
         ax.grid(True, alpha=0.3, linewidth=0.8)
         ax.tick_params(labelsize=11)
@@ -615,7 +618,7 @@ def plot_metric_comparison(
     metric: str = "f",
     ontologies: List[str] = ["MFO", "BPO", "CCO"],
     output_path: Optional[Path] = None,
-    figsize: tuple = (10, 6)
+    figsize: tuple = (6, 6)
 ) -> plt.Figure:
     """
     Simple comparison bar chart: average the given metric across ontologies for each model
@@ -651,11 +654,32 @@ def plot_metric_comparison(
     values = [model_vals[m] for m in models]
 
     fig, ax = plt.subplots(figsize=figsize)
-    sns.barplot(x=models, y=values, palette='tab10', ax=ax)
+    # Choose a palette sized to the number of models
+    n_models = len(models)
+    if n_models <= 10:
+        palette = sns.color_palette('tab10', n_models)
+    elif n_models <= 20:
+        palette = sns.color_palette('tab20', n_models)
+    else:
+        palette = sns.color_palette('hls', n_models)
+
+    # Make bars leaner: explicit bar width control with matplotlib
+    bar_width = 0.7
+    x = np.arange(n_models)
+    bars = ax.bar(x, values, width=bar_width, color=palette, edgecolor='black', linewidth=0.6, alpha=0.9)
+
+    # X ticks/labels
+    ax.set_xticks(x)
+    ax.set_xticklabels(models, rotation=90, ha='right', fontsize=8)
+
+    # Add value labels above bars
+    for bar, val in zip(bars, values):
+        ax.text(bar.get_x() + bar.get_width() / 2, val + 0.01, f'{val:.3f}',
+                ha='center', va='bottom', fontsize=8)
+
     ax.set_xlabel('Model', fontsize=11, fontweight='bold')
     ax.set_ylabel(metric.upper(), fontsize=11, fontweight='bold')
     ax.set_title(f'{metric.upper()} Comparison Across Models', fontsize=12, fontweight='bold')
-    ax.set_xticklabels(ax.get_xticklabels(), rotation=90, ha='right', fontsize=8)
     ax.grid(True, alpha=0.3, axis='y')
     plt.tight_layout()
 
@@ -721,4 +745,90 @@ def generate_all_plots(
     print(f"\n{'='*60}")
     print(f"✓ All plots saved to: {output_dir}")
     print(f"{'='*60}\n")
+
+
+def create_pdf_report(
+    results_dir: Union[str, Path],
+    output_pdf: Optional[Union[str, Path]] = None,
+    order: Optional[List[str]] = None,
+    quality: int = 95,
+) -> Path:
+    """
+    Create a multi-page PDF from PNGs found under `results_dir/plots`.
+
+    Args:
+        results_dir: path to the results folder (expects a `plots/` subfolder)
+        output_pdf: optional path for the output PDF. If None, defaults to
+            `results_dir/report/report.pdf`.
+        order: optional list of filenames (just names, e.g. 'pr_curves_MFO.png')
+            specifying the order of pages. Missing files from the order are
+            skipped. Any other PNGs found will be appended after the ordered
+            ones.
+        quality: JPEG quality for embedded images (Pillow parameter, 1-95)
+
+    Returns:
+        Path to the written PDF file.
+    """
+    from PIL import Image
+
+    results_dir = Path(results_dir)
+    plots_dir = results_dir / "plots"
+    if output_pdf is None:
+        output_pdf = results_dir / "report.pdf"
+    else:
+        output_pdf = Path(output_pdf)
+
+    if not plots_dir.exists():
+        raise ValueError(f"Plots directory not found: {plots_dir}")
+
+    # Ensure report dir exists
+    output_pdf.parent.mkdir(parents=True, exist_ok=True)
+
+    # Default order if not provided
+    default_order = [
+        'pr_curves_MFO.png', 'pr_curves_BPO.png', 'pr_curves_CCO.png',
+        'pr_curves.png', 'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png'
+    ]
+
+    chosen = []
+    seen = set()
+
+    if order is None:
+        order = default_order
+
+    # Add ordered files first (if they exist)
+    for name in order:
+        p = plots_dir / name
+        if p.exists() and p.suffix.lower() in {'.png', '.jpg', '.jpeg'}:
+            chosen.append(p)
+            seen.add(p.name)
+
+    # Append any other png files not yet included (sorted for stability)
+    for p in sorted(plots_dir.glob('*.png')):
+        if p.name in seen:
+            continue
+        chosen.append(p)
+
+    if not chosen:
+        raise ValueError(f"No PNG images found in {plots_dir}")
+
+    # Open images and convert to RGB (required for PDF saving)
+    pil_imgs = []
+    for p in chosen:
+        try:
+            im = Image.open(p).convert('RGB')
+            pil_imgs.append(im)
+        except Exception:
+            # skip unreadable images but continue
+            continue
+
+    if not pil_imgs:
+        raise ValueError("No readable images to write to PDF")
+
+    # Save first image then append the rest
+    first, rest = pil_imgs[0], pil_imgs[1:]
+    first.save(output_pdf, save_all=True, append_images=rest, quality=quality)
+
+    print(f"✓ Saved PDF report to: {output_pdf}")
+    return output_pdf
     

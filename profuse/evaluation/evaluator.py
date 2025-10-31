@@ -150,7 +150,10 @@ class Evaluator:
     ) -> List[Path]:
         p = Path(predictions) if isinstance(predictions, (str, Path)) else None
         if p and p.is_dir():
-            return list(sorted(p.glob("*.tsv")))
+            # Support both .tsv and .csv files
+            tsv_files = list(p.glob("*.tsv"))
+            csv_files = list(p.glob("*.csv"))
+            return list(sorted(tsv_files + csv_files))
         if p and p.is_file():
             return [p]
         if isinstance(predictions, Sequence):
@@ -446,7 +449,51 @@ class Evaluator:
 
     def evaluate(self, save_dir: Optional[Path] = None):
         self.results = {}
+        
+        # Check if we have multiple prediction files
+        multi_file = len(self.predictions) > 1
+        
         for pred_file, preds in self.predictions.items():
-            results_struct = self.metrics_calculator.evaluate(preds, self.ground_truth, self.go, pred_file.name, save_dir=pred_file.parent if save_dir is None else save_dir)
+            # For multi-file mode, create subdirectories for organization
+            if multi_file and save_dir is not None:
+                base_save_dir = Path(save_dir)
+                # Create all/ and best/ subdirectories
+                all_dir = base_save_dir / "all"
+                best_dir = base_save_dir / "best"
+                
+                # Use a temporary directory for metrics_calculator
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tmp_path = Path(tmpdir)
+                    
+                    # Evaluate to temp directory
+                    results_struct = self.metrics_calculator.evaluate(
+                        preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
+                    )
+                    
+                    # Move files with model name prefix
+                    model_name = pred_file.stem
+                    all_dir.mkdir(parents=True, exist_ok=True)
+                    best_dir.mkdir(parents=True, exist_ok=True)
+                    
+                    import shutil
+                    if (tmp_path / "metrics_full.csv").exists():
+                        shutil.move(
+                            str(tmp_path / "metrics_full.csv"),
+                            str(all_dir / f"{model_name}_metrics_full.csv")
+                        )
+                    if (tmp_path / "metrics_best.csv").exists():
+                        shutil.move(
+                            str(tmp_path / "metrics_best.csv"),
+                            str(best_dir / f"{model_name}_metrics_best.csv")
+                        )
+            else:
+                # Single file mode: use original behavior
+                results_struct = self.metrics_calculator.evaluate(
+                    preds, self.ground_truth, self.go, pred_file.name, 
+                    save_dir=pred_file.parent if save_dir is None else save_dir
+                )
+            
             self.results[pred_file] = results_struct
+        
         return self.results
