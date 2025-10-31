@@ -5,7 +5,6 @@ protein_encoder:
   in_channels: 23
   nb_filters: 512
   max_kernel: 129  
-  MAXLEN: 2000
   initializer: glorot_normal
  
 pooling: null
@@ -25,6 +24,7 @@ featuriser:
   cfg: 
     _target_: profuse.features.featurizer.ProteinFeaturizerConfig
     mode: sequence
+    device: ${trainer.accelerator}
     seq_cfg:
       _target_: profuse.features.featurizer.SequenceConfig
       amino_acid_one_hot: true

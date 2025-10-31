@@ -52,6 +52,7 @@ class PPICfg:
 @dataclass
 class ProteinFeaturizerConfig:
     mode: ModeType = "structure"  # "sequence" | "structure" | "ppi" | "both"
+    device: Optional[str] = None
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
@@ -73,7 +74,9 @@ class SequenceFeaturizer(BaseFeaturizer):
         if not batch.sequences:
             return batch
         device = None
-        if batch.structures is not None and isinstance(batch.structures, Batch):
+        if self.cfg.device is not None:
+            device = self.cfg.device
+        elif batch.structures is not None and isinstance(batch.structures, Batch):
             device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
         # store per-protein sequence features for possible fusion/downstream
         # seq_feats = [self._seq_features_per_protein(s, device=device) for s in batch.sequences]
