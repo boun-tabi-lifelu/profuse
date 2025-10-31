@@ -452,11 +452,3 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
         ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
     """
     return load_cafa_auto(path, version="6")
-
-
-if __name__ == "__main__":
-    # Example usage
-    dataset = load_cafa("data/benchmarks/cafa5", version="5")
-    print(f"Loaded dataset with {len(dataset.records)} records.")
-    for uid, record in dataset.records.items():
-        print(record)
