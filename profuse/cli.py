@@ -236,6 +236,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
+@click.option('--support-threshold', help='Minimum protein-level support for GO terms to be retained')
 @click.option('--protein-ids-file',
               type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
               help='Path to a file containing UniProt accessions. '
@@ -263,7 +264,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], seq_sources: Optional[str],
-                   evidence_codes: Optional[str], protein_ids_file: Optional[Path],
+                   evidence_codes: Optional[str], support_threshold: Optional[int], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,
                    download_structures: bool):
@@ -296,6 +297,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         --evidence-codes TEXT
             Comma-separated GO evidence codes to include (e.g., 'EXP,IDA,IPI'). Applies during UniProt parsing.
+
+        --support-threshold INTEGER
+            Minimum protein-level support for GO terms to be retained. Terms with support below this threshold will be pruned.
 
         --protein-ids-file PATH
             File with accessions for large sets.
@@ -541,55 +545,105 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         go_dir = root_path / "raw" / "go"
         go_downloader = GODownloader(go_dir)
 
-        go_csv_path = go_downloader.download_and_extract(go_version)
-        click.echo(f"Downloaded GO data to {go_csv_path}")
-    
+        go_obo_path = go_downloader.download(go_version)
+        click.echo(f"Downloaded GO data to {go_obo_path}")
+
     if go_version and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
-        # go_csv_path should be what GODownloader.download_and_extract(...) returned above
-        if go_csv_path and go_csv_path.exists():
-            import pandas as pd
+        if go_obo_path and go_obo_path.exists():
+            from profuse.data.goontology import GOOntology
 
-            go_df = pd.read_csv(go_csv_path)
+            go_ontology = GOOntology()
+            go_ontology.load_obo(go_obo_path)
 
-            # Detect column names robustly
-            col_id = "GO_ID" if "GO_ID" in go_df.columns else ("id" if "id" in go_df.columns else None)
-            col_ns = "Namespace" if "Namespace" in go_df.columns else ("namespace" if "namespace" in go_df.columns else None)
+            # Propagate (in place)
+            dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+            click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
 
-            if not col_id or not col_ns:
-                click.echo(f"  - Warning: GO CSV missing required columns. Found: {list(go_df.columns)}")
+            if support_threshold is not None:
+                click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
+                dataset, stats_prune = dataset.prune_go_terms_by_support(min_support=support_threshold, inplace=True)
+                click.echo(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
+
+            # from profuse.data.goontology import GOOntology
+            # from profuse.data.dataset import GOAnnotation
+            # from collections import defaultdict
+
+            # go_ontology = GOOntology()
+            # go_ontology.load_obo(go_obo_path)
+
+            # records = dataset.records
+            # aspect_cache: dict[str, Optional[str]] = {}  # term_id -> "MFO"/"BPO"/"CCO"/None
+
+            # # Seeds for batch propagation: {aspect: {uid: [term_ids...]}}
+            # seeds_by_aspect: dict[str, dict[str, list[str]]] = {
+            #     "MFO": defaultdict(list),
+            #     "BPO": defaultdict(list),
+            #     "CCO": defaultdict(list),
+            # }
+
+            # updated = 0
+
+            # # --- single pass: fix aspects (cached) + build seeds
+            # for uid, record in records.items():
+            #     anns = record.go_annotations
+            #     for ann in anns:
+            #         asp = aspect_cache.get(ann.term_id)
+            #         if asp is None:
+            #             asp = go_ontology.aspect_of(ann.term_id)
+            #             aspect_cache[ann.term_id] = asp
+
+            #         if asp and ann.aspect != asp:
+            #             ann.aspect = asp
+            #             updated += 1
+
+            #         if asp:
+            #             seeds_by_aspect[asp][uid].append(ann.term_id)
+
+            # click.echo(f"  - Updated {updated} GO annotations with aspects")
+
+            # # --- batch propagate once per aspect
+            # propagated_by_aspect: dict[str, dict[str, set[str]]] = {}
+            # for aspect in ("MFO", "BPO", "CCO"):
+            #     batch = seeds_by_aspect[aspect]
+            #     propagated_by_aspect[aspect] = (
+            #         go_ontology.propagate_annotations(aspect, batch) if batch else {}
+            #     )
+
+            # # --- write-back per record/aspect (preserving evidence where possible)
+            # for aspect in ("MFO", "BPO", "CCO"):
+            #     result = propagated_by_aspect[aspect]
+            #     if not result:
+            #         continue
+
+            #     for uid, gos in result.items():
+            #         record = records[uid]
+            #         anns = record.go_annotations
+
+            #         # Current terms for this aspect
+            #         curr_terms = {a.term_id for a in anns if a.aspect == aspect}
+            #         if curr_terms == gos:
+            #             # No change; skip reconstruction
+            #             continue
+
+            #         # Preserve other aspects as-is
+            #         other_aspect_anns = [a for a in anns if a.aspect != aspect]
+
+            #         # Preserve evidence codes for existing aspect terms when possible
+            #         ecode_by_term = {a.term_id: a.evidence_code for a in anns if a.aspect == aspect}
+
+            #         # Rebuild aspect annotations deterministically
+            #         new_aspect_anns = [
+            #             GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=ecode_by_term.get(go_id))
+            #             for go_id in sorted(gos)
+            #         ]
+
+            #         record.go_annotations = other_aspect_anns + new_aspect_anns
+
+                        
             else:
-                ns2aspect = {
-                    "molecular_function": "MFO",
-                    "biological_process": "BPO",
-                    "cellular_component": "CCO",
-                    # be tolerant to common variants
-                    "mf": "MFO", "bp": "BPO", "cc": "CCO",
-                    "MF": "MFO", "BP": "BPO", "CC": "CCO",
-                }
-
-                # Build GO_ID -> aspect map
-                go_to_aspect = {}
-                for _, row in go_df.iterrows():
-                    go_id = str(row[col_id]).strip()
-                    ns    = str(row[col_ns]).strip()
-                    asp   = ns2aspect.get(ns.lower())
-                    if asp:
-                        go_to_aspect[go_id] = asp
-
-                # Update dataset annotations
-                updated = 0
-                for record in dataset.records.values():
-                    for ann in record.go_annotations:
-                        asp = go_to_aspect.get(ann.term_id)
-                        if asp and ann.aspect != asp:
-                            ann.aspect = asp
-                            updated += 1
-
-                click.echo(f"  - Updated {updated} GO annotations with aspects")
-        else:
-            click.echo(f"  - Warning: GO CSV file not found at {go_csv_path}")
+                click.echo(f"  - Warning: GO file not found at {go_obo_path}, skipping GO aspect mapping.")
 
 
     if not sequence_only and dataset.records:
