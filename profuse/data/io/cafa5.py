@@ -287,7 +287,7 @@ def load_cafa_fasta(fasta_path: Union[str, Path], version: Optional[Literal["5",
     if current_version is None:
         # Read just the first sequence to detect version
         first_record = next(SeqIO.parse(fasta_path, "fasta"))
-        current_version = "5" if re.match(r'^[A-Z0-9]+\s+sp\|', first_record.description) else "6"
+        current_version = "5" if re.match(r'^[A-Z0-9]+\s+(?:sp|tr)\|', first_record.description) else "6"
         print(f"Auto-detected CAFA FASTA version: {current_version}")
     
     for seq_record in tqdm(SeqIO.parse(fasta_path, "fasta"), desc="Loading FASTA sequences"):
