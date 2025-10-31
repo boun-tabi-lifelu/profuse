@@ -366,7 +366,6 @@ class MetricsCalculator:
             
             # Combine all best rows into a single file
             if all_best_rows:
-                import pandas as pd
                 combined_best = pd.concat(all_best_rows, ignore_index=True)
                 # Reorder columns to put best_metric first
                 cols = combined_best.columns.tolist()
