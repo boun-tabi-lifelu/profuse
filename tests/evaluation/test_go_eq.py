@@ -9,7 +9,7 @@ from cafaeval.graph import Graph as OldGraph
 # from your_old_module import obo_parser as old_obo_parser
 
 # New implementation
-from profuse.evaluation.goaontology import GOOntology, _OntologyNS  # _OntologyNS is internal; used only for checks
+from profuse.data.goontology import GOOntology, _OntologyNS  # _OntologyNS is internal; used only for checks
 
 Array = np.ndarray
 

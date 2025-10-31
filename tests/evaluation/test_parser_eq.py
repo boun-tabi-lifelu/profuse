@@ -21,7 +21,7 @@ from cafaeval.parser import gt_parser as cafa_gt_parser, pred_parser as cafa_pre
 from cafaeval.graph import Prediction as OldPrediction, GroundTruth as OldGroundTruth
 
 # New (your implementation)
-from profuse.evaluation.goaontology import GOOntology
+from profuse.data.goontology import GOOntology
 from profuse.evaluation.myeval import Evaluator, Prediction as NewPrediction, GroundTruth as NewGroundTruth
 from profuse.evaluation.records import records_from_profuse, records_from_cafaeval
 

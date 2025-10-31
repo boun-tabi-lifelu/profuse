@@ -7,7 +7,7 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Uni
 import logging
 import numpy as np
 from dataclasses import field
-from profuse.evaluation.goaontology import GOOntology, OntologyAspect  # GOATOOLS-backed
+from profuse.data.goontology import GOOntology, OntologyAspect  # GOATOOLS-backed
 from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
