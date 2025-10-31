@@ -363,8 +363,10 @@ def _extract_protein_name(header: str, version: str) -> Optional[str]:
         Optional[str]: Extracted protein name or None
     """
     if version == "5":
-        # CAFA5 pattern: >P20536 sp|P20536|UNG_VACCC Protein Name OS=...
-        name_match = re.search(r'sp\|[^|]+\|[^\s]+\s+(.+?)\s+OS=', header)
+        # CAFA5 pattern: Handle both Swiss-Prot (sp|) and TrEMBL (tr|)
+        # >P20536 sp|P20536|UNG_VACCC Protein Name OS=...
+        # >tr|A0A0C5B5G6|A0A0C5B5G6_HUMAN Protein Name OS=...
+        name_match = re.search(r'(?:sp|tr)\|[^|]+\|[^\s]+\s+(.+?)\s+OS=', header)
     else:  # version == "6"
         # CAFA6 pattern: >sp|A0A0C5B5G6|MOTSC_HUMAN Protein Name OS=...
         name_match = re.search(r'sp\|[^|]+\|[^\s]+\s+(.+?)\s+OS=', header)
@@ -450,3 +452,9 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
         ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
     """
     return load_cafa_auto(path, version="6")
+
+
+if __name__ == "__main__":
+    # Example usage
+    dataset = load_cafa6_fasta("data/benchmarks/cafa6/Train/train_sequences.fasta")
+    print(f"Loaded dataset with {len(dataset.records)} records.")
