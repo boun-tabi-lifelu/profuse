@@ -74,9 +74,7 @@ class SequenceFeaturizer(BaseFeaturizer):
         if not batch.sequences:
             return batch
         device = None
-        if self.cfg.device is not None:
-            device = self.cfg.device
-        elif batch.structures is not None and isinstance(batch.structures, Batch):
+        if batch.structures is not None and isinstance(batch.structures, Batch):
             device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
         # store per-protein sequence features for possible fusion/downstream
         # seq_feats = [self._seq_features_per_protein(s, device=device) for s in batch.sequences]
@@ -155,6 +153,8 @@ class ProteinFeaturizer(BaseFeaturizer):
             batch = self.seq_featurizer(batch)
         if self.str_featurizer is not None:
             batch = self.str_featurizer(batch)
+        if self.cfg.device is not None:
+            batch = batch.to(self.cfg.device)
         return batch
     
 
