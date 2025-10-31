@@ -56,6 +56,8 @@ dependencies = [
     "sphinx-rtd-theme",
     "myst-parser",
     "sphinx-click",
+    "sphinx_copybutton",
+    "furo",
 ]
 
 [project.optional-dependencies]
