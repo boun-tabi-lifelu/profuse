@@ -13,7 +13,7 @@ from Bio import SeqIO
 import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
- from profuse.data.goontology import GOOntology
+from profuse.data.goontology import GOOntology
 
 logging.basicConfig(
     level=logging.INFO,
