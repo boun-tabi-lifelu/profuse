@@ -551,11 +551,82 @@ class ProteinDataset:
 
     def save_protein_ids(self, output_path: Path) -> None:
         """
-        Save all protein IDs in the dataset as a text file.
+        Save all protein IDs in the dataset.
+
+        Behaviour
+        ---------
+        • If no record has metadata["splits"], saves a plain TXT (one UID per line).
+        • Otherwise saves a CSV:
+            - One row per UID.
+            - Each split_type (temporal, sequence_similarity, etc.) is flattened:
+                * <split_type> (bool): record participates in that split.
+                * <split_type>_<field> for each scalar metadata field.
+                * For list/set fields, creates boolean one-hot columns like
+                <split_type>_<field>_<value>.
         """
-        with open(output_path, "w") as f:
-            for uid in self.records.keys():
-                f.write(uid + "\n")
+
+        # detect if any record contains split metadata
+        has_split_metadata = any(
+            getattr(rec, "metadata", {}).get("splits")
+            for rec in self.records.values()
+        )
+
+        # fallback: plain text file
+        if not has_split_metadata:
+            if not output_path.suffix:
+                output_path = output_path.with_suffix(".txt")
+            with open(output_path, "w") as f:
+                for uid in self.records.keys():
+                    f.write(uid + "\n")
+            return
+
+        # collect all split types and potential fields / categorical values
+        all_split_types: set[str] = set()
+        field_values: dict[tuple[str, str], set[str]] = {}  # (split_type, field) -> set of possible categorical values
+        scalar_fields: dict[str, set[str]] = {}  # split_type -> set of scalar field names
+
+        for rec in self.records.values():
+            splits = getattr(rec, "metadata", {}).get("splits", {}) or {}
+            for split_type, split_info in splits.items():
+                all_split_types.add(split_type)
+                for field, value in split_info.items():
+                    if isinstance(value, (list, set, tuple)):
+                        field_values.setdefault((split_type, field), set()).update(str(v) for v in value)
+                    else:
+                        scalar_fields.setdefault(split_type, set()).add(field)
+
+        # construct rows
+        rows = []
+        for uid, rec in self.records.items():
+            row: dict[str, object] = {"uid": uid}
+            splits = getattr(rec, "metadata", {}).get("splits", {}) or {}
+
+            for split_type in sorted(all_split_types):
+                info = splits.get(split_type, {}) or {}
+                row[split_type] = bool(info)
+
+                # scalar fields
+                for field in sorted(scalar_fields.get(split_type, [])):
+                    col = f"{split_type}_{field}"
+                    row[col] = info.get(field)
+
+                # one-hot list/set fields
+                for (st, field), possible_vals in field_values.items():
+                    if st != split_type:
+                        continue
+                    values = {str(v) for v in info.get(field, [])}
+                    for v in possible_vals:
+                        col = f"{split_type}_{field}_{v}"
+                        row[col] = v in values
+
+            rows.append(row)
+
+        df = pd.DataFrame(rows)
+
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(".csv")
+        df.to_csv(output_path, index=False)
+
 
     def save_sequences_as_fasta(self, output_path: Path) -> None:
         """
