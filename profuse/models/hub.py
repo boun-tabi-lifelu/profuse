@@ -4,7 +4,6 @@ from huggingface_hub import ModelHubMixin
 import torch.nn as nn
 from safetensors.torch import save_model as st_save_model, load_model as st_load_model
 from safetensors.torch import save_file as st_save_file, load_file as st_load_file
-from profuse.models.encoders.sequence.esm import ESMProteinEncoder
 from huggingface_hub import hf_hub_download
 import hashlib
 
