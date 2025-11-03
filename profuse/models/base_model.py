@@ -50,11 +50,17 @@ class BaseModel(nn.Module, abc.ABC):
             self.fusions = nn.ModuleDict({"default": fusion})
         else:
             self.fusions = nn.ModuleDict()
+            
+        logger.info(
+            f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
+            f"pooling={pooling.__class__.__name__}, "
+            f"heads={[h.__class__.__name__ for h in (heads if isinstance(heads, list) else [heads])]}, "
+            f"go_encoder={None if go_encoder is None else go_encoder.__class__.__name__}, "
+            f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion) if fusion is not None else []}, "
+            f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
+            f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
+        )
 
-        logger.info(f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
-                    f"pooling={pooling.__class__.__name__}, heads={[h.__class__.__name__ for h in self.heads]}, "
-                    f"go_encoder={go_encoder.__class__.__name__ if go_encoder else None}, "
-                    f"fusions={list(self.fusions.keys())}")
 
     def forward(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Forward pass."""
@@ -62,7 +68,6 @@ class BaseModel(nn.Module, abc.ABC):
             protein_input = self.featuriser(protein_input)  
         if self.task_transform is not None:
             protein_input = self.task_transform(protein_input)
-
         protein_repr = self.protein_encoder(protein_input)
 
         if "early" in self.fusions:
@@ -130,12 +135,24 @@ class BaseModel(nn.Module, abc.ABC):
         else:
             fusion = None
 
+        if "featuriser" in config and config.featuriser: 
+            featuriser = instantiate(config.featuriser)
+        else: 
+            featuriser = None
+
+        if "task_transform" in config and config.task_transform:
+            task_transform = instantiate(config.task_transform)
+        else: 
+            task_transform = None 
+
         return cls(
             protein_encoder=protein_encoder,
             pooling=pooling,
             heads=heads,
             go_encoder=go_encoder,
             fusion=fusion,
+            featuriser=featuriser,
+            task_transform=task_transform
         )
 
     def get_config(self):
@@ -145,6 +162,8 @@ class BaseModel(nn.Module, abc.ABC):
             "heads": [h.__class__.__name__ for h in self.heads],
             "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
             "fusions": list(self.fusions.keys()),
+            "featuriser": self.featuriser.cfg if self.featuriser and hasattr(self.featuriser, 'cfg') else None,
+            "task_transform": self.task_transform.__class__.__name__ if self.task_transform else None
         }
     
     def save(self, config, save_dir: str, filename: str = "model.pt"):

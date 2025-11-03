@@ -259,6 +259,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
+@click.option('--support-threshold', help='Minimum protein-level support for GO terms to be retained')
 @click.option('--protein-ids-file',
               type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
               help='Path to a file containing UniProt accessions. '
@@ -299,7 +300,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], seq_sources: Optional[str],
-                   evidence_codes: Optional[str], protein_ids_file: Optional[Path],
+                   evidence_codes: Optional[str], support_threshold: Optional[int], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,
                    download_structures: bool):
@@ -332,6 +333,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         --evidence-codes TEXT
             Comma-separated GO evidence codes to include (e.g., 'EXP,IDA,IPI'). Applies during UniProt parsing.
+
+        --support-threshold INTEGER
+            Minimum protein-level support for GO terms to be retained. Terms with support below this threshold will be pruned.
 
         --protein-ids-file PATH
             File with accessions for large sets.
@@ -574,67 +578,105 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         go_dir = root_path / "raw" / "go"
         go_downloader = GODownloader(go_dir)
 
-        go_csv_path = go_downloader.download_and_extract(go_version)
-        click.echo(f"Downloaded GO data to {go_csv_path}")
-    
+        go_obo_path = go_downloader.download(go_version)
+        click.echo(f"Downloaded GO data to {go_obo_path}")
+
     if go_version and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
-        # go_csv_path should be what GODownloader.download_and_extract(...) returned above
-        if go_csv_path and go_csv_path.exists():
-            import pandas as pd
+        if go_obo_path and go_obo_path.exists():
+            from profuse.data.goontology import GOOntology
 
-            go_df = pd.read_csv(go_csv_path)
+            go_ontology = GOOntology()
+            go_ontology.load_obo(go_obo_path)
 
-            # Detect column names robustly
-            col_id = (
-                "GO_ID" if "GO_ID" in go_df.columns else ("id" if "id" in go_df.columns else None)
-            )
-            col_ns = (
-                "Namespace"
-                if "Namespace" in go_df.columns
-                else ("namespace" if "namespace" in go_df.columns else None)
-            )
+            # Propagate (in place)
+            dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+            click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
 
-            if not col_id or not col_ns:
-                click.echo(
-                    f"  - Warning: GO CSV missing required columns. Found: {list(go_df.columns)}"
-                )
+            if support_threshold is not None:
+                click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
+                dataset, stats_prune = dataset.prune_go_terms_by_support(min_support=support_threshold, inplace=True)
+                click.echo(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
+
+            # from profuse.data.goontology import GOOntology
+            # from profuse.data.dataset import GOAnnotation
+            # from collections import defaultdict
+
+            # go_ontology = GOOntology()
+            # go_ontology.load_obo(go_obo_path)
+
+            # records = dataset.records
+            # aspect_cache: dict[str, Optional[str]] = {}  # term_id -> "MFO"/"BPO"/"CCO"/None
+
+            # # Seeds for batch propagation: {aspect: {uid: [term_ids...]}}
+            # seeds_by_aspect: dict[str, dict[str, list[str]]] = {
+            #     "MFO": defaultdict(list),
+            #     "BPO": defaultdict(list),
+            #     "CCO": defaultdict(list),
+            # }
+
+            # updated = 0
+
+            # # --- single pass: fix aspects (cached) + build seeds
+            # for uid, record in records.items():
+            #     anns = record.go_annotations
+            #     for ann in anns:
+            #         asp = aspect_cache.get(ann.term_id)
+            #         if asp is None:
+            #             asp = go_ontology.aspect_of(ann.term_id)
+            #             aspect_cache[ann.term_id] = asp
+
+            #         if asp and ann.aspect != asp:
+            #             ann.aspect = asp
+            #             updated += 1
+
+            #         if asp:
+            #             seeds_by_aspect[asp][uid].append(ann.term_id)
+
+            # click.echo(f"  - Updated {updated} GO annotations with aspects")
+
+            # # --- batch propagate once per aspect
+            # propagated_by_aspect: dict[str, dict[str, set[str]]] = {}
+            # for aspect in ("MFO", "BPO", "CCO"):
+            #     batch = seeds_by_aspect[aspect]
+            #     propagated_by_aspect[aspect] = (
+            #         go_ontology.propagate_annotations(aspect, batch) if batch else {}
+            #     )
+
+            # # --- write-back per record/aspect (preserving evidence where possible)
+            # for aspect in ("MFO", "BPO", "CCO"):
+            #     result = propagated_by_aspect[aspect]
+            #     if not result:
+            #         continue
+
+            #     for uid, gos in result.items():
+            #         record = records[uid]
+            #         anns = record.go_annotations
+
+            #         # Current terms for this aspect
+            #         curr_terms = {a.term_id for a in anns if a.aspect == aspect}
+            #         if curr_terms == gos:
+            #             # No change; skip reconstruction
+            #             continue
+
+            #         # Preserve other aspects as-is
+            #         other_aspect_anns = [a for a in anns if a.aspect != aspect]
+
+            #         # Preserve evidence codes for existing aspect terms when possible
+            #         ecode_by_term = {a.term_id: a.evidence_code for a in anns if a.aspect == aspect}
+
+            #         # Rebuild aspect annotations deterministically
+            #         new_aspect_anns = [
+            #             GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=ecode_by_term.get(go_id))
+            #             for go_id in sorted(gos)
+            #         ]
+
+            #         record.go_annotations = other_aspect_anns + new_aspect_anns
+
+                        
             else:
-                ns2aspect = {
-                    "molecular_function": "MFO",
-                    "biological_process": "BPO",
-                    "cellular_component": "CCO",
-                    # be tolerant to common variants
-                    "mf": "MFO",
-                    "bp": "BPO",
-                    "cc": "CCO",
-                    "MF": "MFO",
-                    "BP": "BPO",
-                    "CC": "CCO",
-                }
-
-                # Build GO_ID -> aspect map
-                go_to_aspect = {}
-                for _, row in go_df.iterrows():
-                    go_id = str(row[col_id]).strip()
-                    ns = str(row[col_ns]).strip()
-                    asp = ns2aspect.get(ns.lower())
-                    if asp:
-                        go_to_aspect[go_id] = asp
-
-                # Update dataset annotations
-                updated = 0
-                for record in dataset.records.values():
-                    for ann in record.go_annotations:
-                        asp = go_to_aspect.get(ann.term_id)
-                        if asp and ann.aspect != asp:
-                            ann.aspect = asp
-                            updated += 1
-
-                click.echo(f"  - Updated {updated} GO annotations with aspects")
-        else:
-            click.echo(f"  - Warning: GO CSV file not found at {go_csv_path}")
+                click.echo(f"  - Warning: GO file not found at {go_obo_path}, skipping GO aspect mapping.")
 
 
     if not sequence_only and dataset.records:
@@ -1426,9 +1468,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     """
     Evaluate protein function prediction models using external ground truth files.
 
-    This command evaluates protein function prediction models using the Profuse evaluation framework.
-    It works with external ground truth files (TSV/CSV) and prediction files, making it suitable
-    for custom datasets and local evaluations.
+    This command runs evaluations against local data. IMPORTANT: `profuse evaluate` requires explicit ontology/IA inputs and will not silently use bundled files.
 
     GROUND_TRUTH: Path to a ground truth file (TSV/CSV) or Path to a dataset containing ground truth associations
     to be extracted.
@@ -1446,6 +1486,10 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
         # Evaluation with GO version (auto-downloads if needed)
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
+
+    # Note: when running registered benchmarks via `profuse benchmark run`, the command will prefer
+    # the benchmark's bundled `go-basic.obo` and `IA.txt` if present. Use --go-obo or --ia-file here
+    # to explicitly override which ontology or IA values to use for an evaluation.
 
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
@@ -1509,6 +1553,7 @@ def benchmark():
 @click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
 @click.option("--go-obo-version", help="GO OBO version (e.g., 2023-07-01)")
 @click.option("--ia-file", help="Path to the Information Accretion (IA) file")
+@click.option("--split", type=click.Choice(['train', 'test', 'val']), default='test', help="Dataset split to use (default: test)")
 @click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
 @click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
 @click.option("--max-terms", type=int, help="Maximum number of terms to evaluate")
@@ -1518,7 +1563,7 @@ def benchmark():
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1529,9 +1574,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     Parameters:
         NAME: Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
         PREDICTIONS: Path to prediction file or directory
-        --go-obo: Path to custom GO OBO file (overrides version)
-        --go-obo-version: GO OBO version
-        --ia-file: Path to Information Accretion file
+
+        --go-obo: Path to custom GO OBO file (overrides version). OPTIONAL — when omitted, the benchmark's bundled `go-basic.obo` will be used if present.
+        --go-obo-version: GO OBO version (if provided, the specified OBO version will be downloaded and used)
+        --ia-file: Path to Information Accretion file. OPTIONAL — when omitted, the benchmark's bundled `IA.txt` will be used if present.
         --valid-rel: Valid relations for propagation (default: is_a, part_of)
         --allow-orphans: Allow orphan terms (default: True)
         --max-terms: Maximum number of terms to evaluate
@@ -1543,7 +1589,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --save-dir: Path to save evaluation results
 
     Example:
-        profuse benchmark run cafa5 predictions.tsv --go-obo-version 2024-01-01 --save-dir results/
+        # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
@@ -1583,12 +1630,76 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     benchmarks_dir = _get_data_root() / "benchmarks"
     benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
     dataset_path = benchmark_downloader.download(name)
+    
+    # Get benchmark root directory (parent of dataset_path)
+    benchmark_root = benchmarks_dir / name
 
+    # If go_obo not provided, check for bundled go-basic.obo in benchmark root directory
+    if resolved_go_obo is None:
+        bundled_obo = benchmark_root / "go-basic.obo"
+        if bundled_obo.exists():
+            resolved_go_obo = str(bundled_obo)
+            click.echo(f"Using bundled GO OBO from benchmark: {resolved_go_obo}")
+        else:
+            raise click.BadParameter(f"No GO OBO file found. Please provide --go-obo or --go-obo-version manually.")
+    
+    # If ia_file not provided, check for bundled IA.txt in benchmark root directory
+    if ia_file is None:
+        bundled_ia = benchmark_root / "IA.txt"
+        if bundled_ia.exists():
+            ia_file = str(bundled_ia)
+            click.echo(f"Using bundled IA file from benchmark: {ia_file}")
+        else:
+            # Compute IA automatically from training data
+            click.echo(f"No IA file found. Computing Information Accretion from training data...")
+            try:
+                from profuse.evaluation.goaontology import GOOntology, IACalculator
+                from profuse.data.dataset import ProteinDataset
+                from profuse.data.dataset_manager import ProteinDatasetManager
+                
+                # Load GO ontology
+                go_ontology = GOOntology(valid_rel=tuple(valid_rel.split(',')), allow_orphans=allow_orphans).load(
+                    obo_file=resolved_go_obo
+                )
+                
+                # Load training data (without transforming labels to save memory)
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False)
+                train_records = mgr.get_split_records("train")
+                train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
+                
+                # Compute IA
+                calculator = IACalculator(ontology=go_ontology)
+                computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)
+                
+                # Free memory after IA computation
+                del train_dataset
+                del train_records
+                del mgr
+                import gc
+                gc.collect()
+                click.echo(f"✓ Computed IA for training data now deleting training dataset from memory.")
+                
+                # Save to file in benchmark root directory
+                computed_ia_file = benchmark_root / "IA_computed.txt"
+                with open(computed_ia_file, "w") as f:
+                    for term_id, ia_value in sorted(computed_ia_map.items()):
+                        f.write(f"{term_id}\t{ia_value}\n")
+                
+                # Use the computed file path
+                ia_file = str(computed_ia_file)
+                
+                click.echo(f"✓ Computed IA for {len(computed_ia_map)} terms")
+                click.echo(f"✓ Saved to: {computed_ia_file}")
+                
+            except Exception as e:
+                click.echo(f"Warning: Failed to compute IA automatically: {e}")
+                click.echo(f"Continuing without weighted metrics.")
+                ia_file = None
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
         predictions=predictions,
-        ground_truth=dataset_path,
+        ground_truth=name,  # Pass dataset name for benchmark evaluation
         ia_file=ia_file,
         valid_rel=valid_rel,
         allow_orphans=allow_orphans,
@@ -1596,7 +1707,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         propagate_mode=propagate_mode,
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
-        exclude_generic=exclude_generic)
+        exclude_generic=exclude_generic,
+        split=split)
 
     results = eval.evaluate(save_dir=save_dir)
     print(results)
