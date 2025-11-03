@@ -1,7 +1,6 @@
 # profuse/models/losses/classification.py
 from typing import Dict, Any, Optional, Tuple, Literal, Sequence
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 from .classification import BaseClassificationObjective
