@@ -891,9 +891,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     """
     Evaluate protein function prediction models using external ground truth files.
 
-    This command evaluates protein function prediction models using the Profuse evaluation framework.
-    It works with external ground truth files (TSV/CSV) and prediction files, making it suitable
-    for custom datasets and local evaluations.
+    This command runs evaluations against local data. IMPORTANT: `profuse evaluate` requires explicit ontology/IA inputs and will not silently use bundled files.
 
     GROUND_TRUTH: Path to a ground truth file (TSV/CSV) or Path to a dataset containing ground truth associations
     to be extracted.
@@ -911,6 +909,10 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
         # Evaluation with GO version (auto-downloads if needed)
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
+
+    # Note: when running registered benchmarks via `profuse benchmark run`, the command will prefer
+    # the benchmark's bundled `go-basic.obo` and `IA.txt` if present. Use --go-obo or --ia-file here
+    # to explicitly override which ontology or IA values to use for an evaluation.
 
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
@@ -974,6 +976,7 @@ def benchmark():
 @click.option("--go-obo", help="Path to custom GO OBO file (overrides --version)")
 @click.option("--go-obo-version", help="GO OBO version (e.g., 2023-07-01)")
 @click.option("--ia-file", help="Path to the Information Accretion (IA) file")
+@click.option("--split", type=click.Choice(['train', 'test', 'val']), default='test', help="Dataset split to use (default: test)")
 @click.option("--valid-rel", default="is_a, part_of", help="Valid relations for propagation (default: is_a, part_of)")
 @click.option("--allow-orphans", type=bool, default=True, help="Allow orphan terms (default: True)")
 @click.option("--max-terms", type=int, help="Maximum number of terms to evaluate")
@@ -983,7 +986,7 @@ def benchmark():
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -994,9 +997,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     Parameters:
         NAME: Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
         PREDICTIONS: Path to prediction file or directory
-        --go-obo: Path to custom GO OBO file (overrides version)
-        --go-obo-version: GO OBO version
-        --ia-file: Path to Information Accretion file
+
+        --go-obo: Path to custom GO OBO file (overrides version). OPTIONAL — when omitted, the benchmark's bundled `go-basic.obo` will be used if present.
+        --go-obo-version: GO OBO version (if provided, the specified OBO version will be downloaded and used)
+        --ia-file: Path to Information Accretion file. OPTIONAL — when omitted, the benchmark's bundled `IA.txt` will be used if present.
         --valid-rel: Valid relations for propagation (default: is_a, part_of)
         --allow-orphans: Allow orphan terms (default: True)
         --max-terms: Maximum number of terms to evaluate
@@ -1008,7 +1012,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --save-dir: Path to save evaluation results
 
     Example:
-        profuse benchmark run cafa5 predictions.tsv --go-obo-version 2024-01-01 --save-dir results/
+        # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
@@ -1048,12 +1053,76 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     benchmarks_dir = _get_data_root() / "benchmarks"
     benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
     dataset_path = benchmark_downloader.download(name)
+    
+    # Get benchmark root directory (parent of dataset_path)
+    benchmark_root = benchmarks_dir / name
 
+    # If go_obo not provided, check for bundled go-basic.obo in benchmark root directory
+    if resolved_go_obo is None:
+        bundled_obo = benchmark_root / "go-basic.obo"
+        if bundled_obo.exists():
+            resolved_go_obo = str(bundled_obo)
+            click.echo(f"Using bundled GO OBO from benchmark: {resolved_go_obo}")
+        else:
+            raise click.BadParameter(f"No GO OBO file found. Please provide --go-obo or --go-obo-version manually.")
+    
+    # If ia_file not provided, check for bundled IA.txt in benchmark root directory
+    if ia_file is None:
+        bundled_ia = benchmark_root / "IA.txt"
+        if bundled_ia.exists():
+            ia_file = str(bundled_ia)
+            click.echo(f"Using bundled IA file from benchmark: {ia_file}")
+        else:
+            # Compute IA automatically from training data
+            click.echo(f"No IA file found. Computing Information Accretion from training data...")
+            try:
+                from profuse.evaluation.goaontology import GOOntology, IACalculator
+                from profuse.data.dataset import ProteinDataset
+                from profuse.data.dataset_manager import ProteinDatasetManager
+                
+                # Load GO ontology
+                go_ontology = GOOntology(valid_rel=tuple(valid_rel.split(',')), allow_orphans=allow_orphans).load(
+                    obo_file=resolved_go_obo
+                )
+                
+                # Load training data (without transforming labels to save memory)
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False)
+                train_records = mgr.get_split_records("train")
+                train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
+                
+                # Compute IA
+                calculator = IACalculator(ontology=go_ontology)
+                computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)
+                
+                # Free memory after IA computation
+                del train_dataset
+                del train_records
+                del mgr
+                import gc
+                gc.collect()
+                click.echo(f"✓ Computed IA for training data now deleting training dataset from memory.")
+                
+                # Save to file in benchmark root directory
+                computed_ia_file = benchmark_root / "IA_computed.txt"
+                with open(computed_ia_file, "w") as f:
+                    for term_id, ia_value in sorted(computed_ia_map.items()):
+                        f.write(f"{term_id}\t{ia_value}\n")
+                
+                # Use the computed file path
+                ia_file = str(computed_ia_file)
+                
+                click.echo(f"✓ Computed IA for {len(computed_ia_map)} terms")
+                click.echo(f"✓ Saved to: {computed_ia_file}")
+                
+            except Exception as e:
+                click.echo(f"Warning: Failed to compute IA automatically: {e}")
+                click.echo(f"Continuing without weighted metrics.")
+                ia_file = None
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
         predictions=predictions,
-        ground_truth=dataset_path,
+        ground_truth=name,  # Pass dataset name for benchmark evaluation
         ia_file=ia_file,
         valid_rel=valid_rel,
         allow_orphans=allow_orphans,
@@ -1061,7 +1130,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         propagate_mode=propagate_mode,
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
-        exclude_generic=exclude_generic)
+        exclude_generic=exclude_generic,
+        split=split)
 
     results = eval.evaluate(save_dir=save_dir)
     print(results)
