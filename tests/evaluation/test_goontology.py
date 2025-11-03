@@ -7,7 +7,7 @@ term mapping, and topology validation.
 import pytest
 import numpy as np
 from pathlib import Path
-from profuse.evaluation.goaontology import GOOntology, OntologyAspect
+from profuse.data.goontology import GOOntology, OntologyAspect
 
 
 @pytest.fixture(scope="module")

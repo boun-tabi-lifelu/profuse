@@ -5,9 +5,9 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from pathlib import Path
 import json
-from profuse.evaluation.goaontology import GOOntology
-from profuse.evaluation.goaontology import OntologyAspect
-from profuse.evaluation.goaontology import _OntologyNS
+from profuse.data.goontology import GOOntology
+from profuse.data.goontology import OntologyAspect
+from profuse.data.goontology import _OntologyNS
 from profuse.evaluation.schema import Prediction, GroundTruth, ThresholdMetrics, NamespaceEvaluation, EvaluationResults
 
 class MetricsCalculator:

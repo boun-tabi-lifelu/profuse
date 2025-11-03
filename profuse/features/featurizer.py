@@ -52,6 +52,7 @@ class PPICfg:
 @dataclass
 class ProteinFeaturizerConfig:
     mode: ModeType = "structure"  # "sequence" | "structure" | "ppi" | "both"
+    device: Optional[str] = None
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
@@ -62,12 +63,6 @@ class SequenceFeaturizer(BaseFeaturizer):
         super().__init__()
         self.cfg = cfg
 
-    def _seq_features_per_protein(self, seq: str, device) -> torch.Tensor:
-        aa = amino_acid_one_hot(seq).float().to(device)     # [L, A]
-        if self.cfg.use_positional_encoding and self.cfg.pos_emb_dim > 0:
-            pe = _sinusoidal_positional_encoding(len(seq), self.cfg.pos_emb_dim, device=device)  # [L, Dp]
-            return torch.cat([aa, pe], dim=-1)  # [L, A+Dp]
-        return aa  # [L, A]
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if not batch.sequences:
@@ -76,8 +71,10 @@ class SequenceFeaturizer(BaseFeaturizer):
         if batch.structures is not None and isinstance(batch.structures, Batch):
             device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
         # store per-protein sequence features for possible fusion/downstream
-        seq_feats = [self._seq_features_per_protein(s, device=device) for s in batch.sequences]
-        # stash them in the container for later fusion
+        # seq_feats = [self._seq_features_per_protein(s, device=device) for s in batch.sequences]
+        if self.cfg.amino_acid_one_hot: 
+            seq_feats = amino_acid_one_hot(batch).float().to(device)
+
         batch.features = seq_feats
         return batch
     
@@ -150,6 +147,8 @@ class ProteinFeaturizer(BaseFeaturizer):
             batch = self.seq_featurizer(batch)
         if self.str_featurizer is not None:
             batch = self.str_featurizer(batch)
+        if self.cfg.device is not None:
+            batch = batch.to(self.cfg.device)
         return batch
     
 

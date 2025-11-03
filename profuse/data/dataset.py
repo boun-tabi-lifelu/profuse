@@ -3,7 +3,7 @@ import logging
 import numpy as np
 import pandas as pd
 from collections import defaultdict
-from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any, Iterable
+from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any, Iterable, Tuple, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from dataclasses import asdict, is_dataclass
@@ -13,6 +13,7 @@ from Bio import SeqIO
 import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
+from profuse.data.goontology import GOOntology
 
 logging.basicConfig(
     level=logging.INFO,
@@ -479,6 +480,229 @@ class ProteinDataset:
 
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
         pass # TODO: implement this
+
+    def compute_go_support(
+        self,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+    ) -> Dict[str, Dict[str, int]]:
+        """
+        Compute protein-level support for each GO term (after propagation).
+        A protein contributes at most 1 count to a GO term.
+
+        Args:
+            aspects: Aspects to include (defaults to all three).
+
+        Returns:
+            { aspect: { GO_ID: support_count, ... }, ... }
+        """
+        from collections import Counter
+
+        aspects = tuple(aspects)
+        # Per-aspect counters of GO_ID -> #proteins
+        support: Dict[str, Counter] = {a: Counter() for a in aspects}
+
+        for rec in self.records.values():
+            # Collect unique terms per aspect for this protein
+            per_aspect_terms: Dict[str, Set[str]] = {a: set() for a in aspects}
+            for ann in rec.go_annotations:
+                asp = ann.aspect
+                if asp in per_aspect_terms and ann.term_id:
+                    per_aspect_terms[asp].add(ann.term_id)
+
+            # Update counters with unique terms from this protein
+            for a in aspects:
+                if per_aspect_terms[a]:
+                    support[a].update(per_aspect_terms[a])
+
+        # Convert Counters to plain dicts for a stable, JSON-serializable return
+        return {a: dict(support[a]) for a in aspects}
+    
+    def fix_go_aspects(
+        self,
+        go_ontology: GOOntology,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+        inplace: bool = True,
+        return_seeds: bool = False,
+    ) -> Tuple["ProteinDataset", Dict[str, int]] | Tuple["ProteinDataset", Dict[str, int], Dict[str, Dict[str, list[str]]]]:
+        """
+        Ensure each GOAnnotation.aspect matches the GO DAG (via GOOntology.aspect_of),
+        and (optionally) return per-aspect seeds for later propagation.
+
+        Args:
+            go_ontology: A preloaded GOOntology instance.
+            aspects: Which aspects to consider.
+            inplace: If False, returns a deep-copied dataset with updates.
+            return_seeds: If True, also returns {aspect: {uid: [term_ids...]}} built during the pass.
+
+        Returns:
+            (dataset, stats) or (dataset, stats, seeds_by_aspect)
+                stats = {"aspect_updates": int}
+        """
+        import copy
+
+        ds = self if inplace else copy.deepcopy(self)
+        aspects = tuple(aspects)
+        records = ds.records
+
+        aspect_cache: Dict[str, Optional[OntologyAspect]] = {}  # GO ID -> aspect
+        seeds_by_aspect: Dict[str, Dict[str, list[str]]] = {a: defaultdict(list) for a in aspects}
+        updated_aspects = 0
+
+        for uid, rec in records.items():
+            for ann in rec.go_annotations:
+                asp = aspect_cache.get(ann.term_id)
+                if asp is None:
+                    asp = go_ontology.aspect_of(ann.term_id)
+                    aspect_cache[ann.term_id] = asp
+
+                if asp and ann.aspect != asp:
+                    ann.aspect = asp
+                    updated_aspects += 1
+
+                if asp in aspects:
+                    seeds_by_aspect[asp][uid].append(ann.term_id)
+
+        stats = {"aspect_updates": updated_aspects}
+        if return_seeds:
+            return ds, stats, seeds_by_aspect
+        else:
+            return ds, stats
+
+    def propagate_go_annotations(
+        self,
+        go_ontology: GOOntology,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+        inplace: bool = True,
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Batch-propagate GO annotations per aspect after ensuring aspects are correct via fix_go_aspects().
+
+        - Always returns (dataset, stats), where dataset == self if inplace=True, otherwise a deep copy.
+        - Preserves evidence codes and ensures deterministic ordering of propagated annotations.
+
+        Args:
+            go_ontology: A preloaded GOOntology instance.
+            aspects: Iterable of ontology aspects ("MFO", "BPO", "CCO").
+            inplace: Whether to modify the current dataset or return a new propagated copy.
+
+        Returns:
+            Tuple[ProteinDataset, Dict[str, int]]:
+                dataset: the modified (or copied) dataset
+                stats: dictionary with keys like {"aspect_updates": int}
+        """
+
+        #  Fix aspects and collect propagation seeds (honors `inplace`)
+        ds, fix_stats, seeds_by_aspect = self.fix_go_aspects(
+            go_ontology=go_ontology,
+            aspects=aspects,
+            inplace=inplace,
+            return_seeds=True,
+        )
+
+
+
+        aspects = tuple(aspects)
+        records = ds.records
+
+        # Batch propagation (only once per aspect)
+        propagated_by_aspect: Dict[str, Dict[str, Set[str]]] = {}
+        for aspect in aspects:
+            batch = seeds_by_aspect.get(aspect, {})
+            propagated_by_aspect[aspect] = (
+                go_ontology.propagate_annotations(aspect, batch) if batch else {}
+            )
+
+        #  Write back propagated annotations
+        for aspect in aspects:
+            result = propagated_by_aspect.get(aspect, {})
+            if not result:
+                continue
+
+            for uid, gos in result.items():
+                rec = records[uid]
+
+                # skip if identical
+                current_terms = {a.term_id for a in rec.go_annotations if a.aspect == aspect}
+                if current_terms == gos:
+                    continue
+
+                # preserve others and evidence codes
+                others = [a for a in rec.go_annotations if a.aspect != aspect]
+                evidence_by_term = {
+                    a.term_id: a.evidence_code
+                    for a in rec.go_annotations
+                    if a.aspect == aspect
+                }
+
+                rec.go_annotations = others + [
+                    GOAnnotation(term_id=tid, aspect=aspect, evidence_code=evidence_by_term.get(tid))
+                    for tid in sorted(gos)
+                ]
+
+        # Always return both dataset and stats
+        return ds, fix_stats
+    
+    def prune_go_terms_by_support(
+        self,
+        min_support: int,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+        inplace: bool = True,
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Remove GO annotations whose protein-level support < min_support.
+
+        Assumes propagation already ran (so pruning reflects propagated space).
+
+        Returns:
+            stats: {"removed_terms": int, "kept_terms": int}
+            (counts are unique GO IDs across aspects, not per-annotation rows)
+        """
+        aspects = tuple(aspects)
+        support = self.compute_go_support(aspects=aspects)
+        keep_by_aspect: Dict[str, Set[str]] = {
+            a: {go for go, cnt in support[a].items() if cnt >= min_support}
+            for a in aspects
+        }
+
+        # Track unique GO IDs removed/kept (not counts of rows)
+        removed_terms: Set[str] = set()
+        kept_terms: Set[str] = set()
+
+        def process_record(rec: ProteinRecord) -> list[GOAnnotation]:
+            others = [ann for ann in rec.go_annotations if ann.aspect not in aspects]
+            by_aspect = {a: [] for a in aspects}
+            for ann in rec.go_annotations:
+                if ann.aspect in by_aspect:
+                    by_aspect[ann.aspect].append(ann)
+
+            rebuilt = []
+            for a in aspects:
+                if not by_aspect[a]:
+                    continue
+                kept = [ann for ann in by_aspect[a] if ann.term_id in keep_by_aspect[a]]
+                removed_terms.update({ann.term_id for ann in by_aspect[a] if ann.term_id not in keep_by_aspect[a]})
+                kept_terms.update({ann.term_id for ann in kept})
+                rebuilt.extend(kept)
+
+            return others + rebuilt
+
+        if inplace:
+            for rec in self.records.values():
+                rec.go_annotations = process_record(rec)
+            return self, {"removed_terms": len(removed_terms), "kept_terms": len(kept_terms)}
+        else:
+            new_ds = ProteinDataset()
+            for uid, rec in self.records.items():
+                new_rec = copy.deepcopy(rec)
+                new_rec.go_annotations = process_record(new_rec)
+                new_ds.records[uid] = new_rec
+            # you can choose to return new_ds and stats; here we return stats only
+            return new_ds, {"removed_terms": len(removed_terms), "kept_terms": len(kept_terms)}
+
 
     def from_records(records: List[ProteinRecord]) -> "ProteinDataset":
         """
