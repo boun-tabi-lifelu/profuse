@@ -102,11 +102,11 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
     # Generic builder (Hydra-friendly)
     @classmethod
     def from_config(cls, cfg: InterLabelGOConfig) -> "InterLabelGOModel":
-        protein_encoder = ESMProteinEncoder(**cfg.encoder.to_kwargs())
+        protein_encoder = ESMProteinEncoder(**cfg.protein_encoder.to_kwargs())
         pooling = ReducePooling(**cfg.pooling.to_kwargs())
         fusion = nn.ModuleDict({"late": MLPFusion(**cfg.fusion.to_kwargs())})
 
-        n_branches = len(cfg.encoder.layers)
+        n_branches = len(cfg.protein_encoder.layers)
         per_branch_out = cfg.fusion.branch_hidden[-1]
         concat_dim = per_branch_out * n_branches
         final_dim = concat_dim if cfg.fusion.post_concat_dim is None else cfg.fusion.post_concat_dim
