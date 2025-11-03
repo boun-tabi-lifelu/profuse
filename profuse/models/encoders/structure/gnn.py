@@ -14,7 +14,54 @@ from profuse.models.utils import get_activation, ActivationType
 from profuse.models.schema.inputs import BatchProteinInput  
 from profuse.models.schema.outputs import BatchResidueEmbeddingOutput
 
+from dataclasses import dataclass, asdict
+from typing import Any, Dict, List, Optional
+
+
 GNNLayerType = Literal["GCN", "GAT", "GATv2", "GRAPH_TRANSFORMER", "RGCN"]
+@dataclass
+class GNNEncoderConfig:
+    # Core GNN settings (match GNNEncoder.__init__)
+    model_name: GNNLayerType = "GAT"
+    layer_types: List[GNNLayerType] = None          # if None -> repeat model_name
+    n_hid: List[int] = None                         # e.g., [64, 128]
+    activations: List[str] = None                   # e.g., ["elu", "elu"]
+    dropout: float = 0.1
+    edge_types: int = 1
+    use_edge_weight: bool = False
+    use_edge_features: bool = False
+    heads: Optional[int] = 4
+    return_concat: bool = True
+    source_tag: str = "gnn"
+
+    def __post_init__(self):
+        # sensible defaults if omitted
+        if self.n_hid is None:
+            self.n_hid = [64, 128]
+        if self.activations is None:
+            self.activations = ["elu"] * len(self.n_hid)
+        if self.layer_types is None:
+            self.layer_types = [self.model_name] * max(1, len(self.n_hid))
+
+    def to_kwargs(self) -> Dict[str, Any]:
+        # map 1:1 to GNNEncoder kwargs
+        return {
+            "model_name": self.model_name,
+            "layer_types": list(self.layer_types),
+            "n_hid": list(self.n_hid),
+            "activations": list(self.activations),
+            "dropout": float(self.dropout),
+            "edge_types": int(self.edge_types),
+            "use_edge_weight": bool(self.use_edge_weight),
+            "use_edge_features": bool(self.use_edge_features),
+            "heads": self.heads,
+            "return_concat": bool(self.return_concat),
+            "source_tag": str(self.source_tag),
+        }
+
+    def asdict(self) -> Dict[str, Any]:
+        return asdict(self)
+    
 
 def _get_gnn_class(kind: GNNLayerType):
     if kind == "GCN":               return GCNConv
@@ -23,7 +70,7 @@ def _get_gnn_class(kind: GNNLayerType):
     if kind == "GRAPH_TRANSFORMER": return TransformerConv
     raise ValueError(f"Unknown layer: {kind}")
 
-class GNNModel(nn.Module):
+class GNNEncoder(nn.Module):
     def __init__(
         self,
         model_name: GNNLayerType,
@@ -227,7 +274,7 @@ if __name__ == "__main__":
     loader = DataLoader(ds, batch_size=4, shuffle=False, collate_fn=ds.collate_fn)
     batch = next(iter(loader))
 
-    model = GNNModel(
+    model = GNNEncoder(
         model_name="GAT",
         layer_types=["GAT", "GCN"],
         n_hid=[16, 16],

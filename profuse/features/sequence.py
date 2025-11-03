@@ -1,4 +1,4 @@
-from typing import Union, Optional
+from typing import Union, Optional, Sequence
 import math
 from torch import Tensor
 import torch
@@ -8,21 +8,99 @@ from torch_geometric.data import Batch, Data
 """
 https://github.com/a-r-j/ProteinWorkshop/blob/main/proteinworkshop/features/sequence_features.py
 """
+# --- Amino-acid vocab (23 classes) -------------------------------------------
+# 20 canonical + B (Asx), Z (Glx), X (unknown). X is the UNK index.
+AA_VOCAB = "ACDEFGHIKLMNPQRSTVWY" + "BZX"
+AA_TO_IDX = {aa: i for i, aa in enumerate(AA_VOCAB)}
+UNK_IDX = AA_TO_IDX["X"]
+NUM_AAS = len(AA_VOCAB)  # = 23
 
-def amino_acid_one_hot(
-    x: Union[Batch, Data], num_classes: int = 23
+# --- Helpers -----------------------------------------------------------------
+def _to_device(x, device: Optional[torch.device] = None) -> torch.device:
+    if device is not None:
+        return device
+    if isinstance(x, torch.Tensor):
+        return x.device
+    return torch.device("cpu")
+
+def encode_sequences(
+    sequences: Sequence[str],
+    max_len: Optional[int] = None,
+    device: Union[str, torch.device] = "cpu",
 ) -> torch.Tensor:
-    """Returns one-hot encoding of amino acid sequence.
-
-    :param x: Protein data object containing a ``residue_type`` attribute.
-    :type x: Union[Batch, Data]
-    :param num_classes: Number of classes to encode, defaults to 23
-    :type num_classes: int, optional
-    :returns: One-hot encoding of amino acid sequence
-    :rtype: torch.Tensor
     """
-    return F.one_hot(x.residue_type, num_classes=num_classes).float()
+    Convert a list of AA strings to a padded LongTensor of indices: (B, Lmax).
+    Unknown or out-of-vocab characters map to UNK ('X').
+    """
+    device = torch.device(device)
+    if max_len is None:
+        max_len = max(len(s) for s in sequences) if sequences else 0
 
+    B = len(sequences)
+    idx = torch.full((B, max_len), fill_value=UNK_IDX, dtype=torch.long, device=device)
+
+    for i, seq in enumerate(sequences):
+        # Normalize: uppercase, strip spaces
+        s = str(seq).upper().replace(" ", "")
+        for j, aa in enumerate(s[:max_len]):
+            idx[i, j] = AA_TO_IDX.get(aa, UNK_IDX)
+
+    return idx
+
+def one_hot_aa(
+    sequences: Union[Sequence[str], torch.Tensor],
+    num_classes: int = NUM_AAS,
+    device: Union[str, torch.device] = "cpu",
+) -> torch.Tensor:
+    """
+    One-hot encode sequences into (B, Lmax, num_classes) float tensor.
+    Accepts list[str] or tensor[int] of shape (B, L).
+    """
+    device = torch.device(device)
+
+    if isinstance(sequences, torch.Tensor):
+        if sequences.dtype != torch.long:
+            sequences = sequences.long()
+        idx_tensor = sequences.to(device)
+    else:
+        # sequences is likely a List[str]
+        idx_tensor = encode_sequences(sequences, device=device)
+
+    return F.one_hot(idx_tensor, num_classes=num_classes).float()
+
+# --- Public API used by your code -------------------------------------------
+def amino_acid_one_hot(
+    x: Union["Batch", "Data", torch.Tensor, Sequence[str]],
+    num_classes: int = NUM_AAS,
+) -> torch.Tensor:
+    """
+    Returns one-hot encoding of amino acid sequence.
+
+    Accepts:
+      - PyG Batch/Data with .sequences (list[str] or LongTensor) or .residue_types (LongTensor),
+      - a LongTensor of indices shaped (B, L),
+      - a list of AA strings.
+
+    Output: (B, Lmax, num_classes) float tensor.
+    """
+    device = _to_device(x if isinstance(x, torch.Tensor) else getattr(x, "x", None))
+
+    # PyG objects with sequences as list[str]
+    if hasattr(x, "sequences"):
+        seqs = getattr(x, "sequences")
+        return one_hot_aa(seqs, num_classes=num_classes, device=device)
+       
+
+    # PyG objects with residue types as LongTensor
+    if hasattr(x, "residue_types"):
+        rt = getattr(x, "residue_types")
+        return one_hot_aa(rt, num_classes=num_classes, device=device)
+
+    # Direct tensor input (indices) or list[str]
+    if isinstance(x, torch.Tensor) or isinstance(x, Sequence):
+        return one_hot_aa(x, num_classes=num_classes, device=device)
+
+    raise ValueError("Sequence or residue types not found for one-hot encoding!")
 
 def _sinusoidal_positional_encoding(length: int, dim: int, device: Optional[torch.device]=None) -> Tensor:
     """Standard transformer-style sinusoidal encodings: [length, dim]."""
