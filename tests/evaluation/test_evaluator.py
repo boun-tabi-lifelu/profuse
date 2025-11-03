@@ -5,6 +5,7 @@ Tests the core parsing functionality using a real but minimal Evaluator setup:
 - _parse_ground_truth
 - _parse_prediction_file  
 - _build_ground_truth_from_pid2gos
+- filter_by_predictions optimization
 
 Uses inline minimal OBO stub for reproducible and self-contained testing.
 This avoids external dependencies on CAFA5 data paths or bundled files.
@@ -382,6 +383,136 @@ P77777	GO:0005575	0.75
             if gt is not None:
                 assert len(gt.ids) == 0
                 assert gt.matrix.size == 0 or gt.matrix.shape == (0, 0)
+
+    def test_filter_by_predictions_enabled(self):
+        """Test that filter_by_predictions=True filters ground truth to only predicted proteins."""
+        # Create minimal OBO
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.obo', delete=False) as f:
+            f.write("""format-version: 1.2
+[Term]
+id: GO:0003674
+name: molecular_function
+namespace: molecular_function
+""")
+            obo_path = Path(f.name)
+        
+        # Create ground truth with many proteins
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            f.write("P12345 GO:0003674\n")
+            f.write("P67890 GO:0003674\n")
+            f.write("P11111 GO:0003674\n")
+            f.write("P22222 GO:0003674\n")
+            f.write("P33333 GO:0003674\n")
+            gt_file = Path(f.name)
+        
+        # Create prediction file with only 2 proteins
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            f.write("P12345\tGO:0003674\t0.9\n")
+            f.write("P67890\tGO:0003674\t0.8\n")
+            pred_file = Path(f.name)
+        
+        try:
+            # Create evaluator with filtering enabled (default)
+            evaluator = Evaluator(
+                obo_file=str(obo_path),
+                predictions=pred_file,
+                ground_truth=gt_file,
+                filter_by_predictions=True
+            )
+            
+            # Ground truth should only contain the 2 predicted proteins
+            assert "MFO" in evaluator.ground_truth
+            mfo_gt = evaluator.ground_truth["MFO"]
+            assert len(mfo_gt.ids) == 2, f"Expected 2 proteins in filtered GT, got {len(mfo_gt.ids)}"
+            assert "P12345" in mfo_gt.ids
+            assert "P67890" in mfo_gt.ids
+            assert "P11111" not in mfo_gt.ids
+            assert "P22222" not in mfo_gt.ids
+            assert "P33333" not in mfo_gt.ids
+            
+        finally:
+            obo_path.unlink(missing_ok=True)
+            gt_file.unlink(missing_ok=True)
+            pred_file.unlink(missing_ok=True)
+    
+    def test_filter_by_predictions_disabled(self):
+        """Test that filter_by_predictions=False loads all ground truth proteins."""
+        # Create minimal OBO
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.obo', delete=False) as f:
+            f.write("""format-version: 1.2
+[Term]
+id: GO:0003674
+name: molecular_function
+namespace: molecular_function
+""")
+            obo_path = Path(f.name)
+        
+        # Create ground truth with many proteins
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            f.write("P12345 GO:0003674\n")
+            f.write("P67890 GO:0003674\n")
+            f.write("P11111 GO:0003674\n")
+            f.write("P22222 GO:0003674\n")
+            f.write("P33333 GO:0003674\n")
+            gt_file = Path(f.name)
+        
+        # Create prediction file with only 2 proteins
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            f.write("P12345\tGO:0003674\t0.9\n")
+            f.write("P67890\tGO:0003674\t0.8\n")
+            pred_file = Path(f.name)
+        
+        try:
+            # Create evaluator with filtering disabled
+            evaluator = Evaluator(
+                obo_file=str(obo_path),
+                predictions=pred_file,
+                ground_truth=gt_file,
+                filter_by_predictions=False
+            )
+            
+            # Ground truth should contain ALL 5 proteins
+            assert "MFO" in evaluator.ground_truth
+            mfo_gt = evaluator.ground_truth["MFO"]
+            assert len(mfo_gt.ids) == 5, f"Expected 5 proteins in unfiltered GT, got {len(mfo_gt.ids)}"
+            assert "P12345" in mfo_gt.ids
+            assert "P67890" in mfo_gt.ids
+            assert "P11111" in mfo_gt.ids
+            assert "P22222" in mfo_gt.ids
+            assert "P33333" in mfo_gt.ids
+            
+        finally:
+            obo_path.unlink(missing_ok=True)
+            gt_file.unlink(missing_ok=True)
+            pred_file.unlink(missing_ok=True)
+    
+    def test_prescan_prediction_files(self):
+        """Test the _prescan_prediction_files static method."""
+        # Create test prediction files
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            f.write("P12345\tGO:0003674\t0.9\n")
+            f.write("P67890\tGO:0003674\t0.8\n")
+            f.write("P12345\tGO:0008150\t0.7\n")  # Duplicate protein
+            pred_file1 = Path(f.name)
+        
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            f.write("P11111\tGO:0003674\t0.95\n")
+            f.write("P67890\tGO:0005575\t0.85\n")  # Duplicate from file1
+            pred_file2 = Path(f.name)
+        
+        try:
+            # Test pre-scanning multiple files
+            protein_ids = Evaluator._prescan_prediction_files([pred_file1, pred_file2])
+            
+            assert isinstance(protein_ids, set)
+            assert len(protein_ids) == 3  # P12345, P67890, P11111 (unique)
+            assert "P12345" in protein_ids
+            assert "P67890" in protein_ids
+            assert "P11111" in protein_ids
+            
+        finally:
+            pred_file1.unlink(missing_ok=True)
+            pred_file2.unlink(missing_ok=True)
 
 
 class TestBenchmarkBundledFiles:

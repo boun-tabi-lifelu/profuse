@@ -343,5 +343,34 @@ class MetricsCalculator:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)
             dfs.to_csv(save_dir / "metrics_full.csv", index=False)
+            
+            # Save best rows for all metrics in a single file
+            all_best_rows = []
+            for metric in ["f", "f_w", "s", "f_micro", "f_micro_w"]:
+                if metric not in dfs.columns:
+                    continue
+                try:
+                    # For S-score, lower is better (min); for F-scores, higher is better (max)
+                    if metric == "s":
+                        best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmin()].reset_index(drop=True)
+                    else:
+                        best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmax()].reset_index(drop=True)
+                    
+                    # Add a column to indicate which metric this is the best for
+                    best_rows = best_rows.copy()
+                    best_rows['best_metric'] = metric
+                    all_best_rows.append(best_rows)
+                except Exception:
+                    # Skip this metric if extraction fails
+                    pass
+            
+            # Combine all best rows into a single file
+            if all_best_rows:
+                combined_best = pd.concat(all_best_rows, ignore_index=True)
+                # Reorder columns to put best_metric first
+                cols = combined_best.columns.tolist()
+                cols.remove('best_metric')
+                combined_best = combined_best[['best_metric'] + cols]
+                combined_best.to_csv(save_dir / "metrics_best.csv", index=False)
 
         return results_struct

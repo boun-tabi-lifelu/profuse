@@ -24,6 +24,35 @@ _EXCLUDE_GENERIC = {
 
 
 class Evaluator:
+    
+    @staticmethod
+    def _prescan_prediction_files(pred_files: List[Path]) -> set:
+        """
+        Quickly scan all prediction files to extract unique protein IDs.
+        This enables filtering ground truth to only proteins with predictions,
+        dramatically reducing memory usage for sparse predictions.
+        
+        Args:
+            pred_files: List of prediction file paths to scan
+            
+        Returns:
+            Set of unique protein IDs found across all prediction files
+        """
+        protein_ids = set()
+        
+        for pred_file in pred_files:
+            with pred_file.open("r", encoding="utf-8") as f:
+                for line in f:
+                    # Support both comma and whitespace-separated formats
+                    if ',' in line:
+                        parts = line.strip().split(',')
+                    else:
+                        parts = line.strip().split()
+                    if len(parts) >= 3:
+                        protein_ids.add(parts[0])  # First column is protein ID
+        
+        return protein_ids
+    
     def __init__(
         self,
         obo_file: Union[str, Path],
@@ -38,6 +67,8 @@ class Evaluator:
         norm: str = "cafa",
         n_cpu: int = 0,
         exclude_generic: bool = False,
+        split: str = "test",
+        filter_by_predictions: bool = True,
     ):
         """
         Initialize the evaluator.
@@ -55,6 +86,9 @@ class Evaluator:
             norm: Normalization method tag (kept for compatibility).
             n_cpu: Worker hint (kept for compatibility).
             exclude_generic: If True, drop umbrella terms (e.g., GO:0008150, GO:0009987, GO:0003674).
+            split: Dataset split to use when loading from manager ("train", "test", "val").
+            filter_by_predictions: If True (default), only load ground truth for proteins that appear in predictions.
+                This dramatically reduces memory usage for sparse predictions but requires pre-scanning prediction files.
         """
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
             obo_file=Path(obo_file),
@@ -68,18 +102,36 @@ class Evaluator:
         self.max_terms = max_terms
         self.propagate_mode = propagate_mode or "max"
         self.exclude_generic = exclude_generic
+        self.split = split
+        self.filter_by_predictions = filter_by_predictions
 
         # Cached state
         self._label_space_terms: Dict[OntologyAspect, List[str]] = {}  # columns actually used in GT
         
+        # Pre-scan predictions to get protein IDs for filtering (if enabled)
+        predicted_protein_ids: Optional[set] = None
+        if self.filter_by_predictions:
+            logger.info("Pre-scanning prediction files to identify proteins...")
+            predicted_protein_ids = self._prescan_prediction_files(self.pred_files)
+            logger.info(f"Found {len(predicted_protein_ids)} unique proteins in prediction files")
  
         if isinstance(ground_truth, Path) and ground_truth.exists(): 
-            self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(ground_truth)
+            self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(
+                ground_truth,
+                filter_protein_ids=predicted_protein_ids
+            )
         elif isinstance(ground_truth, str) and (ground_truth.endswith(".tsv") or ground_truth.endswith(".csv")) and Path(ground_truth).exists():
-            self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(Path(ground_truth))
+            self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(
+                Path(ground_truth),
+                filter_protein_ids=predicted_protein_ids
+            )
         else:
             try: 
-                self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._get_ground_truth_from_manager(ground_truth)
+                self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._get_ground_truth_from_manager(
+                    ground_truth, 
+                    split=self.split,
+                    filter_protein_ids=predicted_protein_ids
+                )
             except Exception as e:
                 raise ValueError(f"Error getting ground truth from manager: {e}")
 
@@ -98,7 +150,10 @@ class Evaluator:
     ) -> List[Path]:
         p = Path(predictions) if isinstance(predictions, (str, Path)) else None
         if p and p.is_dir():
-            return list(sorted(p.glob("*.tsv")))
+            # Support both .tsv and .csv files
+            tsv_files = list(p.glob("*.tsv"))
+            csv_files = list(p.glob("*.csv"))
+            return list(sorted(tsv_files + csv_files))
         if p and p.is_file():
             return [p]
         if isinstance(predictions, Sequence):
@@ -121,6 +176,7 @@ class Evaluator:
             if not pid2gos:
                 continue
 
+            # Get all terms from the ontology in topological order
             ids_topo, idx_topo = self.go.to_label_space(aspect, order="topo")
 
             if self.exclude_generic:
@@ -159,25 +215,47 @@ class Evaluator:
 
         return gts
 
-    def _get_ground_truth_from_manager(self, dataset_name: str, split: str = "test"
+    def _get_ground_truth_from_manager(
+        self, 
+        dataset_name: str, 
+        split: str = "test",
+        filter_protein_ids: Optional[set] = None
     ) -> Dict[OntologyAspect, GroundTruth]:
         """Load ground truth from registered datasets via ProteinDatasetManager.
         
         Args:
             dataset_name: Name of registered dataset (e.g., "cafa5", "blast_knn") 
             split: Dataset split to use ("test", "train", "validation")
+            filter_protein_ids: Optional set of protein IDs to filter by (only load these proteins)
             
         Returns:
             GroundTruth objects by ontology aspect with processed annotations
             
         Note:
             Converts alternative GO IDs to primary IDs and filters invalid terms.
+            If filter_protein_ids is provided, only loads ground truth for those proteins.
         """
         pid2gos = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced = {"MFO": 0, "BPO": 0, "CCO": 0}
         # TODO: add support for local loaders as well, with filepath, and other parameters. 
-        mgr = ProteinDatasetManager(dataset_name=dataset_name)
-        for rec in mgr.get_split_records(split):
+        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False)
+        split_records = mgr.get_split_records(split)
+        
+        # Free memory immediately after loading records
+        del mgr
+        import gc
+        gc.collect()
+        
+        # Filter records if protein IDs provided
+        total_records = len(split_records)
+        if filter_protein_ids is not None:
+            split_records = [r for r in split_records if r.uid in filter_protein_ids]
+            logger.info(
+                f"Filtered ground truth: {len(split_records)}/{total_records} proteins "
+                f"(kept only proteins with predictions, {total_records - len(split_records)} filtered out)"
+            )
+        
+        for rec in split_records:
             for ann in rec.go_annotations:
                 primary = self.go.primary_id(ann.term_id)
                 aspect = self.go.aspect_of(primary)
@@ -193,14 +271,25 @@ class Evaluator:
 
         return self._build_ground_truth_from_pid2gos(pid2gos, replaced)
 
-    def _parse_ground_truth(self, gt_file: Path) -> Dict[OntologyAspect, GroundTruth]:
+    def _parse_ground_truth(
+        self, 
+        gt_file: Path,
+        filter_protein_ids: Optional[set] = None
+    ) -> Dict[OntologyAspect, GroundTruth]:
         """
         Parse ground truth annotations from a file.
         The file should have lines formatted as "<protein_id> <GO:term>".
         Converts alternative GO IDs to primary IDs and filters invalid terms.
+        
+        Args:
+            gt_file: Path to ground truth file
+            filter_protein_ids: Optional set of protein IDs to filter by (only load these proteins)
         """
         per: Dict[OntologyAspect, Dict[str, List[str]]] = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced: Dict[OntologyAspect, int] = {"MFO": 0, "BPO": 0, "CCO": 0}
+        
+        total_lines = 0
+        filtered_lines = 0
 
         with gt_file.open("r", encoding="utf-8") as f:
             for raw in f:
@@ -208,6 +297,13 @@ class Evaluator:
                 if len(parts) < 2:
                     continue
                 pid, term_in = parts[0], parts[1]
+                total_lines += 1
+                
+                # Filter by protein IDs if provided
+                if filter_protein_ids is not None and pid not in filter_protein_ids:
+                    filtered_lines += 1
+                    continue
+                    
                 primary = self.go.primary_id(term_in)
                 aspect = self.go.aspect_of(primary)
                 if aspect is None or not self.go.has_aspect(aspect):
@@ -220,6 +316,12 @@ class Evaluator:
                 per[aspect].setdefault(pid, []).append(primary)
                 if primary != term_in:
                     replaced[aspect] += 1
+
+        if filter_protein_ids is not None and filtered_lines > 0:
+            logger.info(
+                f"Filtered ground truth file: {total_lines - filtered_lines}/{total_lines} annotations "
+                f"(kept only proteins with predictions, {filtered_lines} filtered out)"
+            )
 
         return self._build_ground_truth_from_pid2gos(per, replaced)
 
@@ -281,6 +383,7 @@ class Evaluator:
 
         for aspect, gt in gts.items():
             ids_map[aspect] = dict(gt.ids)
+            # Matrix size matches filtered ground truth (small if filter_by_predictions=True)
             matrices[aspect] = np.zeros_like(gt.matrix, dtype=float)
             label_terms = self._label_space_terms.get(aspect, [])
             idx_topo[aspect] = {t: i for i, t in enumerate(label_terms)}
@@ -346,7 +449,51 @@ class Evaluator:
 
     def evaluate(self, save_dir: Optional[Path] = None):
         self.results = {}
+        
+        # Check if we have multiple prediction files
+        multi_file = len(self.predictions) > 1
+        
         for pred_file, preds in self.predictions.items():
-            results_struct = self.metrics_calculator.evaluate(preds, self.ground_truth, self.go, pred_file.name, save_dir=pred_file.parent if save_dir is None else save_dir)
+            # For multi-file mode, create subdirectories for organization
+            if multi_file and save_dir is not None:
+                base_save_dir = Path(save_dir)
+                # Create all/ and best/ subdirectories
+                all_dir = base_save_dir / "all"
+                best_dir = base_save_dir / "best"
+                
+                # Use a temporary directory for metrics_calculator
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tmp_path = Path(tmpdir)
+                    
+                    # Evaluate to temp directory
+                    results_struct = self.metrics_calculator.evaluate(
+                        preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
+                    )
+                    
+                    # Move files with model name prefix
+                    model_name = pred_file.stem
+                    all_dir.mkdir(parents=True, exist_ok=True)
+                    best_dir.mkdir(parents=True, exist_ok=True)
+                    
+                    import shutil
+                    if (tmp_path / "metrics_full.csv").exists():
+                        shutil.move(
+                            str(tmp_path / "metrics_full.csv"),
+                            str(all_dir / f"{model_name}_metrics_full.csv")
+                        )
+                    if (tmp_path / "metrics_best.csv").exists():
+                        shutil.move(
+                            str(tmp_path / "metrics_best.csv"),
+                            str(best_dir / f"{model_name}_metrics_best.csv")
+                        )
+            else:
+                # Single file mode: use original behavior
+                results_struct = self.metrics_calculator.evaluate(
+                    preds, self.ground_truth, self.go, pred_file.name, 
+                    save_dir=pred_file.parent if save_dir is None else save_dir
+                )
+            
             self.results[pred_file] = results_struct
+        
         return self.results
