@@ -63,12 +63,6 @@ class SequenceFeaturizer(BaseFeaturizer):
         super().__init__()
         self.cfg = cfg
 
-    # def _seq_features_per_protein(self, seq: str, device) -> torch.Tensor:
-    #     aa = amino_acid_one_hot(seq).float().to(device)     # [L, A]
-    #     if self.cfg.use_positional_encoding and self.cfg.pos_emb_dim > 0:
-    #         pe = _sinusoidal_positional_encoding(len(seq), self.cfg.pos_emb_dim, device=device)  # [L, Dp]
-    #         return torch.cat([aa, pe], dim=-1)  # [L, A+Dp]
-    #     return aa  # [L, A]
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if not batch.sequences:
