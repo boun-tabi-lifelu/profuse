@@ -48,7 +48,7 @@ class MultiKernelCNN(nn.Module):
         self.use_bn = bool(use_batch_norm)
         self.act = get_activation(activation)
         self.drop = nn.Dropout(dropout) if dropout and dropout > 0 else nn.Identity()
-        self.initializer = initializer  # ← was missing
+        self.initializer = initializer
 
         # kernels: explicit list OR inclusive range; odd-ify for "same"
         if kernel_sizes is not None and len(kernel_sizes) > 0:
