@@ -542,13 +542,6 @@ class ProteinDataset:
         """
         import copy
 
-        go_obo_path = Path(go_obo_path)
-        if not go_obo_path.exists():
-            raise FileNotFoundError(f"GO OBO not found: {go_obo_path}")
-
-        go_ontology = GOOntology()
-        go_ontology.load_obo(go_obo_path)
-
         ds = self if inplace else copy.deepcopy(self)
         aspects = tuple(aspects)
         records = ds.records
