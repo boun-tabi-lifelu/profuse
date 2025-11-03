@@ -53,24 +53,17 @@ class ProfuseHubMixin(ModelHubMixin,
                 json.dump(cfg, f, indent=2)
 
         # 3) weights
-        # Detect if any encoder needs backbone saved (finetuned / explicit)
-        # def _needs_tied_safe_model(m: nn.Module) -> bool:
-        #     # Adjust this heuristic if you add other backbones with ties
-        #     enc = getattr(m, "protein_encoder", None)
-        #     if isinstance(enc, ESMProteinEncoder):
-        #         # save_model only if we actually want to save the backbone
-        #         return getattr(enc, "_save_backbone", getattr(enc.architecture, "finetune", False)) is True
-        #     return False
+
+
+
+
+
+
+
+
 
         weights_path = os.path.join(save_directory, "pytorch_model.safetensors")
         st_save_model(self, weights_path)
-
-        # if _needs_tied_safe_model(self):
-        #     # Preserve tied weights (embed_tokens <-> lm_head) when finetuned
-        #     st_save_model(self, weights_path)
-        # else:
-        #     # Filtered state_dict (no backbone) via encoder.state_dict()
-        #     st_save_file(self.state_dict(), weights_path)
     @classmethod
     def from_pretrained(cls, repo_or_path: str, *args, **kwargs):
         """
