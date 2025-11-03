@@ -1,5 +1,5 @@
 # profuse/models/losses/classification.py
-from typing import Dict, Any, Optional, Tuple, Literal, Sequence
+from typing import Dict, Any, Optional, Tuple, Literal
 import torch
 import torch.nn.functional as F
 
