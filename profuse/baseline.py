@@ -7,12 +7,84 @@ from profuse.data.dataset import ProteinDataset
 from pathlib import Path
 from omegaconf import DictConfig, OmegaConf
 from profuse.models.baselines.factory import BaselineConfig, create_baseline
+from profuse.models.baselines.base import Baseline
 from tqdm import tqdm
 from sklearn.model_selection import train_test_split
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import List, Tuple
+from tqdm import tqdm  # if you're already using it
+
+def _predict_one_for_record(
+    model: Baseline,
+    protein_id: str,
+    record,
+    with_scores: bool = True,
+) -> Tuple[str, List[Tuple[str, float]]]:
+    """
+    Helper for single protein prediction (works with or without scores).
+    """
+    if with_scores:
+        term_scores = model.predict_with_scores(protein_id, record)
+    else:
+        terms = model.predict(protein_id, record)
+        term_scores = [(t, 1.0) for t in terms]
+    return protein_id, term_scores
+
+
+def evaluate_baseline(
+    model: Baseline,
+    test_dataset: ProteinDataset,
+    with_scores: bool = True,
+    num_workers: int = 0,
+) -> List[Tuple[str, str, float]]:
+    """
+    Evaluate a baseline on a test ProteinDataset.
+
+    Args:
+        model: A Baseline (can be AlignmentBasedBaseline or any other)
+        test_dataset: Dataset with .records: Dict[protein_id, ProteinRecord]
+        with_scores: If True, use scores; otherwise assign dummy scores.
+        num_workers: 0 or 1 = sequential; >1 = threaded parallelism.
+
+    Returns:
+        List of (protein_id, GO_term, score) tuples.
+    """
+    predictions: List[Tuple[str, str, float]] = []
+    items = list(test_dataset.records.items())
+
+    # Sequential version
+    if not num_workers or num_workers <= 1:
+        for protein_id, record in tqdm(items, desc="Evaluating baseline"):
+            _, term_scores = _predict_one_for_record(
+                model, protein_id, record, with_scores=with_scores
+            )
+            for term, score in term_scores:
+                predictions.append((protein_id, term, score))
+        return predictions
+
+    # Parallel version (threads, shared model)
+    with ThreadPoolExecutor(max_workers=num_workers) as ex:
+        futures = [
+            ex.submit(
+                _predict_one_for_record,
+                model,
+                protein_id,
+                record,
+                with_scores,
+            )
+            for protein_id, record in items
+        ]
+
+        for fut in tqdm(as_completed(futures), total=len(futures), desc="Evaluating baseline (parallel)"):
+            protein_id, term_scores = fut.result()
+            for term, score in term_scores:
+                predictions.append((protein_id, term, score))
+
+    return predictions
 
 # @hydra.main(config_path="conf/model", config_name="default_model.yaml")
 @hydra.main(config_path="conf", config_name="baseline", version_base="1.1")
@@ -124,17 +196,12 @@ def main(cfg: DictConfig):
     )
 
      
-    predictions = []
-
-    for protein_id, record in tqdm(test_dataset.records.items()):
-        # TODO: This part better be handled within predict function.
-        if baseline_cfg.baseline_type != "naive" and hasattr(model, "train_records"):
-            model.train_records[protein_id] = record
-
-        term_scores = model.predict_with_scores(protein_id)
-
-        for term, score in term_scores:
-            predictions.append((protein_id, term, score))
+    predictions = evaluate_baseline(
+        model,
+        test_dataset,
+        with_scores=True,
+        num_workers=8,  # or 0/1 for sequential
+    )
 
     df = pd.DataFrame(predictions)
 

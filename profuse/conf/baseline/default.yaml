@@ -1,15 +1,15 @@
 # conf/alignment/default.yaml
 _target_: profuse.models.baselines.factory.BaselineConfig
 
-baseline_type: blast
+baseline_type: mmseqs2
 scoring_scheme: best_hit
 k: 5
 max_predictions: 100
 e_value: 1e-3
 coverage_threshold: 0.5
 sensitivity: sensitive
-blast_exe: blastp
+blast_exe: mmseqs
 diamond_exe: diamond
 mmseqs_exe: mmseqs
-work_dir: ./models/baselines/alignment_based
+work_dir: ./models/baselines/mmseqs2
 db_basename: database

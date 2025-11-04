@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from collections import defaultdict
 from typing import List, Dict, Optional, Any, Literal, Tuple
 from profuse.data.dataset import ProteinDataset
+from profuse.data.dataset import ProteinRecord
 from profuse.models.baselines.base import Baseline
 from profuse.models.hub import ProfuseHubArtifactMixin
 import os
@@ -162,138 +163,82 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         self.train_records = train_data.records
         self._build_database(train_data)
 
-    def predict(self, protein_id: str) -> List[str]:
-        """
-        Predict GO terms using alignment for the single aspect this baseline was trained on.
-
-        Args:
-            protein_id: ID of the protein to predict for
-
-        Returns:
-            List of predicted GO terms for the single aspect this baseline was trained on
-        """
-        if self.train_records is None:
-            raise ValueError("Model not trained yet. Call train() first.")
-
-        if protein_id not in self.train_records:
-            return []  # No prediction for unknown proteins
-
-        query_seq = self.train_records[protein_id].sequence
-
-        # Run alignment search
-        hits = self._run_alignment_search(query_seq, protein_id)
-
-        # Transfer GO terms based on scoring scheme
-        return self.transfer_go_terms(hits)
-
-    def _score_alignment_hits(self, hits: List[Dict[str, Any]]) -> List[str]:
-        """
-        Score alignment hits and return ranked GO terms for the single aspect.
-
-        Args:
-            hits: List of alignment hits
-
-        Returns:
-            List of GO terms ranked by score
-        """
+    
+    def _aggregate_term_scores(self, hits: List[Dict[str, Any]]) -> Dict[str, float]:
         term_scores = defaultdict(float)
 
-        # Handle max-based schemes (S8-S11) differently - select best hit by score first
-        if (
-            self.scoring_scheme == "s8_max_query_norm_identity"
-            or self.scoring_scheme == "s9_max_target_norm_identity"
-            or self.scoring_scheme == "s10_max_alignment_norm_identity"
-            or self.scoring_scheme == "s11_max_identity"
-        ):
-
-            # Find the hit with maximum score for each GO term
-            term_max_scores = defaultdict(float)
+        # max-based
+        if self.scoring_scheme in {
+            "s8_max_query_norm_identity",
+            "s9_max_template_norm_identity",      # use a consistent name
+            "s10_max_aligned_norm_identity",
+            "s11_max_identity",
+        }:
             term_hits = defaultdict(list)
-
             for hit in hits:
                 target_id = hit["sseqid"]
                 hit_score = self._calculate_hit_score(hit)
-
                 if target_id in self.train_records:
-                    target_record = self.train_records[target_id]
-                    go_terms = target_record.get_go_terms()
+                    for go_term in self.train_records[target_id].get_go_terms():
+                        term_hits[go_term].append(hit_score)
 
-                    for go_term in go_terms:
-                        term_hits[go_term].append((hit_score, hit))
+            for go_term, scores in term_hits.items():
+                term_scores[go_term] = max(scores)
 
-            # For each term, take the maximum score across all hits containing it
-            for go_term, hit_list in term_hits.items():
-                max_score = max(score for score, _ in hit_list)
-                term_scores[go_term] = max_score
-
-        # Handle frequency-based scheme (S7) - count templates with term
+        # frequency-based
         elif self.scoring_scheme == "s7_template_frequency":
             total_templates = len(hits)
             term_template_counts = defaultdict(int)
-
             for hit in hits:
                 target_id = hit["sseqid"]
                 if target_id in self.train_records:
-                    target_record = self.train_records[target_id]
-                    go_terms = target_record.get_go_terms()
-
-                    for go_term in go_terms:
+                    for go_term in self.train_records[target_id].get_go_terms():
                         term_template_counts[go_term] += 1
-
-            # S₇(q) = K(q)/K - frequency of templates with term
             for go_term, count in term_template_counts.items():
                 term_scores[go_term] = count / total_templates if total_templates > 0 else 0
 
-        # Handle sum-based schemes (S1-S6, legacy schemes)
+        # sum-based (S1–S6 and friends)
+        elif self.scoring_scheme in [
+            "s1_bitscore",
+            "s2_bitscore_identity",
+            "s3_evalue_identity",
+            "s4_bitscore_coverage",
+            "s5_evalue_coverage",
+            "s6_bitscore_identity_coverage",
+        ]:
+            term_numerators = defaultdict(float)
+            total_denominator = 0.0
+            for hit in hits:
+                target_id = hit["sseqid"]
+                hit_score = self._calculate_hit_score(hit)
+                total_denominator += hit_score
+                if target_id in self.train_records:
+                    for go_term in self.train_records[target_id].get_go_terms():
+                        term_numerators[go_term] += hit_score
+            for go_term, numerator in term_numerators.items():
+                term_scores[go_term] = numerator / total_denominator if total_denominator > 0 else 0
+
+        # legacy / best_hit / fallback
         else:
-            # For sum-based schemes, we need to normalize by the sum of weights
-            if self.scoring_scheme in [
-                "s1_bitscore",
-                "s2_bitscore_identity",
-                "s3_evalue_identity",
-                "s4_bitscore_coverage",
-                "s5_evalue_coverage",
-                "s6_bitscore_identity_coverage",
-            ]:
+            for hit in hits:
+                target_id = hit["sseqid"]
+                hit_score = self._calculate_hit_score(hit)
+                if target_id in self.train_records:
+                    for go_term in self.train_records[target_id].get_go_terms():
+                        term_scores[go_term] += hit_score
 
-                # First pass: calculate term numerators and total denominators
-                term_numerators = defaultdict(float)
-                total_denominator = 0.0
+        return term_scores
+    
 
-                for hit in hits:
-                    target_id = hit["sseqid"]
-                    hit_score = self._calculate_hit_score(hit)
-                    total_denominator += hit_score
-
-                    if target_id in self.train_records:
-                        target_record = self.train_records[target_id]
-                        go_terms = target_record.get_go_terms()
-
-                        for go_term in go_terms:
-                            term_numerators[go_term] += hit_score
-
-                # Second pass: normalize by total denominator
-                for go_term, numerator in term_numerators.items():
-                    term_scores[go_term] = (
-                        numerator / total_denominator if total_denominator > 0 else 0
-                    )
-
-            else:
-                # Legacy schemes (best_hit) - simple accumulation
-                for hit in hits:
-                    target_id = hit["sseqid"]
-                    hit_score = self._calculate_hit_score(hit)
-
-                    if target_id in self.train_records:
-                        target_record = self.train_records[target_id]
-                        go_terms = target_record.get_go_terms()
-
-                        for go_term in go_terms:
-                            term_scores[go_term] += hit_score
-
-        # Sort by score and return terms
+    def _score_alignment_hits(self, hits: List[Dict[str, Any]]) -> List[str]:
+        term_scores = self._aggregate_term_scores(hits)
         sorted_terms = sorted(term_scores.items(), key=lambda x: x[1], reverse=True)
-        return [term for term, score in sorted_terms]
+        return [term for term, _ in sorted_terms]
+
+    def _score_alignment_hits_with_scores(self, hits: List[Dict[str, Any]]) -> List[Tuple[str, float]]:
+        term_scores = self._aggregate_term_scores(hits)
+        sorted_terms = sorted(term_scores.items(), key=lambda x: x[1], reverse=True)
+        return sorted_terms[: self.max_predictions]
 
     def _calculate_hit_score(self, hit: Dict[str, Any]) -> float:
         """
@@ -345,10 +290,10 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         elif self.scoring_scheme == "s8_max_query_norm_identity":
             # S₈(q) = max_k(qID_k(q)) - max query-normalized identity
             return pident * length / qlen
-        elif self.scoring_scheme == "s9_max_target_norm_identity":
+        elif self.scoring_scheme == "s9_max_template_norm_identity":
             # S₉(q) = max_k(tID_k(q)) - max template-normalized identity
             return pident * length / slen
-        elif self.scoring_scheme == "s10_max_alignment_norm_identity":
+        elif self.scoring_scheme == "s10_max_aligned_norm_identity":
             # S₁₀(q) = max_k(aID_k(q)) - max aligned-residues normalized identity
             return pident
         elif self.scoring_scheme == "s11_max_identity":
@@ -384,136 +329,46 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
 
         # Return top predictions based on max_predictions
         return scored_terms[: self.max_predictions]
-
-    def predict_with_scores(self, protein_id: str) -> List[Tuple[str, float]]:
+     
+    def predict(self, protein_id: str, record: ProteinRecord) -> List[str]:
         """
-        Predict GO terms with their scores for a protein.
-
-        Args:
-            protein_id: The protein ID to predict for
-
-        Returns:
-            List of (GO_term, score) tuples ranked by score
+        Predict GO terms for a given protein record (no need to be in train_records).
         """
         if self.train_records is None:
             raise ValueError("Model not trained yet. Call train() first.")
 
-        if protein_id not in self.train_records:
-            return []  # No prediction for unknown proteins
+        query_seq = record.sequence
 
-        query_seq = self.train_records[protein_id].sequence
-
-        # Run alignment search
         hits = self._run_alignment_search(query_seq, protein_id)
+        if not hits:
+            return []
 
-        # Get scored terms with actual scores
-        return self._score_alignment_hits_with_scores(hits)
-
-    def _score_alignment_hits_with_scores(self, hits: List[Dict[str, Any]]) -> List[Tuple[str, float]]:
-        """
-        Score alignment hits and return ranked GO terms with their scores.
-
-        Args:
-            hits: List of alignment hits
-
-        Returns:
-            List of (GO_term, score) tuples ranked by score
-        """
-        term_scores = defaultdict(float)
-
-        # Handle max-based schemes (S8-S11) differently - select best hit by score first
-        if (
-            self.scoring_scheme == "s8_max_query_norm_identity"
-            or self.scoring_scheme == "s9_max_target_norm_identity"
-            or self.scoring_scheme == "s10_max_alignment_norm_identity"
-            or self.scoring_scheme == "s11_max_identity"
-        ):
-
-            # Find the hit with maximum score for each GO term
-            term_max_scores = defaultdict(float)
-            term_hits = defaultdict(list)
-
-            for hit in hits:
-                target_id = hit["sseqid"]
-                hit_score = self._calculate_hit_score(hit)
-
-                if target_id in self.train_records:
-                    target_record = self.train_records[target_id]
-                    go_terms = target_record.get_go_terms()
-
-                    for go_term in go_terms:
-                        term_hits[go_term].append((hit_score, hit))
-
-            # For each term, take the maximum score across all hits containing it
-            for go_term, hit_list in term_hits.items():
-                max_score = max(score for score, _ in hit_list)
-                term_scores[go_term] = max_score
-
-        # Handle frequency-based scheme (S7) - count templates with term
-        elif self.scoring_scheme == "s7_template_frequency":
-            total_templates = len(hits)
-            term_template_counts = defaultdict(int)
-
-            for hit in hits:
-                target_id = hit["sseqid"]
-                if target_id in self.train_records:
-                    target_record = self.train_records[target_id]
-                    go_terms = target_record.get_go_terms()
-
-                    for go_term in go_terms:
-                        term_template_counts[go_term] += 1
-
-            # S₇(q) = K(q)/K - frequency of templates with term
-            for go_term, count in term_template_counts.items():
-                term_scores[go_term] = count / total_templates if total_templates > 0 else 0
-
-        # Handle sum-based schemes (S1-S6, legacy schemes)
+        if self.scoring_scheme == "best_hit":
+            hits_to_process = hits[:1]
         else:
-            # For sum-based schemes, we need to normalize by the sum of weights
-            if self.scoring_scheme in [
-                "s1_bitscore",
-                "s2_bitscore_identity",
-                "s3_evalue_identity",
-                "s4_bitscore_coverage",
-                "s5_evalue_coverage",
-                "s6_bitscore_identity_coverage",
-            ]:
+            hits_to_process = hits
 
-                # First pass: calculate term numerators and total denominators
-                term_numerators = defaultdict(float)
-                total_denominator = 0.0
-
-                for hit in hits:
-                    target_id = hit["sseqid"]
-                    hit_score = self._calculate_hit_score(hit)
-                    total_denominator += hit_score
-
-                    if target_id in self.train_records:
-                        target_record = self.train_records[target_id]
-                        go_terms = target_record.get_go_terms()
-
-                        for go_term in go_terms:
-                            term_numerators[go_term] += hit_score
-
-                # Second pass: normalize by total denominator
-                for go_term, numerator in term_numerators.items():
-                    term_scores[go_term] = (
-                        numerator / total_denominator if total_denominator > 0 else 0
-                    )
-
-            else:
-                # Legacy schemes (best_hit) - simple accumulation
-                for hit in hits:
-                    target_id = hit["sseqid"]
-                    hit_score = self._calculate_hit_score(hit)
-
-                    if target_id in self.train_records:
-                        target_record = self.train_records[target_id]
-                        go_terms = target_record.get_go_terms()
-
-                        for go_term in go_terms:
-                            term_scores[go_term] += hit_score
-
-        # Sort by score (descending) and return top predictions with scores
-        scored_terms = sorted(term_scores.items(), key=lambda x: x[1], reverse=True)
+        scored_terms = self._score_alignment_hits(hits_to_process)
         return scored_terms[: self.max_predictions]
+
+    def predict_with_scores(
+        self, protein_id: str, record: ProteinRecord
+    ) -> List[Tuple[str, float]]:
+        """
+        Predict GO terms with scores for a given protein record.
+        """
+        if self.train_records is None:
+            raise ValueError("Model not trained yet. Call train() first.")
+
+        query_seq = record.sequence
+
+        hits = self._run_alignment_search(query_seq, protein_id)
+        if not hits:
+            return []
+
+        if self.scoring_scheme == "best_hit":
+            hits_to_process = hits[:1]
+        else:
+            hits_to_process = hits
+
+        return self._score_alignment_hits_with_scores(hits_to_process)
