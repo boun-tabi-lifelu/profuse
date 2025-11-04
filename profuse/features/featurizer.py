@@ -45,6 +45,22 @@ class StructureConfig:
 
 
 @dataclass
+class PrecomputedEmbeddingConfig:
+    enabled: bool = False
+    feature_key: str = "hf"   # key in batch.features
+    backend: Literal["in_memory", "memmap"] = "memmap"
+
+    # HF dataset parameters (to build or load the store)
+    hf_repo_id: Optional[str] = None
+    hf_config_name: Optional[str] = None
+    hf_split: str = "train"
+    hf_cache_dir: Optional[str] = None
+
+    # Local cache for memmap/index
+    cache_dir: Optional[str] = None   # e.g. "cache/esm2_650m"
+    base_name: str = "embeddings"     # embeddings.npy / embeddings_index.json
+    overwrite: bool = False           # rebuild memmap if already exists
+@dataclass
 class PPICfg:
     # expand as you add PPI features
     pass
@@ -56,59 +72,61 @@ class ProteinFeaturizerConfig:
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
+    precomputed_cfg: Optional[PrecomputedEmbeddingConfig] = None
 
 
 class SequenceFeaturizer(BaseFeaturizer):
-    def __init__(self, cfg: SequenceConfig):
+    def __init__(self, cfg: SequenceConfig, feature_key: str = "seq"):
         super().__init__()
         self.cfg = cfg
-
+        self.feature_key = feature_key
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if not batch.sequences:
             return batch
+
         device = None
         if batch.structures is not None and isinstance(batch.structures, Batch):
             device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
-        # store per-protein sequence features for possible fusion/downstream
-        # seq_feats = [self._seq_features_per_protein(s, device=device) for s in batch.sequences]
-        if self.cfg.amino_acid_one_hot: 
-            seq_feats = amino_acid_one_hot(batch).float().to(device)
 
-        batch.features = seq_feats
+        if self.cfg.amino_acid_one_hot:
+            seq_feats = amino_acid_one_hot(batch).float().to(device)
+        else:
+            return batch  # nothing to do
+
+        if batch.features is None:
+            batch.features = {}
+
+        batch.features[self.feature_key] = seq_feats  # (something like total_residues, d)
+
         return batch
+
     
 
 class StructureFeaturizer(BaseFeaturizer):
-    def __init__(self, cfg: StructureConfig):
+    def __init__(self, cfg: StructureConfig, feature_key: str = "struct"):
         super().__init__()
         self.cfg = cfg
+        self.feature_key = feature_key
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if batch.structures is None:
             return batch
-        
-        if batch.features is not None:
-            # use precompused sequential features if available
-            raise NotImplementedError("Using precomputed features is not yet implemented in StructureFeaturizer.")
 
-        pyg = batch.structures   # ProteinBatch or torch_geometric Batch
+        pyg = batch.structures
 
         # Scalar node features
         if self.cfg.scalar_node_features:
             scalar_nf = compute_scalar_node_features(pyg, list(self.cfg.scalar_node_features))
             if self.cfg.nan_to_num:
                 scalar_nf = torch.nan_to_num(scalar_nf, nan=0.0, posinf=0.0, neginf=0.0)
-            pyg.x = scalar_nf  # overwrite or you can concat with existing x
+            pyg.x = scalar_nf
 
-         # Representation (CA / backbone / full-atom)
         pyg = _transform_representation(pyg, self.cfg.representation)
 
         # Vector node features
         if self.cfg.vector_node_features:
-            # puts vectors into pyg.x_vector_attr
             pyg = compute_vector_node_features(pyg, list(self.cfg.vector_node_features))
-            
 
         # Edges
         if self.cfg.edge_types:
@@ -123,11 +141,118 @@ class StructureFeaturizer(BaseFeaturizer):
 
         # Vector edge features
         if self.cfg.vector_edge_features:
-            # puts vectors into pyg.edge_vector_attr
             pyg = compute_vector_edge_features(pyg, list(self.cfg.vector_edge_features))
 
-        batch.features = pyg
+        if batch.features is None:
+            batch.features = {}
+
+        batch.features[self.feature_key] = pyg  # PyG Batch
+
         return batch
+    
+# profuse/features/featurizer.py (same file)
+
+from profuse.data.precomputed_store import (
+    BaseEmbeddingStore,
+    InMemoryEmbeddingStore,
+    MemmapEmbeddingStore,
+)
+from pathlib import Path
+
+class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
+    """
+    Featurizer that attaches precomputed protein-level embeddings
+    from an EmbeddingStore into batch.features[feature_key].
+
+    It does *not* modify sequences/structures; it only adds a (B, d) tensor.
+    """
+
+    def __init__(self, cfg: PrecomputedEmbeddingConfig):
+        super().__init__()
+        self.cfg = cfg
+        self.feature_key = cfg.feature_key
+        self.store: BaseEmbeddingStore = self._init_store(cfg)
+
+    def _init_store(self, cfg: PrecomputedEmbeddingConfig) -> BaseEmbeddingStore:
+        # 1) Sanity checks
+        if cfg.backend not in ("in_memory", "memmap"):
+            raise ValueError(f"Unknown precomputed backend: {cfg.backend}")
+
+        if cfg.backend == "in_memory":
+            # simplest: read directly from HF into RAM, optionally filtered
+            if cfg.hf_repo_id is None:
+                raise ValueError("hf_repo_id must be set for in_memory backend")
+            # Here we *don’t* filter by split ids; we just load the whole HF dataset.
+            # If you want filtering, you can pass filter_ids as an extra arg.
+            return InMemoryEmbeddingStore.from_hf_dataset(
+                hf_repo_id=cfg.hf_repo_id,
+                hf_config_name=cfg.hf_config_name,
+                hf_split=cfg.hf_split,
+                hf_cache_dir=cfg.hf_cache_dir,
+                filter_ids=None,
+            )
+
+        else:  # "memmap"
+            if cfg.cache_dir is None:
+                raise ValueError(
+                    "cache_dir must be set for memmap backend "
+                    "(where embeddings.npy + index.json will live)."
+                )
+            cache_dir = Path(cfg.cache_dir)
+            try:
+                # Try to reuse existing memmap/index
+                store = MemmapEmbeddingStore.load_existing(
+                    out_dir=cache_dir,
+                    base_name=cfg.base_name,
+                )
+            except FileNotFoundError:
+                if cfg.hf_repo_id is None:
+                    raise ValueError(
+                        "hf_repo_id must be set to build memmap from HF dataset"
+                    )
+                store = MemmapEmbeddingStore.build_from_hf_dataset(
+                    hf_repo_id=cfg.hf_repo_id,
+                    hf_config_name=cfg.hf_config_name,
+                    hf_split=cfg.hf_split,
+                    out_dir=cache_dir,
+                    base_name=cfg.base_name,
+                    hf_cache_dir=cfg.hf_cache_dir,
+                    filter_ids=None,   # load all in the HF dataset
+                    overwrite=cfg.overwrite,
+                )
+            return store
+
+    def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
+        if batch.protein_ids is None:
+            # nothing to do
+            return batch
+
+        if batch.features is None:
+            batch.features = {}
+
+        if self.feature_key in batch.features:
+            # avoid silent overwrite
+            raise ValueError(
+                f"PrecomputedEmbeddingFeaturizer: features['{self.feature_key}'] "
+                f"already exists in batch.features"
+            )
+
+        # Get (B, d) embeddings on CPU and move to same device as labels or struct
+        embs = self.store.get_batch(batch.protein_ids)  # (B, d) on CPU
+        # pick a/device: prefer structure device, then labels device, else keep CPU
+        device = None
+        if batch.structures is not None and isinstance(batch.structures, Batch):
+            device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
+        elif batch.labels is not None:
+            device = batch.labels.device
+
+        if device is not None:
+            embs = embs.to(device)
+
+        batch.features[self.feature_key] = embs  # (B, d)
+        return batch
+
+
 
 class ProteinFeaturizer(BaseFeaturizer):
     def __init__(self, cfg: ProteinFeaturizerConfig):
@@ -141,16 +266,23 @@ class ProteinFeaturizer(BaseFeaturizer):
             self.str_featurizer = StructureFeaturizer(cfg.str_cfg)
         else:
             self.str_featurizer = None
+        if cfg.precomputed_cfg is not None and cfg.precomputed_cfg.enabled:
+            self.precomputed_featurizer = PrecomputedEmbeddingFeaturizer(cfg.precomputed_cfg)
+        else:
+            self.precomputed_featurizer = None
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if self.seq_featurizer is not None:
             batch = self.seq_featurizer(batch)
         if self.str_featurizer is not None:
             batch = self.str_featurizer(batch)
+        if self.precomputed_featurizer is not None:
+            batch = self.precomputed_featurizer(batch)
+
         if self.cfg.device is not None:
             batch = batch.to(self.cfg.device)
         return batch
-    
+
 
 if __name__ == "__main__":
 

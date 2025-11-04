@@ -1,5 +1,3 @@
-from __future__ import annotations
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Literal
 import logging
@@ -141,6 +139,18 @@ class StructureDataset(Dataset):
         keep_insertions: bool = True,
         store_het: bool = True,
     ):
+        """Dataset that loads structure graphs as PyG Data objects.
+
+        Args:
+            records: List of ProteinRecord objects.
+            device: Device to load graphs onto.
+            raw_dir: Directory containing raw structure files (.cif/.pdb).
+            processed_dir: Directory containing processed graph files (.pt).
+            build_if_missing: Whether to build graphs from raw files if .pt missing.
+            keep_insertions: Whether to keep insertion codes in residue numbering.
+            store_het: Whether to store HETATM residues in the graph.
+        """
+
         self.records = records
         self.device = device
         self.raw_dir = Path(raw_dir) if raw_dir else None
