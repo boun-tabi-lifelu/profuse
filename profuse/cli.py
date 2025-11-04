@@ -1176,18 +1176,14 @@ def train_baseline(
         f"Generating predictions for {len(test_dataset.records)} test proteins..."
     )
 
-     
-    predictions = []
+    from profuse.baseline import evaluate_baseline
 
-    for protein_id, record in tqdm(test_dataset.records.items()):
-        # TODO: This part better be handled within predict function.
-        if baseline_cfg.baseline_type != "naive" and hasattr(model, "train_records"):
-            model.train_records[protein_id] = record
-
-        term_scores = model.predict_with_scores(protein_id)
-
-        for term, score in term_scores:
-            predictions.append((protein_id, term, score))
+    predictions =  evaluate_baseline(
+        model,
+        test_dataset,
+        with_scores=True,
+        num_workers=8,  # or 0/1 for sequential
+    )
 
     df = pd.DataFrame(predictions)
 
