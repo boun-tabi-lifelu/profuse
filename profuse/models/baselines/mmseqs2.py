@@ -38,6 +38,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
         output_format: Literal[
             "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen",
         ] = "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen",
+        work_dir: str = "./models/baselines/mmseqs2",
+        db_basename: str = "mmseqs2_db",
     ):
         """
         Initialize MMSeqs2 baseline predictor for GO term prediction.
@@ -84,8 +86,9 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
 
         self.mmseqs_exe = check_executable(mmseqs_exe)  # Validate executable exists
         self.output_format = output_format
-        self.db_path = None
-        self.temp_dir = None
+        self._work_dir = os.path.abspath(work_dir)
+        os.makedirs(self._work_dir, exist_ok=True)
+        self.db_basename = db_basename
 
     def _build_database(self, train_data: ProteinDataset) -> None:
         """
@@ -94,9 +97,10 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
         Args:
             train_data: ProteinDataset containing training proteins and their annotations
         """
-        self.temp_dir = tempfile.mkdtemp(prefix="mmseqs_db_")
-        fasta_path = os.path.join(self.temp_dir, "database.fasta")
-        self.db_path = os.path.join(self.temp_dir, "database_mmseqs")
+        if self._work_dir is None:
+            self._work_dir = tempfile.mkdtemp(prefix=f"{self.db_basename}_")
+        fasta_path = os.path.join(self._work_dir, f"{self.db_basename}.fasta")
+        self.db_path = os.path.join(self._work_dir, self.db_basename)
 
         # Use utility function to write FASTA file
         write_fasta_from_dataset(fasta_path, train_data)
@@ -121,7 +125,7 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             List of alignment hit dictionaries with keys: qseqid, sseqid, evalue, bitscore, qcovs
         """
         # Create unique temporary subdirectory for this search to avoid conflicts
-        search_temp_dir = tempfile.mkdtemp(prefix=f"mmseqs_search_{query_id}_", dir=self.temp_dir)
+        search_temp_dir = tempfile.mkdtemp(prefix=f"mmseqs_search_{query_id}_", dir=self._work_dir)
         
         query_fasta = os.path.join(search_temp_dir, "query.fasta")
         with open(query_fasta, "w") as f:

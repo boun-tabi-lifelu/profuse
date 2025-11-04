@@ -37,6 +37,8 @@ class BlastBaseline(AlignmentBasedBaseline):
         output_format: Literal[
             "6 qseqid sseqid bitscore evalue pident qcovs qlen slen length",
         ] = "6 qseqid sseqid bitscore evalue pident qcovs qlen slen length",
+        work_dir: str = "./models/baselines/blast",
+        db_basename: str = "blast_db",
     ):
         """
         Initialize BLAST baseline predictor for GO term prediction.
@@ -76,8 +78,10 @@ class BlastBaseline(AlignmentBasedBaseline):
         )
         self.blast_exe = check_executable(blast_exe)  # Validate executable exists
         self.output_format = output_format
-        self.db_path = None
-        self.temp_dir = None
+
+        self._work_dir = os.path.abspath(work_dir)
+        os.makedirs(self._work_dir, exist_ok=True)
+        self.db_basename = db_basename
 
     def _build_database(self, train_data: ProteinDataset) -> None:
         """
@@ -86,8 +90,9 @@ class BlastBaseline(AlignmentBasedBaseline):
         Args:
             train_data: ProteinDataset containing training proteins and their annotations
         """
-        self.temp_dir = tempfile.mkdtemp(prefix="blast_db_")
-        self.db_path = os.path.join(self.temp_dir, "blast_db")
+        if self._work_dir is None:
+            self._work_dir = tempfile.mkdtemp(prefix=f"{self.db_basename}_")
+        self.db_path = os.path.join(self._work_dir, self.db_basename)
         fasta_path = f"{self.db_path}.fasta"
 
         # Use utility function to write FASTA file
@@ -113,7 +118,7 @@ class BlastBaseline(AlignmentBasedBaseline):
         Returns:
             List of alignment hit dictionaries with keys: qseqid, sseqid, evalue, bitscore, qcovs
         """
-        query_file = os.path.join(self.temp_dir, f"query_{query_id}.fasta")
+        query_file = os.path.join(self._work_dir, f"query_{query_id}.fasta")
         with open(query_file, "w") as f:
             f.write(f">{query_id}\n{query_seq}\n")
 

@@ -45,6 +45,8 @@ class DiamondBaseline(AlignmentBasedBaseline):
         output_format: Literal[
             "6",
         ] = "6",
+        work_dir: str = "./models/baselines/diamond",
+        db_basename: str = "diamond_db",
     ):
         """
         Initialize DIAMOND baseline predictor for GO term prediction.
@@ -72,8 +74,9 @@ class DiamondBaseline(AlignmentBasedBaseline):
         self.sensitivity = sensitivity
         self.diamond_exe = check_executable(diamond_exe)  # Validate executable exists
         self.output_format = output_format
-        self.db_path = None
-        self.temp_dir = None
+        self._work_dir = os.path.abspath(work_dir)
+        os.makedirs(self._work_dir, exist_ok=True)
+        self.db_basename = db_basename
 
     def _build_database(self, train_data: ProteinDataset) -> None:
         """
@@ -82,9 +85,10 @@ class DiamondBaseline(AlignmentBasedBaseline):
         Args:
             train_data: ProteinDataset containing training proteins and their annotations
         """
-        self.temp_dir = tempfile.mkdtemp(prefix="diamond_db_")
-        fasta_path = os.path.join(self.temp_dir, "database.fasta")
-        self.db_path = os.path.join(self.temp_dir, "database")  # Don't add .dmnd extension
+        if self._work_dir is None:
+            self._work_dir = tempfile.mkdtemp(prefix=f"{self.db_basename}_")
+        fasta_path = os.path.join(self._work_dir, f"{self.db_basename}.fasta")
+        self.db_path = os.path.join(self._work_dir, self.db_basename)  # Don't add .dmnd extension
 
         # Use utility function to write FASTA file
         write_fasta_from_dataset(fasta_path, train_data)
@@ -115,7 +119,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
         Returns:
             List of alignment hit dictionaries with keys: qseqid, sseqid, evalue, bitscore, qcovs
         """
-        query_file = os.path.join(self.temp_dir, f"query_{query_id}.fasta")
+        query_file = os.path.join(self._work_dir, f"query_{query_id}.fasta")
         with open(query_file, "w") as f:
             f.write(f">{query_id}\n{query_seq}\n")
 
