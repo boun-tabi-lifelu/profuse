@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import List, Literal, Optional
 import torch
 import torch.nn as nn
+from pathlib import Path
 from dataclasses import dataclass, field
 from torch_geometric.data import Batch
 from profuse.features.base import BaseFeaturizer
@@ -10,6 +11,12 @@ from profuse.features.structural.edge import compute_edges, compute_scalar_edge_
 from profuse.features.structural.node import compute_scalar_node_features, compute_vector_node_features
 from profuse.features.structural.representation import _transform_representation, StrRepType
 from profuse.models.schema.inputs import BatchProteinInput
+from profuse.features.precomputed_store import (
+    BaseEmbeddingStore,
+    InMemoryEmbeddingStore,
+    MemmapEmbeddingStore,
+)
+
 
 ScalarNodeFeature = Literal[
     "amino_acid_one_hot",
@@ -150,14 +157,6 @@ class StructureFeaturizer(BaseFeaturizer):
 
         return batch
     
-# profuse/features/featurizer.py (same file)
-
-from profuse.data.precomputed_store import (
-    BaseEmbeddingStore,
-    InMemoryEmbeddingStore,
-    MemmapEmbeddingStore,
-)
-from pathlib import Path
 
 class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
     """
@@ -174,7 +173,7 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
         self.store: BaseEmbeddingStore = self._init_store(cfg)
 
     def _init_store(self, cfg: PrecomputedEmbeddingConfig) -> BaseEmbeddingStore:
-        # 1) Sanity checks
+        # Sanity checks
         if cfg.backend not in ("in_memory", "memmap"):
             raise ValueError(f"Unknown precomputed backend: {cfg.backend}")
 
@@ -182,8 +181,6 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
             # simplest: read directly from HF into RAM, optionally filtered
             if cfg.hf_repo_id is None:
                 raise ValueError("hf_repo_id must be set for in_memory backend")
-            # Here we *don’t* filter by split ids; we just load the whole HF dataset.
-            # If you want filtering, you can pass filter_ids as an extra arg.
             return InMemoryEmbeddingStore.from_hf_dataset(
                 hf_repo_id=cfg.hf_repo_id,
                 hf_config_name=cfg.hf_config_name,

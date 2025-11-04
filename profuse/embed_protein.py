@@ -1,16 +1,18 @@
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import sys
 import hydra
+import shutil
 import torch.multiprocessing as mp
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 from omegaconf import DictConfig
 from hydra.utils import instantiate
-
+import numpy as np
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import (
@@ -202,12 +204,22 @@ def main(cfg: DictConfig) -> None:
     output_dir = Path(embed_cfg.get("output_dir", "embeddings"))
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    # which formats to write
+    write_shards: bool = bool(embed_cfg.get("write_shards", True))
+    write_manifest: bool = bool(embed_cfg.get("write_manifest", True))
+    write_parquet: bool = bool(embed_cfg.get("write_parquet", level == "protein"))
+
     logger.info(
         "Embedding config: level=%s, model_name=%s, shard_size=%d, output_dir=%s",
         level,
         model_name,
         shard_size,
         output_dir,
+    )
+    logger.info(
+        "Output formats: shards=%s, parquet=%s",
+        write_shards,
+        write_parquet,
     )
 
     split_to_loader = {
@@ -244,109 +256,163 @@ def main(cfg: DictConfig) -> None:
 
     logger.info("Total embeddings across splits: %d", len(all_ids))
 
-    #  Shard + save for HF
+    # -------------------------------------------------------------
+    # Shards + manifest (for ragged / graph / residue-level, etc.)
+    # -------------------------------------------------------------
     shard_paths: List[str] = []
     shard_idx = 0
+    manifest: Dict[str, Any] | None = None
 
-    # root for relative paths in manifest
-    # assume output_dir = "<repo_root>/embeddings"
-    repo_root = output_dir # .parent
+    if write_shards:
+        repo_root = output_dir  # for relative paths
 
-    for start in range(0, len(all_ids), shard_size):
-        end = start + shard_size
-        shard_ids = all_ids[start:end]
-        shard_embs = all_embs[start:end]
+        for start in range(0, len(all_ids), shard_size):
+            end = start + shard_size
+            shard_ids = all_ids[start:end]
+            shard_embs = all_embs[start:end]
 
-        if shard_embs and all(isinstance(e, torch.Tensor) and e.dim() == 1 for e in shard_embs):
-            emb_tensor = torch.stack(shard_embs, dim=0)
-        else:
-            emb_tensor = shard_embs  # ragged / residue-level
+            if shard_embs and all(isinstance(e, torch.Tensor) and e.dim() == 1 for e in shard_embs):
+                emb_tensor = torch.stack(shard_embs, dim=0)  # (B, d)
+            else:
+                emb_tensor = shard_embs  # ragged (residue/graph-level)
 
-        shard_fname = f"{model_name}_shard_{shard_idx:03d}.pt"
-        shard_path = output_dir / shard_fname
+            shard_fname = f"{model_name}_shard_{shard_idx:03d}.pt"
+            shard_path = output_dir / shard_fname
 
-        torch.save(
-            {
-                "protein_ids": shard_ids,
-                "embeddings": emb_tensor,
-                "model_name": model_name,
-                "level": level,
-            },
-            shard_path,
-        )
+            torch.save(
+                {
+                    "protein_ids": shard_ids,
+                    "embeddings": emb_tensor,
+                    "model_name": model_name,
+                    "level": level,
+                },
+                shard_path,
+            )
 
-        # manifest wants paths relative to repo root
-        rel_path = shard_path.relative_to(repo_root)
-        shard_paths.append(str(rel_path))
+            rel_path = shard_path.relative_to(repo_root)
+            shard_paths.append(str(rel_path))
 
-        logger.info(
-            "Saved shard %d with %d embeddings to %s",
-            shard_idx,
-            len(shard_ids),
-            shard_path,
-        )
-        shard_idx += 1
+            logger.info(
+                "Saved shard %d with %d embeddings to %s",
+                shard_idx,
+                len(shard_ids),
+                shard_path,
+            )
+            shard_idx += 1
 
-    logger.info("Done. Total shards: %d", shard_idx)
+        logger.info("Done. Total shards: %d", shard_idx)
 
-    #  Manifest for HF dataset builder
-    manifest = {
-        "model_name": model_name,
-        "embedding_dim": embed_cfg.get("embedding_dim", None),  # or infer from first tensor
-        "level": level,
-        "shards": shard_paths,
-    }
+        manifest = {
+            "model_name": model_name,
+            "embedding_dim": embed_cfg.get("embedding_dim", None),
+            "level": level,
+            "shards": shard_paths,
+        }
 
-    if manifest["embedding_dim"] is None:
-        # try to infer from first non-empty embedding
-        for e in all_embs:
-            if isinstance(e, torch.Tensor) and e.dim() == 1:
-                manifest["embedding_dim"] = int(e.size(0))
-                break
         if manifest["embedding_dim"] is None:
-            raise ValueError("Could not infer embedding_dim automatically; please set embedding.embedding_dim in config.")
+            for e in all_embs:
+                if isinstance(e, torch.Tensor) and e.dim() == 1:
+                    manifest["embedding_dim"] = int(e.size(0))
+                    break
+            if manifest["embedding_dim"] is None:
+                raise ValueError(
+                    "Could not infer embedding_dim automatically; "
+                    "please set embedding.embedding_dim in config."
+                )
 
-    manifest_path = output_dir / "manifest.json"
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    logger.info("Wrote manifest to %s", manifest_path)
+        manifest_path = output_dir / "manifest.json"
+        with manifest_path.open("w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+        logger.info("Wrote manifest to %s", manifest_path)
 
- 
-    # Optional: Save local memmap under cache dir (NOT pushed to HF)
+    else:
+        logger.info("Skipping shards because write_shards=False")
+
+    # -------------------------------------------------------------
+    # Optional local memmap (for training)
+    # -------------------------------------------------------------
     if embed_cfg.get("write_memmap", False):
         from profuse.features.precomputed_store import build_memmap_from_tensors
 
-        cache_dir = Path(embed_cfg.memmap_cache_dir)        # e.g. "cache/esm2_650m"
+        cache_dir = Path(embed_cfg.memmap_cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
 
         build_memmap_from_tensors(
             ids=all_ids,
             embs=all_embs,
             out_dir=cache_dir,
-            base_name=embed_cfg.memmap_base_name,           # "embeddings"
+            base_name=embed_cfg.memmap_base_name,
             overwrite=embed_cfg.memmap_overwrite,
         )
+        logger.info("Wrote local memmap store to %s", cache_dir)
 
-    #  Optional: push to Hugging Face Hub
+    # -------------------------------------------------------------
+    # Optional: Parquet + push to HF
+    # -------------------------------------------------------------
     if embed_cfg.get("push_to_hub", False):
         from huggingface_hub import HfApi, create_repo, upload_folder
+        from datasets import Dataset, Features, Value, Sequence
+
+        # Write Parquet only if requested and embeddings are fixed-size (protein-level)
+        if write_parquet:
+            if level != "protein":
+                raise NotImplementedError(
+                    "Parquet export is only implemented for level='protein'. "
+                    "Use shards+manifest for residue/graph-level embeddings."
+                )
+
+            records = []
+            for pid, emb in zip(all_ids, all_embs):
+                if not isinstance(emb, torch.Tensor):
+                    emb = torch.as_tensor(emb, dtype=torch.float32)
+                if emb.dim() != 1:
+                    raise ValueError(
+                        f"Parquet export expects 1D embeddings, got shape={tuple(emb.shape)} "
+                        f"for protein_id={pid}"
+                    )
+                emb_np = emb.detach().cpu().numpy().astype("float32")
+                records.append(
+                    {
+                        "protein_id": pid,
+                        "embedding": emb_np,
+                        "model": model_name,
+                        "level": level,
+                    }
+                )
+
+            features = Features(
+                {
+                    "protein_id": Value("string"),
+                    "embedding": Sequence(Value("float32")),  # 1D vector
+                    "model": Value("string"),
+                    "level": Value("string"),
+                }
+            )
+
+            ds = Dataset.from_list(records, features=features)
+            out_parquet = output_dir / "protein_embeddings.parquet"
+            ds.to_parquet(str(out_parquet))
+            logger.info("Wrote Parquet dataset to %s", out_parquet)
+        else:
+            logger.info("write_parquet=False; only shards will be pushed.")
+
         repo_id = embed_cfg.get("repo_id", None)
         if repo_id is None:
             raise ValueError("embedding.push_to_hub=True but embedding.repo_id is not set")
 
         private = bool(embed_cfg.get("private", False))
-        token = embed_cfg.get("hf_token", None)  # or rely on HF_TOKEN env var
+        token = embed_cfg.get("hf_token", None)
 
         api = HfApi(token=token)
         create_repo(repo_id=repo_id, repo_type="dataset", exist_ok=True, private=private)
 
-        logger.info("Uploading folder %s to Hugging Face dataset repo %s", repo_root, repo_id)
+        logger.info("Uploading folder %s to Hugging Face dataset repo %s", output_dir, repo_id)
 
         upload_folder(
             repo_id=repo_id,
             repo_type="dataset",
             folder_path=str(output_dir),
-            path_in_repo=".",      # upload entire repo_root contents
+            path_in_repo=".",
             token=token,
         )
 

@@ -1,0 +1,16 @@
+
+_target_: profuse.features.featurizer.ProteinFeaturizer
+seq_cfg: null 
+str_cfg: null 
+precomputed_cfg:
+  _target_: profuse.conf.features.precomputed.PrecomputedEmbeddingConfig
+  enabled: true
+  feature_key: "esm2_8m_hf"
+  backend: "memmap"
+  hf_repo_id: "gokceuluodgan/profuse-embeddings-cafa5-esm2-8m-all"
+  hf_config_name: "embeddings"
+  hf_split: "train"
+  hf_cache_dir: null
+  cache_dir: "cache/esm2_8m_cafa5"
+  base_name: "embeddings"
+  overwrite: false

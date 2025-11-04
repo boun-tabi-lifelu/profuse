@@ -1,10 +1,7 @@
 # conf/embed_protein.yaml
 
 defaults:
-  # Reuse your existing dataset group here. Replace "pdbch_sequence"
-  # with whatever you already use (e.g. "pdb", "cafa5", etc.).
   - dataset: cafa5
-  # Encoder and pooling groups defined below.
   - encoder: esm
   - pooling: mean
   - env: default
@@ -28,7 +25,7 @@ dataset:
   aspect: null
   num_classes: null
   transform_labels: false
-# Embedding-generation options for embed_protein.py
+# Embedding-generation options
 embedding:
   # "protein" → BatchProteinEmbeddingOutput
   # "residue" → BatchResidueEmbeddingOutput (requires suitable encoder)
@@ -54,10 +51,12 @@ embedding:
     - test
 
   # Write embeddings/manifest.json (for HF dataset builder)
-  write_manifest: true
+  write_shards: true            # write .pt shards
+  write_parquet: true           # write protein_embeddings.parquet (protein-level only)
+
 
   # --- Optional Hugging Face Hub upload ---
   push_to_hub: true           # set true to auto-upload
-  repo_id: ${oc.env.HF_USER}/profuse-embeddings-cafa5-esm2-8m-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
+  repo_id: gokceuludogan/profuse-embeddings-cafa5-esm2-8m-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
   private: true
   hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var

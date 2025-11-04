@@ -1,11 +1,20 @@
 import abc
 import json
 import numpy as np
+from profuse import logger
 import torch
 from pathlib import Path
-from typing import Dict, Sequence, Optional, Tuple
+from typing import Dict, Sequence, Optional, Tuple, List
 from datasets import load_dataset
+import logging
 
+# Setup logging first
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+logger = logging.getLogger(__name__)
 
 
 class BaseEmbeddingStore(abc.ABC):
@@ -139,23 +148,17 @@ class MemmapEmbeddingStore(BaseEmbeddingStore):
         Build memmap + index from HF dataset, optionally filtering to a subset
         of protein_ids. This is a one-time cost; subsequent runs just call load().
         """
-        if load_dataset is None:
-            raise ImportError(
-                "datasets library is required to load from Hugging Face. "
-                "Install with `pip install datasets`."
-            )
+        from huggingface_hub import hf_hub_download
 
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        data_path = out_dir / f"{base_name}.npy"
-        index_path = out_dir / f"{base_name}_index.json"
+        data_path = out_dir / f"protein_embeddings.parquet"
 
-        if data_path.exists() or index_path.exists():
-            if not overwrite:
-                raise FileExistsError(
-                    f"{data_path} or {index_path} already exists. "
-                    "Pass overwrite=True to rebuild."
-                )
+        if data_path.exists() and not overwrite:
+            raise FileExistsError(
+                f"{data_path} already exists. "
+                "Pass overwrite=True to rebuild."
+            )
 
         ds = load_dataset(
             hf_repo_id,
@@ -164,44 +167,85 @@ class MemmapEmbeddingStore(BaseEmbeddingStore):
             cache_dir=hf_cache_dir,
         )
 
+        ids: List[str] = []
+        embs: List[torch.Tensor] = []
         wanted = set(filter_ids) if filter_ids is not None else None
 
-        # First pass: determine N, d
-        ids: list[str] = []
-        embeddings_list: list[np.ndarray] = []
+        # --- New path: Parquet / data-only dataset ---
+        if "protein_id" in ds.features and "embedding" in ds.features:
+            for ex in ds:
+                pid = ex["protein_id"]
+                if wanted is not None and pid not in wanted:
+                    continue
 
-        for ex in ds:
-            pid = ex["protein_id"]
-            if wanted is not None and pid not in wanted:
-                continue
-            e = np.asarray(ex["embedding"], dtype=np.float32)
-            if e.ndim != 1:
-                raise ValueError(f"Expected 1D embedding for {pid}, got shape {e.shape}")
-            ids.append(pid)
-            embeddings_list.append(e)
+                # embedding is typically a 1D list[float]
+                emb_np = np.asarray(ex["embedding"], dtype="float32")
 
-        if not embeddings_list:
-            raise ValueError("No embeddings found for requested filter_ids.")
+                # If someone used Array2D(shape=(1, dim)) you might see (1, dim)
+                if emb_np.ndim == 2 and emb_np.shape[0] == 1:
+                    emb_np = emb_np[0]
 
-        N = len(embeddings_list)
-        d = embeddings_list[0].shape[0]
+                if emb_np.ndim != 1:
+                    raise ValueError(
+                        f"Expected 1D embedding for protein_id={pid}, got shape {emb_np.shape}"
+                    )
 
-        # Create memmap and fill
-        mm = np.memmap(data_path, mode="w+", dtype=np.float32, shape=(N, d))
-        for i, e in enumerate(embeddings_list):
-            if e.shape[0] != d:
-                raise ValueError(
-                    f"Embedding dim mismatch at index {i}: expected {d}, got {e.shape[0]}"
+                ids.append(pid)
+                embs.append(torch.from_numpy(emb_np))
+
+        #  manifest + shards (for old datasets) ---
+        elif len(ds) == 1 and "shards" in ds.features:
+            manifest = ds[0]
+            shard_names = manifest["shards"]
+
+            for shard_rel in shard_names:
+                local_shard_path = hf_hub_download(
+                    repo_id=hf_repo_id,
+                    filename=shard_rel,  # e.g. "embeddings/ESM-2-8M_shard_000.pt"
+                    repo_type="dataset",
+                    cache_dir=hf_cache_dir,
                 )
-            mm[i] = e
-        mm.flush()
 
-        # Build index mapping
-        id_to_idx = {pid: i for i, pid in enumerate(ids)}
-        with index_path.open("w", encoding="utf-8") as f:
-            json.dump(id_to_idx, f)
+                shard = torch.load(local_shard_path, map_location="cpu")
+                shard_ids = shard["protein_ids"]
+                shard_embs = shard["embeddings"]
 
-        return cls(data_path=data_path, index_path=index_path)
+                if isinstance(shard_embs, torch.Tensor):
+                    # (N, d)
+                    for pid, e in zip(shard_ids, shard_embs):
+                        if wanted is not None and pid not in wanted:
+                            continue
+                        ids.append(pid)
+                        embs.append(e.detach().clone())
+                else:
+                    # list of 1D tensors / arrays
+                    for pid, e in zip(shard_ids, shard_embs):
+                        if wanted is not None and pid not in wanted:
+                            continue
+                        e = torch.as_tensor(e, dtype=torch.float32)
+                        ids.append(pid)
+                        embs.append(e)
+
+        else:
+            raise ValueError(
+                "Unsupported HF dataset format for building memmap.\n"
+                f"Features: {ds.features}, len={len(ds)}\n"
+                "Expected either:\n"
+                "  - per-row 'protein_id' + 'embedding' (Parquet/data-only dataset), or\n"
+                "  - single-row manifest with 'shards'."
+            )
+
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        store = build_memmap_from_tensors(
+            ids=ids,
+            embs=embs,
+            out_dir=out_dir,
+            base_name=base_name,
+            overwrite=overwrite,
+        )
+        return store
 
     @classmethod
     def load_existing(
@@ -212,6 +256,8 @@ class MemmapEmbeddingStore(BaseEmbeddingStore):
         out_dir = Path(out_dir)
         data_path = out_dir / f"{base_name}.npy"
         index_path = out_dir / f"{base_name}_index.json"
+        if not data_path.exists() or not index_path.exists():
+            raise FileNotFoundError(f"MemmapEmbeddingStore: missing {data_path} or {index_path}")        
         return cls(data_path=data_path, index_path=index_path)
 
 
@@ -308,7 +354,7 @@ def build_memmap_from_tensors(
 if __name__ == "__main__":
     # Example usage
     store = MemmapEmbeddingStore.build_from_hf_dataset(
-        hf_repo_id="username/protein-embeddings",
+        hf_repo_id="gokceuludogan/profuse-embeddings-cafa5-esm2-8m-all",
         hf_config_name=None,
         hf_split="train",
         out_dir=Path("./embedding_store"),
