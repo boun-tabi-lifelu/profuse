@@ -1,4 +1,3 @@
-from __future__ import annotations
 import click
 from typing import List, Optional
 from pathlib import Path
@@ -982,16 +981,46 @@ def create_split(
 @cli.command()
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
 @click.option(
-    "--dataset", required=True, help="Path to training dataset (JSON/pickle/CAFA5 directory)"
+    "--dataset",
+    required=True,
+    help="Path to dataset (JSON/pickle/CAFA5 directory or benchmark root)",
 )
 @click.option(
-    "--output", "-o", required=True, help="Output directory for trained model and predictions"
+    "--dataset-format",
+    type=click.Choice(["cafa5", "pdbch", "json"]),
+    help="Dataset format when using ProteinDatasetManager. "
+         "If omitted, will be inferred from --dataset (dir→cafa5, .json→json). "
+         "Ignored for pickle input.",
 )
-@click.option("--validation-data", help="Path to validation dataset (JSON/pickle/CAFA5 directory)")
+@click.option(
+    "--dataset-name",
+    help="Optional benchmark dataset name (for BenchmarkDownloader / registry loaders). "
+         "If given and --dataset does not exist, can be auto-downloaded with "
+         "--download-if-missing.",
+)
+@click.option(
+    "--download-if-missing/--no-download-if-missing",
+    default=False,
+    show_default=True,
+    help="Download benchmark dataset if not present locally (requires --dataset-name).",
+)
+@click.option(
+    "--report-stats/--no-report-stats",
+    default=True,
+    show_default=True,
+    help="Whether to log dataset statistics after loading.",
+)
+@click.option(
+    "--output",
+    "-o",
+    required=True,
+    help="Output directory for trained model artifacts and predictions",
+)
 @click.option(
     "--aspect",
     type=click.Choice(["MFO", "BPO", "CCO"]),
     default="MFO",
+    show_default=True,
     help="GO aspect to predict (Molecular Function, Biological Process, or Cellular Component)",
 )
 @click.option(
@@ -1020,15 +1049,14 @@ def create_split(
 @click.option("--blast-exe", default="blastp", help="BLAST executable name")
 @click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")
 @click.option("--mmseqs-exe", default="mmseqs", help="MMSeqs2 executable name")
-@click.option(
-    "--test-size", default=10, type=int, help="Number of proteins to test (for quick evaluation)"
-)
 @click.option("--random-seed", default=42, type=int, help="Random seed for reproducibility")
 def train_baseline(
     baseline_type: str,
-    dataset: str,
-    output: str,
-    validation_data: Optional[str],
+    dataset_path: str,
+    dataset_format: str,
+    dataset_name: str,
+    download_if_missing: bool,
+    output_path: str,
     aspect: str,
     scoring_scheme: str,
     k: int,
@@ -1037,22 +1065,22 @@ def train_baseline(
     blast_exe: str,
     diamond_exe: str,
     mmseqs_exe: str,
-    test_size: int,
     random_seed: int,
 ):
     """
     Train and evaluate baseline protein function prediction models.
 
-    This command trains one of the four baseline models (naive, blast, diamond, mmseqs2)
-    on the provided dataset and optionally evaluates it on validation data.
-    The dataset will be filtered to only include annotations for the specified GO aspect.
+    Uses ProteinDatasetManager for CAFA5/PDBch/JSON datasets, and falls back to
+    manual loading for pickle datasets.
 
-    Supported dataset formats:
-    - JSON files (.json): Standard ProteinDataset format
-    - Pickle files (.pkl, .pickle): Serialized ProteinDataset objects
-    - CAFA5 directories: Directories containing Train/ subdirectory (e.g., data/cafa5/)
+    - If the dataset has 'split' metadata (train/val/test), that is used.
+    - Otherwise, a train/test split (10%) is created from the loaded data.
 
-    Examples:
+    The command trains one of the baselines (naive, blast, diamond, mmseqs2)
+    and generates GO-term predictions with scores for up to proteins
+    from the test split, saving them to CSV.
+    TODO: revise examples
+    Examples :
         # Train naive baseline for Molecular Function prediction on CAFA5 dataset
         profuse train-baseline naive --dataset data/cafa5 --output results/naive/ --aspect MFO
 
@@ -1062,385 +1090,117 @@ def train_baseline(
         # Train DIAMOND baseline for Cellular Component with validation
         profuse train-baseline diamond --dataset train.json --validation-data val.json --output results/diamond/ --aspect CCO
     """
-    import os
-    import json
-    import pickle
-    import random
     from pathlib import Path
     from profuse.data.dataset import ProteinDataset
+    from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.model.baselines.config import BaselineConfig
+    from profuse.model.baselines.factory import create_baseline
+    from sklearn.model_selection import train_test_split
+    import pandas as pd
+    from tqdm import tqdm
 
-    if baseline_type == "naive":
-        from profuse.models.baselines.naive import NaiveBaseline as BaselineModel
-    elif baseline_type == "blast":
-        from profuse.models.baselines.blast import BlastBaseline as BaselineModel
-    elif baseline_type == "diamond":
-        from profuse.models.baselines.diamond import DiamondBaseline as BaselineModel
-    elif baseline_type == "mmseqs2":
-        from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline as BaselineModel
-
-    output_path = Path(output)
-    output_path.mkdir(parents=True, exist_ok=True)
-
-    click.echo(f"Loading dataset from {dataset}...")
-    dataset_path = Path(dataset)
-
-    if dataset_path.is_dir() and (dataset_path / "Train").exists():
-        from profuse.data.io.cafa5 import load_cafa5
-
-        full_dataset = load_cafa5(str(dataset_path))
-        click.echo(f"Loaded CAFA5 dataset with {len(full_dataset.records)} proteins")
-    elif dataset_path.suffix == ".json":
-        full_dataset = ProteinDataset()
-        full_dataset.load(dataset_path)
-    elif dataset_path.suffix in [".pkl", ".pickle"]:
-        with open(dataset_path, "rb") as f:
-            full_dataset = pickle.load(f)
-    else:
-        raise ValueError(
-            f"Unsupported dataset format: {dataset_path.suffix}. Use JSON, pickle, or CAFA5 directory."
+    mgr = ProteinDatasetManager(
+            source=str(dataset_path),
+            format=dataset_format,
+            aspect=aspect,
+            dataset_name=dataset_name,
+            download_if_missing=download_if_missing,
+            transform_labels=False,   
+            num_classes=None,
+            report_stats=True,
         )
+    mgr.ensure_ready()
 
-    click.echo(f"Loaded dataset with {len(full_dataset.records)} proteins")
 
-    # Filter dataset by aspect
-    click.echo(f"Filtering dataset for {aspect} annotations...")
-    full_dataset.filter_by_aspect(aspect, inplace=True)
-    click.echo(f"After filtering: {len(full_dataset.records)} proteins with {aspect} annotations")
+    click.echo("Dataset loaded and ready.")
 
-    if validation_data:
-        click.echo(f"Loading validation data from {validation_data}...")
-        val_path = Path(validation_data)
-        if val_path.suffix == ".json":
-            val_dataset = ProteinDataset()
-            val_dataset.load(val_path)
-        elif val_path.suffix in [".pkl", ".pickle"]:
-            with open(val_path, "rb") as f:
-                val_dataset = pickle.load(f)
-        elif val_path.is_dir():
-            try:
-                val_dataset = load_cafa5(str(val_path))
-                click.echo(f"Loaded CAFA5 dataset with {len(val_dataset.records)} proteins")
-            except:
-                raise ValueError(f"Could not load validation dataset from {validation_data}")
-        else:
-            raise ValueError(
-                f"Unsupported validation dataset format: {val_path.suffix}. Use JSON, pickle, or CAFA5 directory."
-            )
+    train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
+    val_dataset = ProteinDataset.from_records(mgr.get_split_records("val"))
+    test_dataset = ProteinDataset.from_records(mgr.get_split_records("test"))
 
-        train_dataset = full_dataset
-        val_records = val_dataset.records
-
-        # Filter validation dataset by aspect too
-        click.echo(f"Filtering validation dataset for {aspect} annotations...")
-        val_dataset.filter_by_aspect(aspect, inplace=True)
-        val_records = val_dataset.records
+    # Fallback logic for missing splits
+    if test_dataset.get_total_proteins() == 0 and val_dataset.get_total_proteins() > 0:
         click.echo(
-            f"After filtering validation: {len(val_records)} proteins with {aspect} annotations"
+            "No test dataset available; using validation dataset for evaluation "
         )
-    else:
-        click.echo("Creating train/validation split (80/20)...")
-        all_protein_ids = list(full_dataset.records.keys())
-        random.seed(random_seed)
-        val_size = int(0.2 * len(all_protein_ids))
-        val_protein_ids = set(random.sample(all_protein_ids, val_size))
-
-        train_records = {
-            pid: record
-            for pid, record in full_dataset.records.items()
-            if pid not in val_protein_ids
-        }
-        val_records = {
-            pid: record for pid, record in full_dataset.records.items() if pid in val_protein_ids
-        }
-
-        train_dataset = ProteinDataset(records=train_records)
-
-    click.echo(f"Training set: {len(train_dataset.records)} proteins")
-    click.echo(f"Validation set: {len(val_records)} proteins")
-
-    if baseline_type == "naive":
-        model = BaselineModel()
-    elif baseline_type == "blast":
-        model = BaselineModel(
-            scoring_scheme=scoring_scheme,
-            k=k,
-            e_value=e_value,
-            blast_exe=blast_exe,
+        # Use current val as test; build a new val from combined train data
+        test_dataset = val_dataset
+    elif val_dataset.get_total_proteins() == 0:
+        click.echo(
+            "No validation dataset available; using train dataset for evaluation "
+            "and applying random_split for a new test split."
         )
-    elif baseline_type == "diamond":
-        model = BaselineModel(
-            scoring_scheme=scoring_scheme,
-            k=k,
-            e_value=e_value,
-            sensitivity=sensitivity,
-            diamond_exe=diamond_exe,
+        # TODO: consider integrating splitting strategies.
+        train_records, test_records = train_test_split(
+            train_dataset,
+            test_size=0.1,
+            random_state=random_seed,
         )
-    elif baseline_type == "mmseqs2":
-        model = BaselineModel(
-            scoring_scheme=scoring_scheme,
-            k=k,
-            e_value=e_value,
-            sensitivity=sensitivity,
-            mmseqs_exe=mmseqs_exe,
-        )
+        train_dataset = ProteinDataset.from_records(train_records)
+        test_dataset = ProteinDataset.from_records(test_records)
+
+    click.echo(f"Train dataset size: {len(train_dataset.records)}")
+    click.echo(f"Test dataset size: {len(test_dataset.records)}")
+
+    baseline_cfg = BaselineConfig(
+        baseline_type=baseline_type,
+        scoring_scheme=scoring_scheme,
+        k=k,
+        max_predictions=100,            # default; can be exposed as a CLI option later
+        e_value=e_value,
+        coverage_threshold=0.5,         # default; can be exposed too
+        sensitivity=sensitivity,
+        blast_exe=blast_exe,
+        diamond_exe=diamond_exe,
+        mmseqs_exe=mmseqs_exe,
+        work_dir=str(output_path / "baseline_artifacts"),
+        db_basename="database",
+    )
+
+    click.echo(f"Baseline config: {baseline_cfg.to_dict()}")
+    model = create_baseline(baseline_cfg)
 
     click.echo(f"\nTraining {baseline_type} baseline...")
     model.train(train_dataset)
     click.echo("Training completed!")
 
-    val_data = {}
-    for pid, record in val_records.items():
-        aspect_terms = [ann.term_id for ann in record.go_annotations if ann.aspect == aspect]
-        if aspect_terms:
-            val_data[pid] = aspect_terms
+    
+    # TODO: I don't get this logic, why only a subset of test records?
+    # For non-naive baselines: allow self-hits only within this subset, as in your script
+    # if baseline_cfg.baseline_type != "naive" and hasattr(model, "train_records"):
+    #     for vid, record in val_dataset.records.items():
+    #         if vid in test_subset:
+    #             model.train_records[vid] = record
 
-    if not val_data:
-        click.echo(f"Warning: No proteins with {aspect} annotations found in validation set")
-        return
+    click.echo(
+        f"Generating predictions for {len(test_dataset.records)} test proteins..."
+    )
 
-    test_subset = dict(list(val_data.items())[:test_size])
-    click.echo(f"\nTraining completed for {len(test_subset)} validation proteins available for testing...")
-
-    if baseline_type != "naive":
-        for vid, record in val_records.items():
-            if vid in test_subset:
-                model.train_records[vid] = record
-
-    # Note: Evaluation will be handled by the evaluation module
-    click.echo(f"\n{baseline_type.upper()} Baseline Training Results:")
-    click.echo("=" * 40)
-    click.echo(f"{'Training proteins':>20}: {len(train_dataset.records)}")
-    click.echo(f"{'Validation proteins':>20}: {len(val_records)}")
-    click.echo(f"{'Test proteins':>20}: {len(test_subset)}")
-
-    results = {
-        "baseline_type": baseline_type,
-        "parameters": {
-            "scoring_scheme": scoring_scheme,
-            "k": k,
-            "e_value": e_value,
-            "sensitivity": sensitivity if baseline_type in ["diamond", "mmseqs2"] else None,
-            "test_size": test_size,
-            "random_seed": random_seed,
-        },
-        "dataset_info": {
-            "total_proteins": len(full_dataset.records),
-            "train_proteins": len(train_dataset.records),
-            "val_proteins": len(val_records),
-            "test_proteins": len(test_subset),
-        },
-        "status": "training_completed",
-    }
-
-    results_file = output_path / f"{baseline_type}_results.json"
-    with open(results_file, "w") as f:
-        json.dump(results, f, indent=2)
-
-    click.echo(f"\nResults saved to {results_file}")
-    click.echo(f"Training completed successfully!")
-
-
-@cli.command()
-@click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
-@click.option(
-    "--train-dataset", required=True, help="Path to training dataset (JSON/pickle/CAFA5 directory)"
-)
-@click.option(
-    "--test-dataset", required=True, help="Path to test dataset (JSON/pickle/CAFA5 directory)"
-)
-@click.option("--output", "-o", required=True, help="Output file for predictions (CSV)")
-@click.option(
-    "--aspect",
-    type=click.Choice(["MFO", "BPO", "CCO"]),
-    default="MFO",
-    help="GO aspect to predict (Molecular Function, Biological Process, or Cellular Component)",
-)
-@click.option(
-    "--scoring-scheme",
-    type=click.Choice(["best_hit", "s1_bitscore", "s2_bitscore_identity"]),
-    default="best_hit",
-    help="GO term transfer method",
-)
-@click.option("--k", default=5, type=int, help="Number of top hits to consider")
-@click.option("--e-value", default=1e-3, type=float, help="E-value threshold (for BLAST/DIAMOND)")
-@click.option(
-    "--sensitivity",
-    type=click.Choice(
-        [
-            "fast",
-            "mid-sensitive",
-            "sensitive",
-            "more-sensitive",
-            "very-sensitive",
-            "ultra-sensitive",
-        ]
-    ),
-    default="sensitive",
-    help="Sensitivity mode (for DIAMOND/MMSeqs2)",
-)
-@click.option("--blast-exe", default="blastp", help="BLAST executable name")
-@click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")
-@click.option("--mmseqs-exe", default="mmseqs", help="MMSeqs2 executable name")
-def predict_baseline(
-    baseline_type: str,
-    train_dataset: str,
-    test_dataset: str,
-    output: str,
-    aspect: str,
-    scoring_scheme: str,
-    k: int,
-    e_value: float,
-    sensitivity: str,
-    blast_exe: str,
-    diamond_exe: str,
-    mmseqs_exe: str,
-):
-    """
-    Generate predictions using baseline models for evaluation.
-
-    This command trains a baseline model on the training dataset and generates
-    predictions for the test dataset, saving them in a format compatible with
-    the evaluation pipeline.
-
-    Supported dataset formats:
-    - JSON files (.json): Standard ProteinDataset format
-    - Pickle files (.pkl, .pickle): Serialized ProteinDataset objects
-    - CAFA5 directories: Directories containing Train/ subdirectory
-
-    Examples:
-        # Generate BLAST predictions
-        profuse predict-baseline blast --train-dataset train.json --test-dataset test.json --output blast_predictions.csv
-
-        # Generate DIAMOND predictions with custom parameters
-        profuse predict-baseline diamond --train-dataset train.json --test-dataset test.json --output diamond_predictions.csv --k 10
-    """
-    import os
-    import json
-    import pickle
-    import pandas as pd
-    from pathlib import Path
-    from profuse.data.dataset import ProteinDataset
-
-    # Import baseline models
-    if baseline_type == "naive":
-        from profuse.models.baselines.naive import NaiveBaseline as BaselineModel
-    elif baseline_type == "blast":
-        from profuse.models.baselines.blast import BlastBaseline as BaselineModel
-    elif baseline_type == "diamond":
-        from profuse.models.baselines.diamond import DiamondBaseline as BaselineModel
-    elif baseline_type == "mmseqs2":
-        from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline as BaselineModel
-
-    # Load training dataset
-    click.echo(f"Loading training dataset from {train_dataset}...")
-    train_path = Path(train_dataset)
-
-    # Check if it's a CAFA5 directory
-    if train_path.is_dir() and (train_path / "Train").exists():
-        from profuse.data.io.cafa5 import load_cafa5
-
-        train_data = load_cafa5(str(train_path))
-    elif train_path.suffix == ".json":
-        train_data = ProteinDataset()
-        train_data.load(train_path)
-    elif train_path.suffix in [".pkl", ".pickle"]:
-        with open(train_path, "rb") as f:
-            train_data = pickle.load(f)
-    else:
-        raise ValueError(
-            f"Unsupported dataset format: {train_path.suffix}. Use JSON, pickle, or CAFA5 directory."
-        )
-
-    # Filter training dataset by aspect
-    click.echo(f"Filtering training dataset for {aspect} aspect...")
-    train_data = train_data.filter_by_aspect(aspect)
-
-    # Load test dataset
-    click.echo(f"Loading test dataset from {test_dataset}...")
-    test_path = Path(test_dataset)
-
-    # Check if it's a CAFA5 directory
-    if test_path.is_dir() and (test_path / "Train").exists():
-        from profuse.data.io.cafa5 import load_cafa5
-
-        test_data = load_cafa5(str(test_path))
-    elif test_path.suffix == ".json":
-        test_data = ProteinDataset()
-        test_data.load(test_path)
-    elif test_path.suffix in [".pkl", ".pickle"]:
-        with open(test_path, "rb") as f:
-            test_data = pickle.load(f)
-    else:
-        raise ValueError(
-            f"Unsupported dataset format: {test_path.suffix}. Use JSON, pickle, or CAFA5 directory."
-        )
-
-    # Filter test dataset by aspect
-    click.echo(f"Filtering test dataset for {aspect} aspect...")
-    test_data = test_data.filter_by_aspect(aspect)
-
-    click.echo(f"Training set: {len(train_data.records)} proteins")
-    click.echo(f"Test set: {len(test_data.records)} proteins")
-
-    if baseline_type == "naive":
-        model = BaselineModel()
-    elif baseline_type == "blast":
-        model = BaselineModel(
-            scoring_scheme=scoring_scheme,
-            k=k,
-            e_value=e_value,
-            blast_exe=blast_exe,
-        )
-    elif baseline_type == "diamond":
-        model = BaselineModel(
-            scoring_scheme=scoring_scheme,
-            k=k,
-            e_value=e_value,
-            sensitivity=sensitivity,
-            diamond_exe=diamond_exe,
-        )
-    elif baseline_type == "mmseqs2":
-        model = BaselineModel(
-            scoring_scheme=scoring_scheme,
-            k=k,
-            e_value=e_value,
-            sensitivity=sensitivity,
-            mmseqs_exe=mmseqs_exe,
-        )
-
-    click.echo(f"\nTraining {baseline_type} baseline...")
-    model.train(train_data)
-    click.echo("Training completed!")
-
-    click.echo(f"Generating predictions for {len(test_data.records)} test proteins...")
+     
     predictions = []
 
-    for i, (protein_id, record) in enumerate(test_data.records.items()):
-        if i % 100 == 0:
-            click.echo(f"Processed {i}/{len(test_data.records)} proteins...")
-
-        if baseline_type != "naive" and hasattr(model, "train_records"):
+    for protein_id, record in tqdm(test_dataset.records.items()):
+        # TODO: This part better be handled within predict function.
+        if baseline_cfg.baseline_type != "naive" and hasattr(model, "train_records"):
             model.train_records[protein_id] = record
 
-        predicted_terms = model.predict(protein_id)
+        term_scores = model.predict_with_scores(protein_id)
 
-        for term in predicted_terms:
-            predictions.append(
-                {
-                    "protein_id": protein_id,
-                    "go_term": term,
-                    "score": 1.0,
-                }
-            )
+        for term, score in term_scores:
+            predictions.append((protein_id, term, score))
 
     df = pd.DataFrame(predictions)
-    output_path = Path(output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+
+    output_dir = Path(output_path)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_path = output_dir / f"{baseline_cfg.baseline_type}_predictions.csv"
     df.to_csv(output_path, index=False)
 
-    click.echo(f"\nPredictions saved to {output_path}")
-    click.echo(f"Generated {len(predictions)} predictions for {len(test_data.records)} proteins")
-
+    click.echo(
+        f"Predictions saved to {output_path} (total {len(predictions)} rows for {len(test_dataset.records)} test proteins)"
+    )
 
 @cli.group()
 def evaluate():

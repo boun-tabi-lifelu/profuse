@@ -124,17 +124,9 @@ class ProfuseHubMixin(ModelHubMixin,
                 json.dump(cfg, f, indent=2)
 
         # 3) weights
-
-
-
-
-
-
-
-
-
         weights_path = os.path.join(save_directory, "pytorch_model.safetensors")
         st_save_model(self, weights_path)
+        
     @classmethod
     def from_pretrained(cls, repo_or_path: str, *args, **kwargs):
         """
