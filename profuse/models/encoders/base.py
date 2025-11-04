@@ -35,36 +35,25 @@ class BaseProteinEncoder(nn.Module, ABC):
         pass
 
 class PrecomputedProteinEncoder(BaseProteinEncoder):
-    """
-    A lightweight encoder that treats BatchProteinInput.features as the
-    protein-level embedding and wraps it in a BatchProteinEmbeddingOutput.
-
-    Use this in configs when you want to bypass heavy encoders and rely on
-    precomputed embeddings loaded from Hugging Face or disk.
-    """
-
-    def __init__(self, source_name: str = "precomputed"):
+    def __init__(self, feature_key: str = "hf", source_name: Optional[str] = None):
         super().__init__()
-        self.source_name = source_name
+        self.feature_key = feature_key
+        self.source_name = source_name or feature_key
 
-    def forward(self, protein_input: BatchProteinInput, **kwargs) -> BatchResidueEmbeddingOutput | BatchProteinEmbeddingOutput:
-        if protein_input.features is None:
+    def forward(self, protein_input: BatchProteinInput) -> BatchProteinEmbeddingOutput:
+        feats = protein_input.features
+        if not isinstance(feats, dict) or self.feature_key not in feats:
             raise ValueError(
-                "PrecomputedProteinEncoder expects BatchProteinInput.features "
-                "to be set (precomputed embeddings). Got None."
+                f"PrecomputedProteinEncoder expected features['{self.feature_key}'], "
+                f"got keys={list(feats.keys()) if isinstance(feats, dict) else None}"
             )
-        emb = protein_input.features  # (B, d)
-        if emb.dim() != 2:
-            return BatchResidueEmbeddingOutput(
-                embeddings=emb,
-                sources=[self.source_name],
+        emb = feats[self.feature_key]
+        if not isinstance(emb, torch.Tensor) or emb.dim() != 2:
+            raise ValueError(
+                f"Expected (B, d) tensor for features['{self.feature_key}'], "
+                f"got {type(emb)} with shape {getattr(emb, 'shape', None)}"
             )
-        elif not isinstance(emb, torch.Tensor):
-            raise TypeError(
-                f"PrecomputedProteinEncoder expected features to be a torch.Tensor, "
-                f"but got {type(emb)}"
-            )
-            
+
         return BatchProteinEmbeddingOutput(
             embeddings=emb,
             sources=[self.source_name],
