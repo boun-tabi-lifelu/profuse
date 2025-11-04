@@ -92,12 +92,14 @@ class UniProtDownloader(BaseDownloader):
         
         logger.info(f"Starting UniProt download to {self.output_dir}")
 
+        # Determine if SIFTS is being used
+        use_sifts = pdb_go_mapping is not None
+
         # Check if we can reuse existing filtered dataset
-        
         existing_dataset_path = self._check_existing_filtered_dataset(
-            evidence_codes, version
+            evidence_codes, version, use_sifts=use_sifts
         )
-        print(f"Existing dataset path: {existing_dataset_path}")
+        
         if existing_dataset_path:
             logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
             
@@ -105,7 +107,7 @@ class UniProtDownloader(BaseDownloader):
             dataset = ProteinDataset()
             dataset.load(input_path=existing_dataset_path)                
             return (existing_dataset_path, dataset)
-    
+
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
@@ -121,10 +123,13 @@ class UniProtDownloader(BaseDownloader):
         # Apply filters
         filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
 
-        filter: str = None
-        if evidence_codes:
-            filter = f"{','.join(sorted(evidence_codes))}"
-        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", version)
+        # Get output path with proper naming
+        output_path = self._get_output_path(
+            output_filename=output_filename,
+            version=version,
+            evidence_codes=evidence_codes,
+            use_sifts=use_sifts
+        )
 
         # Save results
         self._save_dataset(filtered_dataset, output_path)
@@ -244,10 +249,22 @@ class UniProtDownloader(BaseDownloader):
             
         return filtered_dataset
 
-    def _get_output_path(self, output_filename: str, version: str) -> Path:
-        """Determine the appropriate output path based on filtering and dataset name."""
-        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / output_filename 
-
+    def _get_output_path(self, output_filename: str, version: str, evidence_codes: Optional[List[str]] = None, use_sifts: bool = False) -> Path:
+        """
+        Determine the appropriate output path based on filtering and dataset name.
+        
+        Args:
+            output_filename: Base filename (will be modified)
+            version: UniProt version
+            evidence_codes: Evidence codes used for filtering
+            use_sifts: Whether SIFTS mappings were used
+        """
+        ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
+        source_suffix = 'sifts' if use_sifts else 'uniprot'
+        
+        filename = f"{output_filename}-filtered-by-{ev_suffix}-{source_suffix}"
+        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / filename
+    
     def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
         """Save dataset in both CSV and JSON formats."""
         # Ensure output directory exists
@@ -264,19 +281,26 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"  - CSV: {csv_path}")
         logger.info(f"  - JSON: {json_path}")
     
-    def _check_existing_filtered_dataset(self, evidence_codes: List[str], version: str) -> Optional[Path]:
+    def _check_existing_filtered_dataset(self, evidence_codes: Optional[List[str]], version: str, use_sifts: bool = False) -> Optional[Path]:
         """
         Check if a filtered dataset already exists for the given parameters.
         
         Args:
-            dataset_name: Name of the dataset
             evidence_codes: List of evidence codes used for filtering
+            version: UniProt version
+            use_sifts: Whether SIFTS mappings were used
             
         Returns:
             Path to existing dataset if found, None otherwise
         """
-
-        expected_path: Path = get_data_root() / "raw" / "uniprot" / f"release_{version}" / f"uniprot_{version}-filtered-by-{','.join(sorted(evidence_codes))}.json"
+        # Build filter suffix
+        ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
+        source_suffix = 'sifts' if use_sifts else 'uniprot'
+        
+        expected_path: Path = (
+            get_data_root() / "raw" / "uniprot" / f"release_{version}" / 
+            f"uniprot_{version}-filtered-by-{ev_suffix}-{source_suffix}.json"
+        )
 
         if not expected_path.exists():
             logger.debug(f"No existing filtered dataset found at: {expected_path}")
@@ -305,7 +329,18 @@ class UniProtDownloader(BaseDownloader):
         
         added_annotations = 0
         for record in dataset.records.values():
-            # record.structures is a Dict[str, StructureInfo]
+            # Build a dict of existing GO terms -> set of evidence codes
+            existing_go: Dict[str, set] = defaultdict(set)
+            for ann in record.go_annotations:
+                # Normalize evidence codes to set
+                if isinstance(ann.evidence_code, list):
+                    existing_go[ann.term_id].update(ann.evidence_code)
+                elif ann.evidence_code:
+                    existing_go[ann.term_id].add(ann.evidence_code)
+            
+            # Collect new annotations from SIFTS
+            new_go: Dict[str, set] = defaultdict(set)
+            
             for structure_key, structure in record.structures.items():
                 # Only apply mapping to PDB structures
                 if structure.source != "pdb":
@@ -314,9 +349,32 @@ class UniProtDownloader(BaseDownloader):
                 # Check if this structure has GO annotations in SIFTS
                 if structure_key in pdb_go_mapping:
                     for go_id, evidence_code in pdb_go_mapping[structure_key]:
-                        annotation = GOAnnotation(term_id=go_id, aspect=None, evidence_code=evidence_code)
-                        record.go_annotations.append(annotation)
+                        # Skip if this GO term + evidence code already exists
+                        if go_id in existing_go and evidence_code in existing_go[go_id]:
+                            continue
+                        
+                        new_go[go_id].add(evidence_code)
                         added_annotations += 1
+            
+            # Merge new annotations with existing ones
+            for go_id, ev_codes in new_go.items():
+                if go_id in existing_go:
+                    # GO term exists, merge evidence codes
+                    for ann in record.go_annotations:
+                        if ann.term_id == go_id:
+                            # Merge evidence codes
+                            existing_codes = set(ann.evidence_code) if isinstance(ann.evidence_code, list) else {ann.evidence_code} if ann.evidence_code else set()
+                            merged_codes = sorted(list(existing_codes | ev_codes))
+                            ann.evidence_code = merged_codes
+                            break
+                else:
+                    # New GO term, add it
+                    annotation = GOAnnotation(
+                        term_id=go_id, 
+                        aspect=None,  # SIFTS doesn't provide aspect, will be filled later if GO mapping is applied
+                        evidence_code=sorted(list(ev_codes))
+                    )
+                    record.go_annotations.append(annotation)
                         
         logger.info(f"Applied PDB-GO mapping: added {added_annotations} annotations to {len(dataset.records)} records")
         return dataset
@@ -388,20 +446,20 @@ class UniProtDownloader(BaseDownloader):
             afdb_id = ""
             pdb_code_list = []
             taxonomy_list = []
-            go_annotation_dict = defaultdict(set)  # ✅ GO term -> set of evidence codes
+            go_annotation_dict = defaultdict(set)  # GO term -> set of evidence codes
             sequence = ""
             current_pdb_chains = []
             
             for line in infile:
                 if line.startswith("ID"):
                     if entry_id:
-                        # ✅ Aggregate evidence codes for same GO term
+                        # Aggregate evidence codes for same GO term
                         go_annotations = [
                             GOAnnotation(term_id=go_id, aspect=None, evidence_code=sorted(list(ev_codes)))
                             for go_id, ev_codes in go_annotation_dict.items()
                         ]
                         
-                        # ✅ Build structures dict with chain info if available
+                        # Build structures dict with chain info if available
                         structures = {}
                         
                         # Use current_pdb_chains if extract_pdb_chains is enabled
@@ -482,16 +540,16 @@ class UniProtDownloader(BaseDownloader):
                             except Exception:
                                 resolution = None
                 
-                # ✅ ALWAYS extract chain info if available (not just when flag is set)
-                if len(parts) >= 5:
-                    chain_info = parts[4].strip()
-                    for segment in chain_info.split("/"):
-                        match = re.match(r"([A-Za-z0-9]):(\d+)-(\d+)", segment.replace("=", ":"))
-                        if match:
-                            chain_id = match.group(1)
-                            start = int(match.group(2))
-                            end = int(match.group(3))
-                            current_pdb_chains.append((pdb_code, chain_id, start, end, method, resolution))
+                    # ALWAYS extract chain info if available (not just when flag is set)
+                    if len(parts) >= 5:
+                        chain_info = parts[4].strip()
+                        for segment in chain_info.split("/"):
+                            match = re.match(r"([A-Za-z0-9]):(\d+)-(\d+)", segment.replace("=", ":"))
+                            if match:
+                                chain_id = match.group(1)
+                                start = int(match.group(2))
+                                end = int(match.group(3))
+                                current_pdb_chains.append((pdb_code, chain_id, start, end, method, resolution))
 
                 elif line.startswith("SQ   SEQUENCE"):
                     sequence = ""
@@ -551,6 +609,59 @@ class UniProtDownloader(BaseDownloader):
 
         logger.info(f"Parsed {len(dataset.records)} protein records")
         return dataset
+    
+    def _generate_pdb_chain_dataset(self,
+                                    pdb_chain_data: Dict[str, Dict],
+                                    output_dir: Path,
+                                    original_dataset: ProteinDataset) -> Path:
+        """
+        Save extracted PDB chains as a ProteinDataset in JSON format.
+
+        Args:
+            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end)
+            output_dir: Where to save the dataset
+            original_dataset: The original UniProt ProteinDataset (for GO annotations, etc.)
+
+        Returns:
+            Path to the saved dataset
+        """
+        logger.info("Saving PDB chains as ProteinDataset")
+        chain_dataset = ProteinDataset()
+
+        for uniprot_id, data in pdb_chain_data.items():
+            full_sequence = data["sequence"]
+            chain_info_list = data["pdb_chains"]
+            parent_record = original_dataset.records.get(uniprot_id)
+
+            for pdb_id, chain_id, start, end, method, resolution in chain_info_list:
+                uid = f"{uniprot_id}_{pdb_id}_{chain_id}"
+                subseq = full_sequence[start - 1:end]
+
+                record = ProteinRecord(
+                    uid=uid,
+                    sequence=subseq,
+                    go_annotations=parent_record.go_annotations if parent_record else [],
+                    taxon_id=parent_record.taxon_id if parent_record else None,
+                    taxon_name=parent_record.taxon_name if parent_record else None,
+                    structures=[
+                        StructureInfo(
+                            source="pdb",
+                            structure_id=pdb_id,
+                            chain=chain_id,
+                            resolution=resolution,
+                            method=method,
+                            metadata={"start": start, "end": end}
+                        )
+                    ],
+                    metadata={"parent_uid": uniprot_id}
+                )
+                chain_dataset.add_record(record)
+
+        output_path = output_dir / "pdb_chain_dataset.json"
+        chain_dataset.save(output_path)
+        logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
+        return output_path
+
 
 class PDBDownloader(BaseDownloader):
     """
@@ -1079,7 +1190,6 @@ class GOADownloader(BaseDownloader):
             except requests.RequestException as e:
                 logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
                 return output_path
-        
         
         logger.info(f"Downloading GOA from {url}")
         try:
