@@ -7,7 +7,7 @@ import hydra
 from omegaconf import DictConfig
 import torch
 from torch.utils.data import DataLoader
-
+from tqdm import tqdm
 from hydra.utils import instantiate
 
 from profuse.data.modules.datamodule import ProteinDataModule
@@ -90,7 +90,7 @@ def _encode_loader(
         pooling.to(device)
 
     with torch.no_grad():
-        for batch in loader:
+        for batch in tqdm(loader):
             if not isinstance(batch, BatchProteinInput):
                 raise TypeError(
                     f"Expected BatchProteinInput from DataLoader.collate_fn, got {type(batch)}"
@@ -167,16 +167,21 @@ def main(cfg: DictConfig) -> None:
     device: "cuda" or "cpu"
     """
 
-    logger.info("Hydra config:\n%s", cfg.pretty())
+    logger.info("Hydra config:\n%s", cfg)
 
     device = cfg.get("device", "cpu")
     embed_cfg = cfg.embedding
 
-    # 1) Instantiate encoder + optional pooling
+    # Instantiate encoder + optional pooling
     protein_encoder = instantiate(cfg.encoder)
     pooling = instantiate(cfg.pooling) if "pooling" in cfg and cfg.pooling is not None else None
+    logger.info("Using protein encoder: %s", protein_encoder.__class__.__name__)
+    if pooling is not None:
+        logger.info("Using pooling module: %s", pooling.__class__.__name__)
+    else:
+        logger.info("No pooling module provided.")
+    #  DataModule
 
-    # 2) DataModule
     dm = ProteinDataModule(**cfg.dataset)
     if getattr(dm, "device", None) is None:
         dm.device = device
@@ -188,6 +193,14 @@ def main(cfg: DictConfig) -> None:
     shard_size: int = int(embed_cfg.get("shard_size", 10000))
     output_dir = Path(embed_cfg.get("output_dir", "embeddings"))
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    logger.info(
+        "Embedding config: level=%s, model_name=%s, shard_size=%d, output_dir=%s",
+        level,
+        model_name,
+        shard_size,
+        output_dir,
+    )
 
     split_to_loader = {
         "train": dm.train_dataloader,
@@ -205,8 +218,9 @@ def main(cfg: DictConfig) -> None:
             raise ValueError(
                 f"Unknown split '{split}', expected one of {list(split_to_loader.keys())}"
             )
+        logger.info("Processing split '%s'...", split)
         dl = split_to_loader[split]()
-        logger.info("Processing split '%s' (%d batches approx.)", split, len(dl))
+        logger.info(" (%d batches approx.)", len(dl))
 
         split_ids, split_embs = _encode_loader(
             protein_encoder=protein_encoder,
@@ -222,7 +236,7 @@ def main(cfg: DictConfig) -> None:
 
     logger.info("Total embeddings across splits: %d", len(all_ids))
 
-      # 3) Shard + save for HF
+    #  Shard + save for HF
     shard_paths: List[str] = []
     shard_idx = 0
 
@@ -267,7 +281,7 @@ def main(cfg: DictConfig) -> None:
 
     logger.info("Done. Total shards: %d", shard_idx)
 
-    # 4) Manifest for HF dataset builder
+    #  Manifest for HF dataset builder
     manifest = {
         "model_name": model_name,
         "embedding_dim": embed_cfg.get("embedding_dim", None),  # or infer from first tensor
@@ -289,7 +303,23 @@ def main(cfg: DictConfig) -> None:
         json.dump(manifest, f, indent=2)
     logger.info("Wrote manifest to %s", manifest_path)
 
-    # 5) Optional: push to Hugging Face Hub
+ 
+    # Optional: Save local memmap under cache dir (NOT pushed to HF)
+    if embed_cfg.get("write_memmap", False):
+        from profuse.features.precomputed_store import build_memmap_from_tensors
+
+        cache_dir = Path(embed_cfg.memmap_cache_dir)        # e.g. "cache/esm2_650m"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+        build_memmap_from_tensors(
+            ids=all_ids,
+            embs=all_embs,
+            out_dir=cache_dir,
+            base_name=embed_cfg.memmap_base_name,           # "embeddings"
+            overwrite=embed_cfg.memmap_overwrite,
+        )
+
+    #  Optional: push to Hugging Face Hub
     if embed_cfg.get("push_to_hub", False):
         from huggingface_hub import HfApi, create_repo, upload_folder
         repo_id = embed_cfg.get("repo_id", None)

@@ -112,7 +112,7 @@ class ESMArchitecture(BaseArchitecture):
             **kwargs: Additional arguments passed to BaseArchitecture
         """
         if model_name not in self.MODEL_CONFIGS:
-            raise ValueError(f"Unknown ESM model: {model_name}")
+            raise ValueError(f"Unknown ESM model: {model_name} . Available models: {list(self.MODEL_CONFIGS.keys())}")
         
         config = self.MODEL_CONFIGS[model_name]
         super().__init__(
