@@ -155,11 +155,42 @@ def dict_to_protein_record(d):
             ev_list = [str(ev)] if str(ev) != "" else []
         go_annotations.append(GOAnnotation(term_id=a.get("term_id"), aspect=a.get("aspect"), evidence_code=ev_list))
 
+    # Parse structures as DICT (not list)
+    structures_dict = {}
+    structures_data = d.get("structures", {})
+    
+    if isinstance(structures_data, dict):
+        # New format: dict of {key: StructureInfo}
+        for key, struct_data in structures_data.items():
+            if isinstance(struct_data, dict):
+                structures_dict[key] = StructureInfo(**struct_data)
+            elif isinstance(struct_data, StructureInfo):
+                structures_dict[key] = struct_data
+    elif isinstance(structures_data, list):
+        # Old format: list of StructureInfo (convert to dict)
+        for struct_data in structures_data:
+            if isinstance(struct_data, dict):
+                s = StructureInfo(**struct_data)
+            elif isinstance(struct_data, StructureInfo):
+                s = struct_data
+            else:
+                continue
+            
+            # Generate key for old format
+            if s.source == "pdb":
+                key = f"pdb:{s.structure_id}:{s.chain or ''}"
+            elif s.source == "afdb":
+                key = f"afdb:{s.structure_id}"
+            else:
+                key = f"{s.source}:{s.structure_id}"
+            
+            structures_dict[key] = s
+
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
         go_annotations=go_annotations,
-        structures=[StructureInfo(**s) for s in d.get("structures", [])],
+        structures=structures_dict, 
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
@@ -567,22 +598,65 @@ class ProteinDataset:
             dataset.add_record(record)
         return dataset
 
-    def _as_rows(self) -> Iterator[Dict[str, Any]]:
-        """Yield one flat dict per protein record (for CSV export)."""
-        for rec in self.records.values():
-            # helper generators that return only real str values
-            go_ids   = (a.term_id            for a in rec.go_annotations if a.term_id)
-            go_codes = (a.evidence_code      for a in rec.go_annotations if a.evidence_code)
-            structs  = (f"{s.source}:{s.structure_id}"
-                        for s in rec.structures if s.source and s.structure_id)
+    def from_dict(cls, data: dict) -> "ProteinRecord":
+        """Create record from dictionary (for JSON loading)."""
+        # Parse structures from dict format
+        structures_dict = {}
+        if "structures" in data and isinstance(data["structures"], dict):
+            for key, struct_data in data["structures"].items():
+                if isinstance(struct_data, dict):
+                    structures_dict[key] = StructureInfo(**struct_data)
+                elif isinstance(struct_data, StructureInfo):
+                    structures_dict[key] = struct_data
+    
+        # Parse GO annotations
+        go_annotations = []
+        if "go_annotations" in data:
+            for go_data in data["go_annotations"]:
+                if isinstance(go_data, dict):
+                    go_annotations.append(GOAnnotation(**go_data))
+                elif isinstance(go_data, GOAnnotation):
+                    go_annotations.append(go_data)
+    
+        return cls(
+            uid=data["uid"],
+            sequence=data.get("sequence"),
+            labels=data.get("labels"),
+            go_annotations=go_annotations,
+            structures=structures_dict, 
+            preferred_structure_id=data.get("preferred_structure_id"),
+            taxon_id=data.get("taxon_id"),
+            taxon_name=data.get("taxon_name"),
+            metadata=data.get("metadata", {})
+        )
 
+    def _as_rows(self) -> Iterator[Dict[str, Any]]:
+        """Generate rows for CSV export."""
+        for rec in self.records.values():
+            # rec.structures is now Dict[str, StructureInfo], iterate over VALUES
+            structs = (
+                f"{s.source}:{s.structure_id}" + (f":{s.chain}" if s.chain else "")
+                for s in rec.structures.values()
+                if s.source and s.structure_id
+            )
+            
+            gos = ";".join(
+                f"{g.term_id}|{g.aspect or ''}|{','.join(g.evidence_code) if isinstance(g.evidence_code, list) else g.evidence_code}"
+                for g in rec.go_annotations
+            )
+            
+            labels_str = ";".join(map(str, rec.labels)) if rec.labels else "" 
+            
             yield {
-                "uid":        rec.uid,
-                "sequence":   rec.sequence,
-                "taxon_id":   rec.taxon_id,
-                "go_terms":   ";".join(go_ids),       
-                "go_codes":   ";".join(go_codes),     
-                "structures": ";".join(structs),      
+                "uid": rec.uid,
+                "sequence": rec.sequence or "",
+                "structures": ";".join(structs),
+                "go_annotations": gos,
+                "labels": labels_str,
+                "preferred_structure_id": rec.preferred_structure_id or "",
+                "taxon_id": rec.taxon_id or "",
+                "taxon_name": rec.taxon_name or "",
+                "metadata": str(rec.metadata) if rec.metadata else ""
             }
     
 

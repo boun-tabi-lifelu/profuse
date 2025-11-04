@@ -15,7 +15,7 @@ def cli(ctx):
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
-@click.option('--sifts', is_flag=False, help='Download SIFTS mappings for UniProt to PDB structures')
+@click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
 @click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
@@ -164,7 +164,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
                 pdb_go_mapping=pdb_go_mapping
             )[0]
             click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
-    if sifts: 
+    if sifts and not uniprot_version: 
         click.echo(f"Step 1: Downloading SIFTS mappings...")
         
         from profuse.data.downloaders import SIFTSDownloader
@@ -270,7 +270,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
-@click.option('--sifts', is_flag=False, help='Download SIFTS mappings for UniProt to PDB structures')
+@click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--protein-ids-file',
@@ -455,8 +455,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 from profuse.data.downloaders import SIFTSDownloader
                 import time
                 date = time.strftime("%Y-%m-%d")
-                sifts_dir = output_path / "sifts" / f"release_{date}"
-                pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mapping()
+                sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
+                pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
             else:
                 pdb_go_mapping = None
             # Download UniProt data with structure filtering
@@ -604,11 +604,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             dataset = goa_dataset
             click.echo(f"No sequence-source specific dataset created, using GOA dataset with {len(dataset.records)} proteins")
 
-    if sifts: 
+    if sifts and not uniprot_version: 
         click.echo(f"Step 1: Downloading SIFTS mappings...")
         
         from profuse.data.downloaders import SIFTSDownloader
-        sifts_dir = output_path / "sifts"
+        sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
         sifts_downloader = SIFTSDownloader(sifts_dir)
         click.echo(f"SIFTS downloader initialized at {sifts_dir}")
         sifts_mappings_path = sifts_downloader.download(
@@ -734,9 +734,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if not sequence_only:
             # Count by structure source
             pdb_count = sum(1 for rec in dataset.records.values()
-                           for struct in rec.structures if struct.source == "pdb")
+                           for struct in rec.structures.values() if struct.source == "pdb")
             afdb_count = sum(1 for rec in dataset.records.values()
-                            for struct in rec.structures if struct.source == "afdb")
+                            for struct in rec.structures.values() if struct.source == "afdb")
             f.write(f"PDB structures: {pdb_count}\n")
             f.write(f"AlphaFold structures: {afdb_count}\n")
         else:

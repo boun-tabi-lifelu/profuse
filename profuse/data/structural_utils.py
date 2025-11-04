@@ -1,5 +1,5 @@
 from typing import Optional, Tuple, Union
-from profuse.data.dataset import StructureInfo
+
 def check_foldseek():
     """Check if Foldseek is available in PATH."""
     import shutil
@@ -28,7 +28,9 @@ def _source_rank(src: Optional[str]) -> int:
         return 1
     return 0
 
-def _effective_coverage(s: "StructureInfo") -> float:
+def _effective_coverage(s) -> float:
+    from profuse.data.dataset import StructureInfo
+    
     if s.coverage is not None:
         try:
             return float(s.coverage)
@@ -48,7 +50,9 @@ def _effective_coverage(s: "StructureInfo") -> float:
         return 1.0
     return 0.0
 
-def _effective_resolution(s: "StructureInfo") -> float:
+def _effective_resolution(s) -> float:
+    from profuse.data.dataset import StructureInfo
+    
     # lower is better; missing is penalized
     if s.resolution is not None:
         try:
@@ -60,7 +64,9 @@ def _effective_resolution(s: "StructureInfo") -> float:
         return 99.0
     return 50.0
 
-def _identity_ok(s: "StructureInfo", thresh: float = 0.90) -> bool:
+def _identity_ok(s, thresh: float = 0.90) -> bool:
+    from profuse.data.dataset import StructureInfo
+    
     """
     Accept identity >= thresh.
     Looks for 'identity' or 'seq_identity' in metadata.
@@ -79,14 +85,18 @@ def _identity_ok(s: "StructureInfo", thresh: float = 0.90) -> bool:
     except Exception:
         return True  # unreadable → don't block
 
-def _passes_hard_requirements(s: "StructureInfo",
+def _passes_hard_requirements(s,
                               min_cov: float = 0.70,
                               require_identity: bool = True) -> bool:
+    from profuse.data.dataset import StructureInfo
+    
     if _effective_coverage(s) < min_cov:
         return False
     return _identity_ok(s, 0.90) if require_identity else True
 
-def _score_structure(key: str, s: "StructureInfo") -> Tuple[float, float, int, int, int, str]:
+def _score_structure(key: str, s) -> Tuple[float, float, int, int, int, str]:
+    from profuse.data.dataset import StructureInfo
+    
     """
     Higher tuple wins in max(). Order:
       coverage ↑, -resolution ↑ (i.e., resolution ↓), method rank ↑, source rank ↑, chain bonus ↑, stable key
