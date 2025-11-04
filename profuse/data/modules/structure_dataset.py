@@ -216,9 +216,11 @@ class StructureDataset(Dataset):
             )
 
         g: Data = torch.load(gpath, weights_only=False, map_location=self.device)
-        assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
-        if (not hasattr(g, "graph_y")) and (r.labels is not None):
-            g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
+        # make labels optional
+        if r.labels is not None:
+            assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
+            if (not hasattr(g, "graph_y")) and (r.labels is not None):
+                g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
         return self._batch_format(g)
 
     def collate_fn(self, batch: List[Data], ) ->  BatchProteinInput:

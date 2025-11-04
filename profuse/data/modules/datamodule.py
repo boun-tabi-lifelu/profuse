@@ -1,4 +1,5 @@
 import torch 
+import logging
 from pathlib import Path
 from typing import Dict, Optional, Literal, Union
 from torch.utils.data import Dataset, DataLoader
@@ -7,6 +8,13 @@ from pytorch_lightning import LightningDataModule
 from profuse.data.modules.base_dataset import SequenceDataset
 from profuse.data.modules.structure_dataset import StructureDataset
 
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+logger = logging.getLogger(__name__)
 
 DatasetType = Literal["sequence", "structure"]
 DATASET_BY_TYPE: Dict[DatasetType, type] = {
@@ -60,6 +68,7 @@ class ProteinDataModule(LightningDataModule):
         super().__init__()
         # TODO: support datasets as input directly without manager
         if manager is None:
+            logger.info("No ProteinDatasetManager provided, constructing internally...")
             self.mgr = ProteinDatasetManager(
                 source=source,
                 format=format,
@@ -71,6 +80,7 @@ class ProteinDataModule(LightningDataModule):
                 report_stats=report_stats,
             )
         else:
+            logger.info("Using provided ProteinDatasetManager.")
             self.mgr = manager
         self.dataset_type = dataset_type
         self.batch_size = batch_size
@@ -88,20 +98,27 @@ class ProteinDataModule(LightningDataModule):
             raise ValueError(f"Unsupported dataset type: {self.dataset_type}. Supported: sequence, structure")
 
     def setup(self, stage: Optional[str] = None) -> None:
+        logger.info("Setting up ProteinDataModule...")
         self.mgr.ensure_ready()
         # TODO: add taking torch datasets as input directly
         if isinstance(self.dataset_type, str):
+            logger.info("Dataset type is a string, converting to lowercase...")
             self.dataset_type = self.dataset_type.lower()
         
         ds_cls = DATASET_BY_TYPE[self.dataset_type]
+        logger.info(f"Using dataset class: {ds_cls.__name__} for type: {self.dataset_type}")
+        logger.info("Preparing train, val, test datasets...")
         self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device)
         self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device)
         self._test  = ds_cls(self.mgr.get_split_records("test"), device=self.device)
+        logger.info(f"Datasets - Train: {len(self._train)}, Val: {len(self._val)}, Test: {len(self._test)}")
+        
+        self.class_weights = self.mgr.dataset.get_class_weights() if self.mgr.dataset.has_labels() else None
 
-        self.class_weights = self.mgr.dataset.get_class_weights()
 
     
     def train_dataloader(self) -> DataLoader:
+        logger.info("Creating train DataLoader...")
         return DataLoader(
             self._train, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=self.shuffle_train, collate_fn=self._train.collate_fn,
@@ -109,6 +126,7 @@ class ProteinDataModule(LightningDataModule):
         )
 
     def val_dataloader(self) -> DataLoader:
+        logger.info("Creating val DataLoader...")
         return DataLoader(
             self._val, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=False, collate_fn=self._val.collate_fn,
@@ -116,6 +134,7 @@ class ProteinDataModule(LightningDataModule):
         )
 
     def test_dataloader(self) -> DataLoader:
+        logger.info("Creating test DataLoader...")
         return DataLoader(
             self._test, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=False, collate_fn=self._test.collate_fn,

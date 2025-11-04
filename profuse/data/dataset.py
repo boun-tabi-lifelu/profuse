@@ -794,6 +794,18 @@ class ProteinDataset:
                 seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
                 records.append(seq_record)
         SeqIO.write(records, output_path, "fasta")
+
+    def has_labels(self) -> bool:
+        """
+        Check if the dataset has labels.
+
+        Returns:
+            bool: True if the dataset has labels, False otherwise.
+        """
+        for record in self.records.values():
+            if record.labels is not None:
+                return True
+        return False
     
     def transform_labels(self, go_terms_to_ids: Dict[str, int], multi_hot: bool = False) -> None:
         """
@@ -815,6 +827,7 @@ class ProteinDataset:
                 record.labels = multi_hot_vec
             else:
                 record.labels = label_ids
+    
     
     def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False,
                             max_workers: int = 8, chunksize: int = 16) -> Path:
