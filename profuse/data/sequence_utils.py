@@ -86,7 +86,7 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
                         cluster2pdb.append(cluster)
                     cluster = []
                 else:
-                    pdb_id = line.split('>')[1].split('.')[0]
+                    pdb_id = line.split('|')[1].split('_')[0]
                     cluster.append(pdb_id)
             if cluster is not None and len(cluster) > 0:
                 cluster2pdb.append(cluster)
