@@ -34,6 +34,42 @@ class BaseProteinEncoder(nn.Module, ABC):
         """Forward pass."""
         pass
 
+class PrecomputedProteinEncoder(BaseProteinEncoder):
+    """
+    A lightweight encoder that treats BatchProteinInput.features as the
+    protein-level embedding and wraps it in a BatchProteinEmbeddingOutput.
+
+    Use this in configs when you want to bypass heavy encoders and rely on
+    precomputed embeddings loaded from Hugging Face or disk.
+    """
+
+    def __init__(self, source_name: str = "precomputed"):
+        super().__init__()
+        self.source_name = source_name
+
+    def forward(self, protein_input: BatchProteinInput, **kwargs) -> BatchResidueEmbeddingOutput | BatchProteinEmbeddingOutput:
+        if protein_input.features is None:
+            raise ValueError(
+                "PrecomputedProteinEncoder expects BatchProteinInput.features "
+                "to be set (precomputed embeddings). Got None."
+            )
+        emb = protein_input.features  # (B, d)
+        if emb.dim() != 2:
+            return BatchResidueEmbeddingOutput(
+                embeddings=emb,
+                sources=[self.source_name],
+            )
+        elif not isinstance(emb, torch.Tensor):
+            raise TypeError(
+                f"PrecomputedProteinEncoder expected features to be a torch.Tensor, "
+                f"but got {type(emb)}"
+            )
+            
+        return BatchProteinEmbeddingOutput(
+            embeddings=emb,
+            sources=[self.source_name],
+        )
+
 
 class BaseGOEncoder(nn.Module, ABC):
     """Base class for GO term encoders.
@@ -62,6 +98,38 @@ class BaseGOEncoder(nn.Module, ABC):
         """Forward pass."""
         pass
 
+class PrecomputedGOEncoder(BaseGOEncoder):
+    """
+    A lightweight encoder that treats BatchGOInput.descriptions as the
+    GO term embeddings and wraps it in a BatchGOEmbeddingOutput.
+
+    Use this in configs when you want to bypass heavy encoders and rely on
+    precomputed embeddings loaded from Hugging Face or disk.
+    """
+
+    def __init__(self, source_name: str = "precomputed"):
+        super().__init__()
+        self.source_name = source_name
+
+    def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
+        if go_input.descriptions is None:
+            raise ValueError(
+                "PrecomputedGOEncoder expects BatchGOInput.descriptions "
+                "to be set (precomputed embeddings). Got None."
+            )
+        emb = go_input.descriptions  # (B, d)
+        if not isinstance(emb, torch.Tensor):
+            raise TypeError(
+                f"PrecomputedGOEncoder expected descriptions to be a torch.Tensor, "
+                f"but got {type(emb)}"
+            )
+            
+        return BatchGOEmbeddingOutput(
+            embeddings=emb,
+            sources=[self.source_name],
+        )
+    
+    
 class MultiModalEncoder(nn.Module, ABC):
     """Base class for multi-modal encoders.
     
