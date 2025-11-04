@@ -2,12 +2,13 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
-
+import sys
 import hydra
-from omegaconf import DictConfig
+import torch.multiprocessing as mp
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
+from omegaconf import DictConfig
 from hydra.utils import instantiate
 
 from profuse.data.modules.datamodule import ProteinDataModule
@@ -20,6 +21,13 @@ from profuse.models.schema.outputs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
+def init_mp():
+    if sys.platform == "darwin":
+        try:
+            mp.set_start_method("spawn", force=True)
+        except RuntimeError:
+            pass
 
 def _encode_batch(
     protein_encoder: torch.nn.Module,
@@ -242,7 +250,7 @@ def main(cfg: DictConfig) -> None:
 
     # root for relative paths in manifest
     # assume output_dir = "<repo_root>/embeddings"
-    repo_root = output_dir.parent
+    repo_root = output_dir # .parent
 
     for start in range(0, len(all_ids), shard_size):
         end = start + shard_size
@@ -337,7 +345,7 @@ def main(cfg: DictConfig) -> None:
         upload_folder(
             repo_id=repo_id,
             repo_type="dataset",
-            folder_path=str(repo_root),
+            folder_path=str(output_dir),
             path_in_repo=".",      # upload entire repo_root contents
             token=token,
         )
@@ -346,4 +354,5 @@ def main(cfg: DictConfig) -> None:
 
 
 if __name__ == "__main__":
+    init_mp()
     main()

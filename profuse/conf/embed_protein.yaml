@@ -36,7 +36,7 @@ embedding:
 
   # Where to write shards + manifest. Typically inside a local clone
   # of your HF dataset repo, e.g. "<repo_root>/embeddings".
-  output_dir: embeddings/cafa5_esm2_8m_all
+  output_dir: data/embeddings/cafa5_esm2_8m_all
 
   # Number of proteins per shard .pt file
   shard_size: 10000
@@ -57,7 +57,7 @@ embedding:
   write_manifest: true
 
   # --- Optional Hugging Face Hub upload ---
-  push_to_hub: false           # set true to auto-upload
-  repo_id: gokceuludogan/profuse-embeddings-cafa5-esm2-8m-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
-  private: false
-  hf_token: ${env:HF_TOKEN}    # or rely on HF_TOKEN env var
+  push_to_hub: true           # set true to auto-upload
+  repo_id: ${oc.env.HF_USER}/profuse-embeddings-cafa5-esm2-8m-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
+  private: true
+  hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var
