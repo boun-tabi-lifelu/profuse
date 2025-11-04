@@ -277,7 +277,11 @@ class ProteinFeaturizer(BaseFeaturizer):
             batch = self.precomputed_featurizer(batch)
 
         if self.cfg.device is not None:
-            batch = batch.to(self.cfg.device)
+            if isinstance(batch.features, dict):
+                for key in batch.features:
+                    batch.features[key] = batch.features[key].to(self.cfg.device)
+            else: 
+                batch.features = batch.features.to(self.cfg.device)
         return batch
 
 
