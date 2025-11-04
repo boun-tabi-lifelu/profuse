@@ -1,0 +1,2 @@
+  _target_: profuse.models.encoders.precomputed.PrecomputedProteinEncoder
+  source_name: "esm2_650m_hf"

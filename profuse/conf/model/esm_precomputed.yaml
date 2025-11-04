@@ -1,0 +1,12 @@
+model:
+  _target_: profuse.models.base_model.BaseModel
+  protein_encoder:
+    _target_: profuse.models.encoders.precomputed.PrecomputedProteinEncoder
+    source_name: "esm2_650m_hf"
+  pooling: null  # already protein-level
+  heads:
+    _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: 1280
+    output_dim: 489
+    hidden_dims: [512, 512]
+  # go_encoder, fusion, featuriser, task_transform as usual (or null)
