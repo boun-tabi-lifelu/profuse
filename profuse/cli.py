@@ -561,7 +561,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             from profuse.data.goontology import GOOntology
 
             go_ontology = GOOntology()
-            go_ontology.load_obo(go_obo_path)
+            go_ontology.load(obo_file=go_obo_path)
 
             # Propagate (in place)
             dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
@@ -1082,7 +1082,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             # Compute IA automatically from training data
             click.echo(f"No IA file found. Computing Information Accretion from training data...")
             try:
-                from profuse.evaluation.goaontology import GOOntology, IACalculator
+                from profuse.data.goontology import GOOntology, IACalculator
                 from profuse.data.dataset import ProteinDataset
                 from profuse.data.dataset_manager import ProteinDatasetManager
                 
