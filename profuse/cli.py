@@ -674,6 +674,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option("--dataset-2", "dataset2", 
     help="Second-release dataset name (required for temporal split)",
 )
+@click.option('--dataset-3', "dataset3",
+              help="Third-release dataset name (reserved for 3-way temporal split)",
+)
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -683,7 +686,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None):
+def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None, dataset3: str = None):
     """
     Create dataset splits based on specified criteria.
     
@@ -784,6 +787,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         check_foldseek()
         StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
+        three_way: bool = False
         if dataset2 is None:
             raise click.BadParameter(
                 "You must supply --dataset-2 when using the temporal split.",
@@ -792,8 +796,18 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
         if not dataset2_file_path.exists():
             raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
-        from profuse.data.split import TemporalSplit
-        TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
+        if dataset3 is not None:
+            three_way = True
+            dataset3_file_path = _get_data_root() / "benchmarks" / dataset3 / "dataset.json"
+            if not dataset3_file_path.exists():
+                raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}. Please ensure the third dataset exists in the specified path.")
+
+        if three_way:
+            from profuse.data.split import ThreeWayTemporalSplit
+            ThreeWayTemporalSplit(dataset_path_1=dataset_file_path, dataset_path_2=dataset2_file_path, dataset_path_3=dataset3_file_path, output_path=output_path).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
+        else:
+            from profuse.data.split import TemporalSplit
+            TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
                       , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
     elif split_type == 'species':
         from profuse.data.split import SpeciesSplit
