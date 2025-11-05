@@ -801,12 +801,13 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
             dataset3_file_path = _get_data_root() / "benchmarks" / dataset3 / "dataset.json"
             if not dataset3_file_path.exists():
                 raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}. Please ensure the third dataset exists in the specified path.")
-
         if three_way:
             from profuse.data.split import ThreeWayTemporalSplit
+            click.echo("Performing three-way temporal split...")
             ThreeWayTemporalSplit(dataset_path_1=dataset_file_path, dataset_path_2=dataset2_file_path, dataset_path_3=dataset3_file_path, output_path=output_path).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
         else:
             from profuse.data.split import TemporalSplit
+            click.echo("Performing two-way temporal split...")
             TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
                       , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
     elif split_type == 'species':
