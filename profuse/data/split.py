@@ -5,6 +5,7 @@ from typing import Optional, ClassVar
 from enum import Enum
 from abc import ABC, abstractmethod
 from typing import List, Literal
+from collections import defaultdict
 from sklearn.model_selection import train_test_split
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.io.cafa5 import write_cafa5
@@ -47,10 +48,9 @@ class BaseSplit(ABC):
         self.seed = seed
         self.dataset = ProteinDataset()
         self.dataset.load(self.dataset_path)
-        self.train_dataset = None
-        self.test_datasets = {}
-        self.val_dataset = None
- 
+        self.train_dataset: Optional[ProteinDataset] = None
+        self.val_dataset: Optional[ProteinDataset] = None
+        self.test_dataset: Optional[ProteinDataset] = None
 
     @abstractmethod
     def split(self):
@@ -59,13 +59,41 @@ class BaseSplit(ABC):
         """
         pass
 
+    def _ensure_metadata(self, rec: ProteinRecord) -> dict:
+        """Ensure rec.metadata exists and return it."""
+        meta = getattr(rec, "metadata", None)
+        if meta is None:
+            rec.metadata = {}
+            meta = rec.metadata
+        return meta
+
+    def _get_split_meta(self, rec: ProteinRecord) -> dict:
+        """
+        Return the metadata dict for this split type:
+        rec.metadata["splits"][self.split_type.value]
+        """
+        meta = self._ensure_metadata(rec)
+        splits = meta.setdefault("splits", {})
+        return splits.setdefault(self.split_type.value, {})
+
+    def _mark_split(self, dataset: ProteinDataset, split: Literal["train", "val", "test"]):
+        """
+        Mark all records in `dataset` as belonging to a given split
+        for THIS split type only (namespaced under 'splits').
+        """
+        for rec in dataset.records.values():
+            split_meta = self._get_split_meta(rec)
+            split_meta["split"] = split
+
+
     def split_and_save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
         self.split()
         self.save(protein_ids, annotations, annotation_format, sequences)
 
     def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
-        """"
-        Save the split to a file. PRoteins ? anotations? sequences? 
+        """
+        Save the split to a file. Proteins? annotations? sequences? 
+        Files are organized by extension into subdirectories.
         Args:
             protein_ids (bool): Whether to save the protein IDs.
             annotations (bool): Whether to save the annotations.
@@ -75,34 +103,28 @@ class BaseSplit(ABC):
         self.output_path = Path(self.output_path)
         self.output_path.mkdir(parents=True, exist_ok=True)
 
-        def save_part(name: str, dataset):
+
+        def save_part(name: str, dataset: ProteinDataset):
             if protein_ids:
                 dataset.save_protein_ids(self.output_path / f"{name}.txt")
             if annotations:
                 if annotation_format == "json":
-                    dataset.save(self.output_path / f"{name}.json")
+                    dataset.save(self.output_path  / f"{name}_annotations.json")
                 elif annotation_format == "cafa5":
-                    write_cafa5(dataset, str(self.output_path / f"{name}.tsv"))
+                    write_cafa5(dataset, str(self.output_path  / f"{name}_annotations.tsv"))
                 elif annotation_format == "pdbch":
-                    write_pdbch(dataset, str(self.output_path / f"{name}.tsv"))
+                    write_pdbch(dataset, str(self.output_path  / f"{name}_annotations.tsv"))
                 else:
                     raise ValueError(f"Unsupported annotation format: {annotation_format}")
             if sequences:
-                dataset.save_sequences_as_fasta(self.output_path / f"{name}.fasta")
+                dataset.save_sequences_as_fasta(self.output_path / f"{name}_sequences.fasta")
 
         if self.train_dataset:
             save_part("train", self.train_dataset)
         if self.val_dataset:
             save_part("val", self.val_dataset)
-        for name, dataset in self.test_datasets.items():
-            if isinstance(dataset, dict):
-                # Handle nested dictionaries (like nk/lk with aspects)
-                for aspect, aspect_dataset in dataset.items():
-                    if aspect_dataset:
-                        save_part(f"{name}_{aspect}", aspect_dataset)
-            elif dataset:
-                # Handle regular ProteinDataset objects
-                save_part(name, dataset)
+        if self.test_dataset:
+            save_part("test", self.test_dataset)
      
 
 class RandomSplit(BaseSplit):
@@ -137,15 +159,25 @@ class TemporalSplit(BaseSplit):
     t₀ and t₁.
 
     This allows evaluation on genuinely novel annotations, simulating real-world model deployment.
-    After calling ``split()`` the following attributes are populated
+    After calling ``split()`` the following attributes are populated:
 
-    * ``train_dataset``: training proteins (old release, no new terms)
-    * ``val_dataset``: validation slice of the above
-    * ``test_datasets``: dictionary of test datasets. 
-    * ``test_datasets['nk_lk']``: union of NK + LK
-    * ``test_datasets['nk']``: NK datasets, keyed by the aspect. e.g. ``test_datasets['nk']['MFO']``
-    * ``test_datasets['lk']``: LK datasets, keyed by the aspect. e.g. ``test_datasets['lk']['MFO']``
+    * ``train_dataset``: training proteins (old release, no new terms in eval pool)
+    * ``val_dataset``: random slice of train (controlled by val_ratio)
+    * ``test_dataset``: union of NK + LK proteins from t₁ (new release)
 
+    NK/LK details are stored under:
+
+        rec.metadata["splits"]["temporal"] = {
+            "partition": "train" | "val" | "test",
+            "interval": "t0_t1"  # for test
+            "is_nk": bool,
+            "is_lk": bool,
+            "nk_aspects": [...],
+            "lk_aspects": [...],
+        }
+
+    This is compatible with the CSV flattener that creates columns like:
+        temporal, temporal_partition, temporal_is_nk, temporal_nk_aspects_MFO, ...
     """
 
     EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}          # EXP-class evidences
@@ -179,123 +211,309 @@ class TemporalSplit(BaseSplit):
             out[uid] = per_aspect
         return out
 
-    def split(self):
+    def _classify_interval(self,  prev_ds: ProteinDataset, new_ds: ProteinDataset):
         """
-        Populate `self.train_dataset`, `self.val_dataset`, `self.test_dataset`, `self.test_nk`, `self.test_lk`.
-        Raises
-        ------
-        ValueError  If the two releases refer to different organisms or have
-                    incompatible schemas.
+        Classify NK + LK between two releases (t₀ → t₁).
+
+        prev_ds: release at t₀
+        new_ds : release at t₁
+
+        Returns
+        -------
+        interval_ds : ProteinDataset
+            Union of NK + LK targets with records from new_ds.
+        per_uid_info : dict[str, dict]
+            uid -> {"is_nk", "is_lk", "nk_aspects", "lk_aspects"}
+        NK_ids, LK_ids : set[str]
+        nk_aspects, lk_aspects : dict[str, set[str]]
         """
+        prev_ids = set(prev_ds.get_protein_ids())
+        new_ids  = set(new_ds.get_protein_ids())
 
-        test_nk_lk = ProteinDataset()         # NK and LK united
-        test_nk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
-        test_lk: dict[str, ProteinDataset] = {a: ProteinDataset() for a in self.ASPECTS}
+        exp_prev = self._exp_terms_by_aspect(prev_ds.records)
+        exp_new  = self._exp_terms_by_aspect(new_ds.records)
 
-
-        prev_ids = set(self.dataset.get_protein_ids())
-        new_ids  = set(self.dataset_2.get_protein_ids())
-
-        # EXP annotations at t0 and t1
-        exp_prev = self._exp_terms_by_aspect(self.dataset.records)
-        exp_new  = self._exp_terms_by_aspect(self.dataset_2.records)
-
-        NK_ids: set[str] = set()      # across all ontologies
+        NK_ids: set[str] = set()
         LK_ids: set[str] = set()
+        nk_aspects: dict[str, set[str]] = defaultdict(set)
+        lk_aspects: dict[str, set[str]] = defaultdict(set)
 
-        # per-ontology classification
+        interval_ds = ProteinDataset()
+
+        def _get_or_create(uid: str) -> ProteinRecord:
+            if uid in interval_ds.records:
+                return interval_ds.records[uid]
+            rec = copy.deepcopy(new_ds.records[uid])
+            interval_ds.add_record(rec)
+            return rec
+
         for aspect in self.ASPECTS:
-            nk_ds = test_nk[aspect]
-            lk_ds = test_lk[aspect]
-
-            # 1. brand-new proteins (absent at t0)
+            # 1. brand-new proteins at t₁
             for uid in new_ids - prev_ids:
-                # keep only if the new release has ≥1 EXP annotation **in this aspect**
                 if not exp_new[uid][aspect]:
-                    continue                     # nothing new for this ontology → skip
-
-                rec = self.dataset_2.records[uid]
-                nk_ds.add_record(copy.deepcopy(rec))
+                    continue
+                rec = _get_or_create(uid)
                 NK_ids.add(uid)
+                nk_aspects[uid].add(aspect)
 
-            # 2. proteins present at t0
+            # 2. proteins present at both t₀ and t₁
             for uid in new_ids & prev_ids:
-                had_exp_here  = bool(exp_prev[uid][aspect])          # EXP in this ontology at t0?
-                had_exp_other = any(exp_prev[uid][a]                 # EXP in other ontology(ies)?
-                                    for a in self.ASPECTS if a != aspect)
-
-                gained_new = bool(exp_new[uid][aspect] -             # new EXP term(s) in this ontology
-                                   exp_prev[uid][aspect])
-
+                had_exp_here  = bool(exp_prev[uid][aspect])
+                had_exp_other = any(
+                    exp_prev[uid][a] for a in self.ASPECTS if a != aspect
+                )
+                gained_new = bool(
+                    exp_new[uid][aspect] - exp_prev[uid][aspect]
+                )
                 if not gained_new:
-                    continue  # nothing new → not part of the test sets
+                    continue
 
                 if not had_exp_here and not had_exp_other:
-                    # no EXP anywhere at t0  → NK for *all* aspects
-                    rec = copy.deepcopy(self.dataset_2.records[uid])
-                    nk_ds.add_record(rec)
+                    # NK: no EXP anywhere at t₀, gains EXP in this aspect
+                    rec = _get_or_create(uid)
                     NK_ids.add(uid)
+                    nk_aspects[uid].add(aspect)
 
                 elif not had_exp_here and had_exp_other:
-                    # matches CAFA Limited-Knowledge definition
-                    rec_full = self.dataset_2.records[uid]
-                    # keep only the *new* EXP terms for this aspect
-                    rec_trim = copy.deepcopy(rec_full)
-                    rec_trim.go_annotations = [
-                        ann for ann in rec_full.go_annotations
-                        if ann.aspect == aspect and
-                           ann.evidence_code in self.EXP_CODES and
-                           ann.term_id in (exp_new[uid][aspect] - exp_prev[uid][aspect])
-                    ]
-                    lk_ds.add_record(rec_trim)
+                    # LK: EXP in other ontology(ies) at t₀, new EXP here
+                    rec_full = new_ds.records[uid]
+                    rec = _get_or_create(uid)
+
+                    new_term_ids = exp_new[uid][aspect] - exp_prev[uid][aspect]
+                    existing = {
+                        (ann.aspect, ann.term_id, ann.evidence_code)
+                        for ann in rec.go_annotations
+                    }
+                    for ann in rec_full.go_annotations:
+                        key = (ann.aspect, ann.term_id, ann.evidence_code)
+                        if (
+                            ann.aspect == aspect
+                            and ann.evidence_code in self.EXP_CODES
+                            and ann.term_id in new_term_ids
+                            and key not in existing
+                        ):
+                            rec.go_annotations.append(copy.deepcopy(ann))
+
                     LK_ids.add(uid)
+                    lk_aspects[uid].add(aspect)
 
-        # Merge NK & LK subsets across ontologies into global test_dataset
-        # Duplicates are ignored
-        for aspect in self.ASPECTS:
-            for rec in test_nk[aspect].records.values():
-                if rec.uid not in test_nk_lk.records:
-                    test_nk_lk.add_record(copy.deepcopy(rec))
+        per_uid_info: dict[str, dict] = {}
+        for uid in interval_ds.get_protein_ids():
+            per_uid_info[uid] = {
+                "is_nk": uid in NK_ids,
+                "is_lk": uid in LK_ids,
+                "nk_aspects": sorted(list(nk_aspects.get(uid, set()))),
+                "lk_aspects": sorted(list(lk_aspects.get(uid, set()))),
+            }
 
-            for rec in test_lk[aspect].records.values():
-                if rec.uid not in test_nk_lk.records:
-                    test_nk_lk.add_record(copy.deepcopy(rec))
+        return interval_ds, per_uid_info, NK_ids, LK_ids, nk_aspects, lk_aspects
 
-        #  Train/Val construction (old-release proteins minus all test IDs)
-        test_ids = NK_ids | LK_ids
-        self.train_dataset = self.dataset.filter_by_protein_ids(
-            list(prev_ids - test_ids), inplace=False
-        )
+    def split(self):
+        """
+        Populate `train_dataset`, `val_dataset`, `test_dataset` for t₀ → t₁.
+        """
+        # Classify NK+LK between t₀ (self.dataset) and t₁ (self.dataset_2)
+        (
+            test_ds,
+            test_info,
+            NK_ids,
+            LK_ids,
+            nk_aspects,
+            lk_aspects,
+        ) = self._classify_interval(self.dataset, self.dataset_2)
 
+        self.test_dataset = test_ds
+
+        # Train: t₀ proteins minus any NK/LK targets (if they exist at t₀)
+        prev_ids = set(self.dataset.get_protein_ids())
+        test_ids = set(test_info.keys())
+        train_ids = list(prev_ids - test_ids)
+
+        self.train_dataset = self.dataset.filter_by_protein_ids(train_ids, inplace=False)
+
+        # Val: random slice of train
         if len(self.train_dataset.records) > 1 and self.val_ratio > 0:
             tr_ids, val_ids = train_test_split(
-            self.train_dataset.get_protein_ids(),
-            test_size=self.val_ratio, random_state=self.seed
+                self.train_dataset.get_protein_ids(),
+                test_size=self.val_ratio,
+                random_state=self.seed,
             )
-            
-            self.val_dataset   = self.train_dataset.filter_by_protein_ids(val_ids, inplace=False)
+            self.val_dataset = self.train_dataset.filter_by_protein_ids(val_ids, inplace=False)
             self.train_dataset = self.train_dataset.filter_by_protein_ids(tr_ids, inplace=False)
-
         else:
             self.val_dataset = ProteinDataset()
-        
-        self.test_datasets = {
-            "nk_lk": test_nk_lk,
-            "nk": test_nk,
-            "lk": test_lk
-        }
+
+        # --- annotate metadata for THIS split only (temporal) ---
+
+        # partition labels
+        self._mark_split(self.train_dataset, "train")
+        self._mark_split(self.val_dataset, "val")
+        self._mark_split(self.test_dataset, "test")
+
+        # NK/LK labels & aspects + interval tag
+        for uid, rec in self.test_dataset.records.items():
+            smeta = self._get_split_meta(rec)   # rec.metadata["splits"]["temporal"]
+            smeta["interval"] = "t0_t1"
+            smeta.update(test_info[uid])
+
+        # Logging
+        def _count_by_aspect(d: dict[str, set[str]], aspect: str) -> int:
+            return sum(1 for _, aspects in d.items() if aspect in aspects)
 
         logger.info(
-            f"[TemporalSplit]\ntrain:{len(self.train_dataset.records)}\n"
-            f"val:{len(self.val_dataset.records)}\n"
-            f"test_NKLK:{len(self.test_datasets['nk_lk'].records)}\n"
-            f"test_nk_MFO:{len(self.test_datasets['nk']['MFO'].records)} \n"
-            f"test_nk_BPO:{len(self.test_datasets['nk']['BPO'].records)} \n"
-            f"test_nk_CCO:{len(self.test_datasets['nk']['CCO'].records)} \n"
-            f"test_lk_MFO:{len(self.test_datasets['lk']['MFO'].records)} \n"
-            f"test_lk_BPO:{len(self.test_datasets['lk']['BPO'].records)} \n"
-            f"test_lk_CCO:{len(self.test_datasets['lk']['CCO'].records)}"
-        )       
+            "[TemporalSplit]\n"
+            f"train: {len(self.train_dataset.records)}\n"
+            f"val: {len(self.val_dataset.records)}\n"
+            f"test_total (NK+LK): {len(self.test_dataset.records)}\n"
+            f"NK_total: {len(NK_ids)} "
+            f"(MFO={_count_by_aspect(nk_aspects,'MFO')}, "
+            f"BPO={_count_by_aspect(nk_aspects,'BPO')}, "
+            f"CCO={_count_by_aspect(nk_aspects,'CCO')})\n"
+            f"LK_total: {len(LK_ids)} "
+            f"(MFO={_count_by_aspect(lk_aspects,'MFO')}, "
+            f"BPO={_count_by_aspect(lk_aspects,'BPO')}, "
+            f"CCO={_count_by_aspect(lk_aspects,'CCO')})"
+        )
+
+class ThreeWayTemporalSplit(TemporalSplit):
+    """
+    Three-way temporal NK+LK split using three chronological dataset releases.
+
+    Given three releases at t0, t1, t2:
+
+    - val  = NK + LK proteins between t0 → t1 (records from dataset2)
+    - test = NK + LK proteins between t1 → t2 (records from dataset3)
+    - train = proteins from t0 (dataset1) EXCLUDING any protein that becomes
+      an NK/LK target in either interval (val or test).
+
+    Metadata is stored under rec.metadata["splits"]["temporal"], e.g.:
+
+        {
+            "partition": "val" | "test" | "train",
+            "interval": "t0_t1" | "t1_t2",
+            "is_nk": bool,          # only for val/test
+            "is_lk": bool,
+            "nk_aspects": [...],
+            "lk_aspects": [...],
+        }
+
+    This class reuses NK/LK classification logic from TemporalSplit via
+    TemporalSplit._classify_interval.
+    """
+
+    def __init__(
+        self,
+        dataset_path_1: str,
+        dataset_path_2: str,
+        dataset_path_3: str,
+        output_path: Optional[str] = None,
+        seed: int = 42,
+    ):
+        # Use TemporalSplit's __init__ to wire t0 (dataset_path_1) and t1 (dataset_path_2)
+        # test_ratio/val_ratio are not used here, so we pass 0.0 for clarity.
+        super().__init__(
+            dataset_path=dataset_path_1,
+            dataset_path_2=dataset_path_2,
+            output_path=output_path,
+            test_ratio=0.0,
+            val_ratio=0.0,
+            seed=seed,
+        )
+
+        # For clarity: t0, t1 aliases
+        self.dataset_1 = self.dataset      # t0
+        self.dataset_2 = self.dataset_2    # t1 (already loaded by TemporalSplit)
+
+        # t2: new release
+        self.dataset_3 = ProteinDataset()
+        self.dataset_3.load(Path(dataset_path_3))
+
+        # Explicitly reset outputs
+        self.train_dataset = ProteinDataset()
+        self.val_dataset   = ProteinDataset()
+        self.test_dataset  = ProteinDataset()
+
+    def split(self):
+        """
+        Build train, val, test with NK + LK semantics across 3 timepoints:
+
+        - val  = NK + LK between dataset1 (t0) and dataset2 (t1)
+        - test = NK + LK between dataset2 (t1) and dataset3 (t2)
+        - train = dataset1 proteins minus any NK/LK targets that appear in
+          val or test (if they exist at t0).
+        """
+        # t0 → t1 : validation NK+LK
+        (
+            val_ds,
+            val_info,
+            val_NK_ids,
+            val_LK_ids,
+            val_nk_aspects,
+            val_lk_aspects,
+        ) = self._classify_interval(self.dataset_1, self.dataset_2)
+
+        # t1 → t2 : test NK+LK
+        (
+            test_ds,
+            test_info,
+            test_NK_ids,
+            test_LK_ids,
+            test_nk_aspects,
+            test_lk_aspects,
+        ) = self._classify_interval(self.dataset_2, self.dataset_3)
+
+        self.val_dataset  = val_ds
+        self.test_dataset = test_ds
+
+        # train: t0 proteins minus any NK/LK targets (val+test) that exist at t0
+        ids_1 = set(self.dataset_1.get_protein_ids())
+        eval_ids = set(val_info.keys()) | set(test_info.keys())
+        train_ids = list(ids_1 - eval_ids)
+        self.train_dataset = self.dataset_1.filter_by_protein_ids(train_ids, inplace=False)
+
+        # --- annotate metadata under "temporal" ---
+
+        # partition labels
+        self._mark_split(self.train_dataset, "train")
+        self._mark_split(self.val_dataset, "val")
+        self._mark_split(self.test_dataset, "test")
+
+        # val NK+LK (t0→t1)
+        for uid, rec in self.val_dataset.records.items():
+            smeta = self._get_split_meta(rec)      # rec.metadata["splits"]["temporal"]
+            smeta["interval"] = "t0_t1"
+            smeta.update(val_info[uid])            # is_nk, is_lk, nk_aspects, lk_aspects
+
+        # test NK+LK (t1→t2)
+        for uid, rec in self.test_dataset.records.items():
+            smeta = self._get_split_meta(rec)
+            smeta["interval"] = "t1_t2"
+            smeta.update(test_info[uid])
+
+        # Logging helpers
+        def _count_by_aspect(d: dict[str, set[str]], aspect: str) -> int:
+            return sum(1 for _, aspects in d.items() if aspect in aspects)
+
+        logger.info(
+            "[ThreeWayTemporalSplit]\n"
+            f"train (t0): {len(self.train_dataset.records)}\n"
+            f"val NK+LK (t0→t1): {len(self.val_dataset.records)} "
+            f"(NK={len(val_NK_ids)}, LK={len(val_LK_ids)}, "
+            f"NK_MFO={_count_by_aspect(val_nk_aspects,'MFO')}, "
+            f"NK_BPO={_count_by_aspect(val_nk_aspects,'BPO')}, "
+            f"NK_CCO={_count_by_aspect(val_nk_aspects,'CCO')}, "
+            f"LK_MFO={_count_by_aspect(val_lk_aspects,'MFO')}, "
+            f"LK_BPO={_count_by_aspect(val_lk_aspects,'BPO')}, "
+            f"LK_CCO={_count_by_aspect(val_lk_aspects,'CCO')})\n"
+            f"test NK+LK (t1→t2): {len(self.test_dataset.records)} "
+            f"(NK={len(test_NK_ids)}, LK={len(test_LK_ids)}, "
+            f"NK_MFO={_count_by_aspect(test_nk_aspects,'MFO')}, "
+            f"NK_BPO={_count_by_aspect(test_nk_aspects,'BPO')}, "
+            f"NK_CCO={_count_by_aspect(test_nk_aspects,'CCO')}, "
+            f"LK_MFO={_count_by_aspect(test_lk_aspects,'MFO')}, "
+            f"LK_BPO={_count_by_aspect(test_lk_aspects,'BPO')}, "
+            f"LK_CCO={_count_by_aspect(test_lk_aspects,'CCO')})"
+        )
 
 
 class SpeciesSplit(BaseSplit):
@@ -369,44 +587,89 @@ class SequenceSimilaritySplit(BaseSplit):
 
         sequences = self.dataset.get_sequences()
         ids = list(sequences.keys())
-        pdb2cluster, cluster2pdb = cdhit_wrapper(ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8)
+        pdb2cluster, cluster2pdb = cdhit_wrapper(
+            ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8
+        )
 
-
-        # split train and test
         clusters = list(cluster2pdb.values())
-        clusters = [c for c in clusters if len(c) > 1] # Filter out clusters with only one member to avoid splitting errors
-        if len(clusters) < 3: # Ensure enough clusters exist for train/val/test split
-            raise ValueError("Not enough clusters to perform a train/val/test split. Try with more data or adjust CD-HIT threshold.")
+        clusters = [c for c in clusters if len(c) > 1]
+        if len(clusters) < 3:
+            raise ValueError(
+                "Not enough clusters to perform a train/val/test split. "
+                "Try with more data or adjust CD-HIT threshold."
+            )
 
-        train_clusters, valtest_clusters = train_test_split(clusters, test_size=self.test_ratio + self.val_ratio, random_state=self.seed)
-        val_clusters, test_clusters = train_test_split(valtest_clusters, test_size=self.test_ratio / (self.test_ratio + self.val_ratio), random_state=self.seed)
+        train_clusters, valtest_clusters = train_test_split(
+            clusters,
+            test_size=self.test_ratio + self.val_ratio,
+            random_state=self.seed,
+        )
+        val_clusters, test_clusters = train_test_split(
+            valtest_clusters,
+            test_size=self.test_ratio / (self.test_ratio + self.val_ratio),
+            random_state=self.seed,
+        )
 
-        cluster_split = {}
+        cluster_split: dict[str, str] = {}
         for c in train_clusters:
             for id_ in c:
-                cluster_split[id_] = 'train'
+                cluster_split[id_] = "train"
         for c in val_clusters:
             for id_ in c:
-                cluster_split[id_] = 'val'
+                cluster_split[id_] = "val"
         for c in test_clusters:
             for id_ in c:
-                cluster_split[id_] = 'test'
+                cluster_split[id_] = "test"
 
-        train_ids = [id_ for id_, split in cluster_split.items() if split == 'train']
-        val_ids = [id_ for id_, split in cluster_split.items() if split == 'val']
-        base_test_ids = [id_ for id_, split in cluster_split.items() if split == 'test']
+        train_ids = [id_ for id_, s in cluster_split.items() if s == "train"]
+        val_ids   = [id_ for id_, s in cluster_split.items() if s == "val"]
+        base_test_ids = [id_ for id_, s in cluster_split.items() if s == "test"]
 
         self.train_dataset = self.dataset.filter_by_protein_ids(train_ids, inplace=False)
-        self.val_dataset = self.dataset.filter_by_protein_ids(val_ids, inplace=False)
+        self.val_dataset   = self.dataset.filter_by_protein_ids(val_ids, inplace=False)
 
-        self.test_datasets = {}
-        for t in sorted(self.thresholds):
+        # For thresholds, we start with the "base" test subset, then filter per t
+        base_test_ds = self.dataset.filter_by_protein_ids(base_test_ids, inplace=False)
+
+        # For metadata: map uid -> set of thresholds where it's still sufficiently dissimilar
+        uid_to_thresholds: dict[str, set[float]] = {uid: set() for uid in base_test_ids}
+
+        train_seqs = self.train_dataset.get_sequences()
+
+        for t in self.thresholds:
             logger.info(f"Filtering test proteins with sequence similarity < {t} to train proteins")
-            test_subset = self.dataset.filter_by_protein_ids(base_test_ids, inplace=False)
-            filtered_ids = filter_by_similarity(self.train_dataset.get_sequences(), test_subset.get_sequences(), threshold=t, n_jobs=8)
-            self.test_datasets[f"test_<{t}"] = self.dataset.filter_by_protein_ids(filtered_ids, inplace=False)
+            test_subset = base_test_ds  # all base test proteins
+            filtered_ids = filter_by_similarity(
+                train_seqs,
+                test_subset.get_sequences(),
+                threshold=t,
+                n_jobs=8,
+            )
+            for uid in filtered_ids:
+                uid_to_thresholds.setdefault(uid, set()).add(t)
 
-        self.save()
+        # Build a SINGLE test dataset: union over all thresholds
+        final_test_ids = [uid for uid, ths in uid_to_thresholds.items() if ths]
+        self.test_dataset = self.dataset.filter_by_protein_ids(final_test_ids, inplace=False)
+
+        # --- annotate metadata for THIS split only ---
+        self._mark_partition(self.train_dataset, "train")
+        self._mark_partition(self.val_dataset, "val")
+        self._mark_partition(self.test_dataset, "test")
+
+        for uid, rec in self.test_dataset.records.items():
+            split_meta = self._get_split_meta(rec)   # "sequence_similarity"
+            # thresholds where this protein qualifies as test (similarity < t)
+            ths = sorted(uid_to_thresholds.get(uid, set()))
+            split_meta["thresholds"] = ths
+            split_meta["max_threshold"] = max_thresh
+
+        logger.info(
+            "[SequenceSimilaritySplit]\n"
+            f"train: {len(self.train_dataset.records)}\n"
+            f"val: {len(self.val_dataset.records)}\n"
+            f"test_total: {len(self.test_dataset.records)}"
+        )
 
 class StructuralSimilaritySplit(BaseSplit):
     """
