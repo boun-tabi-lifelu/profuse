@@ -526,7 +526,7 @@ class UniProtDownloader(BaseDownloader):
                     parts = line.split(';')
                     if parts and parts[-1].endswith('.'):
                         parts[-1] = parts[-1].rstrip('.')
-                    
+
                     pdb_code = parts[1].strip().lower() if len(parts) >= 2 else ""
                     method = parts[2].strip().replace(".", "") if len(parts) >= 3 else None
                     resolution: Optional[float] = None
@@ -539,17 +539,41 @@ class UniProtDownloader(BaseDownloader):
                                 resolution = float(m.group(1))
                             except Exception:
                                 resolution = None
-                
-                    # ALWAYS extract chain info if available (not just when flag is set)
-                    if len(parts) >= 5:
-                        chain_info = parts[4].strip()
-                        for segment in chain_info.split("/"):
-                            match = re.match(r"([A-Za-z0-9]):(\d+)-(\d+)", segment.replace("=", ":"))
-                            if match:
-                                chain_id = match.group(1)
-                                start = int(match.group(2))
-                                end = int(match.group(3))
-                                current_pdb_chains.append((pdb_code, chain_id, start, end, method, resolution))
+
+                    # ✅ COMPLETE FIX: Chain extraction with comma-separated groups
+                    if extract_pdb_chains and len(parts) >= 5:
+                        chain_info = parts[4].strip()  # "A/D=80-126, B/E=129-333"
+                        
+                        if '=' not in chain_info:
+                            continue  # No mapping info
+                        
+                        # ✅ Step 1: Split by comma to get separate chain groups
+                        # "A/D=80-126, B/E=129-333" → ["A/D=80-126", "B/E=129-333"]
+                        chain_groups = [g.strip() for g in chain_info.split(',')]
+                        
+                        for group in chain_groups:
+                            if '=' not in group:
+                                continue
+                            
+                            # ✅ Step 2: Parse each group
+                            # Format: "CHAIN1/CHAIN2/...=START-END"
+                            chains_part, mapping_part = group.split('=', 1)
+                            
+                            # Parse mapping (START-END)
+                            match = re.match(r"(\d+)-(\d+)", mapping_part.strip())
+                            if not match:
+                                continue
+                            
+                            start = int(match.group(1))
+                            end = int(match.group(2))
+                            
+                            # ✅ Step 3: Extract all chains in this group
+                            # "A/D" → ["A", "D"]
+                            chain_ids = chains_part.split('/')
+                            for chain_id in chain_ids:
+                                chain_id = chain_id.strip()
+                                if chain_id:
+                                    current_pdb_chains.append((pdb_code, chain_id, start, end, method, resolution))
 
                 elif line.startswith("SQ   SEQUENCE"):
                     sequence = ""
@@ -1796,7 +1820,9 @@ class SIFTSDownloader(BaseDownloader):
             evidence_codes=evidence_codes,
             require_sp_primary=require_sp_primary
         )
-        base_dir = get_data_root() / "raw" / "sifts"
+        import time
+        date = time.strftime("%Y-%m-%d")
+        base_dir = get_data_root() / "raw" / "sifts" / f"release_{date}"
         base_dir.mkdir(parents=True, exist_ok=True)
         out_base = base_dir / output_filename
         dataset.save(out_base.with_suffix(".csv"), fmt="csv")

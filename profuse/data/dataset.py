@@ -393,7 +393,8 @@ class ProteinDataset:
         """
         if record.uid in self.records:
             if overwrite:
-                logger.warning(f"Overwriting existing protein record with UID {record.uid}")
+                pass
+                # logger.warning(f"Overwriting existing protein record with UID {record.uid}")
             else:
                 logger.warning(f"Protein record with UID {record.uid} already exists — skipping add_record")
                 return

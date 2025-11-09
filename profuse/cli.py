@@ -153,7 +153,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             import time
             date = time.strftime("%Y-%m-%d")
             sifts_dir = output_path / "sifts" / f"release_{date}"
-            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mapping()
+            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
             uniprot_json_path = uniprot_downloader.download(
                 dataset_name=dataset_name,
                 version=uniprot_version,
@@ -164,18 +164,21 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
                 pdb_go_mapping=pdb_go_mapping
             )[0]
             click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
-    if sifts and not uniprot_version: 
+    if sifts: 
         click.echo(f"Step 1: Downloading SIFTS mappings...")
         
         from profuse.data.downloaders import SIFTSDownloader
-        sifts_dir = output_path / "sifts"
+        import time
+        date = time.strftime("%Y-%m-%d")
+        sifts_dir = output_path / "sifts" / f"release_{date}"
         sifts_downloader = SIFTSDownloader(sifts_dir)
         
-        sifts_mappings_path = sifts_downloader.download(
+        sifts_mappings_path, sifts_dataset = sifts_downloader.download(
             evidence_codes=evidence_codes_list,
             output_filename="sifts_pdb_chain_go"
         )
-        click.echo(f"Downloaded SIFTS mappings to {sifts_mappings_path}")
+        click.echo(f"Created dataset with SIFTS mappings at {sifts_mappings_path}")
+        click.echo(f"  - SIFTS dataset contains {len(sifts_dataset.records)} PDB chain records")
     
     if goa_version:
         click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
@@ -604,19 +607,22 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             dataset = goa_dataset
             click.echo(f"No sequence-source specific dataset created, using GOA dataset with {len(dataset.records)} proteins")
 
-    if sifts and not uniprot_version: 
+    if sifts: 
         click.echo(f"Step 1: Downloading SIFTS mappings...")
         
         from profuse.data.downloaders import SIFTSDownloader
+        import time
+        date = time.strftime("%Y-%m-%d")
         sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
         sifts_downloader = SIFTSDownloader(sifts_dir)
         click.echo(f"SIFTS downloader initialized at {sifts_dir}")
-        sifts_mappings_path = sifts_downloader.download(
+        sifts_mappings_path, sifts_dataset = sifts_downloader.download(
             evidence_codes=evidence_codes_list,
             output_filename="sifts_pdb_chain_go"
         )
         click.echo(f"Created dataset with SIFTS mappings at {sifts_mappings_path}")
-
+        click.echo(f"  - SIFTS dataset contains {len(sifts_dataset.records)} PDB chain records")
+   
     if go_version:
         click.echo("Step 2: Downloading GO data...")
         
