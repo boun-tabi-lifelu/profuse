@@ -714,6 +714,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "go_version": go_version,
         "evidence_codes": evidence_codes_list,
         "structure_source": structure_source,
+        "sifts_used": sifts,
         "sequence_only": sequence_only,
         "extract_pdb_chains": extract_pdb_chains,
         "download_structures": download_structures
