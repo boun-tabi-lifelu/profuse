@@ -629,7 +629,10 @@ class UniProtDownloader(BaseDownloader):
                 }
 
         if extract_pdb_chains and pdb_chain_data:
+            logger.info("Enriching PDB structures with coverage and length information...")
+            dataset = self._enrich_pdb_structures_with_coverage(dataset)
             self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
+
 
         logger.info(f"Parsed {len(dataset.records)} protein records")
         return dataset
@@ -685,6 +688,130 @@ class UniProtDownloader(BaseDownloader):
         chain_dataset.save(output_path)
         logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
         return output_path
+    
+
+
+    def _enrich_pdb_structures_with_coverage(self, dataset: ProteinDataset) -> ProteinDataset:
+        """
+        Enrich PDB structures with coverage and length information from pdb_chain_uniprot.csv.
+
+        Coverage = (SP_END - SP_BEG + 1) / len(uniprot_sequence)
+        Length = (RES_END - RES_BEG + 1)
+
+        Args:
+            dataset: ProteinDataset with PDB structures
+            
+        Returns:
+            Enriched ProteinDataset
+        """
+        from profuse.data.downloaders import SIFTSDownloader
+        import time
+
+        # Check if SIFTS pdb_chain_uniprot.csv exists
+        date = time.strftime("%Y-%m-%d")
+        sifts_dir = get_data_root() / "raw" / "sifts" / f"release_{date}"
+
+        sifts_downloader = SIFTSDownloader(sifts_dir)
+
+        try:
+            # Ensure SIFTS files are downloaded
+            sifts_files = sifts_downloader.ensure_downloaded()
+            
+            if not sifts_files.pdb_chain_uniprot_csv or not sifts_files.pdb_chain_uniprot_csv.exists():
+                logger.warning("pdb_chain_uniprot.csv not found. Skipping coverage/length enrichment.")
+                return dataset
+            
+            logger.info(f"Reading pdb_chain_uniprot.csv from {sifts_files.pdb_chain_uniprot_csv}")
+            
+            import pandas as pd
+            
+            # Read the CSV file
+            uniprot_df = pd.read_csv(
+                sifts_files.pdb_chain_uniprot_csv,
+                dtype=str,
+                low_memory=False,
+                comment="#"
+            )
+            
+            # Normalize column names
+            uniprot_df.columns = [c.strip().upper() for c in uniprot_df.columns]
+            
+            # Build lookup dictionary: (pdb_id.lower(), chain) -> row
+            lookup = {}
+            for _, row in uniprot_df.iterrows():
+                pdb_id = str(row.get("PDB", "")).strip().lower()
+                chain = str(row.get("CHAIN", "")).strip()
+                
+                if pdb_id and chain:
+                    key = (pdb_id, chain)
+                    lookup[key] = row
+            
+            logger.info(f"Built lookup table with {len(lookup)} PDB chain mappings")
+            
+            # Enrich structures in dataset
+            enriched_count = 0
+            
+            for record in dataset.records.values():
+                uniprot_sequence_length = len(record.sequence) if record.sequence else None
+                
+                for struct_key, structure in record.structures.items():
+                    # Only process PDB structures
+                    if structure.source != "pdb":
+                        continue
+                    
+                    # Get PDB ID and chain from structure
+                    pdb_id = structure.structure_id.lower() if structure.structure_id else None
+                    chain = structure.chain
+                    
+                    if not pdb_id or not chain:
+                        continue
+                    
+                    # Lookup in pdb_chain_uniprot.csv
+                    lookup_key = (pdb_id, chain)
+                    if lookup_key not in lookup:
+                        continue
+                    
+                    row = lookup[lookup_key]
+                    
+                    # Extract values (handle None/empty strings)
+                    try:
+                        sp_beg = row.get("SP_BEG")
+                        sp_end = row.get("SP_END")
+                        res_beg = row.get("RES_BEG")
+                        res_end = row.get("RES_END")
+                        
+                        # Convert to int if possible
+                        sp_beg = int(sp_beg) if sp_beg and str(sp_beg).strip() not in ["", "None", "nan"] else None
+                        sp_end = int(sp_end) if sp_end and str(sp_end).strip() not in ["", "None", "nan"] else None
+                        res_beg = int(res_beg) if res_beg and str(res_beg).strip() not in ["", "None", "nan"] else None
+                        res_end = int(res_end) if res_end and str(res_end).strip() not in ["", "None", "nan"] else None
+                        
+                        # Calculate length
+                        length = None
+                        if res_beg is not None and res_end is not None:
+                            length = res_end - res_beg + 1
+
+                        # Calculate coverage
+                        coverage = None
+                        if sp_beg is not None and sp_end is not None and length:
+                            coverage = (sp_end - sp_beg + 1) / length
+                        
+                        # Update structure
+                        if coverage is not None or length is not None:
+                            structure.coverage = round(coverage, 3) if coverage is not None else None  # 4 decimal
+                            structure.length = int(length) if length is not None else None  # Integer
+                            enriched_count += 1
+                            
+                    except Exception as e:
+                        logger.debug(f"Could not calculate coverage/length for {pdb_id}:{chain}: {e}")
+                        continue
+            
+            logger.info(f"Enriched {enriched_count} PDB structures with coverage/length information")
+            
+        except Exception as e:
+            logger.warning(f"Could not enrich structures with coverage/length: {e}")
+
+        return dataset
 
 
 class PDBDownloader(BaseDownloader):
