@@ -36,6 +36,7 @@ ModeType = Literal["sequence", "structure", "ppi", "both"]  # "both" = seq + str
 @dataclass
 class SequenceConfig:
     amino_acid_one_hot: bool = True
+    max_seq_len: int = 1024
     use_positional_encoding: bool = False
     pos_emb_dim: int = 16  # only used if use_positional_encoding=True
 
@@ -97,7 +98,7 @@ class SequenceFeaturizer(BaseFeaturizer):
             device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
 
         if self.cfg.amino_acid_one_hot:
-            seq_feats = amino_acid_one_hot(batch).float().to(device)
+            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(device)
         else:
             return batch  # nothing to do
 
