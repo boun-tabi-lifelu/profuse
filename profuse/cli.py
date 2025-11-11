@@ -519,15 +519,21 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if len(dataset.records) > 0:
             missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
             click.echo(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
+        
             if missing_proteins:
                 from profuse.data.downloaders import UniProtRestAPIDownloader
                 rest_downloader = UniProtRestAPIDownloader()
-                for protein_id in list(missing_proteins):
-                    sequence = rest_downloader.get_sequence(protein_id)
-                    if sequence is not None:
-                        goa_dataset.records[protein_id].sequence = sequence
-                        dataset.add_record(goa_dataset.records[protein_id])
-                        click.echo(f"    - Added missing protein {protein_id} with sequence from UniProt REST API")
+                updated_records = rest_downloader.get_sequences_with_records(
+                    protein_ids=missing_proteins,
+                    goa_dataset=goa_dataset,
+                    max_workers=max_workers
+                )
+                
+                # Add all successful downloads to the dataset
+                for record in updated_records:
+                    dataset.add_record(record)
+                
+                click.echo(f"  - Successfully added {len(updated_records)} missing proteins with sequences from UniProt REST API")
                 click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
                 click.echo(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
 
@@ -555,7 +561,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             from profuse.data.goontology import GOOntology
 
             go_ontology = GOOntology()
-            go_ontology.load_obo(go_obo_path)
+            go_ontology.load(obo_file=go_obo_path)
 
             # Propagate (in place)
             dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
@@ -565,85 +571,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
                 dataset, stats_prune = dataset.prune_go_terms_by_support(min_support=support_threshold, inplace=True)
                 click.echo(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
-
-            # from profuse.data.goontology import GOOntology
-            # from profuse.data.dataset import GOAnnotation
-            # from collections import defaultdict
-
-            # go_ontology = GOOntology()
-            # go_ontology.load_obo(go_obo_path)
-
-            # records = dataset.records
-            # aspect_cache: dict[str, Optional[str]] = {}  # term_id -> "MFO"/"BPO"/"CCO"/None
-
-            # # Seeds for batch propagation: {aspect: {uid: [term_ids...]}}
-            # seeds_by_aspect: dict[str, dict[str, list[str]]] = {
-            #     "MFO": defaultdict(list),
-            #     "BPO": defaultdict(list),
-            #     "CCO": defaultdict(list),
-            # }
-
-            # updated = 0
-
-            # # --- single pass: fix aspects (cached) + build seeds
-            # for uid, record in records.items():
-            #     anns = record.go_annotations
-            #     for ann in anns:
-            #         asp = aspect_cache.get(ann.term_id)
-            #         if asp is None:
-            #             asp = go_ontology.aspect_of(ann.term_id)
-            #             aspect_cache[ann.term_id] = asp
-
-            #         if asp and ann.aspect != asp:
-            #             ann.aspect = asp
-            #             updated += 1
-
-            #         if asp:
-            #             seeds_by_aspect[asp][uid].append(ann.term_id)
-
-            # click.echo(f"  - Updated {updated} GO annotations with aspects")
-
-            # # --- batch propagate once per aspect
-            # propagated_by_aspect: dict[str, dict[str, set[str]]] = {}
-            # for aspect in ("MFO", "BPO", "CCO"):
-            #     batch = seeds_by_aspect[aspect]
-            #     propagated_by_aspect[aspect] = (
-            #         go_ontology.propagate_annotations(aspect, batch) if batch else {}
-            #     )
-
-            # # --- write-back per record/aspect (preserving evidence where possible)
-            # for aspect in ("MFO", "BPO", "CCO"):
-            #     result = propagated_by_aspect[aspect]
-            #     if not result:
-            #         continue
-
-            #     for uid, gos in result.items():
-            #         record = records[uid]
-            #         anns = record.go_annotations
-
-            #         # Current terms for this aspect
-            #         curr_terms = {a.term_id for a in anns if a.aspect == aspect}
-            #         if curr_terms == gos:
-            #             # No change; skip reconstruction
-            #             continue
-
-            #         # Preserve other aspects as-is
-            #         other_aspect_anns = [a for a in anns if a.aspect != aspect]
-
-            #         # Preserve evidence codes for existing aspect terms when possible
-            #         ecode_by_term = {a.term_id: a.evidence_code for a in anns if a.aspect == aspect}
-
-            #         # Rebuild aspect annotations deterministically
-            #         new_aspect_anns = [
-            #             GOAnnotation(term_id=go_id, aspect=aspect, evidence_code=ecode_by_term.get(go_id))
-            #             for go_id in sorted(gos)
-            #         ]
-
-            #         record.go_annotations = other_aspect_anns + new_aspect_anns
-
-                        
-            else:
-                click.echo(f"  - Warning: GO file not found at {go_obo_path}, skipping GO aspect mapping.")
+                                        
+        else:
+            click.echo(f"  - Warning: GO file not found at {go_obo_path}, skipping GO aspect mapping.")
 
 
     if not sequence_only and dataset.records:
@@ -744,6 +674,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option("--dataset-2", "dataset2", 
     help="Second-release dataset name (required for temporal split)",
 )
+@click.option('--dataset-3', "dataset3",
+              help="Third-release dataset name (reserved for 3-way temporal split)",
+)
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -753,7 +686,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 
-def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None):
+def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None, dataset3: str = None):
     """
     Create dataset splits based on specified criteria.
     
@@ -854,6 +787,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         check_foldseek()
         StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
+        three_way: bool = False
         if dataset2 is None:
             raise click.BadParameter(
                 "You must supply --dataset-2 when using the temporal split.",
@@ -862,9 +796,20 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
         if not dataset2_file_path.exists():
             raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
-        from profuse.data.split import TemporalSplit
-        TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
-                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        if dataset3 is not None:
+            three_way = True
+            dataset3_file_path = _get_data_root() / "benchmarks" / dataset3 / "dataset.json"
+            if not dataset3_file_path.exists():
+                raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}. Please ensure the third dataset exists in the specified path.")
+        if three_way:
+            from profuse.data.split import ThreeWayTemporalSplit
+            click.echo("Performing three-way temporal split...")
+            ThreeWayTemporalSplit(dataset_path_1=dataset_file_path, dataset_path_2=dataset2_file_path, dataset_path_3=dataset3_file_path, output_path=output_path).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
+        else:
+            from profuse.data.split import TemporalSplit
+            click.echo("Performing two-way temporal split...")
+            TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
+                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
     elif split_type == 'species':
         from profuse.data.split import SpeciesSplit
         SpeciesSplit(species=species, test_species=test_species, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
@@ -1076,7 +1021,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             # Compute IA automatically from training data
             click.echo(f"No IA file found. Computing Information Accretion from training data...")
             try:
-                from profuse.evaluation.goaontology import GOOntology, IACalculator
+                from profuse.data.goontology import GOOntology, IACalculator
                 from profuse.data.dataset import ProteinDataset
                 from profuse.data.dataset_manager import ProteinDatasetManager
                 

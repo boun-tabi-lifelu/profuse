@@ -8,7 +8,7 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
-from profuse.data.io import load_cafa5, load_pdbch
+from profuse.data.io import load_cafa5, load_cafa6, load_pdbch
 from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -20,7 +20,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-DatasetFormat = Literal["cafa5", "pdbch", "json"]
+DatasetFormat = Literal["cafa5", "cafa6", "pdbch", "json"]
 
 # =============================
 # Manager: owns data lifecycle
@@ -137,6 +137,8 @@ class ProteinDatasetManager:
         else:
             if self.format == "cafa5":
                 self.dataset = load_cafa5(str(self.root))
+            elif self.format == "cafa6":
+                self.dataset = load_cafa6(str(self.root))
             elif self.format == "pdbch":
                 self.dataset = load_pdbch(str(self.root))
             elif self.format == "json":
