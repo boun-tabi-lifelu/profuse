@@ -88,8 +88,8 @@ class ProteinCNNEncoder(BaseProteinEncoder):
             raise TypeError("cfg must be a dict or dataclass with encoder params")
         return cls(**cfg)
 
-    def forward(self, protein_input: BatchProteinInput, **kwargs) -> BatchProteinEmbeddingOutput:
-        x = protein_input.features  # [B, L, C]
+    def forward(self, protein_input: BatchProteinInput, feature_key: str="seq", **kwargs) -> BatchProteinEmbeddingOutput:
+        x = protein_input.features[feature_key]  # [B, L, C]
         lengths = getattr(protein_input, "lengths", None)
         z = self.cnn(x, lengths=lengths)  # [B, D]
         return BatchProteinEmbeddingOutput(embeddings=z)
