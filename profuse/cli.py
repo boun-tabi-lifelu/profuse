@@ -32,7 +32,8 @@ def cli(ctx):
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='If set, keep only structures from this source; omit for sequence-only.')
-@click.option('--structure-strategy', type=click.Choice(['best', 'all']), default='best', help='Strategy for selecting structures (default: best).')    
+@click.option('--structure-strategy', type=click.Choice(['all', 'best', 'all_pdbs', 'best_pdb', 'afdb_only', 'pdb_list', 'afdb_fallback']), default='best', 
+              help='Strategy for selecting structures (default: best).')  
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
                      dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
@@ -291,8 +292,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 )
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']),
             help='If set, keep only structures from this source; omit for sequence-only.')
-@click.option('--structure-strategy', type=click.Choice(['best', 'all']), default='best', 
-              help='Strategy for selecting structures (default: best).')  
+@click.option('--structure-strategy', type=click.Choice(['all', 'best', 'all_pdbs', 'best_pdb', 'afdb_only', 'pdb_list', 'afdb_fallback']), default='best', 
+              help='Strategy for selecting structures (default: best).')   
 @click.option('--extract-pdb-chains', is_flag=True,
             help='Extract chain-level sequences for PDB entries (ignored unless structures are used).')
 @click.option('--download-structures', is_flag=True,

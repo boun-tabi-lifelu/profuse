@@ -100,13 +100,13 @@ class UniProtDownloader(BaseDownloader):
             evidence_codes, version, use_sifts=use_sifts
         )
         
-        if existing_dataset_path:
-            logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
+        # if existing_dataset_path:
+        #     logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
             
-            # Load the existing dataset
-            dataset = ProteinDataset()
-            dataset.load(input_path=existing_dataset_path)                
-            return (existing_dataset_path, dataset)
+        #     # Load the existing dataset
+        #     dataset = ProteinDataset()
+        #     dataset.load(input_path=existing_dataset_path)                
+        #     return (existing_dataset_path, dataset)
 
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
@@ -403,7 +403,14 @@ class UniProtDownloader(BaseDownloader):
 
             if structure_strategy == "best_pdb":
                 logger.info("Selecting best PDB structure based on resolution")
-                selected_structures = record.get_best_structure()
+                best_struct = record.get_best_structure()
+                if best_struct:
+                    # Create a dict with the best structure
+                    # Use the preferred_structure_id as key if available
+                    key = record.preferred_structure_id or f"pdb:{best_struct.structure_id}:{best_struct.chain or ''}"
+                    selected_structures = {key: best_struct}
+                else:
+                    selected_structures = {}
 
             elif structure_strategy == "afdb_only":
                 logger.info("Selecting only AlphaFold DB structures")
@@ -638,16 +645,16 @@ class UniProtDownloader(BaseDownloader):
         return dataset
     
     def _generate_pdb_chain_dataset(self,
-                                    pdb_chain_data: Dict[str, Dict],
-                                    output_dir: Path,
-                                    original_dataset: ProteinDataset) -> Path:
+                                pdb_chain_data: Dict[str, Dict],
+                                output_dir: Path,
+                                original_dataset: ProteinDataset) -> Path:
         """
         Save extracted PDB chains as a ProteinDataset in JSON format.
 
         Args:
-            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end)
+            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end, method, resolution)
             output_dir: Where to save the dataset
-            original_dataset: The original UniProt ProteinDataset (for GO annotations, etc.)
+            original_dataset: The original UniProt ProteinDataset (for GO annotations, coverage, length, etc.)
 
         Returns:
             Path to the saved dataset
@@ -663,6 +670,19 @@ class UniProtDownloader(BaseDownloader):
             for pdb_id, chain_id, start, end, method, resolution in chain_info_list:
                 uid = f"{uniprot_id}_{pdb_id}_{chain_id}"
                 subseq = full_sequence[start - 1:end]
+                
+                # Get coverage and length from parent record's structure
+                coverage = None
+                length = None
+                
+                if parent_record:
+                    # Look up the corresponding structure in parent record
+                    parent_structure_key = f"pdb:{pdb_id}:{chain_id}"
+                    parent_structure = parent_record.structures.get(parent_structure_key)
+                    
+                    if parent_structure:
+                        coverage = parent_structure.coverage
+                        length = parent_structure.length
 
                 record = ProteinRecord(
                     uid=uid,
@@ -677,6 +697,8 @@ class UniProtDownloader(BaseDownloader):
                             chain=chain_id,
                             resolution=resolution,
                             method=method,
+                            coverage=coverage,
+                            length=length,    
                             metadata={"start": start, "end": end}
                         )
                     ],
@@ -720,9 +742,9 @@ class UniProtDownloader(BaseDownloader):
             if not sifts_files.pdb_chain_uniprot_csv or not sifts_files.pdb_chain_uniprot_csv.exists():
                 logger.warning("pdb_chain_uniprot.csv not found. Skipping coverage/length enrichment.")
                 return dataset
-            
-            logger.info(f"Reading pdb_chain_uniprot.csv from {sifts_files.pdb_chain_uniprot_csv}")
-            
+
+            logger.info(f"Reading pdb_chain_uniprot.csv for coverage/length enrichment from {sifts_files.pdb_chain_uniprot_csv}")
+
             import pandas as pd
             
             # Read the CSV file
@@ -790,11 +812,11 @@ class UniProtDownloader(BaseDownloader):
                         length = None
                         if res_beg is not None and res_end is not None:
                             length = res_end - res_beg + 1
-
+                            
                         # Calculate coverage
                         coverage = None
-                        if sp_beg is not None and sp_end is not None and length:
-                            coverage = (sp_end - sp_beg + 1) / length
+                        if sp_beg is not None and sp_end is not None and uniprot_sequence_length:
+                            coverage = (sp_end - sp_beg + 1) / uniprot_sequence_length
                         
                         # Update structure
                         if coverage is not None or length is not None:
