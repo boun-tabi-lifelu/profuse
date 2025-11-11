@@ -510,7 +510,7 @@ class UniProtDownloader(BaseDownloader):
                     afdb_id = ""
                     pdb_code_list = []
                     taxonomy_list = []
-                    go_annotation_dict = defaultdict(set)  # ✅ Reset
+                    go_annotation_dict = defaultdict(set)  # Reset
                     sequence = ""
                     current_pdb_chains = []
 
@@ -527,7 +527,7 @@ class UniProtDownloader(BaseDownloader):
                     if len(parts) >= 3:
                         go_id = parts[1].strip()
                         evidence_code = parts[-1].split(":")[0].strip()
-                        go_annotation_dict[go_id].add(evidence_code)  # ✅ Aggregate
+                        go_annotation_dict[go_id].add(evidence_code)  # Aggregate
 
                 elif line.startswith("DR   PDB;"):
                     parts = line.split(';')
@@ -547,14 +547,14 @@ class UniProtDownloader(BaseDownloader):
                             except Exception:
                                 resolution = None
 
-                    # ✅ COMPLETE FIX: Chain extraction with comma-separated groups
+                    # COMPLETE FIX: Chain extraction with comma-separated groups
                     if extract_pdb_chains and len(parts) >= 5:
                         chain_info = parts[4].strip()  # "A/D=80-126, B/E=129-333"
                         
                         if '=' not in chain_info:
                             continue  # No mapping info
                         
-                        # ✅ Step 1: Split by comma to get separate chain groups
+                        # Step 1: Split by comma to get separate chain groups
                         # "A/D=80-126, B/E=129-333" → ["A/D=80-126", "B/E=129-333"]
                         chain_groups = [g.strip() for g in chain_info.split(',')]
                         
@@ -562,7 +562,7 @@ class UniProtDownloader(BaseDownloader):
                             if '=' not in group:
                                 continue
                             
-                            # ✅ Step 2: Parse each group
+                            # Step 2: Parse each group
                             # Format: "CHAIN1/CHAIN2/...=START-END"
                             chains_part, mapping_part = group.split('=', 1)
                             
@@ -574,7 +574,7 @@ class UniProtDownloader(BaseDownloader):
                             start = int(match.group(1))
                             end = int(match.group(2))
                             
-                            # ✅ Step 3: Extract all chains in this group
+                            # Step 3: Extract all chains in this group
                             # "A/D" → ["A", "D"]
                             chain_ids = chains_part.split('/')
                             for chain_id in chain_ids:
