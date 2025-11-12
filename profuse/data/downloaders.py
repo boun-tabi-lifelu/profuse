@@ -94,20 +94,7 @@ class UniProtDownloader(BaseDownloader):
 
         # Determine if SIFTS is being used
         use_sifts = pdb_go_mapping is not None
-
-        # Check if we can reuse existing filtered dataset
-        existing_dataset_path = self._check_existing_filtered_dataset(
-            evidence_codes, version, use_sifts=use_sifts
-        )
         
-        # if existing_dataset_path:
-        #     logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
-            
-        #     # Load the existing dataset
-        #     dataset = ProteinDataset()
-        #     dataset.load(input_path=existing_dataset_path)                
-        #     return (existing_dataset_path, dataset)
-
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
@@ -281,47 +268,6 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"  - CSV: {csv_path}")
         logger.info(f"  - JSON: {json_path}")
     
-    def _check_existing_filtered_dataset(self, evidence_codes: Optional[List[str]], version: str, use_sifts: bool = False) -> Optional[Path]:
-        """
-        Check if a filtered dataset already exists for the given parameters.
-        
-        Args:
-            evidence_codes: List of evidence codes used for filtering
-            version: UniProt version
-            use_sifts: Whether SIFTS mappings were used
-            
-        Returns:
-            Path to existing dataset if found, None otherwise
-        """
-        # Build filter suffix
-        ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
-        source_suffix = 'sifts' if use_sifts else 'uniprot'
-        
-        expected_path: Path = (
-            get_data_root() / "raw" / "uniprot" / f"release_{version}" / 
-            f"uniprot_{version}-filtered-by-{ev_suffix}-{source_suffix}.json"
-        )
-
-        if not expected_path.exists():
-            logger.debug(f"No existing filtered dataset found at: {expected_path}")
-            return None
-        
-        # Check if the dataset metadata matches our requirements
-        try:
-            dataset = ProteinDataset()
-            dataset.load(input_path=expected_path)
-            
-            # Check if dataset has records
-            if len(dataset.records) == 0:
-                logger.warning(f"Existing dataset is empty: {expected_path}")
-                return None
-
-            logger.info(f"Found compatible existing filtered dataset with {len(dataset.records)} records")
-            return expected_path
-            
-        except Exception as e:
-            logger.warning(f"Could not load existing dataset {expected_path}: {e}")
-            return None
 
     def _apply_pdb_go_mapping(self, dataset: ProteinDataset, pdb_go_mapping: Dict[str, List[Tuple[str, str]]], structure_source: Optional[str] = None) -> ProteinDataset:
         """Apply PDB-GO mapping to the dataset."""

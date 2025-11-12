@@ -32,7 +32,7 @@ def cli(ctx):
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='If set, keep only structures from this source; omit for sequence-only.')
-@click.option('--structure-strategy', type=click.Choice(['best_pdb']), default='best_pdb', 
+@click.option('--structure-strategy', type=click.Choice(['best_pdb']), 
               help='Strategy for selecting structures (default: best_pdb).')  
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
@@ -292,7 +292,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 )
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']),
             help='If set, keep only structures from this source; omit for sequence-only.')
-@click.option('--structure-strategy', type=click.Choice(['best_pdb']), default='best_pdb', 
+@click.option('--structure-strategy', type=click.Choice(['best_pdb']), 
               help='Strategy for selecting structures (default: best_pdb).')   
 @click.option('--extract-pdb-chains', is_flag=True,
             help='Extract chain-level sequences for PDB entries (ignored unless structures are used).')
@@ -390,7 +390,25 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     output_path = root_path / "benchmarks" / name
 
     output_path.mkdir(parents=True, exist_ok=True)
-        
+
+    from profuse.data.utils import _check_existing_filtered_dataset
+    existing_dataset_path = _check_existing_filtered_dataset(
+        root_path=root_path,
+        uniprot_version=uniprot_version,
+        go_version=go_version,
+        goa_version=goa_version,
+        evidence_codes=evidence_codes,
+        seq_sources=seq_sources,
+        structure_source=structure_source,
+        structure_strategy=structure_strategy,
+        extract_pdb_chains=extract_pdb_chains,
+        download_structures=download_structures
+    )
+
+    if existing_dataset_path:
+        click.echo(f"Found existing dataset: {existing_dataset_path}")
+        return existing_dataset_path
+
     click.echo(f"Creating dataset in {output_path}")
 
     sequence_only = (
@@ -713,18 +731,36 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     metadata_path = output_path / "metadata.json"
 
+    # Comprehensive metadata including all CLI options
     metadata = {
         "total_proteins": len(dataset.records),
         "total_annotations": sum(len(rec.go_annotations) for rec in dataset.records.values()),
         "total_structures": sum(len(rec.structures) for rec in dataset.records.values()),
+        
+        # Data source versions
         "uniprot_version": uniprot_version,
         "go_version": go_version,
+        "goa_version": goa_version,
+        
+        # Filtering options
         "evidence_codes": evidence_codes_list,
+        "protein_ids_file": str(protein_ids_file) if protein_ids_file else None,
+        "seq_sources": seq_sources_list if seq_sources else None,
+        
+        # Structure options
         "structure_source": structure_source,
-        "sifts_used": sifts,
-        "sequence_only": sequence_only,
+        "structure_strategy": structure_strategy,
         "extract_pdb_chains": extract_pdb_chains,
-        "download_structures": download_structures
+        "download_structures": download_structures,
+        "structure_format": structure_format if download_structures else None,
+        "afdb_version": afdb_version if download_structures else None,
+        
+        # SIFTS usage
+        "sifts_used": sifts,
+        
+        # Dataset characteristics
+        "sequence_only": sequence_only,
+
     }
 
     with open(metadata_path, 'w') as f:
