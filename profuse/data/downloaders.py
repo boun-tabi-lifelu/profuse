@@ -412,22 +412,6 @@ class UniProtDownloader(BaseDownloader):
                 else:
                     selected_structures = {}
 
-            elif structure_strategy == "afdb_only":
-                logger.info("Selecting only AlphaFold DB structures")
-                selected_structures = {k: v for k, v in selected_structures.items() if v.source == "afdb"}
-
-            elif structure_strategy == "pdb_list":
-                logger.info("Selecting only PDB structures")
-                selected_structures = {k: v for k, v in selected_structures.items() if v.source == "pdb"}
-
-            elif structure_strategy == "afdb_fallback":
-                logger.info("Selecting PDB structures with AlphaFold DB fallback")
-                pdb_structures = {k: v for k, v in selected_structures.items() if v.source == "pdb"}
-                if pdb_structures:
-                    selected_structures = pdb_structures
-                else:
-                    selected_structures = {k: v for k, v in selected_structures.items() if v.source == "afdb"}
-
             if selected_structures:
                 new_record = ProteinRecord(
                     uid=record.uid,
