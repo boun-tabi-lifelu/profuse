@@ -864,6 +864,8 @@ class ProteinDataset:
             if record.sequence:
                 seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
                 records.append(seq_record)
+            else:
+                logger.warning(f"Protein {uid} has no sequence; skipping in FASTA export.")
         SeqIO.write(records, output_path, "fasta")
     
     def transform_labels(self, go_terms_to_ids: Dict[str, int], multi_hot: bool = False) -> None:

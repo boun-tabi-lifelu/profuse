@@ -99,7 +99,7 @@ class BaseSplit(ABC):
             annotations (bool): Whether to save the annotations.
             sequences (bool): Whether to save the sequences.
         """
-        # TODO: decide on the annotation save format. json, cafa5, pdbch, etc. 
+        
         self.output_path = Path(self.output_path)
         self.output_path.mkdir(parents=True, exist_ok=True)
 
