@@ -108,7 +108,6 @@ def main(cfg: DictConfig):
     """
 
     mgr = ProteinDatasetManager(
-        source="/Users/curiousspeck/Workspace/profuse-prs/profuse/outputs/2025-11-05/01-16-17/data/benchmarks/blast_knn",
         format=cfg.dataset.get("format", None),
         aspect=cfg.dataset.get("aspect", None),
         dataset_name=cfg.dataset.get("dataset_name", None),
