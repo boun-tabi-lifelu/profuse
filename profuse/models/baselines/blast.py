@@ -1,6 +1,7 @@
 import os
 import shutil
 import tempfile
+import logging 
 from typing import List, Dict, Any, Optional
 
 from profuse.data.dataset import ProteinDataset
@@ -10,6 +11,9 @@ from profuse.models.baselines.utils import (
     check_executable,
     run_command_with_error_handling,
 )
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 class BlastBaseline(AlignmentBasedBaseline):
@@ -49,6 +53,12 @@ class BlastBaseline(AlignmentBasedBaseline):
         self.blast_exe = check_executable(blast_exe)
         self.outfmt = outfmt
 
+        logger.info(f"Initialized BLASTBaseline with parameters: "
+            f"scoring_scheme={scoring_scheme}, k={self.k}, "
+            f"coverage_threshold={self.coverage_threshold}, "
+            f"evalue_threshold={self.evalue_threshold}, "
+            f"max_predictions={self.max_predictions}, "
+            f"work_dir={self.work_dir}, db_basename={self.db_basename}")
     # ------------------------------------------------------------------ #
     # Database creation
     # ------------------------------------------------------------------ #
