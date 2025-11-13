@@ -1146,9 +1146,9 @@ def train_baseline(
         baseline_type=baseline_type,
         scoring_scheme=scoring_scheme,
         k=k,
-        max_predictions=100,            # default; can be exposed as a CLI option later
+        max_predictions=-1,            # default; can be exposed as a CLI option later
         e_value=e_value,
-        coverage_threshold=0.5,         # default; can be exposed too
+        coverage_threshold=None,         # default; can be exposed too
         sensitivity=sensitivity,
         blast_exe=blast_exe,
         diamond_exe=diamond_exe,
@@ -1163,14 +1163,6 @@ def train_baseline(
     click.echo(f"\nTraining {baseline_type} baseline...")
     model.train(train_dataset)
     click.echo("Training completed!")
-
-    
-    # TODO: I don't get this logic, why only a subset of test records?
-    # For non-naive baselines: allow self-hits only within this subset, as in your script
-    # if baseline_cfg.baseline_type != "naive" and hasattr(model, "train_records"):
-    #     for vid, record in val_dataset.records.items():
-    #         if vid in test_subset:
-    #             model.train_records[vid] = record
 
     click.echo(
         f"Generating predictions for {len(test_dataset.records)} test proteins..."
@@ -1414,7 +1406,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 from profuse.data.dataset_manager import ProteinDatasetManager
                 
                 # Load GO ontology
-                go_ontology = GOOntology(valid_rel=tuple(valid_rel.split(',')), allow_orphans=allow_orphans).load(
+                go_ontology = GOOntology(valid_rel=valid_rel, allow_orphans=allow_orphans).load(
                     obo_file=resolved_go_obo
                 )
                 
@@ -1467,7 +1459,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         split=split)
 
     results = eval.evaluate(save_dir=save_dir)
-    print(results)
+   
 
 
 @benchmark.command()
