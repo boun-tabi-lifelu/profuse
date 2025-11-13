@@ -113,6 +113,61 @@ class ProteinDataset:
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __add__(self, other: "ProteinDataset") -> "ProteinDataset":
+        """
+        Concatenate two ProteinDataset objects with the `+` operator.
+
+        Behaviour:
+        - Returns a NEW ProteinDataset.
+        - Keeps ALL records, even if some protein IDs appear in both datasets.
+        - When duplicates are found, new IDs are suffixed with _1, _2, etc.
+          The renaming is deterministic and preserves the original record content.
+        - Split info stored in ProteinRecord.metadata remains untouched.
+
+        Example:
+            ds_all = train_ds + val_ds + test_ds
+        """
+        if not isinstance(other, ProteinDataset):
+            raise TypeError(f"Can only add ProteinDataset, got {type(other)}")
+        rename_count = 0
+        merged = ProteinDataset()
+        merged.records = {}
+        merged.metadata = {**self.metadata, **other.metadata}
+
+        # Helper to generate unique ids
+        def _unique_uid(uid: str, existing: set[str]) -> str:
+            if uid not in existing:
+                return uid
+            i = 1
+            new_uid = f"{uid}_{i}"
+            while new_uid in existing:
+                i += 1
+                new_uid = f"{uid}_{i}"
+            return new_uid
+
+        existing_ids = set()
+
+        # Add records from self
+        for uid, rec in self.records.items():
+            merged.records[uid] = rec
+            existing_ids.add(uid)
+
+        # Add records from other, renaming duplicates
+        for uid, rec in other.records.items():
+            new_uid = _unique_uid(uid, existing_ids)
+            if new_uid != uid:
+                rename_count += 1
+                logger.warning("Renaming duplicate protein ID '%s' to '%s'", uid, new_uid)
+                # Clone record with updated uid
+                new_rec = copy.deepcopy(rec)
+                merged.records[new_uid] = new_rec
+            else:
+                merged.records[uid] = rec
+            existing_ids.add(new_uid)
+        if rename_count > 0:
+            logger.info("Total renamed protein IDs due to duplicates: %d", rename_count)
+        return merged
+
     def get_protein_ids(self) -> List[str]:
         """
         Get all protein IDs in the dataset.
