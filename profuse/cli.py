@@ -1026,7 +1026,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 from profuse.data.dataset_manager import ProteinDatasetManager
                 
                 # Load GO ontology
-                go_ontology = GOOntology(valid_rel=tuple(valid_rel.split(',')), allow_orphans=allow_orphans).load(
+                go_ontology = GOOntology(valid_rel=valid_rel, allow_orphans=allow_orphans).load(
                     obo_file=resolved_go_obo
                 )
                 
