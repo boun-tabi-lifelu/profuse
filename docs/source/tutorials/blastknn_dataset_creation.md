@@ -1,10 +1,10 @@
-# Generating BlastKNN-style Datasets with ProFuSE
+# Generating BlastKNN Dataset with ProFuSE
 
 This tutorial demonstrates how to recreate the BlastKNN benchmark dataset using only ProFuSE's integrated pipeline. Instead of downloading the pre-existing BlastKNN dataset, you'll learn to generate your own temporal benchmark with the same methodology - creating datasets from different time points and generating temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the BlastKNN evaluation framework.
 
 ## Overview
 
-The BlastKNN benchmark is a widely-used temporal evaluation dataset that tests how well protein function prediction models generalize to future annotations. Rather than using the pre-built BlastKNN dataset (available via `profuse download-dataset --blast-knn`), this tutorial shows you how to create your own BlastKNN-style benchmark from scratch using ProFuSE's pipeline.
+The BlastKNN benchmark is a widely-used temporal evaluation dataset that tests how well protein function prediction models generalize to future annotations. Rather than using the pre-built BlastKNN dataset (available via `profuse download-dataset --benchmark blast_knn`), this tutorial shows you how to create your own BlastKNN-style benchmark from scratch using ProFuSE's pipeline.
 
 **What is BlastKNN methodology?**
 - Train models on older protein annotations (time point t0)
@@ -144,15 +144,9 @@ data/
 │   │   ├── metadata.json
 │   │   ├── statistics.txt
 │   │   └── temporal_split/
-│           ├── train.txt             
-│           ├── val.txt               
-│           ├── nk_lk.txt             
-│           ├── nk_MFO.txt            
-│           ├── nk_BPO.txt            
-│           ├── nk_CCO.txt            
-│           ├── lk_MFO.txt          
-│           ├── lk_BPO.txt            
-│           ├── lk_CCO.txt            
+│           ├── train.tsv             
+│           ├── val.tsv               
+│           ├── test.tsv            
 │   ├── exp_seq_t1/
 │   │   ├── dataset.json
 │   │   ├── metadata.json

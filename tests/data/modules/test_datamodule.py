@@ -7,11 +7,13 @@ from unittest.mock import Mock, patch, MagicMock, mock_open
 from typing import Dict, List
 
 from profuse.data.modules.datamodule import (
-    TorchProteinDataset,
-    SequenceDataset,
-    StructureDataset,
     ProteinDataModule,
 )
+from profuse.data.modules.base_dataset import (
+    TorchProteinDataset,
+    SequenceDataset,
+)
+from profuse.data.modules.structure_dataset import StructureDataset
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 from profuse.models.schema.inputs import BatchProteinInput
