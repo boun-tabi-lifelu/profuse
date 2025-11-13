@@ -133,19 +133,19 @@ def _weighted_sum_scheme(
     Generic implementation for S1–S6 weighted-sum schemes:
         S(q) = Σ_k w_k(q) / Σ_k w_k     over templates that contain term q
     """
+    total_w = sum(weight_fn(h) for h in hits)
+
     num = defaultdict(float)
-    den = defaultdict(float)
     support = defaultdict(list)
 
-    for hit in hits:
-        w = weight_fn(hit)
-        for go in _go_terms(hit, train_records):
+    for h in hits:
+        w = weight_fn(h)
+        for go in _go_terms(h, train_records):
             num[go] += w
-            den[go] += w
-            support[go].append(hit)
+            support[go].append(h)
 
     scores = [
-        TermScore(go, (num[go] / den[go]) if den[go] > 0 else 0.0, support[go])
+        TermScore(go, num[go] / total_w, support[go])
         for go in num
     ]
     scores.sort(key=lambda t: t.score, reverse=True)
