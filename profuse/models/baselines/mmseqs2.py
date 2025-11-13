@@ -25,10 +25,9 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
     SENSITIVITY_MAP = {
         "fast": 1.0,
         "mid-sensitive": 4.0,
-        "sensitive": 7.5,
+        "sensitive": 5.7,
         "more-sensitive": 7.5,
-        "very-sensitive": 7.5,
-        "ultra-sensitive": 7.5,
+        "ultra-sensitive": 10,
     }
 
     def __init__(
