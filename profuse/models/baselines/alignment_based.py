@@ -1,93 +1,56 @@
+import os
 from abc import ABC, abstractmethod
-from collections import defaultdict
-from typing import List, Dict, Optional, Any, Literal, Tuple
-from profuse.data.dataset import ProteinDataset
-from profuse.data.dataset import ProteinRecord
+from typing import List, Dict, Any, Tuple
+
+from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.models.baselines.base import Baseline
 from profuse.models.hub import ProfuseHubArtifactMixin
-import os
+
+from profuse.models.baselines.scoring import (
+    AlignmentHit,
+    get_scoring_scheme,
+    TermScore,
+)
+
+
 class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
     """
-    Abstract base class for alignment-based baseline function predictors.
+    Abstract alignment-based baseline for BLAST, DIAMOND, MMseqs2, etc.
 
-    This class provides common functionality for BLAST, DIAMOND, MMSeqs2, etc.
-    Subclasses need to implement the specific alignment tool integration.
+    Responsibilities:
+    - Build a searchable database from training proteins
+    - Run alignment tool to produce hits
+    - Convert hits into AlignmentHit objects
+    - Delegate scoring to scoring strategy classes (S1–S11)
     """
 
     def __init__(
         self,
-        max_predictions: int = 100,
-        scoring_scheme: Literal[
-            "best_hit",
-            "s1_bitscore",
-            "s2_bitscore_identity",
-            "s3_query_norm_identity",
-            "s4_template_norm_identity",
-            "s5_aligned_norm_identity",
-            "s6_max_norm_identity",
-            "s7_template_frequency",
-            "s8_max_query_norm_identity",
-            "s9_max_template_norm_identity",
-            "s10_max_aligned_norm_identity",
-            "s11_max_identity",
-        ] = "best_hit",
+        scoring_scheme: str = "bitscore",   
         k: int = 5,
         coverage_threshold: float = 0.5,
         evalue_threshold: float = 1e-5,
+        max_predictions: int = -1,
         work_dir: str = "./models/baselines/alignment_based",
         db_basename: str = "database",
     ):
-        """
-        Initialize alignment-based baseline.
-        Args:
-            max_predictions: Maximum number of predictions to return
-            scoring_scheme: Method for scoring and combining hits
-                - Legacy schemes:
-                  - "best_hit": Only use GO terms from the top hit
-                - Paper schemes (from academic.oup.com/bib/article/25/4/bbae349/7717955):
-                  - "s1_bitscore": S₁(q) = Σ bitscore_k(q) / Σ bitscore_k
-                  - "s2_bitscore_identity": S₂(q) = Σ bitscore_k(q)·ID_k(q) / Σ bitscore_k·ID_k
-                  - "s3_query_norm_identity": S₃(q) = Σ qID_k(q) / Σ qID_k
-                  - "s4_template_norm_identity": S₄(q) = Σ tID_k(q) / Σ tID_k
-                  - "s5_aligned_norm_identity": S₅(q) = Σ aID_k(q) / Σ aID_k
-                  - "s6_max_norm_identity": S₆(q) = Σ ID_k(q) / Σ ID_k
-                  - "s7_template_frequency": S₇(q) = K(q)/K
-                  - "s8_max_query_norm_identity": S₈(q) = max_k(qID_k(q))
-                  - "s9_max_template_norm_identity": S₉(q) = max_k(tID_k(q))
-                  - "s10_max_aligned_norm_identity": S₁₀(q) = max_k(aID_k(q))
-                  - "s11_max_identity": S₁₁(q) = max_k(ID_k(q))
-            k: Number of top hits to consider from alignment search
-            coverage_threshold: Minimum query coverage for hits
-            evalue_threshold: Maximum e-value for hits
-        """
         self.max_predictions = max_predictions
-        self.scoring_scheme = scoring_scheme
+        self.scoring_scheme_name = scoring_scheme
         self.k = k
         self.coverage_threshold = coverage_threshold
         self.evalue_threshold = evalue_threshold
-        self.train_records = None
-        """
-        Initialize alignment-based baseline.
 
-        Args:
-            aspect: GO aspect to predict ("MFO", "BPO", or "CCO")
-            max_predictions: Maximum number of predictions to return
-            scoring_scheme: Method for scoring and combining hits
-            k: Number of top hits to consider from alignment search
-            coverage_threshold: Minimum query coverage for hits
-            evalue_threshold: Maximum e-value for hits
-        """
-        self.max_predictions = max_predictions
-        self.scoring_scheme = scoring_scheme
-        self.k = k
-        self.coverage_threshold = coverage_threshold
-        self.evalue_threshold = evalue_threshold
-        self.train_records = None
+        self.train_records: Dict[str, ProteinRecord] = {}
 
-        # Hub / artifact state (shared for all alignment baselines)
+        # artifact directory for hub storage
         self._work_dir = os.path.abspath(work_dir)
         os.makedirs(self._work_dir, exist_ok=True)
+        self.db_basename = db_basename
         self.db_path = os.path.join(self._work_dir, db_basename)
+        
+    # ----------------------------------------------------------------------
+    # Artifact interface
+    # ----------------------------------------------------------------------
 
     @property
     def work_dir(self) -> str:
@@ -98,21 +61,16 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
 
     def restore_artifact(self, root: str) -> None:
         self._work_dir = os.path.abspath(root)
-        # keep same db basename if subclass changed it at init
-        base = os.path.basename(self.db_path) if hasattr(self, "db_path") else "database"
+        base = os.path.basename(self.db_path)
         self.db_path = os.path.join(self._work_dir, base)
 
     def _extra_config(self) -> Dict[str, Any]:
-        """
-        Subclasses override to inject tool-specific fields
-        (e.g., executable path, sensitivity, output_format).
-        """
         return {}
 
     def to_config_dict(self) -> Dict[str, Any]:
         base = dict(
             max_predictions=self.max_predictions,
-            scoring_scheme=self.scoring_scheme,
+            scoring_scheme=self.scoring_scheme_name,
             k=self.k,
             coverage_threshold=self.coverage_threshold,
             evalue_threshold=self.evalue_threshold,
@@ -123,252 +81,124 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         return base
 
     @classmethod
-    def from_config_dict(cls, cfg: Dict[str, Any]) -> "AlignmentBasedBaseline":
-        # Note: concrete subclasses should override this to pass all params
+    def from_config_dict(cls, cfg: Dict[str, Any]):
         return cls(**cfg)
+
+    # ----------------------------------------------------------------------
+    # Abstract methods for subclasses (BLAST, MMseqs2, DIAMOND)
+    # ----------------------------------------------------------------------
 
     @abstractmethod
     def _build_database(self, train_data: ProteinDataset) -> None:
-        """
-        Build alignment database from training data.
-        Each tool (BLAST, DIAMOND, MMSeqs2) implements this differently.
-
-        Args:
-            train_data: ProteinDataset containing training proteins and their annotations
-        """
-        pass
+        raise NotImplementedError
 
     @abstractmethod
     def _run_alignment_search(self, query_seq: str, query_id: str) -> List[Dict[str, Any]]:
         """
-        Run alignment search against the database.
-        Each tool implements this differently.
-
-        Args:
-            query_seq: Query protein sequence
-            query_id: Query protein ID (to exclude self-hits)
-
-        Returns:
-            List of (hit_id, score) tuples sorted by score (descending)
+        Should return list of hits as raw dicts with fields:
+            qseqid, sseqid, bitscore, evalue, pident, qcovs,
+            qlen, slen, length
         """
-        pass
+        raise NotImplementedError
+
+    # ----------------------------------------------------------------------
+    # Training
+    # ----------------------------------------------------------------------
 
     def train(self, train_data: ProteinDataset) -> None:
         """
-        Prepare alignment-based baseline model from training data.
-
-        Args:
-            train_data: Dataset containing training proteins and their annotations
+        Build database and store training records (for GO term lookup).
         """
         self.train_records = train_data.records
         self._build_database(train_data)
 
-    
-    def _aggregate_term_scores(self, hits: List[Dict[str, Any]]) -> Dict[str, float]:
-        term_scores = defaultdict(float)
+    # ----------------------------------------------------------------------
+    # Hit conversion
+    # ----------------------------------------------------------------------
 
-        # max-based
-        if self.scoring_scheme in {
-            "s8_max_query_norm_identity",
-            "s9_max_template_norm_identity",      # use a consistent name
-            "s10_max_aligned_norm_identity",
-            "s11_max_identity",
-        }:
-            term_hits = defaultdict(list)
-            for hit in hits:
-                target_id = hit["sseqid"]
-                hit_score = self._calculate_hit_score(hit)
-                if target_id in self.train_records:
-                    for go_term in self.train_records[target_id].get_go_terms():
-                        term_hits[go_term].append(hit_score)
-
-            for go_term, scores in term_hits.items():
-                term_scores[go_term] = max(scores)
-
-        # frequency-based
-        elif self.scoring_scheme == "s7_template_frequency":
-            total_templates = len(hits)
-            term_template_counts = defaultdict(int)
-            for hit in hits:
-                target_id = hit["sseqid"]
-                if target_id in self.train_records:
-                    for go_term in self.train_records[target_id].get_go_terms():
-                        term_template_counts[go_term] += 1
-            for go_term, count in term_template_counts.items():
-                term_scores[go_term] = count / total_templates if total_templates > 0 else 0
-
-        # sum-based (S1–S6 and friends)
-        elif self.scoring_scheme in [
-            "s1_bitscore",
-            "s2_bitscore_identity",
-            "s3_evalue_identity",
-            "s4_bitscore_coverage",
-            "s5_evalue_coverage",
-            "s6_bitscore_identity_coverage",
-        ]:
-            term_numerators = defaultdict(float)
-            total_denominator = 0.0
-            for hit in hits:
-                target_id = hit["sseqid"]
-                hit_score = self._calculate_hit_score(hit)
-                total_denominator += hit_score
-                if target_id in self.train_records:
-                    for go_term in self.train_records[target_id].get_go_terms():
-                        term_numerators[go_term] += hit_score
-            for go_term, numerator in term_numerators.items():
-                term_scores[go_term] = numerator / total_denominator if total_denominator > 0 else 0
-
-        # legacy / best_hit / fallback
-        else:
-            for hit in hits:
-                target_id = hit["sseqid"]
-                hit_score = self._calculate_hit_score(hit)
-                if target_id in self.train_records:
-                    for go_term in self.train_records[target_id].get_go_terms():
-                        term_scores[go_term] += hit_score
-
-        return term_scores
-    
-
-    def _score_alignment_hits(self, hits: List[Dict[str, Any]]) -> List[str]:
-        term_scores = self._aggregate_term_scores(hits)
-        sorted_terms = sorted(term_scores.items(), key=lambda x: x[1], reverse=True)
-        return [term for term, _ in sorted_terms]
-
-    def _score_alignment_hits_with_scores(self, hits: List[Dict[str, Any]]) -> List[Tuple[str, float]]:
-        term_scores = self._aggregate_term_scores(hits)
-        sorted_terms = sorted(term_scores.items(), key=lambda x: x[1], reverse=True)
-        return sorted_terms[: self.max_predictions]
-
-    def _calculate_hit_score(self, hit: Dict[str, Any]) -> float:
+    def _convert_hits(self, raw_hits: List[Dict[str, Any]]) -> List[AlignmentHit]:
         """
-        Calculate a score for an alignment hit based on scoring scheme.
-
-        Args:
-            hit: Alignment hit with keys like evalue, bitscore, qcovs, pident, qlen, slen, length
-
-        Returns:
-            Numerical score for the hit
+        Convert alignment-tool output into AlignmentHit dataclasses.
         """
-        # Legacy schemes
-        if self.scoring_scheme == "best_hit":
-            return 1.0  # All hits get equal weight
-        elif self.scoring_scheme == "s1_bitscore":
-            # S₁(q) = Σ bitscore_k(q) - sum of bitscores
-            return float(hit.get("bitscore", 1))
+        return [
+            AlignmentHit(
+                qseqid=h["qseqid"],
+                sseqid=h["sseqid"],
+                bitscore=float(h["bitscore"]),
+                evalue=float(h["evalue"]),
+                pident=float(h["pident"]),
+                qcovs=float(h["qcovs"]),
+                qlen=int(h["qlen"]),
+                slen=int(h["slen"]),
+                length=int(h["length"]),
+            )
+            for h in raw_hits
+            if h["sseqid"] in self.train_records  # ensure valid target
+        ]
 
-        # Identity-based schemes - need to compute normalized identities
-        pident = float(hit.get("pident", 0)) / 100.0  # Convert percentage to fraction
-        qlen = float(hit.get("qlen", 1))  # Query length
-        slen = float(hit.get("slen", 1))  # Subject/template length
-        length = float(hit.get("length", 1))  # Alignment length (aligned residues)
-        bitscore = float(hit.get("bitscore", 1))
+    # ----------------------------------------------------------------------
+    # Prediction
+    # ----------------------------------------------------------------------
 
-        if self.scoring_scheme == "s2_bitscore_identity":
-            # S₂(q) = Σ bitscore_k(q)·ID_k(q) / Σ bitscore_k·ID_k
-            return bitscore * pident
-        elif self.scoring_scheme == "s3_evalue_identity":
-            # S₃(q) = Σ evalue_k(q)·ID_k(q) / Σ evalue_k·ID_k
-            evalue = float(hit.get("evalue", 1e-10))
-            return (1.0 / (evalue + 1e-10)) * pident
-        elif self.scoring_scheme == "s4_bitscore_coverage":
-            # S₄(q) = Σ bitscore_k(q)·cov_k(q) / Σ bitscore_k·cov_k
-            coverage = float(hit.get("qcovs", 0)) / 100.0  # Query coverage as fraction
-            return bitscore * coverage
-        elif self.scoring_scheme == "s5_evalue_coverage":
-            # S₅(q) = Σ evalue_k(q)·cov_k(q) / Σ evalue_k·cov_k
-            evalue = float(hit.get("evalue", 1e-10))
-            coverage = float(hit.get("qcovs", 0)) / 100.0
-            return (1.0 / (evalue + 1e-10)) * coverage
-        elif self.scoring_scheme == "s6_bitscore_identity_coverage":
-            # S₆(q) = Σ bitscore_k(q)·ID_k(q)·cov_k(q) / Σ bitscore_k·ID_k·cov_k
-            coverage = float(hit.get("qcovs", 0)) / 100.0
-            return bitscore * pident * coverage
-        elif self.scoring_scheme == "s7_template_frequency":
-            # S₇(q) = Frequency-based scoring (binary presence/absence)
-            return 1.0  # Each hit contributes equally
-        elif self.scoring_scheme == "s8_max_query_norm_identity":
-            # S₈(q) = max_k(qID_k(q)) - max query-normalized identity
-            return pident * length / qlen
-        elif self.scoring_scheme == "s9_max_template_norm_identity":
-            # S₉(q) = max_k(tID_k(q)) - max template-normalized identity
-            return pident * length / slen
-        elif self.scoring_scheme == "s10_max_aligned_norm_identity":
-            # S₁₀(q) = max_k(aID_k(q)) - max aligned-residues normalized identity
-            return pident
-        elif self.scoring_scheme == "s11_max_identity":
-            # S₁₁(q) = max_k(ID_k(q)) - max raw identity
-            return pident
-        else:
-            return 1.0
-
-    def transfer_go_terms(self, hits: List[Dict[str, Any]]) -> List[str]:
+    def _score(self, hits: List[AlignmentHit]) -> List[TermScore]:
         """
-        Transfer GO terms from alignment hits using the scoring scheme.
-        Works with the single aspect this baseline was trained on.
-
-        Args:
-            hits: List of alignment hits with keys: qseqid, sseqid, evalue, bitscore, qcovs, pident, qlen, slen, length
-
-        Returns:
-            List of predicted GO terms for the single aspect this baseline was trained on
+        Delegate to scoring strategies (S1–S11).
         """
-        if not hits:
-            return []
+        scheme = get_scoring_scheme(self.scoring_scheme_name)
+        return scheme.score(
+            hits=hits,
+            train_records=self.train_records,
+            max_predictions=self.max_predictions,
+        )
 
-        # For best_hit scoring, only consider the first hit (highest alignment score)
-        if self.scoring_scheme == "best_hit":
-            hits_to_process = hits[:1]
-        else:
-            # For all other schemes (sum-based S1-S6, frequency S7, max-based S8-S11),
-            # we need to process all hits to perform proper aggregation
-            hits_to_process = hits
-
-        # Score alignment hits and get top predictions for the single aspect
-        scored_terms = self._score_alignment_hits(hits_to_process)
-
-        # Return top predictions based on max_predictions
-        return scored_terms[: self.max_predictions]
-     
     def predict(self, protein_id: str, record: ProteinRecord) -> List[str]:
         """
-        Predict GO terms for a given protein record (no need to be in train_records).
+        Predict GO terms (no scores).
         """
         if self.train_records is None:
-            raise ValueError("Model not trained yet. Call train() first.")
+            raise ValueError("Model not trained yet. Call train().")
 
-        query_seq = record.sequence
-
-        hits = self._run_alignment_search(query_seq, protein_id)
-        if not hits:
+        raw_hits = self._run_alignment_search(record.sequence, protein_id)
+        if not raw_hits:
             return []
 
-        if self.scoring_scheme == "best_hit":
-            hits_to_process = hits[:1]
-        else:
-            hits_to_process = hits
+        # convert to AlignmentHit objects
+        hits = self._convert_hits(raw_hits)
 
-        scored_terms = self._score_alignment_hits(hits_to_process)
-        return scored_terms[: self.max_predictions]
+        # best-hit special case
+        if self.scoring_scheme_name == "best_hit":
+            if not hits:
+                return []
+            top = hits[0]
+            return self.train_records[top.sseqid].get_go_terms()[: self.max_predictions]
+
+        # S1–S11 strategy scoring
+        term_scores = self._score(hits)
+        return [ts.term for ts in term_scores]
 
     def predict_with_scores(
         self, protein_id: str, record: ProteinRecord
     ) -> List[Tuple[str, float]]:
         """
-        Predict GO terms with scores for a given protein record.
+        Predict GO terms + numeric scores.
         """
         if self.train_records is None:
-            raise ValueError("Model not trained yet. Call train() first.")
+            raise ValueError("Model not trained yet. Call train().")
 
-        query_seq = record.sequence
-
-        hits = self._run_alignment_search(query_seq, protein_id)
-        if not hits:
+        raw_hits = self._run_alignment_search(record.sequence, protein_id)
+        if not raw_hits:
             return []
 
-        if self.scoring_scheme == "best_hit":
-            hits_to_process = hits[:1]
-        else:
-            hits_to_process = hits
+        hits = self._convert_hits(raw_hits)
 
-        return self._score_alignment_hits_with_scores(hits_to_process)
+        if self.scoring_scheme_name == "best_hit":
+            if not hits:
+                return []
+            top = hits[0]
+            return [
+                (go, 1.0)
+                for go in self.train_records[top.sseqid].get_go_terms()
+            ][: self.max_predictions]
+
+        term_scores = self._score(hits)
+        return [(ts.term, ts.score) for ts in term_scores]
