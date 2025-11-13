@@ -160,7 +160,6 @@ class ProteinDataset:
                 logger.warning("Renaming duplicate protein ID '%s' to '%s'", uid, new_uid)
                 # Clone record with updated uid
                 new_rec = copy.deepcopy(rec)
-                new_rec.uid = new_uid
                 merged.records[new_uid] = new_rec
             else:
                 merged.records[uid] = rec
