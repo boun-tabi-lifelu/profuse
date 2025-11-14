@@ -1611,6 +1611,67 @@ class SiftsFiles:
     pdb_chain_go_csv: Path
     pdb_chain_uniprot_csv: Optional[Path] = None  # optional
 
+def _process_record_row(row_data: dict) -> Optional[ProteinRecord]:
+        """
+        Process a single grouped record. Must be at module level for multiprocessing.
+        
+        Args:
+            row_data: Dictionary containing aggregated row data
+            
+        Returns:
+            ProteinRecord or None if invalid
+        """
+        try:
+            # Aggregate GO terms with evidence codes
+            go_evid: Dict[str, set] = defaultdict(set)
+            for go_id, evidence in zip(row_data["GO_ID"], row_data["EVIDENCE"]):
+                gid = str(go_id).strip()
+                if not gid:
+                    continue
+                ev = str(evidence).strip()
+                if ev:
+                    go_evid[gid].add(ev)
+                else:
+                    _ = go_evid[gid]  # Empty evidence code still creates entry
+            
+            if not go_evid:
+                return None
+            
+            # Create GO annotations
+            go_list = [
+                GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(evs)))
+                for g, evs in go_evid.items()
+            ]
+            
+            # Create structure info
+            structures: Dict[str, StructureInfo] = {
+                row_data["pdb_chain_key"]: StructureInfo(
+                    source="pdb",
+                    structure_id=row_data["PDB"],
+                    chain=row_data["CHAIN"]
+                )
+            }
+            
+            # Create and return record
+            return ProteinRecord(
+                uid=row_data["uid"],
+                sequence=None,
+                labels=None,
+                go_annotations=go_list,
+                structures=structures,
+                preferred_structure_id=None,
+                taxon_id=None,
+                taxon_name=None,
+                metadata={
+                    "source": "sifts",
+                    "sp_primary": row_data["SP_PRIMARY"],
+                }
+            )
+            
+        except Exception as e:
+            logger.warning(f"Failed to process record {row_data.get('uid', 'unknown')}: {e}")
+            return None
+
 
 class SIFTSDownloader(BaseDownloader):
     
@@ -1839,7 +1900,11 @@ class SIFTSDownloader(BaseDownloader):
     ) -> "ProteinDataset":
         """
         Build a ProteinDataset of PDB+CHAIN records using the normalized table.
-        Optimized for performance with vectorized operations.
+        Ultra-optimized with pure vectorization (no multiprocessing).
+        
+        Args:
+            evidence_codes: Optional list of GO evidence codes to filter
+            require_sp_primary: If True, only keep records with SP_PRIMARY
         """
         import time
         start = time.time()
@@ -1854,41 +1919,53 @@ class SIFTSDownloader(BaseDownloader):
             df = df[df["SP_PRIMARY"].astype(str).str.len() > 0]
         logger.info(f"filtering: {time.time() - filter_start:.2f}s")
 
-        # **OPTIMIZATION: Use vectorized groupby with aggregation**
+        # Pure vectorization with minimal Python loops**
         build_start = time.time()
         
-        # Create composite key for grouping
+        # Create composite keys
         df["uid"] = (df["PDB"] + "_" + df["CHAIN"]).str.lower()
         df["pdb_chain_key"] = "pdb:" + df["PDB"] + ":" + df["CHAIN"]
         
-        # Group and aggregate in one pass
+        # Group and aggregate
         grouped = df.groupby("uid", sort=False).agg({
             "PDB": "first",
             "CHAIN": "first",
             "pdb_chain_key": "first",
-            "GO_ID": lambda x: list(x),
-            "EVIDENCE": lambda x: list(x),
+            "GO_ID": list,
+            "EVIDENCE": list,
             "SP_PRIMARY": lambda x: ";".join(sorted(set(str(s).strip() for s in x if str(s).strip())))
         }).reset_index()
         
         logger.info(f"groupby aggregation: {time.time() - build_start:.2f}s")
         
-        # Build dataset from aggregated data
-        ds = ProteinDataset()
+        # Batch processing with numpy arrays
         record_start = time.time()
+        logger.info(f"Processing {len(grouped)} records with optimized vectorization...")
         
-        for _, row in grouped.iterrows():
+        # Pre-allocate lists for batch operations
+        valid_records = []
+        
+        # Convert to numpy arrays for faster iteration
+        uids = grouped["uid"].values
+        pdbs = grouped["PDB"].values
+        chains = grouped["CHAIN"].values
+        keys = grouped["pdb_chain_key"].values
+        go_ids = grouped["GO_ID"].values
+        evidences = grouped["EVIDENCE"].values
+        sp_primaries = grouped["SP_PRIMARY"].values
+        
+        # Single loop with minimal operations
+        for i in tqdm(range(len(grouped)), desc="Building records", ncols=80):
             # Aggregate GO terms with evidence codes
             go_evid: Dict[str, set] = defaultdict(set)
-            for go_id, evidence in zip(row["GO_ID"], row["EVIDENCE"]):
+            for go_id, evidence in zip(go_ids[i], evidences[i]):
                 gid = str(go_id).strip()
-                if not gid:
-                    continue
-                ev = str(evidence).strip()
-                if ev:
-                    go_evid[gid].add(ev)
-                else:
-                    _ = go_evid[gid]
+                if gid:
+                    ev = str(evidence).strip()
+                    if ev:
+                        go_evid[gid].add(ev)
+                    else:
+                        _ = go_evid[gid]
             
             if not go_evid:
                 continue
@@ -1899,36 +1976,39 @@ class SIFTSDownloader(BaseDownloader):
                 for g, evs in go_evid.items()
             ]
             
-            # Create structure info
-            structures: Dict[str, StructureInfo] = {}
-            key = row["pdb_chain_key"]
-            structures[key] = StructureInfo(
-                source="pdb",
-                structure_id=row["PDB"],
-                chain=row["CHAIN"]
-            )
-            
             # Create record
             rec = ProteinRecord(
-                uid=row["uid"],
+                uid=uids[i],
                 sequence=None,
                 labels=None,
                 go_annotations=go_list,
-                structures=structures,
+                structures={
+                    keys[i]: StructureInfo(
+                        source="pdb",
+                        structure_id=pdbs[i],
+                        chain=chains[i]
+                    )
+                },
                 preferred_structure_id=None,
                 taxon_id=None,
                 taxon_name=None,
                 metadata={
                     "source": "sifts",
-                    "sp_primary": row["SP_PRIMARY"],
+                    "sp_primary": sp_primaries[i],
                 }
             )
+            valid_records.append(rec)
+        
+        # Build dataset from valid records
+        ds = ProteinDataset()
+        for rec in valid_records:
             ds.add_record(rec)
         
         logger.info(f"record creation: {time.time() - record_start:.2f}s")
         logger.info(f"building dataset: {time.time() - build_start:.2f}s")
-        logger.info(f"SIFTS PDB+CHAIN dataset built with {len(ds.records)} records")
+        logger.info(f"SIFTS PDB+CHAIN dataset built with {len(valid_records)} valid records")
         return ds
+
 
     def download(
         self,
@@ -1959,19 +2039,34 @@ class SIFTSDownloader(BaseDownloader):
         """
         Mapping keyed by 'pdb:{pdb_id}:{chain}' → List[(GO_ID, EVIDENCE)].
         """
-        if hasattr(self, "_pdb_to_go_cache") and self._pdb_to_go_cache is not None:
+        import time
+        import numpy as np
+        
+        if self._pdb_to_go_cache is not None:
             return self._pdb_to_go_cache
-
-        go_df = self.combined_pdb_chain_go_table()  # already normalized
+        
+        start = time.time()
+        go_df = self.combined_pdb_chain_go_table()
+        
+        # Filter valid rows
+        valid_mask = (
+            (go_df["PDB"] != "") & 
+            (go_df["CHAIN"] != "") & 
+            (go_df["GO_ID"] != "") & 
+            (go_df["EVIDENCE"] != "")
+        )
+        go_df = go_df[valid_mask]
+        
+        # Use NumPy arrays**
+        keys = ("pdb:" + go_df["PDB"] + ":" + go_df["CHAIN"]).values
+        go_ids = go_df["GO_ID"].values
+        evidences = go_df["EVIDENCE"].values
+        
+        # Build dict with defaultdict
         m: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
-        for _, r in go_df.iterrows():
-            pdb = r["PDB"]
-            chain = r["CHAIN"]
-            key = f"pdb:{pdb}:{chain}"
-            go_id = r["GO_ID"]
-            ev = r["EVIDENCE"]
-            if pdb and chain and go_id and ev:
-                m[key].append((go_id, ev))
-
+        for i in range(len(keys)):
+            m[keys[i]].append((go_ids[i], evidences[i]))
+        
         self._pdb_to_go_cache = dict(m)
+        logger.info(f"sifts_mappings_ultra_fast: {time.time() - start:.2f}s, {len(m)} keys")
         return self._pdb_to_go_cache
