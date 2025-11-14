@@ -1,4 +1,5 @@
 from __future__ import annotations
+from email.policy import default
 import click
 from typing import List, Optional
 from pathlib import Path
@@ -31,8 +32,8 @@ def cli(ctx):
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
 @click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
-@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), help='If set, keep only structures from this source; omit for sequence-only.')
-@click.option('--structure-strategy', type=click.Choice(['best_pdb']), 
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,help='If set, keep only structures from this source; omit for sequence-only.')
+@click.option('--structure-strategy', type=click.Choice(['best_pdb']), default=None,
               help='Strategy for selecting structures (default: best_pdb).')  
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
@@ -290,9 +291,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
     help="Where files will be stored.",
 )
-@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']),
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,
             help='If set, keep only structures from this source; omit for sequence-only.')
-@click.option('--structure-strategy', type=click.Choice(['best_pdb']), 
+@click.option('--structure-strategy', type=click.Choice(['best_pdb']), default=None,
               help='Strategy for selecting structures (default: best_pdb).')   
 @click.option('--extract-pdb-chains', is_flag=True,
             help='Extract chain-level sequences for PDB entries (ignored unless structures are used).')
@@ -394,6 +395,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     from profuse.data.utils import _check_existing_filtered_dataset
     existing_dataset_path = _check_existing_filtered_dataset(
         root_path=root_path,
+        use_sifts=sifts,
         uniprot_version=uniprot_version,
         go_version=go_version,
         goa_version=goa_version,
@@ -458,54 +460,27 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if protein_ids_file:
             ids_from_file = _read_ids_file(protein_ids_file)
 
-        if structure_source is None or structure_strategy is None:
-            # Download UniProt data
-            dataset = uniprot_downloader.download(
-                version=uniprot_version,
-                evidence_codes=evidence_codes_list,
-                dataset_name=name, 
-                output_filename=f"uniprot_{uniprot_version}",
-                extract_pdb_chains=extract_pdb_chains
-            )[1]
-                    
+        if sifts:
+            click.echo(f"Downloading SIFTS mappings for UniProt to PDB structures...")
 
-
+            from profuse.data.downloaders import SIFTSDownloader
+            import time
+            date = time.strftime("%Y-%m-%d")
+            sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
+            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
         else:
-            if sifts:
-                click.echo(f"Downloading SIFTS mappings for UniProt to PDB structures...")
-
-                from profuse.data.downloaders import SIFTSDownloader
-                import time
-                date = time.strftime("%Y-%m-%d")
-                sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
-                pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
-            else:
-                pdb_go_mapping = None
-            # Download UniProt data with structure filtering
-            dataset = uniprot_downloader.download(
-                version=uniprot_version,
-                evidence_codes=evidence_codes_list,
-                dataset_name=name, 
-                output_filename=f"uniprot_{uniprot_version}",
-                extract_pdb_chains=extract_pdb_chains,
-                structure_source=structure_source,
-                structure_strategy=structure_strategy,
-                pdb_go_mapping=pdb_go_mapping
-            )[1]
-       
-            # TODO: This filtering is now handled during download; make sure it works same and remove redundant code 
-            # If structure source is specified, filter to only that source
-            # if structure_source:
-            #     click.echo(f"Filtering to {structure_source} structures only...")
-            #     click.echo(f"  - Before filtering: {len(dataset.records)} proteins")
-            #     dataset.filter_by_structure_source(structure_source)
-            #     click.echo(f"  - After filtering by {structure_source}: {len(dataset.records)} proteins")
-            
-            # if structure_strategy:
-            #     click.echo(f"Applying structure selection strategy: {structure_strategy}...")
-            #     dataset.select_structures_by_strategy(structure_strategy)
-            #     click.echo(f"  - After applying structure strategy '{structure_strategy}': {len(dataset.records)} proteins")
-
+            pdb_go_mapping = None
+        # Download UniProt data with structure filtering
+        dataset = uniprot_downloader.download(
+            version=uniprot_version,
+            evidence_codes=evidence_codes_list,
+            dataset_name=name, 
+            output_filename=f"uniprot_{uniprot_version}",
+            extract_pdb_chains=extract_pdb_chains,
+            structure_source=structure_source,
+            structure_strategy=structure_strategy,
+            pdb_go_mapping=pdb_go_mapping
+        )[1]
 
         # If protein IDs are specified, filter the dataset
         if ids_from_file:

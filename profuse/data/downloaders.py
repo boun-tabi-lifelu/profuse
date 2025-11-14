@@ -331,6 +331,17 @@ class UniProtDownloader(BaseDownloader):
         """Filter dataset by structure source and strategy."""
         logger.info(f"Filtering dataset by structure source: {structure_source}, strategy: {structure_strategy}")
         filtered_dataset = ProteinDataset()
+
+        if structure_source == "pdb":
+            logger.info("Filtering structures by PDB source")
+        elif structure_source == "afdb":
+            logger.info("Filtering structures by AlphaFold DB source")
+        else:
+            logger.info("Filtering structures by all sources")
+        
+        if structure_strategy == "best_pdb":
+            logger.info("Selecting best PDB structure based on resolution")
+    
         
         for record in dataset.records.values():
             # record.structures is a Dict[str, StructureInfo], iterate over values
@@ -338,17 +349,17 @@ class UniProtDownloader(BaseDownloader):
             selected_structures = {}  # Will be a dict again
             
             if structure_source == "pdb":
-                logger.info("Filtering structures by PDB source")
+                # logger.info("Filtering structures by PDB source")
                 selected_structures = {k: v for k, v in record.structures.items() if v.source == "pdb"}
             elif structure_source == "afdb":
-                logger.info("Filtering structures by AlphaFold DB source")
+                # logger.info("Filtering structures by AlphaFold DB source")
                 selected_structures = {k: v for k, v in record.structures.items() if v.source == "afdb"}
             else:
-                logger.info("Filtering structures by all sources")
+                # logger.info("Filtering structures by all sources")
                 selected_structures = record.structures.copy()
 
             if structure_strategy == "best_pdb":
-                logger.info("Selecting best PDB structure based on resolution")
+                # logger.info("Selecting best PDB structure based on resolution")
                 best_struct = record.get_best_structure()
                 if best_struct:
                     # Create a dict with the best structure
