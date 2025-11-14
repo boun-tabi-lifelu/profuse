@@ -152,9 +152,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
         elif sifts:
             from profuse.data.downloaders import SIFTSDownloader
-            import time
-            date = time.strftime("%Y-%m-%d")
-            sifts_dir = output_path / "sifts" / f"release_{date}"
+            sifts_dir = output_path / "sifts"
             pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
             uniprot_json_path = uniprot_downloader.download(
                 dataset_name=dataset_name,
@@ -170,9 +168,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         click.echo(f"Step 1: Downloading SIFTS mappings...")
         
         from profuse.data.downloaders import SIFTSDownloader
-        import time
-        date = time.strftime("%Y-%m-%d")
-        sifts_dir = output_path / "sifts" / f"release_{date}"
+        sifts_dir = output_path / "sifts"
         sifts_downloader = SIFTSDownloader(sifts_dir)
         
         sifts_mappings_path, sifts_dataset = sifts_downloader.download(
@@ -464,9 +460,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             click.echo(f"Downloading SIFTS mappings for UniProt to PDB structures...")
 
             from profuse.data.downloaders import SIFTSDownloader
-            import time
-            date = time.strftime("%Y-%m-%d")
-            sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
+            sifts_dir = root_path / "raw" / "sifts"
             pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
         else:
             pdb_go_mapping = None
@@ -605,9 +599,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Step 1: Downloading SIFTS mappings...")
         
         from profuse.data.downloaders import SIFTSDownloader
-        import time
-        date = time.strftime("%Y-%m-%d")
-        sifts_dir = root_path / "raw" / "sifts" / f"release_{date}"
+        sifts_dir = root_path / "raw" / "sifts"
         sifts_downloader = SIFTSDownloader(sifts_dir)
         click.echo(f"SIFTS downloader initialized at {sifts_dir}")
         sifts_mappings_path, sifts_dataset = sifts_downloader.download(

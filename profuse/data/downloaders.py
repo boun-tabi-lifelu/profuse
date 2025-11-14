@@ -1,5 +1,6 @@
 from importlib.abc import PathEntryFinder
 import logging
+from math import e
 import os
 import time
 from click import Option
@@ -668,11 +669,10 @@ class UniProtDownloader(BaseDownloader):
             Enriched ProteinDataset
         """
         from profuse.data.downloaders import SIFTSDownloader
-        import time
 
         # Check if SIFTS pdb_chain_uniprot.csv exists
-        date = time.strftime("%Y-%m-%d")
-        sifts_dir = get_data_root() / "raw" / "sifts" / f"release_{date}"
+        
+        sifts_dir = get_data_root() / "raw" / "sifts"
 
         sifts_downloader = SIFTSDownloader(sifts_dir)
 
@@ -1611,72 +1611,10 @@ class SiftsFiles:
     pdb_chain_go_csv: Path
     pdb_chain_uniprot_csv: Optional[Path] = None  # optional
 
-def _process_record_row(row_data: dict) -> Optional[ProteinRecord]:
-        """
-        Process a single grouped record. Must be at module level for multiprocessing.
-        
-        Args:
-            row_data: Dictionary containing aggregated row data
-            
-        Returns:
-            ProteinRecord or None if invalid
-        """
-        try:
-            # Aggregate GO terms with evidence codes
-            go_evid: Dict[str, set] = defaultdict(set)
-            for go_id, evidence in zip(row_data["GO_ID"], row_data["EVIDENCE"]):
-                gid = str(go_id).strip()
-                if not gid:
-                    continue
-                ev = str(evidence).strip()
-                if ev:
-                    go_evid[gid].add(ev)
-                else:
-                    _ = go_evid[gid]  # Empty evidence code still creates entry
-            
-            if not go_evid:
-                return None
-            
-            # Create GO annotations
-            go_list = [
-                GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(evs)))
-                for g, evs in go_evid.items()
-            ]
-            
-            # Create structure info
-            structures: Dict[str, StructureInfo] = {
-                row_data["pdb_chain_key"]: StructureInfo(
-                    source="pdb",
-                    structure_id=row_data["PDB"],
-                    chain=row_data["CHAIN"]
-                )
-            }
-            
-            # Create and return record
-            return ProteinRecord(
-                uid=row_data["uid"],
-                sequence=None,
-                labels=None,
-                go_annotations=go_list,
-                structures=structures,
-                preferred_structure_id=None,
-                taxon_id=None,
-                taxon_name=None,
-                metadata={
-                    "source": "sifts",
-                    "sp_primary": row_data["SP_PRIMARY"],
-                }
-            )
-            
-        except Exception as e:
-            logger.warning(f"Failed to process record {row_data.get('uid', 'unknown')}: {e}")
-            return None
-
-
 class SIFTSDownloader(BaseDownloader):
     
     GO_CSV_URL = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_go.csv"
-    CHAIN_UNIPROT_GZ_URL = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/flatfiles/csv/pdb_chain_uniprot.csv.gz"
+    CHAIN_UNIPROT_CSV_URL = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_uniprot.csv"
 
     def __init__(self, output_dir: Path):
         super().__init__(output_dir)
@@ -1697,6 +1635,62 @@ class SIFTSDownloader(BaseDownloader):
         except (requests.RequestException, ValueError) as e:
             logger.warning(f"Could not verify file size: {e}. Assuming file is complete.")
             return True
+        
+    def _parse_remote_file_header(self, url: str) -> str:
+        """Parse headers of a remote file to get metadata like Last-Modified."""
+        from datetime import datetime
+        try:
+    
+            resp = requests.get(url, stream=True)
+            resp.raise_for_status()
+
+            header_line = None
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                if line.startswith("#"):
+                    header_line = line
+                    break
+
+            if header_line is None:
+                raise RuntimeError("‘#’ header line not found in remote file")
+
+            # clean and parse date
+            clean = header_line.lstrip("# ").split("|")[0].strip()
+            dt = datetime.strptime(clean, "%Y/%m/%d - %H:%M")   
+            return dt
+        except Exception as e:
+            logger.error(f"Failed to parse remote file header from {url}: {e}")
+            return None
+    
+    def _parse_local_file_header(self, file_path: Path) -> str:
+        """Parse headers of a local file to get metadata like Last-Modified."""
+        from datetime import datetime
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    if line.startswith("#"):
+                        clean = line.lstrip("# ").split("|")[0].strip()
+                        dt = datetime.strptime(clean, "%Y/%m/%d - %H:%M")   
+                        return dt
+            raise RuntimeError("‘#’ header line not found in local file")
+        except Exception as e:
+            logger.error(f"Failed to parse local file header from {file_path}: {e}")
+            return None
+
+    def _is_file_outdated(self, file_path: Path, url: str) -> bool:
+        """Check if the local file is outdated compared to the server version."""
+        try:
+            server_last_modified = self._parse_remote_file_header(url)
+            if server_last_modified is None:
+                return False  # Cannot determine, assume not outdated
+            
+            local_time = self._parse_local_file_header(file_path)
+            
+            return local_time != server_last_modified
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file modification time: {e}. Assuming file is not outdated.")
+            return False
 
     def _download_file(self, url: str, output_path: Path, description: str) -> None:
         """Download a file with progress bar."""
@@ -1744,49 +1738,48 @@ class SIFTSDownloader(BaseDownloader):
             logger.info(f"Downloading SIFTS GO CSV from {self.GO_CSV_URL}")
             self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
             logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
-        elif not self._is_file_complete(go_csv_path, self.GO_CSV_URL):
-            logger.info("SIFTS GO CSV file is incomplete, re-downloading...")
+        elif not self._is_file_complete(go_csv_path, self.GO_CSV_URL) or self._is_file_outdated(go_csv_path, self.GO_CSV_URL):
+            logger.info("SIFTS GO CSV file is incomplete or outdated, re-downloading...")
             go_csv_path.unlink()
             self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
             logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
-        
+        else:
+            logger.info(f"SIFTS GO CSV already exists and is up-to-date: {go_csv_path}")
+
         # Download pdb_chain_uniprot.csv.gz (optional)
-        uniprot_csv_path = None
-        uniprot_gz_path = self.output_dir / "pdb_chain_uniprot.csv.gz"
-        if not uniprot_gz_path.exists() or force_reload:
-            logger.info(f"Downloading SIFTS UniProt CSV from {self.CHAIN_UNIPROT_GZ_URL}")
+        
+        uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
+        if not uniprot_csv_path.exists() or force_reload:
+            logger.info(f"Downloading SIFTS UniProt CSV from {self.CHAIN_UNIPROT_CSV_URL}")
             try:
                 self._download_file(
-                    self.CHAIN_UNIPROT_GZ_URL, 
-                    uniprot_gz_path, 
+                    self.CHAIN_UNIPROT_CSV_URL, 
+                    uniprot_csv_path, 
                     "Downloading SIFTS UniProt CSV"
                 )
-                logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_gz_path}")
+                logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
                 
-                # Decompress
-                uniprot_csv_path = decompress_gz_file(uniprot_gz_path)
+                
             except Exception as e:
                 logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
         else:
             # Check if file is complete
-            if not self._is_file_complete(uniprot_gz_path, self.CHAIN_UNIPROT_GZ_URL):
-                logger.info("SIFTS UniProt CSV is incomplete, re-downloading...")
-                uniprot_gz_path.unlink()
+            if not self._is_file_complete(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL) or self._is_file_outdated(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL):
+                logger.info("SIFTS UniProt CSV is incomplete or outdated, re-downloading...")
+                uniprot_csv_path.unlink()
                 try:
                     self._download_file(
-                        self.CHAIN_UNIPROT_GZ_URL, 
-                        uniprot_gz_path, 
+                        self.CHAIN_UNIPROT_CSV_URL, 
+                        uniprot_csv_path, 
                         "Downloading SIFTS UniProt CSV"
                     )
-                    logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_gz_path}")
-                    uniprot_csv_path = decompress_gz_file(uniprot_gz_path)
+                    logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
                 except Exception as e:
                     logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
             else:
                 # Check if decompressed version exists
                 uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
-                if not uniprot_csv_path.exists():
-                    uniprot_csv_path = decompress_gz_file(uniprot_gz_path)
+                logger.info(f"SIFTS UniProt CSV already exists and is up-to-date: {uniprot_csv_path}")
         
         self._files = SiftsFiles(
             pdb_chain_go_csv=go_csv_path,
@@ -1873,6 +1866,7 @@ class SIFTSDownloader(BaseDownloader):
         Ignores WITH_STRING which can contain commas causing parsing issues.
         """
         try:
+            logger.info(f"Reading SIFTS GO CSV from {path}")
             # Only read the columns we actually use
             df = pd.read_csv(
                 path,
@@ -2025,9 +2019,7 @@ class SIFTSDownloader(BaseDownloader):
             evidence_codes=evidence_codes,
             require_sp_primary=require_sp_primary
         )
-        import time
-        date = time.strftime("%Y-%m-%d")
-        base_dir = get_data_root() / "raw" / "sifts" / f"release_{date}"
+        base_dir = get_data_root() / "raw" / "sifts"
         base_dir.mkdir(parents=True, exist_ok=True)
         out_base = base_dir / output_filename
         dataset.save(out_base.with_suffix(".csv"), fmt="csv")
