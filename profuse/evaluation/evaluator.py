@@ -68,7 +68,7 @@ class Evaluator:
         n_cpu: int = 0,
         exclude_generic: bool = False,
         split: str = "test",
-        filter_by_predictions: bool = True,
+        filter_by_predictions: bool = False,
     ):
         """
         Initialize the evaluator.
@@ -110,10 +110,6 @@ class Evaluator:
         
         # Pre-scan predictions to get protein IDs for filtering (if enabled)
         predicted_protein_ids: Optional[set] = None
-        if self.filter_by_predictions:
-            logger.info("Pre-scanning prediction files to identify proteins...")
-            predicted_protein_ids = self._prescan_prediction_files(self.pred_files)
-            logger.info(f"Found {len(predicted_protein_ids)} unique proteins in prediction files")
  
         if isinstance(ground_truth, Path) and ground_truth.exists(): 
             self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(
