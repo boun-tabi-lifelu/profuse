@@ -1,3 +1,4 @@
+from email.policy import default
 import click
 from typing import List, Optional
 from pathlib import Path
@@ -16,6 +17,7 @@ def cli(ctx):
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
 @click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
@@ -26,27 +28,19 @@ def cli(ctx):
     show_default="data/raw (or $PROFUSE_DATA_DIR/raw if set)",
     help="Where raw downloads will be stored.",
 )
-@click.option(
-    "--structure-format",
-    default="pdb",
-    type=click.Choice(["pdb", "mmcif", "cif", "bcif"]),
-    help="Structure format for PDB downloads",
-)
-@click.option(
-    "--max-workers", default=8, type=int, help="Number of parallel workers for structure downloads"
-)
-@click.option(
-    "--evidence-codes", help="GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)"
-)
-@click.option("--afdb-version", default=4, type=int, help="AlphaFold DB version")
-@click.option(
-    "--dataset-name",
-    help="Name for the dataset (used to store filtered annotations for profuse create_dataset)",
-)
+@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
+@click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
+@click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
+@click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
+@click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,help='If set, keep only structures from this source; omit for sequence-only.')
+@click.option('--structure-strategy', type=click.Choice(['best_pdb']), default=None,
+              help='Strategy for selecting structures (default: best_pdb).')  
 @click.pass_context
-def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str],
+def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
                      dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
-                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], dataset_name: Optional[str]):
+                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], 
+                     dataset_name: Optional[str], structure_source: Optional[str], structure_strategy: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the ProteinDataset schema for interoperability.
@@ -68,6 +62,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --goa-version TEXT
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
+
+        --sifts 
+            If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --current-fasta
             If set, downloads the current UniProt FASTA dataset.
@@ -147,14 +144,42 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         if evidence_codes:
             evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(",")]
 
-        uniprot_json_path = uniprot_downloader.download(
-            dataset_name=dataset_name,
-            version=uniprot_version,
-            output_filename=f"uniprot_{uniprot_version}",
-            evidence_codes=evidence_codes_list
-        )[0]
-        click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
-
+        if structure_source is None or structure_strategy is None:
+            uniprot_json_path = uniprot_downloader.download(
+                dataset_name=dataset_name,
+                version=uniprot_version,
+                output_filename=f"uniprot_{uniprot_version}",
+                evidence_codes=evidence_codes_list
+            )[0]
+            click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
+        elif sifts:
+            from profuse.data.downloaders import SIFTSDownloader
+            sifts_dir = output_path / "sifts"
+            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
+            uniprot_json_path = uniprot_downloader.download(
+                dataset_name=dataset_name,
+                version=uniprot_version,
+                output_filename=f"uniprot_{uniprot_version}",
+                evidence_codes=evidence_codes_list,
+                structure_source=structure_source,
+                structure_strategy=structure_strategy,
+                pdb_go_mapping=pdb_go_mapping
+            )[0]
+            click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
+    if sifts: 
+        click.echo(f"Step 1: Downloading SIFTS mappings...")
+        
+        from profuse.data.downloaders import SIFTSDownloader
+        sifts_dir = output_path / "sifts"
+        sifts_downloader = SIFTSDownloader(sifts_dir)
+        
+        sifts_mappings_path, sifts_dataset = sifts_downloader.download(
+            evidence_codes=evidence_codes_list,
+            output_filename="sifts_pdb_chain_go"
+        )
+        click.echo(f"Created dataset with SIFTS mappings at {sifts_mappings_path}")
+        click.echo(f"  - SIFTS dataset contains {len(sifts_dataset.records)} PDB chain records")
+    
     if goa_version:
         click.echo(f"Step 1: Downloading GOA data (version {goa_version})...")
 
@@ -256,6 +281,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--support-threshold', help='Minimum protein-level support for GO terms to be retained')
@@ -272,36 +298,26 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     show_default="data/ (or $PROFUSE_DATA_DIR/ if set)",
     help="Where files will be stored.",
 )
-@click.option(
-    "--structure-source",
-    type=click.Choice(["pdb", "afdb"]),
-    help="If set, keep only structures from this source; omit for sequence-only.",
-)
-@click.option(
-    "--extract-pdb-chains",
-    is_flag=True,
-    help="Extract chain-level sequences for PDB entries (ignored unless structures are used).",
-)
-@click.option(
-    "--download-structures",
-    is_flag=True,
-    help="Download PDB/AFDB structures referenced by the dataset.",
-)
-@click.option(
-    "--structure-format",
-    default="pdb",
-    type=click.Choice(["pdb", "mmcif", "cif", "bcif"]),
-    help="Structure format for PDB downloads",
-)
-@click.option("--max-workers", default=8, help="Number of parallel workers for structure downloads")
-@click.option("--afdb-version", default=4, help="AlphaFold DB version")
-@click.option("--name", required=True, help="Name for the output dataset (used as folder)")
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,
+            help='If set, keep only structures from this source; omit for sequence-only.')
+@click.option('--structure-strategy', type=click.Choice(['best_pdb']), default=None,
+              help='Strategy for selecting structures (default: best_pdb).')   
+@click.option('--extract-pdb-chains', is_flag=True,
+            help='Extract chain-level sequences for PDB entries (ignored unless structures are used).')
+@click.option('--download-structures', is_flag=True,
+            help='Download PDB/AFDB structures referenced by the dataset.')
+@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']),
+            help='Structure format for PDB downloads')
+@click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
+@click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   goa_version: Optional[str], seq_sources: Optional[str],
-                   evidence_codes: Optional[str], support_threshold: Optional[int], protein_ids_file: Optional[Path],
-                   output_dir: Path, name: str, structure_source: Optional[str], extract_pdb_chains: bool, 
-                   structure_format: str, max_workers: int, afdb_version: int,
+                   goa_version: Optional[str], sifts: Optional[bool], seq_sources: Optional[str],
+                   evidence_codes: Optional[str], protein_ids_file: Optional[Path],
+                   output_dir: Path, name: str, structure_source: Optional[str], 
+                   structure_strategy: Optional[str], extract_pdb_chains: bool, 
+                   structure_format: str, max_workers: int, afdb_version: int,  
                    download_structures: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
@@ -386,6 +402,25 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     output_path.mkdir(parents=True, exist_ok=True)
 
+    from profuse.data.utils import _check_existing_filtered_dataset
+    existing_dataset_path = _check_existing_filtered_dataset(
+        root_path=root_path,
+        use_sifts=sifts,
+        uniprot_version=uniprot_version,
+        go_version=go_version,
+        goa_version=goa_version,
+        evidence_codes=evidence_codes,
+        seq_sources=seq_sources,
+        structure_source=structure_source,
+        structure_strategy=structure_strategy,
+        extract_pdb_chains=extract_pdb_chains,
+        download_structures=download_structures
+    )
+
+    if existing_dataset_path:
+        click.echo(f"Found existing dataset: {existing_dataset_path}")
+        return existing_dataset_path
+
     click.echo(f"Creating dataset in {output_path}")
 
     sequence_only = structure_source is None and not extract_pdb_chains and not download_structures
@@ -432,13 +467,24 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if protein_ids_file:
             ids_from_file = _read_ids_file(protein_ids_file)
 
-        # Download UniProt data
+        if sifts:
+            click.echo(f"Downloading SIFTS mappings for UniProt to PDB structures...")
+
+            from profuse.data.downloaders import SIFTSDownloader
+            sifts_dir = root_path / "raw" / "sifts"
+            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
+        else:
+            pdb_go_mapping = None
+        # Download UniProt data with structure filtering
         dataset = uniprot_downloader.download(
             version=uniprot_version,
             evidence_codes=evidence_codes_list,
             dataset_name=name,
             output_filename=f"uniprot_{uniprot_version}",
             extract_pdb_chains=extract_pdb_chains,
+            structure_source=structure_source,
+            structure_strategy=structure_strategy,
+            pdb_go_mapping=pdb_go_mapping
         )[1]
 
         # If protein IDs are specified, filter the dataset
@@ -447,14 +493,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             dataset.filter_by_protein_ids(list(set(ids_from_file)), inplace=True)
             click.echo(f"  - Filtered by protein IDs: kept {len(dataset.records)}/{before} records")
 
-        # If structure source is specified, filter to only that source
-        if structure_source:
-            click.echo(f"Filtering to {structure_source} structures only...")
-            click.echo(f"  - Before filtering: {len(dataset.records)} proteins")
-            dataset.filter_by_structure_source(structure_source)
-            click.echo(
-                f"  - After filtering by {structure_source}: {len(dataset.records)} proteins"
-            )
 
         click.echo(f"Downloaded UniProt data to {uniprot_downloader.output_dir}")
         click.echo(f"Loaded {len(dataset.records.items())} protein records from UniProt")
@@ -574,7 +612,20 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             dataset = goa_dataset
             click.echo(f"No sequence-source specific dataset created, using GOA dataset with {len(dataset.records)} proteins")
 
-
+    if sifts: 
+        click.echo(f"Step 1: Downloading SIFTS mappings...")
+        
+        from profuse.data.downloaders import SIFTSDownloader
+        sifts_dir = root_path / "raw" / "sifts"
+        sifts_downloader = SIFTSDownloader(sifts_dir)
+        click.echo(f"SIFTS downloader initialized at {sifts_dir}")
+        sifts_mappings_path, sifts_dataset = sifts_downloader.download(
+            evidence_codes=evidence_codes_list,
+            output_filename="sifts_pdb_chain_go"
+        )
+        click.echo(f"Created dataset with SIFTS mappings at {sifts_mappings_path}")
+        click.echo(f"  - SIFTS dataset contains {len(sifts_dataset.records)} PDB chain records")
+   
     if go_version:
         click.echo("Step 2: Downloading GO data...")
 
@@ -641,17 +692,36 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     metadata_path = output_path / "metadata.json"
 
+    # Comprehensive metadata including all CLI options
     metadata = {
         "total_proteins": len(dataset.records),
         "total_annotations": sum(len(rec.go_annotations) for rec in dataset.records.values()),
         "total_structures": sum(len(rec.structures) for rec in dataset.records.values()),
+        
+        # Data source versions
         "uniprot_version": uniprot_version,
         "go_version": go_version,
+        "goa_version": goa_version,
+        
+        # Filtering options
         "evidence_codes": evidence_codes_list,
+        "protein_ids_file": str(protein_ids_file) if protein_ids_file else None,
+        "seq_sources": seq_sources_list if seq_sources else None,
+        
+        # Structure options
         "structure_source": structure_source,
-        "sequence_only": sequence_only,
+        "structure_strategy": structure_strategy,
         "extract_pdb_chains": extract_pdb_chains,
         "download_structures": download_structures,
+        "structure_format": structure_format if download_structures else None,
+        "afdb_version": afdb_version if download_structures else None,
+        
+        # SIFTS usage
+        "sifts_used": sifts,
+        
+        # Dataset characteristics
+        "sequence_only": sequence_only,
+
     }
 
     with open(metadata_path, "w") as f:
@@ -672,18 +742,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         if not sequence_only:
             # Count by structure source
-            pdb_count = sum(
-                1
-                for rec in dataset.records.values()
-                for struct in rec.structures
-                if struct.source == "pdb"
-            )
-            afdb_count = sum(
-                1
-                for rec in dataset.records.values()
-                for struct in rec.structures
-                if struct.source == "afdb"
-            )
+            pdb_count = sum(1 for rec in dataset.records.values()
+                           for struct in rec.structures.values() if struct.source == "pdb")
+            afdb_count = sum(1 for rec in dataset.records.values()
+                            for struct in rec.structures.values() if struct.source == "afdb")
             f.write(f"PDB structures: {pdb_count}\n")
             f.write(f"AlphaFold structures: {afdb_count}\n")
         else:
