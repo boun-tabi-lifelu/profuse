@@ -1545,7 +1545,8 @@ class GOADownloader(BaseDownloader):
         from profuse.data.io.cafa5 import load_cafa5_fasta
         cafa5_dataset = load_cafa5_fasta(cafa5_fasta_path)
         cafa5_proteins = {record.uid: record.sequence for record in cafa5_dataset.records.values()}
-        
+
+        logger.info(f"Found {len([seq for seq in cafa5_proteins.values() if seq is None or len(seq) == 0])} records with missing sequences in CAFA5 FASTA")
         logger.info(f"Found {len(cafa5_proteins)} proteins in CAFA5 FASTA file")
 
         dataset = ProteinDataset()
@@ -1554,6 +1555,7 @@ class GOADownloader(BaseDownloader):
             if uniprot_id in cafa5_proteins:
                 # Get sequence from CAFA5 dataset
                 sequence = cafa5_proteins[uniprot_id]
+                record.sequence = sequence
                 
                 # Also get metadata from original CAFA5 dataset
                 original_record = cafa5_dataset.records[uniprot_id]

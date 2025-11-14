@@ -1,33 +1,133 @@
 # Evaluation Tutorial
 
-This tutorial covers advanced evaluation options and parameter details for protein function prediction evaluation.
+Learn how to evaluate your protein function prediction models using ProFuSE's evaluation framework. This tutorial covers running benchmarks, customizing evaluation metrics, and understanding your model's performance.
 
-## Advanced Evaluation Parameters
+## Benchmark Evaluation
 
-### Basic Evaluation
+
+### Using the Benchmark Commands
+This section describes commands and conventions for running registered benchmarks.
+
+#### List Available Benchmarks
 ```bash
-# Simple evaluation with default settings
-profuse evaluate ground_truth.tsv predictions.tsv
+profuse benchmark list
 ```
 
-### Advanced Evaluation Options
+#### Show Benchmark Information
 ```bash
-# Custom evaluation parameters with detailed explanations
-profuse evaluate ground_truth.tsv predictions.tsv \
-  --valid-rel "is_a,part_of" \              # GO relations: is_a, part_of
-  --propagate-mode max \                     # Propagation mode: max, fill
-  --th-step 0.01 \                          # Threshold step: 0.001-0.1 (smaller = more precise)
-  --exclude-generic \                       # Flag: exclude generic GO terms (no value needed)
-  --n-cpu 8 \                               # CPU cores: 0=auto, 1-N=specific number
-  --save-dir results/                       # Output directory path
+profuse benchmark show cafa5
 ```
 
-## Parameter Details
+#### Run Benchmark Evaluation
+```bash
+# Run evaluation on a registered benchmark dataset (uses bundled OBO/IA)
+profuse benchmark run cafa5 your_predictions.tsv \
+  --valid-rel "is_a,part_of" \
+  --propagate-mode fill \
+  --th-step 0.001 \
+  --n-cpu 8 \
+  --exclude-generic \
+  --save-dir results/cafa5/
 
-### --valid-rel (Valid Relations)
-Specifies which GO ontology relations to use for hierarchical propagation:
-- `"is_a"`: Only parent-child relationships
-- `"is_a,part_of"`: Include part-whole relationships (recommended, default)
+# Run evaluation on BlastKNN benchmark
+profuse benchmark run blast_knn your_predictions.tsv \
+  --save-dir results/blast_knn/
+```
+
+Note: the `predictions` argument may be either a single TSV or CSV prediction file, or a directory containing multiple `*.tsv` and/or `*.csv` prediction files. When a directory is provided, ProFuSE will evaluate all matching `*.tsv` and `*.csv` files inside it.
+
+### Benchmark file layout and ontology / IA convention
+
+Benchmarks shipped with ProFuSE include canonical ontology and IA files alongside the ground truth. The convention we use is to place ontology and IA files at the top level of the benchmark directory so code can find them reliably. Example layout for a benchmark named `cafa5`:
+
+```
+$PROFUSE_DATA_DIR/benchmarks/cafa5/
+├── go-basic.obo        # GO ontology used for this benchmark
+├── IA.txt              # Information Accretion / Information Content values (GO -> float)
+└── Train/
+    ├── train_sequences.fasta
+    ├── train_terms.tsv
+    └── train_taxonomy.tsv
+```
+
+Where `$PROFUSE_DATA_DIR` defaults to `~/.profuse/data/` unless configured via environment variable.
+
+Notes:
+- The CLI `profuse benchmark run <name>` will by default use `$PROFUSE_DATA_DIR/benchmarks/<name>/go-basic.obo` and `$PROFUSE_DATA_DIR/benchmarks/<name>/IA.txt` when present as part of the registered benchmark.
+- You can override the GO OBO used for evaluation with `--go-obo <path>` and the IA file with `--ia-file <path>`
+- When adding a new registered benchmark, include any optional `go-basic.obo` / `IA.txt` files under `$PROFUSE_DATA_DIR/benchmarks/<name>/` so `profuse benchmark run` can use them automatically.
+
+### Advanced options for benchmark runs
+
+`profuse benchmark run` supports the same advanced flags documented in the "Advanced Evaluation Options" section (see later in this tutorial). Examples include `--ia-file`, `--valid-rel`, `--propagate-mode`, `--th-step`, `--n-cpu`, `--exclude-generic`, etc. These flags behave the same as when passed to `profuse evaluate` and can be used to customize metric computation for benchmark runs.
+
+### Benchmark Command Parameters
+
+The `profuse benchmark run` command supports all evaluation parameters:
+
+- `NAME` (positional): Registered benchmark dataset name (e.g., `cafa5`, `blast_knn`)
+- `PREDICTIONS` (positional): Path to a prediction file or directory (TSV/CSV or directory of `*.tsv`/`*.csv` files)
+
+- `--go-obo`: Path to custom GO OBO file (overrides bundled benchmark OBO)
+- `--go-obo-version`: (advanced) Download and use a specific GO OBO version instead of the bundled benchmark OBO (e.g., 2024-01-01)
+- `--ia-file`: Path to Information Accretion file
+- `--valid-rel`: Valid relations for propagation (default: "is_a, part_of")
+- `--allow-orphans`: Allow orphan terms (default: True)
+- `--max-terms`: Maximum number of terms to evaluate
+- `--propagate-mode`: Propagation mode (default: fill)
+- `--th-step`: Threshold step for CAFA metrics (default: 0.001)
+- `--norm`: Normalization method (default: cafa)
+- `--n-cpu`: Number of CPU cores (default: 0 for auto)
+- `--exclude-generic`: Exclude generic terms (default: False)
+- `--save-dir`: Directory to save evaluation results
+
+## Evaluate vs Benchmark Commands
+
+ProFuSE provides two evaluation entry points: `profuse benchmark` for running registered, standardized benchmarks, and `profuse evaluate` for flexible, path-based evaluations.
+
+Important: `profuse evaluate` requires a filesystem path and does not accept registry names. That path may be either a dataset directory (for example a local dataset or the filesystem directory of a registered benchmark, e.g. `$PROFUSE_DATA_DIR/benchmarks/cafa5/`) or an explicit ground-truth file (TSV/CSV). Crucially, unlike `profuse benchmark run`, `profuse evaluate` does not assume or automatically load bundled ontology (`go-basic.obo`) or IA (`IA.txt`) files — you must explicitly provide `--go-obo` and/or `--ia-file` when running `profuse evaluate` if those inputs are required. If you want the convenience of resolving a benchmark name and using its bundled files, use `profuse benchmark run <name>`, which resolves registry names to dataset paths and supplies bundled files as part of the benchmark flow.
+
+### Quick comparison
+
+- `profuse benchmark run <name>` — Registry-driven. Uses the benchmark's registered dataset (via the dataset manager) and will use bundled ontology/IA values if the benchmark supplies them. Ideal for packaged, standardized benchmark runs with fewer arguments.
+- `profuse evaluate <dataset_path_or_file> <predictions>` — Path-based. The first positional argument must be either a dataset directory path (local dataset or a filesystem path to a registered benchmark) or an explicit ground-truth file (TSV/CSV). `profuse evaluate` does not accept registry names and will not automatically use any `go-basic.obo` or `IA.txt` files that happen to be next to the dataset — pass `--go-obo` and `--ia-file` to point to the exact ontology and IA files you want used.
+
+## Evaluate (flexible, path-based input)
+
+Use `profuse evaluate` with a filesystem path: either a dataset directory/path or an explicit ground-truth file. The command accepts two kinds of inputs for the ground truth (first positional argument):
+
+- A dataset directory/path — ProFuSE will read the dataset files and derive ground truth; this path may point to a local/unregistered dataset or to the filesystem directory of a registered benchmark (for example `$PROFUSE_DATA_DIR/benchmarks/cafa5/`).
+- An explicit ground-truth file (TSV/CSV) — use this when you only have a single ground-truth file.
+
+Example (dataset directory path — local or path to registered benchmark):
+```bash
+profuse evaluate /path/to/local_dataset_dir your_predictions.tsv \
+  --valid-rel "is_a,part_of" \
+  --propagate-mode fill \
+  --th-step 0.001 \
+  --go-obo /path/to/go-basic.obo \
+  --ia-file /path/to/IA.txt \
+  --save-dir results/local_dataset/
+```
+
+Example (explicit files):
+```bash
+profuse evaluate path/to/ground_truth.tsv path/to/predictions.tsv \
+  --go-obo $PROFUSE_DATA_DIR/go-basic.obo \
+  --ia-file $PROFUSE_DATA_DIR/IA.txt \
+  --save-dir results/
+```
+
+Note: the `predictions` argument to `profuse evaluate` accepts either a single TSV/CSV file or a directory of TSV/CSV prediction files (the directory is scanned for `*.tsv` and `*.csv`). When you pass a dataset directory path, `profuse evaluate` will derive ground truth from that dataset layout and evaluate the supplied prediction file(s) against it.
+
+### Quick notes on GO OBO and IA
+
+- `--go-obo` / GO OBO (`go-basic.obo`): the Gene Ontology OBO file defines GO terms and relations. When you run `profuse evaluate` you must provide the GO OBO you want used (via `--go-obo`) unless your workflow explicitly ensures the environment provides a suitable ontology.
+- `--ia-file` / IA (Information Accretion / IC): a simple GO->float mapping (tab-separated) with informativeness weights for terms. Weighted CAFA metrics use these values; you must provide an `--ia-file` if you want weighted CAFA metrics to be computed.
+
+For full parameter descriptions see the "Advanced Evaluation Options" section below.
+- "is_a": Only parent-child relationships
+- "is_a,part_of": Include part-whole relationships (recommended, default)
 
 ### --propagate-mode (Propagation Mode)
 Controls how prediction scores are propagated up the GO hierarchy:
@@ -50,12 +150,44 @@ Number of CPU cores for parallel processing:
 - `0`: Automatic detection and use of all available cores
 - `1-N`: Use specific number of cores
 
+### Information Accretion (IA) / --ia-file
+
+Information Accretion (IA) is a numeric weight assigned to GO terms (higher = more informative) used by weighted CAFA metrics. If you want weighted metrics you must supply an IA file via `--ia-file`; the evaluator will not automatically discover or assume an IA file.
+
+IA files are simple tab-separated files mapping GO IDs to numeric IA values, one term per line, for example:
+
+```
+GO:0008150	0.0000
+GO:0003674	1.2345
+```
+
+Benchmarks that include a precomputed IA typically place it at `$PROFUSE_DATA_DIR/benchmarks/<name>/IA.txt`. If you don't need weighted metrics, you can omit `--ia-file`.
+
+For more information about IA computation and its role in CAFA evaluation, see the [CAFA5 evaluation discussion on Kaggle](https://www.kaggle.com/competitions/cafa-5-protein-function-prediction/discussion/405237).
+
+#### Computing IA Values
+
+For benchmark datasets, IA values can be computed automatically from training annotations using `IACalculator`:
+
+```python
+from profuse.evaluation.goaontology import IACalculator
+
+# Automatically loads training data via ProteinDatasetManager and saves to IA.txt
+ia_map = IACalculator.from_benchmark(
+    benchmark_path="$PROFUSE_DATA_DIR/benchmarks/cafa5",
+    dataset_name="cafa5",  # Uses ProteinDatasetManager to load training split
+    propagate=True
+)
+```
+
+The IA file will be saved in the benchmark directory and reused in future evaluations.
+
 ## Performance Optimization
 
 ### For Large Datasets
 ```bash
-# Optimized settings for large-scale evaluation
-profuse evaluate ground_truth.tsv predictions.tsv \
+# Optimized settings for large-scale evaluation (dataset or ground-truth file accepted)
+profuse evaluate <dataset_or_ground_truth> predictions.tsv \
   --th-step 0.01 \
   --n-cpu 0 \
   --save-dir results/
@@ -64,7 +196,7 @@ profuse evaluate ground_truth.tsv predictions.tsv \
 ### For High Precision
 ```bash
 # High precision evaluation (slower but more accurate)
-profuse evaluate ground_truth.tsv predictions.tsv \
+profuse evaluate <dataset_or_ground_truth> predictions.tsv \
   --th-step 0.001 \
   --propagate-mode fill \
   --exclude-generic
@@ -77,108 +209,9 @@ The evaluation results are saved in the specified directory with:
 - `precision_recall.tsv`: Precision-recall curves
 - `summary.txt`: Human-readable summary
 
-## Benchmark Evaluation
+### Troubleshooting
 
-### Using the Benchmark Commands
-
-#### List Available Benchmarks
-```bash
-# List all registered benchmark datasets
-profuse benchmark list
-```
-
-#### Show Benchmark Information
-```bash
-# Get detailed information about a specific benchmark
-profuse benchmark show cafa5
-profuse benchmark show blast_knn
-```
-
-#### Run Benchmark Evaluation
-```bash
-# Run evaluation on a registered benchmark dataset
-profuse benchmark run cafa5 your_predictions.tsv \
-  --go-obo-version 2024-01-01 \
-  --valid-rel "is_a,part_of" \
-  --propagate-mode fill \
-  --th-step 0.001 \
-  --n-cpu 8 \
-  --exclude-generic \
-  --save-dir results/cafa5/
-
-# Run evaluation on BlastKNN benchmark
-profuse benchmark run blast_knn your_predictions.tsv \
-  --save-dir results/blast_knn/
-```
-
-### Manual Benchmark Setup (Alternative)
-
-#### CAFA5 Benchmark
-Evaluate your model on the standard CAFA5 benchmark dataset:
-
-```bash
-# First, download the CAFA5 benchmark dataset
-profuse download-dataset --cafa5 --output-dir data/
-
-# Evaluate on CAFA5 with standard settings
-profuse evaluate data/benchmarks/cafa5/ground_truth.tsv your_predictions.tsv \
-  --valid-rel "is_a,part_of" \
-  --propagate-mode max \
-  --exclude-generic \
-  --save-dir results/cafa5/
-```
-
-#### BlastKNN Benchmark
-Evaluate against the BlastKNN baseline:
-
-```bash
-# Download BlastKNN benchmark dataset
-profuse download-dataset --blast-knn --output-dir data/
-
-# Evaluate on BlastKNN benchmark
-profuse evaluate data/benchmarks/blast_knn/ground_truth.tsv your_predictions.tsv \
-  --valid-rel "is_a,part_of" \
-  --save-dir results/blast_knn/
-```
-
-### Custom Benchmark Creation
-Create your own benchmark from existing datasets:
-
-```bash
-# Create a custom dataset
-profuse create-dataset \
-  --dataset-file data/datasets/dataset.json \
-  --name custom_benchmark \
-  --output-dir data/
-
-# Create splits for benchmarking
-profuse create-split \
-  --dataset-file data/benchmarks/custom_benchmark/dataset.json \
-  --split-type sequence_similarity \
-  --similarity-threshold 0.3 \
-  --output-dir data/benchmarks/custom_benchmark/
-```
-
-### Benchmark Command Parameters
-
-The `profuse benchmark run` command supports all evaluation parameters:
-
-- `--go-obo`: Path to custom GO OBO file
-- `--go-obo-version`: GO OBO version (e.g., 2024-01-01)
-- `--ia-file`: Path to Information Accretion file
-- `--valid-rel`: Valid relations for propagation (default: "is_a, part_of")
-- `--allow-orphans`: Allow orphan terms (default: True)
-- `--max-terms`: Maximum number of terms to evaluate
-- `--propagate-mode`: Propagation mode (default: fill)
-- `--th-step`: Threshold step for CAFA metrics (default: 0.001)
-- `--norm`: Normalization method (default: cafa)
-- `--n-cpu`: Number of CPU cores (default: 0 for auto)
-- `--exclude-generic`: Exclude generic terms (default: False)
-- `--save-dir`: Directory to save evaluation results
-
-## Troubleshooting
-
-### Common Issues
+#### Common Issues
 1. **Memory errors**: Reduce `--n-cpu` or use `--th-step 0.1`
 2. **Slow evaluation**: Increase `--th-step` or reduce `--n-cpu`
 3. **Missing GO terms**: Check your GO ontology version compatibility
