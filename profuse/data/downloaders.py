@@ -1839,45 +1839,78 @@ class SIFTSDownloader(BaseDownloader):
     ) -> "ProteinDataset":
         """
         Build a ProteinDataset of PDB+CHAIN records using the normalized table.
+        Optimized for performance with vectorized operations.
         """
+        import time
+        start = time.time()
+        
         df = self.combined_pdb_chain_go_table(ensure_sp_primary=True)
+        logger.info(f"combined_pdb_chain_go_table: {time.time() - start:.2f}s")
+        
+        filter_start = time.time()
         if evidence_codes:
             df = df[df["EVIDENCE"].isin(set(evidence_codes))]
-
         if require_sp_primary:
             df = df[df["SP_PRIMARY"].astype(str).str.len() > 0]
+        logger.info(f"filtering: {time.time() - filter_start:.2f}s")
 
-        # group by pdb+chain
+        # **OPTIMIZATION: Use vectorized groupby with aggregation**
+        build_start = time.time()
+        
+        # Create composite key for grouping
+        df["uid"] = (df["PDB"] + "_" + df["CHAIN"]).str.lower()
+        df["pdb_chain_key"] = "pdb:" + df["PDB"] + ":" + df["CHAIN"]
+        
+        # Group and aggregate in one pass
+        grouped = df.groupby("uid", sort=False).agg({
+            "PDB": "first",
+            "CHAIN": "first",
+            "pdb_chain_key": "first",
+            "GO_ID": lambda x: list(x),
+            "EVIDENCE": lambda x: list(x),
+            "SP_PRIMARY": lambda x: ";".join(sorted(set(str(s).strip() for s in x if str(s).strip())))
+        }).reset_index()
+        
+        logger.info(f"groupby aggregation: {time.time() - build_start:.2f}s")
+        
+        # Build dataset from aggregated data
         ds = ProteinDataset()
-        for (pdb, chain), grp in df.groupby(["PDB", "CHAIN"], sort=False):
-            # aggregate GO → evid
+        record_start = time.time()
+        
+        for _, row in grouped.iterrows():
+            # Aggregate GO terms with evidence codes
             go_evid: Dict[str, set] = defaultdict(set)
-            for _, r in grp.iterrows():
-                gid = str(r["GO_ID"]).strip()
+            for go_id, evidence in zip(row["GO_ID"], row["EVIDENCE"]):
+                gid = str(go_id).strip()
                 if not gid:
                     continue
-                ev  = str(r["EVIDENCE"]).strip()
+                ev = str(evidence).strip()
                 if ev:
                     go_evid[gid].add(ev)
                 else:
                     _ = go_evid[gid]
-
+            
             if not go_evid:
                 continue
-
-            # GOAnnotations
-            go_list = [GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(evs)))
-                       for g, evs in go_evid.items()]
-
-            # Structures (dict)
+            
+            # Create GO annotations
+            go_list = [
+                GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(evs)))
+                for g, evs in go_evid.items()
+            ]
+            
+            # Create structure info
             structures: Dict[str, StructureInfo] = {}
-            key = f"pdb:{pdb}:{chain}"
-            structures[key] = StructureInfo(source="pdb", structure_id=pdb, chain=chain)
-
-            # Build record
-            uid = f"{pdb}_{chain}".lower()
+            key = row["pdb_chain_key"]
+            structures[key] = StructureInfo(
+                source="pdb",
+                structure_id=row["PDB"],
+                chain=row["CHAIN"]
+            )
+            
+            # Create record
             rec = ProteinRecord(
-                uid=uid,
+                uid=row["uid"],
                 sequence=None,
                 labels=None,
                 go_annotations=go_list,
@@ -1887,11 +1920,13 @@ class SIFTSDownloader(BaseDownloader):
                 taxon_name=None,
                 metadata={
                     "source": "sifts",
-                    "sp_primary": ";".join(sorted(set(grp["SP_PRIMARY"].astype(str).str.strip()) - {""})),
+                    "sp_primary": row["SP_PRIMARY"],
                 }
             )
             ds.add_record(rec)
-
+        
+        logger.info(f"record creation: {time.time() - record_start:.2f}s")
+        logger.info(f"building dataset: {time.time() - build_start:.2f}s")
         logger.info(f"SIFTS PDB+CHAIN dataset built with {len(ds.records)} records")
         return ds
 
