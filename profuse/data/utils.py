@@ -253,37 +253,34 @@ def _check_existing_filtered_dataset(
                 # Compare ALL key parameters
                 is_compatible = True
                 
-                # Check data source versions
-                if metadata.get("uniprot_version") != current_params["uniprot_version"]:
-                    is_compatible = False
-                if metadata.get("go_version") != current_params["go_version"]:
-                    is_compatible = False
-                if metadata.get("goa_version") != current_params["goa_version"]:
-                    is_compatible = False
+                 # Keys that must match between metadata and current params
+                compatibility_keys = [
+                    # Data sources
+                    "uniprot_version",
+                    "go_version",
+                    "goa_version",
                 
-                # Check filtering options
-                if metadata.get("evidence_codes") != current_params["evidence_codes"]:
-                    is_compatible = False
-                if metadata.get("seq_sources") != current_params["seq_sources"]:
-                    is_compatible = False
+                    # Filtering options
+                    "evidence_codes",
+                    "seq_sources",
                 
-                # Check structure options
-                if metadata.get("structure_source") != current_params["structure_source"]:
-                    is_compatible = False
-                if metadata.get("structure_strategy") != current_params["structure_strategy"]:
-                    is_compatible = False
-                if metadata.get("extract_pdb_chains") != current_params["extract_pdb_chains"]:
-                    is_compatible = False
-                if metadata.get("download_structures") != current_params["download_structures"]:
-                    is_compatible = False
-                if metadata.get("structure_format") != current_params["structure_format"]:
-                    is_compatible = False
-                if metadata.get("afdb_version") != current_params["afdb_version"]:
-                    is_compatible = False
+                    # Structure options
+                    "structure_source",
+                    "structure_strategy",
+                    "extract_pdb_chains",
+                    "download_structures",
+                    "structure_format",
+                    "afdb_version",
                 
-                # Check SIFTS usage
-                if metadata.get("sifts_used") != current_params["sifts_used"]:
-                    is_compatible = False
+                    # SIFTS usage
+                    "sifts_used",
+                ]
+                
+                # Check all compatibility keys
+                for key in compatibility_keys:
+                    if metadata.get(key) != current_params[key]:
+                        is_compatible = False
+                        break
                 
                 # If protein_ids were specified, we can't reuse (would need exact match)
                 if protein_ids and metadata.get("protein_ids_file"):
