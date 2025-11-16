@@ -1,0 +1,13 @@
+_target_: profuse.models.baselines.factory.BaselineConfig
+
+baseline_type: blast
+scoring_scheme: bitscore_identity
+k: 500
+e_value: 10
+coverage_threshold: null
+blast_exe: blastp
+work_dir: ./models/baselines/blast
+db_basename: database
+hub_repo_prefix: gokceuludogan
+num_workers: 1
+

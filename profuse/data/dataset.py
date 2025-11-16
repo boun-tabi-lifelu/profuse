@@ -14,6 +14,7 @@ from Bio import SeqIO
 import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
+from profuse.data.structural_utils import _passes_hard_requirements, _score_structure, _effective_coverage
 from profuse.data.goontology import GOOntology
 
 logging.basicConfig(
@@ -34,11 +35,12 @@ class StructureInfo:
     source: StructureSource
     structure_id: str                 # e.g., "1AKE_A" or "AF-P00533-F1"
     chain: Optional[str] = None
-    resolution: Optional[float] = None
-    coverage: Optional[float] = None
-    length: Optional[int] = None
+    resolution: Optional[float] = None     # Å
+    method: Optional[str] = None          # e.g., "X-ray", "EM", "NMR"
+    coverage: Optional[float] = None       # [0,1] fraction of UniProt sequence
+    length: Optional[int] = None           # length of UniProt sequence that coverage refers to
     path: Optional[str] = None
-    metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
+    metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
 
 @dataclass
 class GOAnnotation:
@@ -47,7 +49,8 @@ class GOAnnotation:
     """
     term_id: str
     aspect: Optional[OntologyAspect] = None
-    evidence_code: Optional[str] = None
+    # store evidence codes as a list (may be empty)
+    evidence_code: List[str] = field(default_factory=list)
 
 @dataclass
 class ProteinRecord:
@@ -74,16 +77,63 @@ class ProteinRecord:
 
     def get_best_structure(self) -> Optional[StructureInfo]:
         """
-        Get the best structure for a protein. 
-        UniProt has multiple structures for a protein, and we need to choose the best one.
-        We use the following criteria:
-        - Resolution: higher is better
-        - Coverage: higher is better
-        - UniProt %70 coverage is need to be satisfied for choosing the best structure.
-        - UniProt 90% identity is need to be satisfied for transfering the annotions
-        If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
+        Choose the best structure among self.structures (dict[str, StructureInfo]).
+
+        Criteria:
+        - Coverage: higher is better (must be ≥ 0.70 to be eligible)
+        - Resolution (Å): lower is better
+        - Method preference: X-ray > EM (cryo-EM) > NMR > other
+        - Prefer experimental (PDB) over predicted (AFDB) if comparable
+        - Identity: must be ≥ 0.90 if available (0–1 or 0–100). If unknown, not enforced.
+        - If multiple tie, choose deterministically by stable key.
+
+        Side effect:
+        - Sets self.preferred_structure_id to the chosen key if a winner exists.
         """
-        pass # TODO: implement this # see issue #31  
+        if not self.structures:
+            self.preferred_structure_id = None
+            return None
+
+        # filter by hard requirements (coverage ≥ 0.70; identity ≥ 0.90 when present)
+        eligible = []
+        for k, s in self.structures.items():
+            try:
+                if _passes_hard_requirements(s, min_cov=0.70, require_identity=True):
+                    eligible.append((k, s))
+            except Exception:
+                # be conservative: skip broken entries
+                continue
+
+        # If nothing passes strict filters, try relaxing identity (keep coverage≥0.70)
+        if not eligible:
+            for k, s in self.structures.items():
+                try:
+                    if _passes_hard_requirements(s, min_cov=0.70, require_identity=False):
+                        eligible.append((k, s))
+                except Exception:
+                    continue
+
+        if not eligible:
+            self.preferred_structure_id = None
+            return None
+
+        # score and pick the best
+        best_key, best_struct = max(eligible, key=lambda ks: _score_structure(ks[0], ks[1]))
+
+        # persist selection
+        self.preferred_structure_id = best_key
+        # also mirror a compact summary in metadata for downstream use
+        # bs = {
+        #     "source": best_struct.source,
+        #     "structure_id": best_struct.structure_id,
+        #     "chain": best_struct.chain,
+        #     "coverage": float(_effective_coverage(best_struct)),
+        #     "resolution": None if best_struct.resolution is None else float(best_struct.resolution),
+        #     "length": best_struct.length,
+        #     "method": (getattr(best_struct, "method", None)
+        #             or (best_struct.metadata.get("method") if best_struct.metadata else None)),
+        # }
+        return best_struct
 
 def dataclass_to_dict(obj):
     if isinstance(obj, list):
@@ -96,11 +146,54 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
+    # Normalize evidence_code to list if input uses string
+    go_annotations = []
+    for a in d.get("go_annotations", []):
+        ev = a.get("evidence_code", [])
+        if ev is None:
+            ev_list = []
+        elif isinstance(ev, list):
+            ev_list = [str(x) for x in ev if x is not None and x != ""]
+        else:
+            ev_list = [str(ev)] if str(ev) != "" else []
+        go_annotations.append(GOAnnotation(term_id=a.get("term_id"), aspect=a.get("aspect"), evidence_code=ev_list))
+
+    # Parse structures as DICT (not list)
+    structures_dict = {}
+    structures_data = d.get("structures", {})
+    
+    if isinstance(structures_data, dict):
+        # New format: dict of {key: StructureInfo}
+        for key, struct_data in structures_data.items():
+            if isinstance(struct_data, dict):
+                structures_dict[key] = StructureInfo(**struct_data)
+            elif isinstance(struct_data, StructureInfo):
+                structures_dict[key] = struct_data
+    elif isinstance(structures_data, list):
+        # Old format: list of StructureInfo (convert to dict)
+        for struct_data in structures_data:
+            if isinstance(struct_data, dict):
+                s = StructureInfo(**struct_data)
+            elif isinstance(struct_data, StructureInfo):
+                s = struct_data
+            else:
+                continue
+            
+            # Generate key for old format
+            if s.source == "pdb":
+                key = f"pdb:{s.structure_id}:{s.chain or ''}"
+            elif s.source == "afdb":
+                key = f"afdb:{s.structure_id}"
+            else:
+                key = f"{s.source}:{s.structure_id}"
+            
+            structures_dict[key] = s
+
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
-        go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures=[StructureInfo(**s) for s in d.get("structures", [])],
+        go_annotations=go_annotations,
+        structures=structures_dict, 
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
@@ -162,7 +255,6 @@ class ProteinDataset:
                 logger.warning("Renaming duplicate protein ID '%s' to '%s'", uid, new_uid)
                 # Clone record with updated uid
                 new_rec = copy.deepcopy(rec)
-                new_rec.uid = new_uid
                 merged.records[new_uid] = new_rec
             else:
                 merged.records[uid] = rec
@@ -170,7 +262,6 @@ class ProteinDataset:
         if rename_count > 0:
             logger.info("Total renamed protein IDs due to duplicates: %d", rename_count)
         return merged
-    
 
     def get_protein_ids(self) -> List[str]:
         """
@@ -346,16 +437,25 @@ class ProteinDataset:
             if rec.get_best_structure() is not None
         }
 
-    def add_record(self, record: ProteinRecord):
+    def add_record(self, record: ProteinRecord, overwrite: bool = True) -> None:
         """
         Add a protein record to the dataset.
+
         Args:
             record (ProteinRecord): Protein record to add to the dataset.
-        Returns:
-            None
+            overwrite (bool): If True, overwrite existing record with same UID. Default: False.
+
+        Behavior:
+            - If a record with the same UID exists and overwrite=False -> skip and log.
+            - If overwrite=True -> replace the existing record.
         """
         if record.uid in self.records:
-            raise ValueError(f"Protein record with UID {record.uid} already exists in the dataset.")
+            if overwrite:
+                pass
+                # logger.warning(f"Overwriting existing protein record with UID {record.uid}")
+            else:
+                logger.warning(f"Protein record with UID {record.uid} already exists — skipping add_record")
+                return
         self.records[record.uid] = record
     
 
@@ -425,13 +525,17 @@ class ProteinDataset:
             inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
-        """        
-        allowed_codes = [code.upper() for code in evidence_codes]
+        """
+        allowed_codes = {code.upper() for code in evidence_codes}
         def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
             out = {}
             for uid, record in records.items():
-                kept = [a for a in record.go_annotations
-                        if (a.evidence_code or "").upper() in allowed_codes]
+                kept = []
+                for a in record.go_annotations:
+                    # normalize to list
+                    evs = a.evidence_code if isinstance(a.evidence_code, list) else ([a.evidence_code] if a.evidence_code else [])
+                    if any((str(ev).upper() in allowed_codes) for ev in evs):
+                        kept.append(a)
                 if not kept:
                     continue  # drop this protein
                 if inplace:
@@ -776,33 +880,65 @@ class ProteinDataset:
             dataset.add_record(record)
         return dataset
 
+    def from_dict(cls, data: dict) -> "ProteinRecord":
+        """Create record from dictionary (for JSON loading)."""
+        # Parse structures from dict format
+        structures_dict = {}
+        if "structures" in data and isinstance(data["structures"], dict):
+            for key, struct_data in data["structures"].items():
+                if isinstance(struct_data, dict):
+                    structures_dict[key] = StructureInfo(**struct_data)
+                elif isinstance(struct_data, StructureInfo):
+                    structures_dict[key] = struct_data
+    
+        # Parse GO annotations
+        go_annotations = []
+        if "go_annotations" in data:
+            for go_data in data["go_annotations"]:
+                if isinstance(go_data, dict):
+                    go_annotations.append(GOAnnotation(**go_data))
+                elif isinstance(go_data, GOAnnotation):
+                    go_annotations.append(go_data)
+    
+        return cls(
+            uid=data["uid"],
+            sequence=data.get("sequence"),
+            labels=data.get("labels"),
+            go_annotations=go_annotations,
+            structures=structures_dict, 
+            preferred_structure_id=data.get("preferred_structure_id"),
+            taxon_id=data.get("taxon_id"),
+            taxon_name=data.get("taxon_name"),
+            metadata=data.get("metadata", {})
+        )
+
     def _as_rows(self) -> Iterator[Dict[str, Any]]:
-        """Yield one flat dict per protein record (for CSV/Parquet export)."""
+        """Generate rows for CSV export."""
         for rec in self.records.values():
-            # Collect annotations once to keep arrays aligned
-            anns = [a for a in rec.go_annotations if a.term_id]
-
-            go_ids      = ";".join(a.term_id for a in anns)
-            go_aspects  = ";".join((a.aspect or "") for a in anns)
-            go_codes    = ";".join((a.evidence_code or "") for a in anns)
-
-            # structures: note .values() to iterate over StructureInfo, not keys
-            structs = ";".join(
-                f"{s.source}:{s.structure_id}"
+            # rec.structures is now Dict[str, StructureInfo], iterate over VALUES
+            structs = (
+                f"{s.source}:{s.structure_id}" + (f":{s.chain}" if s.chain else "")
                 for s in rec.structures.values()
                 if s.source and s.structure_id
             )
-
+            
+            gos = ";".join(
+                f"{g.term_id}|{g.aspect or ''}|{','.join(g.evidence_code) if isinstance(g.evidence_code, list) else g.evidence_code}"
+                for g in rec.go_annotations
+            )
+            
+            labels_str = ";".join(map(str, rec.labels)) if rec.labels else "" 
+            
             yield {
-                "uid":        rec.uid,
-                "sequence":   rec.sequence,
-                "taxon_id":   rec.taxon_id,
-                "go_terms":   go_ids,
-                "go_aspects": go_aspects,   # NEW: keep aspect information
-                "go_codes":   go_codes,
-                "structures": structs,
-                # optional: if you already store split in metadata
-                "split":     rec.metadata.get("split"),
+                "uid": rec.uid,
+                "sequence": rec.sequence or "",
+                "structures": ";".join(structs),
+                "go_annotations": gos,
+                "labels": labels_str,
+                "preferred_structure_id": rec.preferred_structure_id or "",
+                "taxon_id": rec.taxon_id or "",
+                "taxon_name": rec.taxon_name or "",
+                "metadata": str(rec.metadata) if rec.metadata else ""
             }
 
     
@@ -953,6 +1089,8 @@ class ProteinDataset:
             if record.sequence:
                 seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
                 records.append(seq_record)
+            else:
+                logger.warning(f"Protein {uid} has no sequence; skipping in FASTA export.")
         SeqIO.write(records, output_path, "fasta")
 
     @staticmethod

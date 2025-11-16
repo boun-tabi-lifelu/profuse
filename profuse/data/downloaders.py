@@ -1,5 +1,6 @@
 from importlib.abc import PathEntryFinder
 import logging
+from math import e
 import os
 import time
 from click import Option
@@ -10,6 +11,7 @@ from typing import Dict, List, Optional, Union, Literal, Tuple
 from abc import ABC, abstractmethod
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.dataset import OntologyAspect, StructureInfo, GOAnnotation, ProteinRecord, ProteinDataset
 from profuse.data.utils import decompress_gz_file, extract_and_decompress_tar_file
@@ -18,6 +20,16 @@ from tqdm import tqdm
 from profuse.data.utils import get_data_root, extract_zip, decompress_gz_file
 
 logger = logging.getLogger(__name__)
+
+
+StructureSourcePref = Literal["pdb", "afdb", "both"]
+StructureStrategy = Literal["all_pdbs", "best_pdb", "afdb_only", "pdb_list", "afdb_fallback"]
+
+def _pdb_key(pdb_id: str, chain: Optional[str] = None) -> str:
+    return f"pdb:{pdb_id.lower()}:{chain or ''}"
+
+def _afdb_key(uniprot_id: str) -> str:
+    return f"afdb:{uniprot_id}"
 
 class BaseDownloader(ABC):
     """
@@ -40,6 +52,11 @@ class BaseDownloader(ABC):
         """
         pass
 
+
+
+_RESOLUTION = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*A", re.IGNORECASE)
+
+
 class UniProtDownloader(BaseDownloader):
     def __init__(self, output_dir: Path):
         super().__init__(output_dir)
@@ -52,8 +69,9 @@ class UniProtDownloader(BaseDownloader):
                  output_filename: str = "uniprot_annotations",
                  dataset_name : Optional[str] = None, 
                  extract_pdb_chains: bool = False,
-                 aspect_source: str = "uniprot",       # 'uniprot' | 'go' | 'none'
-                 go_csv_path: Optional[Path] = None
+                 structure_source: Optional[StructureSourcePref] = None,
+                 structure_strategy: Optional[StructureStrategy] = None,
+                 pdb_go_mapping: Optional[Dict[str, List[Tuple[str, str]]]] = None,
                  ) -> Tuple[Path, ProteinDataset]:
         
         """
@@ -75,30 +93,31 @@ class UniProtDownloader(BaseDownloader):
         
         logger.info(f"Starting UniProt download to {self.output_dir}")
 
-        # Check if we can reuse existing filtered dataset
+        # Determine if SIFTS is being used
+        use_sifts = pdb_go_mapping is not None
         
-        existing_dataset_path = self._check_existing_filtered_dataset(
-            evidence_codes, version
-        )
-        print(f"Existing dataset path: {existing_dataset_path}")
-        if existing_dataset_path:
-            logger.info(f"Reusing existing filtered dataset: {existing_dataset_path}")
-            
-            # Load the existing dataset
-            dataset = ProteinDataset()
-            dataset.load(input_path=existing_dataset_path)                
-            return (existing_dataset_path, dataset)
-    
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
-        
+
+        # Apply structure filtering
+        if structure_source or structure_strategy:
+            dataset = self._filter_by_structure(dataset, structure_source, structure_strategy)
+
+        # Apply PDB-GO mapping
+        if pdb_go_mapping:
+            dataset = self._apply_pdb_go_mapping(dataset, pdb_go_mapping, structure_source)
+
+        # Apply filters
         filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
 
-        filter: str = None
-        if evidence_codes:
-            filter = f"{','.join(sorted(evidence_codes))}"
-        output_path = self._get_output_path(f"{output_filename}-filtered-by-{filter if filter else 'NONE'}", version)
+        # Get output path with proper naming
+        output_path = self._get_output_path(
+            output_filename=output_filename,
+            version=version,
+            evidence_codes=evidence_codes,
+            use_sifts=use_sifts
+        )
 
         # Save results
         self._save_dataset(filtered_dataset, output_path)
@@ -218,10 +237,22 @@ class UniProtDownloader(BaseDownloader):
             
         return filtered_dataset
 
-    def _get_output_path(self, output_filename: str, version: str) -> Path:
-        """Determine the appropriate output path based on filtering and dataset name."""
-        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / output_filename 
-
+    def _get_output_path(self, output_filename: str, version: str, evidence_codes: Optional[List[str]] = None, use_sifts: bool = False) -> Path:
+        """
+        Determine the appropriate output path based on filtering and dataset name.
+        
+        Args:
+            output_filename: Base filename (will be modified)
+            version: UniProt version
+            evidence_codes: Evidence codes used for filtering
+            use_sifts: Whether SIFTS mappings were used
+        """
+        ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
+        source_suffix = 'sifts' if use_sifts else 'uniprot'
+        
+        filename = f"{output_filename}-filtered-by-{ev_suffix}-{source_suffix}"
+        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / filename
+    
     def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
         """Save dataset in both CSV and JSON formats."""
         # Ensure output directory exists
@@ -238,75 +269,179 @@ class UniProtDownloader(BaseDownloader):
         logger.info(f"  - CSV: {csv_path}")
         logger.info(f"  - JSON: {json_path}")
     
-    def _check_existing_filtered_dataset(self, evidence_codes: List[str], version: str) -> Optional[Path]:
-        """
-        Check if a filtered dataset already exists for the given parameters.
+
+    def _apply_pdb_go_mapping(self, dataset: ProteinDataset, pdb_go_mapping: Dict[str, List[Tuple[str, str]]], structure_source: Optional[str] = None) -> ProteinDataset:
+        """Apply PDB-GO mapping to the dataset."""
+        logger.info("Applying PDB-GO mapping to dataset")
         
-        Args:
-            dataset_name: Name of the dataset
-            evidence_codes: List of evidence codes used for filtering
+        added_annotations = 0
+        for record in dataset.records.values():
+            # Build a dict of existing GO terms -> set of evidence codes
+            existing_go: Dict[str, set] = defaultdict(set)
+            for ann in record.go_annotations:
+                # Normalize evidence codes to set
+                if isinstance(ann.evidence_code, list):
+                    existing_go[ann.term_id].update(ann.evidence_code)
+                elif ann.evidence_code:
+                    existing_go[ann.term_id].add(ann.evidence_code)
             
-        Returns:
-            Path to existing dataset if found, None otherwise
-        """
+            # Collect new annotations from SIFTS
+            new_go: Dict[str, set] = defaultdict(set)
+            
+            for structure_key, structure in record.structures.items():
+                # Only apply mapping to PDB structures
+                if structure.source != "pdb":
+                    continue
+                    
+                # Check if this structure has GO annotations in SIFTS
+                if structure_key in pdb_go_mapping:
+                    for go_id, evidence_code in pdb_go_mapping[structure_key]:
+                        # Skip if this GO term + evidence code already exists
+                        if go_id in existing_go and evidence_code in existing_go[go_id]:
+                            continue
+                        
+                        new_go[go_id].add(evidence_code)
+                        added_annotations += 1
+            
+            # Merge new annotations with existing ones
+            for go_id, ev_codes in new_go.items():
+                if go_id in existing_go:
+                    # GO term exists, merge evidence codes
+                    for ann in record.go_annotations:
+                        if ann.term_id == go_id:
+                            # Merge evidence codes
+                            existing_codes = set(ann.evidence_code) if isinstance(ann.evidence_code, list) else {ann.evidence_code} if ann.evidence_code else set()
+                            merged_codes = sorted(list(existing_codes | ev_codes))
+                            ann.evidence_code = merged_codes
+                            break
+                else:
+                    # New GO term, add it
+                    annotation = GOAnnotation(
+                        term_id=go_id, 
+                        aspect=None,  # SIFTS doesn't provide aspect, will be filled later if GO mapping is applied
+                        evidence_code=sorted(list(ev_codes))
+                    )
+                    record.go_annotations.append(annotation)
+                        
+        logger.info(f"Applied PDB-GO mapping: added {added_annotations} annotations to {len(dataset.records)} records")
+        return dataset
+    
+    def _filter_by_structure(self, dataset: ProteinDataset,
+                            structure_source: Optional[StructureSourcePref],
+                            structure_strategy: Optional[StructureStrategy]) -> ProteinDataset:
+        """Filter dataset by structure source and strategy."""
+        logger.info(f"Filtering dataset by structure source: {structure_source}, strategy: {structure_strategy}")
+        filtered_dataset = ProteinDataset()
 
-        expected_path: Path = get_data_root() / "raw" / "uniprot" / f"release_{version}" / f"uniprot_{version}-filtered-by-{','.join(sorted(evidence_codes)) if evidence_codes else 'None'}.json"
-
-        if not expected_path.exists():
-            logger.debug(f"No existing filtered dataset found at: {expected_path}")
-            return None
+        if structure_source == "pdb":
+            logger.info("Filtering structures by PDB source")
+        elif structure_source == "afdb":
+            logger.info("Filtering structures by AlphaFold DB source")
+        else:
+            logger.info("Filtering structures by all sources")
         
-        # Check if the dataset metadata matches our requirements
-        try:
-            dataset = ProteinDataset()
-            dataset.load(input_path=expected_path)
+        if structure_strategy == "best_pdb":
+            logger.info("Selecting best PDB structure based on resolution")
+    
+        
+        for record in dataset.records.values():
+            # record.structures is a Dict[str, StructureInfo], iterate over values
+            structure_list = list(record.structures.values())
+            selected_structures = {}  # Will be a dict again
             
-            # Check if dataset has records
-            if len(dataset.records) == 0:
-                logger.warning(f"Existing dataset is empty: {expected_path}")
-                return None
+            if structure_source == "pdb":
+                # logger.info("Filtering structures by PDB source")
+                selected_structures = {k: v for k, v in record.structures.items() if v.source == "pdb"}
+            elif structure_source == "afdb":
+                # logger.info("Filtering structures by AlphaFold DB source")
+                selected_structures = {k: v for k, v in record.structures.items() if v.source == "afdb"}
+            else:
+                # logger.info("Filtering structures by all sources")
+                selected_structures = record.structures.copy()
 
-            logger.info(f"Found compatible existing filtered dataset with {len(dataset.records)} records")
-            return expected_path
-            
-        except Exception as e:
-            logger.warning(f"Could not load existing dataset {expected_path}: {e}")
-            return None
+            if structure_strategy == "best_pdb":
+                # logger.info("Selecting best PDB structure based on resolution")
+                best_struct = record.get_best_structure()
+                if best_struct:
+                    # Create a dict with the best structure
+                    # Use the preferred_structure_id as key if available
+                    key = record.preferred_structure_id or f"pdb:{best_struct.structure_id}:{best_struct.chain or ''}"
+                    selected_structures = {key: best_struct}
+                else:
+                    selected_structures = {}
+
+            if selected_structures:
+                new_record = ProteinRecord(
+                    uid=record.uid,
+                    sequence=record.sequence,
+                    go_annotations=record.go_annotations,
+                    structures=selected_structures,
+                    taxon_id=record.taxon_id,
+                    taxon_name=record.taxon_name,
+                    metadata=record.metadata
+                )
+                filtered_dataset.add_record(new_record)
+                
+        logger.info(f"Filtered dataset: {len(filtered_dataset.records)} records with structures")
+        return filtered_dataset
 
     def _parse_swissprot(self, swissprot_path: Path, extract_pdb_chains: bool = False) -> ProteinDataset:
         logger.info(f"Parsing SwissProt file: {swissprot_path}")
         dataset = ProteinDataset()
-        pdb_chain_data = {}  # Store PDB chain mapping for extraction
+        pdb_chain_data = {}
         
         with open(swissprot_path, 'r') as infile:
             entry_id = ""
             afdb_id = ""
             pdb_code_list = []
             taxonomy_list = []
-            go_annotation_list = []
-            evidence_code_list = []
+            go_annotation_dict = defaultdict(set)  # GO term -> set of evidence codes
             sequence = ""
-            protein_entry = ""
-            current_pdb_chains = []  # Track PDB chains for current entry
+            current_pdb_chains = []
             
             for line in infile:
                 if line.startswith("ID"):
                     if entry_id:
+                        # Aggregate evidence codes for same GO term
                         go_annotations = [
-                            GOAnnotation(term_id=go, aspect=None, evidence_code=ev)  # Placeholder: aspect can be inferred more accurately if needed
-                            for go, ev in zip(go_annotation_list, evidence_code_list)
+                            GOAnnotation(term_id=go_id, aspect=None, evidence_code=sorted(list(ev_codes)))
+                            for go_id, ev_codes in go_annotation_dict.items()
                         ]
+                        
+                        # Build structures dict with chain info if available
+                        structures = {}
+                        
+                        # Use current_pdb_chains if extract_pdb_chains is enabled
+                        if extract_pdb_chains and current_pdb_chains:
+                            for pdb_id, chain_id, start, end, method, resolution in current_pdb_chains:
+                                key = _pdb_key(pdb_id, chain_id)
+                                structures[key] = StructureInfo(
+                                    source="pdb",
+                                    structure_id=pdb_id,
+                                    chain=chain_id,
+                                    resolution=resolution,
+                                    method=method,
+                                    metadata={"start": start, "end": end}
+                                )
+                        else:
+                            # Fallback: use pdb_code_list without chain info
+                            for pdb_code in pdb_code_list:
+                                key = _pdb_key(pdb_code, None)
+                                structures[key] = StructureInfo(source="pdb", structure_id=pdb_code)
+                        
+                        if afdb_id:
+                            key = _afdb_key(entry_id)
+                            structures[key] = StructureInfo(source="afdb", structure_id=afdb_id)
+                        
                         record = ProteinRecord(
                             uid=entry_id,
                             sequence=sequence.replace(" ", "").replace("\n", ""),
                             go_annotations=go_annotations,
-                            structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                                       ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
+                            structures=structures,
                             taxon_id=taxonomy_list[0] if taxonomy_list else None
                         )
                         dataset.add_record(record)
                         
-                        # Store PDB chain data if extraction is enabled
                         if extract_pdb_chains and current_pdb_chains:
                             pdb_chain_data[entry_id] = {
                                 'sequence': sequence.replace(" ", "").replace("\n", ""),
@@ -317,8 +452,7 @@ class UniProtDownloader(BaseDownloader):
                     afdb_id = ""
                     pdb_code_list = []
                     taxonomy_list = []
-                    go_annotation_list = []
-                    evidence_code_list = []
+                    go_annotation_dict = defaultdict(set)  # Reset
                     sequence = ""
                     current_pdb_chains = []
 
@@ -333,25 +467,62 @@ class UniProtDownloader(BaseDownloader):
                 elif line.startswith("DR   GO;"):
                     parts = line.split(";")
                     if len(parts) >= 3:
-                        go_annotation = parts[1].strip()
+                        go_id = parts[1].strip()
                         evidence_code = parts[-1].split(":")[0].strip()
-                        go_annotation_list.append(go_annotation)
-                        evidence_code_list.append(evidence_code)
+                        go_annotation_dict[go_id].add(evidence_code)  # Aggregate
 
                 elif line.startswith("DR   PDB;"):
-                    pdb_code = line.split(";")[1].strip()
+                    parts = line.split(';')
+                    if parts and parts[-1].endswith('.'):
+                        parts[-1] = parts[-1].rstrip('.')
+
+                    pdb_code = parts[1].strip().lower() if len(parts) >= 2 else ""
+                    method = parts[2].strip().replace(".", "") if len(parts) >= 3 else None
+                    resolution: Optional[float] = None
                     pdb_code_list.append(pdb_code)
-                    
-                    # Extract PDB chain information if enabled
-                    if extract_pdb_chains and len(line.split(";")) >= 5:
-                        chain_info = line.split(";")[4].strip().rstrip(".")
-                        for segment in chain_info.split("/"):
-                            match = re.match(r"([A-Za-z0-9]):(\d+)-(\d+)", segment.replace("=", ":"))
-                            if match:
-                                chain_id = match.group(1)
-                                start = int(match.group(2))
-                                end = int(match.group(3))
-                                current_pdb_chains.append((pdb_code, chain_id, start, end))
+
+                    if len(parts) >= 4:
+                        m = _RESOLUTION.search(parts[3])
+                        if m:
+                            try:
+                                resolution = float(m.group(1))
+                            except Exception:
+                                resolution = None
+
+                    # COMPLETE FIX: Chain extraction with comma-separated groups
+                    if extract_pdb_chains and len(parts) >= 5:
+                        chain_info = parts[4].strip()  # "A/D=80-126, B/E=129-333"
+                        
+                        if '=' not in chain_info:
+                            continue  # No mapping info
+                        
+                        # Step 1: Split by comma to get separate chain groups
+                        # "A/D=80-126, B/E=129-333" → ["A/D=80-126", "B/E=129-333"]
+                        chain_groups = [g.strip() for g in chain_info.split(',')]
+                        
+                        for group in chain_groups:
+                            if '=' not in group:
+                                continue
+                            
+                            # Step 2: Parse each group
+                            # Format: "CHAIN1/CHAIN2/...=START-END"
+                            chains_part, mapping_part = group.split('=', 1)
+                            
+                            # Parse mapping (START-END)
+                            match = re.match(r"(\d+)-(\d+)", mapping_part.strip())
+                            if not match:
+                                continue
+                            
+                            start = int(match.group(1))
+                            end = int(match.group(2))
+                            
+                            # Step 3: Extract all chains in this group
+                            # "A/D" → ["A", "D"]
+                            chain_ids = chains_part.split('/')
+                            for chain_id in chain_ids:
+                                chain_id = chain_id.strip()
+                                if chain_id:
+                                    current_pdb_chains.append((pdb_code, chain_id, start, end, method, resolution))
 
                 elif line.startswith("SQ   SEQUENCE"):
                     sequence = ""
@@ -363,47 +534,69 @@ class UniProtDownloader(BaseDownloader):
                     if match:
                         taxonomy_list.append(match.group(1))
 
-            # Process last entry
-            if entry_id:
-                go_annotations = [
-                    GOAnnotation(term_id=go, aspect = None, evidence_code=ev)
-                    for go, ev in zip(go_annotation_list, evidence_code_list)
-                ]
-                record = ProteinRecord(
-                    uid=entry_id,
-                    sequence=sequence.replace(" ", "").replace("\n", ""),
-                    go_annotations=go_annotations,
-                    structures=[StructureInfo(source="pdb", structure_id=p) for p in pdb_code_list] +
-                               ([StructureInfo(source="afdb", structure_id=afdb_id)] if afdb_id else []),
-                    taxon_id=taxonomy_list[0] if taxonomy_list else None
-                )
-                dataset.add_record(record)
-                
-                # Store PDB chain data for last entry if extraction is enabled
-                if extract_pdb_chains and current_pdb_chains:
-                    pdb_chain_data[entry_id] = {
-                        'sequence': sequence.replace(" ", "").replace("\n", ""),
-                        'pdb_chains': current_pdb_chains
-                    }
+        # Process last entry
+        if entry_id:
+            go_annotations = [
+                GOAnnotation(term_id=go_id, aspect=None, evidence_code=sorted(list(ev_codes)))
+                for go_id, ev_codes in go_annotation_dict.items()
+            ]
+            
+            structures = {}
+            if extract_pdb_chains and current_pdb_chains:
+                for pdb_id, chain_id, start, end, method, resolution in current_pdb_chains:
+                    key = _pdb_key(pdb_id, chain_id)
+                    structures[key] = StructureInfo(
+                        source="pdb",
+                        structure_id=pdb_id,
+                        chain=chain_id,
+                        resolution=resolution,
+                        method=method,
+                        metadata={"start": start, "end": end}
+                    )
+            else:
+                for pdb_code in pdb_code_list:
+                    key = _pdb_key(pdb_code, None)
+                    structures[key] = StructureInfo(source="pdb", structure_id=pdb_code)
+            
+            if afdb_id:
+                key = _afdb_key(entry_id)
+                structures[key] = StructureInfo(source="afdb", structure_id=afdb_id)
+            
+            record = ProteinRecord(
+                uid=entry_id,
+                sequence=sequence.replace(" ", "").replace("\n", ""),
+                go_annotations=go_annotations,
+                structures=structures,
+                taxon_id=taxonomy_list[0] if taxonomy_list else None
+            )
+            dataset.add_record(record)
+            
+            if extract_pdb_chains and current_pdb_chains:
+                pdb_chain_data[entry_id] = {
+                    'sequence': sequence.replace(" ", "").replace("\n", ""),
+                    'pdb_chains': current_pdb_chains
+                }
 
-        # Generate PDB chain sequences file if extraction is enabled
         if extract_pdb_chains and pdb_chain_data:
+            logger.info("Enriching PDB structures with coverage and length information...")
+            dataset = self._enrich_pdb_structures_with_coverage(dataset)
             self._generate_pdb_chain_dataset(pdb_chain_data, self.output_dir, dataset)
+
 
         logger.info(f"Parsed {len(dataset.records)} protein records")
         return dataset
-
+    
     def _generate_pdb_chain_dataset(self,
-                                    pdb_chain_data: Dict[str, Dict],
-                                    output_dir: Path,
-                                    original_dataset: ProteinDataset) -> Path:
+                                pdb_chain_data: Dict[str, Dict],
+                                output_dir: Path,
+                                original_dataset: ProteinDataset) -> Path:
         """
         Save extracted PDB chains as a ProteinDataset in JSON format.
 
         Args:
-            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end)
+            pdb_chain_data: Dict mapping UniProt ID → sequence and list of (pdb_id, chain, start, end, method, resolution)
             output_dir: Where to save the dataset
-            original_dataset: The original UniProt ProteinDataset (for GO annotations, etc.)
+            original_dataset: The original UniProt ProteinDataset (for GO annotations, coverage, length, etc.)
 
         Returns:
             Path to the saved dataset
@@ -416,9 +609,22 @@ class UniProtDownloader(BaseDownloader):
             chain_info_list = data["pdb_chains"]
             parent_record = original_dataset.records.get(uniprot_id)
 
-            for pdb_id, chain_id, start, end in chain_info_list:
+            for pdb_id, chain_id, start, end, method, resolution in chain_info_list:
                 uid = f"{uniprot_id}_{pdb_id}_{chain_id}"
                 subseq = full_sequence[start - 1:end]
+                
+                # Get coverage and length from parent record's structure
+                coverage = None
+                length = None
+                
+                if parent_record:
+                    # Look up the corresponding structure in parent record
+                    parent_structure_key = f"pdb:{pdb_id}:{chain_id}"
+                    parent_structure = parent_record.structures.get(parent_structure_key)
+                    
+                    if parent_structure:
+                        coverage = parent_structure.coverage
+                        length = parent_structure.length
 
                 record = ProteinRecord(
                     uid=uid,
@@ -431,6 +637,10 @@ class UniProtDownloader(BaseDownloader):
                             source="pdb",
                             structure_id=pdb_id,
                             chain=chain_id,
+                            resolution=resolution,
+                            method=method,
+                            coverage=coverage,
+                            length=length,    
                             metadata={"start": start, "end": end}
                         )
                     ],
@@ -442,6 +652,129 @@ class UniProtDownloader(BaseDownloader):
         chain_dataset.save(output_path)
         logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
         return output_path
+    
+
+
+    def _enrich_pdb_structures_with_coverage(self, dataset: ProteinDataset) -> ProteinDataset:
+        """
+        Enrich PDB structures with coverage and length information from pdb_chain_uniprot.csv.
+
+        Coverage = (SP_END - SP_BEG + 1) / len(uniprot_sequence)
+        Length = (RES_END - RES_BEG + 1)
+
+        Args:
+            dataset: ProteinDataset with PDB structures
+            
+        Returns:
+            Enriched ProteinDataset
+        """
+        from profuse.data.downloaders import SIFTSDownloader
+
+        # Check if SIFTS pdb_chain_uniprot.csv exists
+        
+        sifts_dir = get_data_root() / "raw" / "sifts"
+
+        sifts_downloader = SIFTSDownloader(sifts_dir)
+
+        try:
+            # Ensure SIFTS files are downloaded
+            sifts_files = sifts_downloader.ensure_downloaded()
+            
+            if not sifts_files.pdb_chain_uniprot_csv or not sifts_files.pdb_chain_uniprot_csv.exists():
+                logger.warning("pdb_chain_uniprot.csv not found. Skipping coverage/length enrichment.")
+                return dataset
+
+            logger.info(f"Reading pdb_chain_uniprot.csv for coverage/length enrichment from {sifts_files.pdb_chain_uniprot_csv}")
+
+            import pandas as pd
+            
+            # Read the CSV file
+            uniprot_df = pd.read_csv(
+                sifts_files.pdb_chain_uniprot_csv,
+                dtype=str,
+                low_memory=False,
+                comment="#"
+            )
+            
+            # Normalize column names
+            uniprot_df.columns = [c.strip().upper() for c in uniprot_df.columns]
+            
+            # Build lookup dictionary: (pdb_id.lower(), chain) -> row
+            lookup = {}
+            for _, row in uniprot_df.iterrows():
+                pdb_id = str(row.get("PDB", "")).strip().lower()
+                chain = str(row.get("CHAIN", "")).strip()
+                
+                if pdb_id and chain:
+                    key = (pdb_id, chain)
+                    lookup[key] = row
+            
+            logger.info(f"Built lookup table with {len(lookup)} PDB chain mappings")
+            
+            # Enrich structures in dataset
+            enriched_count = 0
+            
+            for record in dataset.records.values():
+                uniprot_sequence_length = len(record.sequence) if record.sequence else None
+                
+                for struct_key, structure in record.structures.items():
+                    # Only process PDB structures
+                    if structure.source != "pdb":
+                        continue
+                    
+                    # Get PDB ID and chain from structure
+                    pdb_id = structure.structure_id.lower() if structure.structure_id else None
+                    chain = structure.chain
+                    
+                    if not pdb_id or not chain:
+                        continue
+                    
+                    # Lookup in pdb_chain_uniprot.csv
+                    lookup_key = (pdb_id, chain)
+                    if lookup_key not in lookup:
+                        continue
+                    
+                    row = lookup[lookup_key]
+                    
+                    # Extract values (handle None/empty strings)
+                    try:
+                        sp_beg = row.get("SP_BEG")
+                        sp_end = row.get("SP_END")
+                        res_beg = row.get("RES_BEG")
+                        res_end = row.get("RES_END")
+                        
+                        # Convert to int if possible
+                        sp_beg = int(sp_beg) if sp_beg and str(sp_beg).strip() not in ["", "None", "nan"] else None
+                        sp_end = int(sp_end) if sp_end and str(sp_end).strip() not in ["", "None", "nan"] else None
+                        res_beg = int(res_beg) if res_beg and str(res_beg).strip() not in ["", "None", "nan"] else None
+                        res_end = int(res_end) if res_end and str(res_end).strip() not in ["", "None", "nan"] else None
+                        
+                        # Calculate length
+                        length = None
+                        if res_beg is not None and res_end is not None:
+                            length = res_end - res_beg + 1
+                            
+                        # Calculate coverage
+                        coverage = None
+                        if sp_beg is not None and sp_end is not None and uniprot_sequence_length:
+                            coverage = (sp_end - sp_beg + 1) / uniprot_sequence_length
+                        
+                        # Update structure
+                        if coverage is not None or length is not None:
+                            structure.coverage = round(coverage, 3) if coverage is not None else None  # 4 decimal
+                            structure.length = int(length) if length is not None else None  # Integer
+                            enriched_count += 1
+                            
+                    except Exception as e:
+                        logger.debug(f"Could not calculate coverage/length for {pdb_id}:{chain}: {e}")
+                        continue
+            
+            logger.info(f"Enriched {enriched_count} PDB structures with coverage/length information")
+            
+        except Exception as e:
+            logger.warning(f"Could not enrich structures with coverage/length: {e}")
+
+        return dataset
 
 
 class PDBDownloader(BaseDownloader):
@@ -972,7 +1305,6 @@ class GOADownloader(BaseDownloader):
                 logger.warning(f"Could not verify file size from server: {e}. Using existing file.")
                 return output_path
         
-        
         logger.info(f"Downloading GOA from {url}")
         try:
             response = requests.get(url, stream=True)
@@ -1213,7 +1545,8 @@ class GOADownloader(BaseDownloader):
         from profuse.data.io.cafa5 import load_cafa5_fasta
         cafa5_dataset = load_cafa5_fasta(cafa5_fasta_path)
         cafa5_proteins = {record.uid: record.sequence for record in cafa5_dataset.records.values()}
-        
+
+        logger.info(f"Found {len([seq for seq in cafa5_proteins.values() if seq is None or len(seq) == 0])} records with missing sequences in CAFA5 FASTA")
         logger.info(f"Found {len(cafa5_proteins)} proteins in CAFA5 FASTA file")
 
         dataset = ProteinDataset()
@@ -1222,6 +1555,7 @@ class GOADownloader(BaseDownloader):
             if uniprot_id in cafa5_proteins:
                 # Get sequence from CAFA5 dataset
                 sequence = cafa5_proteins[uniprot_id]
+                record.sequence = sequence
                 
                 # Also get metadata from original CAFA5 dataset
                 original_record = cafa5_dataset.records[uniprot_id]
@@ -1274,83 +1608,459 @@ class UniProtRestAPIDownloader:
             logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
             return None
     
+@dataclass(frozen=True)
+class SiftsFiles:
+    pdb_chain_go_csv: Path
+    pdb_chain_uniprot_csv: Optional[Path] = None  # optional
 
-    def get_sequences_parallel(self, protein_ids: List[str], max_workers: int = 8) -> Dict[str, Optional[str]]:
-        """
-        Download multiple protein sequences in parallel.
-        
-        Args:
-            protein_ids: List of UniProt protein identifiers
-            max_workers: Number of parallel workers for downloads
-            
-        Returns:
-            Dictionary mapping protein_id -> sequence (or None if failed)
-        """
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        import threading
-        
-        results = {}
-        lock = threading.Lock()
-        processed_count = 0
-        total_count = len(protein_ids)
-        
-        def download_single(protein_id: str) -> Tuple[str, Optional[str]]:
-            """Download sequence for a single protein."""
-            nonlocal processed_count
-            
-            sequence = self.get_sequence(protein_id)
-            
-            with lock:
-                processed_count += 1
-                # Show progress every 20 downloads
-                if processed_count % 20 == 0:
-                    logger.info(f"    - Downloaded {processed_count}/{total_count} sequences")
-            
-            return protein_id, sequence
-        
-        logger.info(f"Downloading sequences for {total_count} proteins using {max_workers} workers...")
-        
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            # Submit all download tasks
-            future_to_protein = {
-                executor.submit(download_single, protein_id): protein_id 
-                for protein_id in protein_ids
-            }
-            
-            # Collect results as they complete
-            for future in as_completed(future_to_protein):
-                protein_id, sequence = future.result()
-                results[protein_id] = sequence
-        
-        successful_downloads = sum(1 for seq in results.values() if seq is not None)
-        logger.info(f"Successfully downloaded {successful_downloads}/{total_count} sequences")
-
-        return results
+class SIFTSDownloader(BaseDownloader):
     
-    def get_sequences_with_records(self, 
-                                 protein_ids: Union[List[str], set[str]], 
-                                 goa_dataset: ProteinDataset,
-                                 max_workers: int = 8) -> List[ProteinRecord]:
+    GO_CSV_URL = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_go.csv"
+    CHAIN_UNIPROT_CSV_URL = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_uniprot.csv"
+
+    def __init__(self, output_dir: Path):
+        super().__init__(output_dir)
+        self.output_dir = Path(output_dir)
+        
+        # caches
+        self._files: Optional[SiftsFiles] = None
+        self._pdb_to_go_cache: Optional[Dict[str, List[Tuple[str, str]]]] = None
+        self._uniprot_to_pdbchains_cache: Optional[Dict[str, List[Tuple[str, str]]]] = None
+
+    def _is_file_complete(self, file_path: Path, url: str) -> bool:
+        """Check if downloaded file is complete by comparing sizes."""
+        try:
+            response = requests.head(url, timeout=30)
+            expected_size = int(response.headers.get('Content-Length', 0))
+            actual_size = file_path.stat().st_size
+            return actual_size >= expected_size
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file size: {e}. Assuming file is complete.")
+            return True
+        
+    def _parse_remote_file_header(self, url: str) -> str:
+        """Parse headers of a remote file to get metadata like Last-Modified."""
+        from datetime import datetime
+        try:
+    
+            resp = requests.get(url, stream=True)
+            resp.raise_for_status()
+
+            header_line = None
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                if line.startswith("#"):
+                    header_line = line
+                    break
+
+            if header_line is None:
+                raise RuntimeError("‘#’ header line not found in remote file")
+
+            # clean and parse date
+            clean = header_line.lstrip("# ").split("|")[0].strip()
+            dt = datetime.strptime(clean, "%Y/%m/%d - %H:%M")   
+            return dt
+        except Exception as e:
+            logger.error(f"Failed to parse remote file header from {url}: {e}")
+            return None
+    
+    def _parse_local_file_header(self, file_path: Path) -> str:
+        """Parse headers of a local file to get metadata like Last-Modified."""
+        from datetime import datetime
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    if line.startswith("#"):
+                        clean = line.lstrip("# ").split("|")[0].strip()
+                        dt = datetime.strptime(clean, "%Y/%m/%d - %H:%M")   
+                        return dt
+            raise RuntimeError("‘#’ header line not found in local file")
+        except Exception as e:
+            logger.error(f"Failed to parse local file header from {file_path}: {e}")
+            return None
+
+    def _is_file_outdated(self, file_path: Path, url: str) -> bool:
+        """Check if the local file is outdated compared to the server version."""
+        try:
+            server_last_modified = self._parse_remote_file_header(url)
+            if server_last_modified is None:
+                return False  # Cannot determine, assume not outdated
+            
+            local_time = self._parse_local_file_header(file_path)
+            
+            return local_time != server_last_modified
+        except (requests.RequestException, ValueError) as e:
+            logger.warning(f"Could not verify file modification time: {e}. Assuming file is not outdated.")
+            return False
+
+    def _download_file(self, url: str, output_path: Path, description: str) -> None:
+        """Download a file with progress bar."""
+        try:
+            response = requests.get(url, stream=True, timeout=30)
+            response.raise_for_status()
+            
+            total_size = int(response.headers.get('Content-Length', 0))
+            block_size = 1024 * 256  # 256KB chunks
+            
+            with open(output_path, 'wb') as f, tqdm(
+                total=total_size, 
+                unit='B', 
+                unit_scale=True, 
+                desc=description, 
+                ncols=80
+            ) as bar:
+                for chunk in response.iter_content(chunk_size=block_size):
+                    if chunk:  # Filter out keep-alive chunks
+                        f.write(chunk)
+                        bar.update(len(chunk))
+                        
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from {url}: {e}")
+            if output_path.exists():
+                output_path.unlink()  # Clean up partial download
+            raise
+
+    def ensure_downloaded(self, force_reload: bool = False) -> SiftsFiles:
         """
-        Download sequences and return updated ProteinRecord objects.
+        Download SIFTS files if not already cached.
         
         Args:
-            protein_ids: List of UniProt protein identifiers
-            goa_dataset: Dataset containing the protein records to update
-            max_workers: Number of parallel workers for downloads
+            force_reload: If True, re-download even if files exist
             
         Returns:
-            List of ProteinRecord objects with sequences added
+            SiftsFiles object with paths to downloaded files
         """
-        protein_ids_list = list(protein_ids)
-        sequences = self.get_sequences_parallel(protein_ids_list, max_workers)
+        if self._files is not None and not force_reload:
+            return self._files
         
-        updated_records = []
-        for protein_id, sequence in sequences.items():
-            if sequence is not None and protein_id in goa_dataset.records:
-                # Update the record with the sequence
-                record = goa_dataset.records[protein_id]
-                record.sequence = sequence
-                updated_records.append(record)
+        # Download pdb_chain_go.csv
+        go_csv_path = self.output_dir / "pdb_chain_go.csv"
+        if not go_csv_path.exists() or force_reload:
+            logger.info(f"Downloading SIFTS GO CSV from {self.GO_CSV_URL}")
+            self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
+            logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
+        elif not self._is_file_complete(go_csv_path, self.GO_CSV_URL) or self._is_file_outdated(go_csv_path, self.GO_CSV_URL):
+            logger.info("SIFTS GO CSV file is incomplete or outdated, re-downloading...")
+            go_csv_path.unlink()
+            self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
+            logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
+        else:
+            logger.info(f"SIFTS GO CSV already exists and is up-to-date: {go_csv_path}")
+
+        # Download pdb_chain_uniprot.csv.gz (optional)
         
-        return updated_records
+        uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
+        if not uniprot_csv_path.exists() or force_reload:
+            logger.info(f"Downloading SIFTS UniProt CSV from {self.CHAIN_UNIPROT_CSV_URL}")
+            try:
+                self._download_file(
+                    self.CHAIN_UNIPROT_CSV_URL, 
+                    uniprot_csv_path, 
+                    "Downloading SIFTS UniProt CSV"
+                )
+                logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
+                
+                
+            except Exception as e:
+                logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
+        else:
+            # Check if file is complete
+            if not self._is_file_complete(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL) or self._is_file_outdated(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL):
+                logger.info("SIFTS UniProt CSV is incomplete or outdated, re-downloading...")
+                uniprot_csv_path.unlink()
+                try:
+                    self._download_file(
+                        self.CHAIN_UNIPROT_CSV_URL, 
+                        uniprot_csv_path, 
+                        "Downloading SIFTS UniProt CSV"
+                    )
+                    logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
+                except Exception as e:
+                    logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
+            else:
+                # Check if decompressed version exists
+                uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
+                logger.info(f"SIFTS UniProt CSV already exists and is up-to-date: {uniprot_csv_path}")
+        
+        self._files = SiftsFiles(
+            pdb_chain_go_csv=go_csv_path,
+            pdb_chain_uniprot_csv=uniprot_csv_path
+        )
+        return self._files
+
+    def combined_pdb_chain_go_table(
+        self,
+        *,
+        ensure_sp_primary: bool = True,
+        force_reload: bool = False
+    ) -> pd.DataFrame:
+        """
+        Return a DataFrame with columns exactly:
+        PDB, CHAIN, SP_PRIMARY, EVIDENCE, GO_ID
+
+        - Reads pdb_chain_go.csv (tolerant header matching)
+        - If ensure_sp_primary=True, fills missing SP_PRIMARY by merging pdb_chain_uniprot.csv on (PDB, CHAIN)
+        """
+        files = self.ensure_downloaded()
+        go_df = self._read_go_csv_tolerant(files.pdb_chain_go_csv)
+
+        # Normalize key columns to expected names
+        cols = {c.upper().replace(" ", "_"): c for c in go_df.columns}
+        def pick(*names):
+            for n in names:
+                key = n.upper().replace(" ", "_")
+                if key in cols:
+                    return cols[key]
+            return None
+
+        pdb_col  = pick("PDB")
+        ch_col   = pick("CHAIN")
+        go_col   = pick("GO_ID", "GO")
+        ev_col   = pick("EVIDENCE", "EVID")
+        sp_col   = pick("SP_PRIMARY", "UNIPROT", "ACC", "UNIPROT_ACC")
+
+        if not (pdb_col and ch_col and go_col and ev_col):
+            raise ValueError(f"pdb_chain_go.csv missing required columns. Got: {list(go_df.columns)}")
+
+        # Prepare working table
+        out = pd.DataFrame({
+            "PDB": go_df[pdb_col].astype(str).str.strip().str.lower(),
+            "CHAIN": go_df[ch_col].astype(str).str.strip(),
+            "GO_ID": go_df[go_col].astype(str).str.strip(),
+            "EVIDENCE": go_df[ev_col].astype(str).str.strip()
+        })
+
+        # SP_PRIMARY (prefer from GO CSV; if missing, fill from chain_uniprot)
+        if sp_col and sp_col in go_df.columns:
+            out["SP_PRIMARY"] = go_df[sp_col].astype(str).str.strip()
+        else:
+            out["SP_PRIMARY"] = ""
+
+        # Fill missing SP_PRIMARY using chain_uniprot if requested
+        if ensure_sp_primary and (out["SP_PRIMARY"] == "").any():
+            if files.pdb_chain_uniprot_csv:
+                cu = pd.read_csv(files.pdb_chain_uniprot_csv, dtype=str, low_memory=False, comment="#")
+                cu_cols = {c.upper().strip(): c for c in cu.columns}
+                cu_pdb  = cu_cols.get("PDB") or cu_cols.get("PDB_ID")
+                cu_ch   = cu_cols.get("CHAIN")
+                cu_sp   = cu_cols.get("SP_PRIMARY") or cu_cols.get("UNIPROT") or cu_cols.get("UNIPROT_ACC") or cu_cols.get("ACC")
+                if cu_pdb and cu_ch and cu_sp:
+                    cu = cu[[cu_pdb, cu_ch, cu_sp]].rename(columns={cu_pdb:"PDB", cu_ch:"CHAIN", cu_sp:"SP_PRIMARY"})
+                    cu["PDB"]   = cu["PDB"].astype(str).str.strip().str.lower()
+                    cu["CHAIN"] = cu["CHAIN"].astype(str).str.strip()
+                    cu["SP_PRIMARY"] = cu["SP_PRIMARY"].astype(str).str.strip()
+                    # merge (left) to fill blanks only
+                    mask = out["SP_PRIMARY"] == ""
+                    if mask.any():
+                        out.loc[mask, "SP_PRIMARY"] = out[mask].merge(
+                            cu.drop_duplicates(subset=["PDB","CHAIN"]),
+                            how="left", on=["PDB","CHAIN"]
+                        )["SP_PRIMARY"].fillna("").values
+
+        # Reorder columns
+        out = out[["PDB", "CHAIN", "SP_PRIMARY", "EVIDENCE", "GO_ID"]]
+        return out
+
+    def _read_go_csv_tolerant(self, path: Path) -> pd.DataFrame:
+        """
+        Read GO CSV, only keeping the columns we need.
+        Ignores WITH_STRING which can contain commas causing parsing issues.
+        """
+        try:
+            logger.info(f"Reading SIFTS GO CSV from {path}")
+            # Only read the columns we actually use
+            df = pd.read_csv(
+                path,
+                dtype=str,
+                low_memory=False,
+                comment="#",
+                usecols=["PDB", "CHAIN", "SP_PRIMARY", "EVIDENCE", "GO_ID"]
+            )
+            
+            if df.empty:
+                raise ValueError(f"No valid data in {path}")
+            
+            logger.info(f"Successfully read {len(df)} rows from {path}")
+            return df
+            
+        except Exception as e:
+            logger.error(f"Failed reading {path}: {e}")
+            raise
+
+    def build_pdb_chain_go_dataset(
+        self,
+        *,
+        evidence_codes: Optional[List[str]] = None,
+        require_sp_primary: bool = False
+    ) -> "ProteinDataset":
+        """
+        Build a ProteinDataset of PDB+CHAIN records using the normalized table.
+        Ultra-optimized with pure vectorization (no multiprocessing).
+        
+        Args:
+            evidence_codes: Optional list of GO evidence codes to filter
+            require_sp_primary: If True, only keep records with SP_PRIMARY
+        """
+        import time
+        start = time.time()
+        
+        df = self.combined_pdb_chain_go_table(ensure_sp_primary=True)
+        logger.info(f"combined_pdb_chain_go_table: {time.time() - start:.2f}s")
+        
+        filter_start = time.time()
+        if evidence_codes:
+            df = df[df["EVIDENCE"].isin(set(evidence_codes))]
+        if require_sp_primary:
+            df = df[df["SP_PRIMARY"].astype(str).str.len() > 0]
+        logger.info(f"filtering: {time.time() - filter_start:.2f}s")
+
+        # Pure vectorization with minimal Python loops**
+        build_start = time.time()
+        
+        # Create composite keys
+        df["uid"] = (df["PDB"] + "_" + df["CHAIN"]).str.lower()
+        df["pdb_chain_key"] = "pdb:" + df["PDB"] + ":" + df["CHAIN"]
+        
+        # Group and aggregate
+        grouped = df.groupby("uid", sort=False).agg({
+            "PDB": "first",
+            "CHAIN": "first",
+            "pdb_chain_key": "first",
+            "GO_ID": list,
+            "EVIDENCE": list,
+            "SP_PRIMARY": lambda x: ";".join(sorted(set(str(s).strip() for s in x if str(s).strip())))
+        }).reset_index()
+        
+        logger.info(f"groupby aggregation: {time.time() - build_start:.2f}s")
+        
+        # Batch processing with numpy arrays
+        record_start = time.time()
+        logger.info(f"Processing {len(grouped)} records with optimized vectorization...")
+        
+        # Pre-allocate lists for batch operations
+        valid_records = []
+        
+        # Convert to numpy arrays for faster iteration
+        uids = grouped["uid"].values
+        pdbs = grouped["PDB"].values
+        chains = grouped["CHAIN"].values
+        keys = grouped["pdb_chain_key"].values
+        go_ids = grouped["GO_ID"].values
+        evidences = grouped["EVIDENCE"].values
+        sp_primaries = grouped["SP_PRIMARY"].values
+        
+        # Single loop with minimal operations
+        for i in tqdm(range(len(grouped)), desc="Building records", ncols=80):
+            # Aggregate GO terms with evidence codes
+            go_evid: Dict[str, set] = defaultdict(set)
+            for go_id, evidence in zip(go_ids[i], evidences[i]):
+                gid = str(go_id).strip()
+                if gid:
+                    ev = str(evidence).strip()
+                    if ev:
+                        go_evid[gid].add(ev)
+                    else:
+                        _ = go_evid[gid]
+            
+            if not go_evid:
+                continue
+            
+            # Create GO annotations
+            go_list = [
+                GOAnnotation(term_id=g, aspect=None, evidence_code=sorted(list(evs)))
+                for g, evs in go_evid.items()
+            ]
+            
+            # Create record
+            rec = ProteinRecord(
+                uid=uids[i],
+                sequence=None,
+                labels=None,
+                go_annotations=go_list,
+                structures={
+                    keys[i]: StructureInfo(
+                        source="pdb",
+                        structure_id=pdbs[i],
+                        chain=chains[i]
+                    )
+                },
+                preferred_structure_id=None,
+                taxon_id=None,
+                taxon_name=None,
+                metadata={
+                    "source": "sifts",
+                    "sp_primary": sp_primaries[i],
+                }
+            )
+            valid_records.append(rec)
+        
+        # Build dataset from valid records
+        ds = ProteinDataset()
+        for rec in valid_records:
+            ds.add_record(rec)
+        
+        logger.info(f"record creation: {time.time() - record_start:.2f}s")
+        logger.info(f"building dataset: {time.time() - build_start:.2f}s")
+        logger.info(f"SIFTS PDB+CHAIN dataset built with {len(valid_records)} valid records")
+        return ds
+
+
+    def download(
+        self,
+        *,
+        evidence_codes: Optional[List[str]] = None,
+        require_sp_primary: bool = False,
+        output_filename: str = "sifts_pdb_chain_go"
+    ) -> Tuple[Path, "ProteinDataset"]:
+        """
+        High-level entry: ensure files, build dataset, save {csv,json}. Returns (base_path, dataset).
+        """
+        self.ensure_downloaded()
+        dataset = self.build_pdb_chain_go_dataset(
+            evidence_codes=evidence_codes,
+            require_sp_primary=require_sp_primary
+        )
+        base_dir = get_data_root() / "raw" / "sifts"
+        base_dir.mkdir(parents=True, exist_ok=True)
+        out_base = base_dir / output_filename
+        dataset.save(out_base.with_suffix(".csv"), fmt="csv")
+        dataset.save(out_base.with_suffix(".json"), fmt="json")
+        logger.info(f"Saved PDB+CHAIN dataset to {out_base.with_suffix('.csv')} and .json")
+        return out_base, dataset
+    
+    def sifts_mappings(self) -> Dict[str, List[Tuple[str, str]]]:
+        """
+        Mapping keyed by 'pdb:{pdb_id}:{chain}' → List[(GO_ID, EVIDENCE)].
+        """
+        import time
+        import numpy as np
+        
+        if self._pdb_to_go_cache is not None:
+            return self._pdb_to_go_cache
+        
+        start = time.time()
+        go_df = self.combined_pdb_chain_go_table()
+        
+        # Filter valid rows
+        valid_mask = (
+            (go_df["PDB"] != "") & 
+            (go_df["CHAIN"] != "") & 
+            (go_df["GO_ID"] != "") & 
+            (go_df["EVIDENCE"] != "")
+        )
+        go_df = go_df[valid_mask]
+        
+        # Use NumPy arrays**
+        keys = ("pdb:" + go_df["PDB"] + ":" + go_df["CHAIN"]).values
+        go_ids = go_df["GO_ID"].values
+        evidences = go_df["EVIDENCE"].values
+        
+        # Build dict with defaultdict
+        m: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+        for i in range(len(keys)):
+            m[keys[i]].append((go_ids[i], evidences[i]))
+        
+        self._pdb_to_go_cache = dict(m)
+        logger.info(f"sifts_mappings_ultra_fast: {time.time() - start:.2f}s, {len(m)} keys")
+        return self._pdb_to_go_cache
