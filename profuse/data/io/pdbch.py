@@ -1,0 +1,237 @@
+import csv
+import logging
+from typing import List, Dict, Set, Union, Optional
+from pathlib import Path
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from Bio import SeqIO
+from tqdm import tqdm
+
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+
+
+def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
+    """
+    Load CAFA5 dataset from a FASTA file only (sequence-only dataset without annotations).
+    
+    Parses FASTA headers in CAFA5 format to extract UniProt IDs and other metadata.
+    CAFA5 FASTA headers have the format:
+    >P20536 sp|P20536|UNG_VACCC Uracil-DNA glycosylase OS=Vaccinia virus (strain Copenhagen) OX=10249 GN=UNG PE=1 SV=1
+    
+    Args:
+        fasta_path (Union[str, Path]): Path to the CAFA5 FASTA file.
+        
+    Returns:
+        ProteinDataset: ProteinDataset object containing sequences with extracted metadata.
+    """
+    fasta_path = Path(fasta_path)
+    
+    if not fasta_path.exists():
+        raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
+    
+    records = {}
+    
+    for seq_record in tqdm(SeqIO.parse(fasta_path, "fasta"), desc="Loading FASTA sequences"):
+        header = seq_record.description
+        pdb_id = header.split(" ")[0][1:]
+        records[pdb_id] = str(seq_record.seq)
+    return ProteinDataset.from_records(records)
+
+def load_pdbch(path: str) -> ProteinDataset:
+    """
+    Load PDBCH dataset from a tab-separated file.
+    PDBCH dataset has a specific format with header sections:
+    - GO-terms (molecular_function): List of GO term IDs
+    - GO-names (molecular_function): List of GO term names
+    - GO-terms (biological_process): List of GO term IDs
+    - GO-names (biological_process): List of GO term names
+    - GO-terms (cellular_component): List of GO term IDs
+    - GO-names (cellular_component): List of GO term names
+    - PDB-chain: Protein data with GO annotations
+    
+    Args:
+        path (str): Path to the PDBCH dataset file.
+    Returns:
+        ProteinDataset: ProteinDataset object containing the PDBCH dataset.
+    """
+    dataset = ProteinDataset()
+    
+    # Parse header sections to get GO term mappings
+    go_terms = {"MFO": [], "BPO": [], "CCO": []}
+    go_names = {"MFO": [], "BPO": [], "CCO": []}
+
+    data_dir = Path(path)
+
+    split_files = {
+        "train": data_dir / "nrPDB-GO_train.txt",
+        "val": data_dir / "nrPDB-GO_valid.txt",
+        "test": data_dir / "nrPDB-GO_test.txt"
+    }
+
+    # Read split membership
+    uid_to_split = {}
+    for split, path in split_files.items():
+        with open(path) as f:
+            for line in f:
+                uid = line.strip()
+                pdb, chain = uid.split('-')
+                uid = f'{pdb.lower()}_{chain}'
+                uid_to_split[uid] = split
+
+    logger.info(f"Loaded split info for {len(uid_to_split)} proteins")
+
+    with open(data_dir / "nrPDB-GO_annot.tsv", "r") as f:
+        lines = f.readlines()
+    
+    current_section = None
+    data_start_line = 0
+    
+    for i, line in enumerate(lines):
+        line = line.strip()
+        if line.startswith("### GO-terms (molecular_function)"):
+            current_section = "MFO"
+            continue
+        elif line.startswith("### GO-names (molecular_function)"):
+            current_section = "MFO_names"
+            continue
+        elif line.startswith("### GO-terms (biological_process)"):
+            current_section = "BPO"
+            continue
+        elif line.startswith("### GO-names (biological_process)"):
+            current_section = "BPO_names"
+            continue
+        elif line.startswith("### GO-terms (cellular_component)"):
+            current_section = "CCO"
+            continue
+        elif line.startswith("### GO-names (cellular_component)"):
+            current_section = "CCO_names"
+            continue
+        elif line.startswith("### PDB-chain"):
+            data_start_line = i 
+            break
+        
+        if current_section and line:
+            if current_section == "MFO":
+                go_terms["MFO"] = line.split('\t')
+            elif current_section == "MFO_names":
+                go_names["MFO"] = line.split('\t')
+            elif current_section == "BPO":
+                go_terms["BPO"] = line.split('\t')
+            elif current_section == "BPO_names":
+                go_names["BPO"] = line.split('\t')
+            elif current_section == "CCO":
+                go_terms["CCO"] = line.split('\t')
+            elif current_section == "CCO_names":
+                go_names["CCO"] = line.split('\t')
+    
+   
+    # Parse the data section
+    if data_start_line < len(lines):
+        reader = csv.DictReader(lines[data_start_line:], delimiter='\t')
+        for row in reader:
+            uid = row["### PDB-chain"]
+            pdb, chain = uid.strip().split('-')
+            uid = f'{pdb.lower()}_{chain}'
+            st = StructureInfo(
+                source="pdb",
+                structure_id=pdb.lower(),
+                chain=chain,   
+            )
+            
+            annotations = []
+            
+            # Parse GO annotations for each aspect
+            # Map aspect codes to column names
+            aspect_columns = {
+                "MFO": "GO-terms (molecular_function)",
+                "BPO": "GO-terms (biological_process)", 
+                "CCO": "GO-terms (cellular_component)"
+            }
+            
+            for aspect, column_name in aspect_columns.items():
+                go_terms_str = row.get(column_name, "")
+                if go_terms_str:
+                    term_list = [term.strip() for term in go_terms_str.split(',') if term.strip()]
+                    for term in term_list:
+                        annotations.append(GOAnnotation(term_id=term, aspect=aspect))
+            if uid in uid_to_split:
+                dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, structures={uid: st}, preferred_structure_id=uid, metadata={"split": uid_to_split[uid]}))
+            else:
+                logger.warning(f"UID {uid} not found in split information; skipping.")
+
+    dataset.metadata['name'] = 'pdbch'
+    dataset.metadata['type'] = 'structure'
+    dataset.download_structures(data_dir / "cif", format="cif", overwrite=False)
+    return dataset
+
+def write_pdbch(dataset: ProteinDataset, path: str):
+    """
+    Write PDBCH dataset to a tab-separated file with proper header structure.
+    PDBCH dataset has a specific format with header sections:
+    - GO-terms (molecular_function): List of GO term IDs
+    - GO-names (molecular_function): List of GO term names
+    - GO-terms (biological_process): List of GO term IDs
+    - GO-names (biological_process): List of GO term names
+    - GO-terms (cellular_component): List of GO term IDs
+    - GO-names (cellular_component): List of GO term names
+    - PDB-chain: Protein data with GO annotations
+    
+    Args:
+        dataset (ProteinDataset): ProteinDataset object containing the PDBCH dataset.
+        path (str): Path to the output PDBCH dataset file.
+    Returns:
+        None
+    """
+    
+    # Collect all unique GO terms by aspect
+    go_terms_by_aspect = {"MFO": set(), "BPO": set(), "CCO": set()}
+    
+    for record in dataset.records.values():
+        for annotation in record.go_annotations:
+            go_terms_by_aspect[annotation.aspect].add(annotation.term_id)
+    
+    # Convert sets to sorted lists for consistent output
+    go_terms = {aspect: sorted(terms) for aspect, terms in go_terms_by_aspect.items()}
+    
+    # For now, we'll use placeholder names since we don't have GO term names in the dataset
+    # In a real implementation, you might want to fetch these from a GO ontology database
+    go_names = {
+        "MFO": ["molecular_function"] * len(go_terms["MFO"]),
+        "BPO": ["biological_process"] * len(go_terms["BPO"]),
+        "CCO": ["cellular_component"] * len(go_terms["CCO"])
+    }
+    
+    with open(path, "w", newline="") as f:
+        # Write GO terms headers
+        f.write("### GO-terms (molecular_function)\n")
+        f.write("\t".join(go_terms["MFO"]) + "\n")
+        
+        f.write("### GO-names (molecular_function)\n")
+        f.write("\t".join(go_names["MFO"]) + "\n")
+        
+        f.write("### GO-terms (biological_process)\n")
+        f.write("\t".join(go_terms["BPO"]) + "\n")
+        
+        f.write("### GO-names (biological_process)\n")
+        f.write("\t".join(go_names["BPO"]) + "\n")
+        
+        f.write("### GO-terms (cellular_component)\n")
+        f.write("\t".join(go_terms["CCO"]) + "\n")
+        
+        f.write("### GO-names (cellular_component)\n")
+        f.write("\t".join(go_names["CCO"]) + "\n")
+        
+        # Write data header
+        f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
+        
+        # Write protein data
+        for uid, rec in dataset.records.items():
+            # Group GO terms by aspect
+            go_dict = {"MFO": [], "BPO": [], "CCO": []}
+            for ann in rec.go_annotations:
+                go_dict[ann.aspect].append(ann.term_id)
+            
+            # Write the row
+            f.write(f"{uid}\t{','.join(go_dict['MFO'])}\t{','.join(go_dict['BPO'])}\t{','.join(go_dict['CCO'])}\n")

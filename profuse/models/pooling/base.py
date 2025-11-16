@@ -12,9 +12,14 @@ residue-level representations to protein-level representations.
 
 import torch
 import torch.nn as nn
-from typing import Optional, List
+from typing import Optional, List, Any, Dict
+from dataclasses import dataclass
 from ..schema.outputs import BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput
-
+try:
+    from torch_scatter import scatter_reduce  # torch-scatter >= 2.1
+    _HAS_SCATTER = True
+except Exception:
+    _HAS_SCATTER = False
 
 class BasePooling(nn.Module):
     """Base class for pooling operations."""
@@ -24,6 +29,13 @@ class BasePooling(nn.Module):
 
     def forward(self, residue_embeddings: BatchResidueEmbeddingOutput, **kwargs) -> BatchProteinEmbeddingOutput:
         raise NotImplementedError("Pooling strategy must implement the forward method.")
+
+
+@dataclass
+class ReducePoolingConfig:
+    reduce_fn: str = "mean"  # "mean", "sum", "max"
+    def to_kwargs(self) -> Dict[str, Any]:
+        return {"reduce_fn": self.reduce_fn}
 
 
 class ReducePooling(BasePooling):
@@ -36,9 +48,13 @@ class ReducePooling(BasePooling):
 
     def forward(
         self,
-        residue_embeddings: BatchResidueEmbeddingOutput,
-        batch_info: Optional[torch.Tensor] = None
+        residue_embeddings: BatchResidueEmbeddingOutput
     ) -> BatchProteinEmbeddingOutput:
+        if hasattr(residue_embeddings, "batch_info") and residue_embeddings.batch_info is not None:
+            batch_info = residue_embeddings.batch_info
+        else:
+            batch_info = None
+     
         if isinstance(residue_embeddings.embeddings, torch.Tensor):
             pooled = self._reduce(residue_embeddings.embeddings, batch_info)
         else:
@@ -46,6 +62,7 @@ class ReducePooling(BasePooling):
                 self._reduce(emb, batch_info)
                 for emb in residue_embeddings.embeddings
             ]
+
         return BatchProteinEmbeddingOutput(
             embeddings=pooled,
             sources=residue_embeddings.sources,
@@ -61,9 +78,14 @@ class ReducePooling(BasePooling):
                 return embeddings.sum(dim=1)
             else:
                 raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
-
         batch_size = batch_info.max().item() + 1
         d = embeddings.shape[-1]
+        reduce_map = {"sum": "sum", "mean": "mean", "max": "amax"}  # naming in scatter_reduce
+        if _HAS_SCATTER:
+            op = reduce_map[self.reduce_fn]
+            out = scatter_reduce(src=embeddings, index=batch_info, dim=0, dim_size=batch_size, reduce=op)
+            return out
+      
         pooled = torch.zeros(batch_size, d, device=embeddings.device)
         for i in range(batch_size):
             mask = batch_info == i

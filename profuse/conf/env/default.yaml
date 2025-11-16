@@ -1,4 +1,26 @@
+# Environment-specific configuration
+# Override these in your local .env file or set as environment variables
+
+# @package _global_
+defaults:
+  - _self_
+
+# Dynamic path configuration using environment variables with fallbacks
+# Aligns with existing get_data_root() function in profuse/data/utils.py
 paths:
-  output_dir: /Users/curiousspeck/profuse/logs
-WANDB_ENTITY: gokceuludogan
-WANDB_PROJECT: profuse
+  # Data directory - matches existing PROFUSE_DATA_DIR environment variable
+  # Note: PROFUSE_DATA_DIR should be set to absolute paths for consistency
+  data_dir: ${oc.env:PROFUSE_DATA_DIR,${oc.env:PWD}/data}  
+  benchmarks_dir: ${env.paths.data_dir}/benchmarks
+
+  # Base profuse directory (for outputs, logs, cache)
+  root: ${oc.env:PROFUSE_ROOT,${oc.env:PWD}}
+  
+  # Output and logging
+  output_dir: ${oc.env:PROFUSE_OUTPUT_DIR,${env.paths.root}/logs}
+  checkpoints_dir: ${oc.env:PROFUSE_OUTPUT_DIR,${env.paths.root}/logs}/checkpoints
+  
+  cache_dir: ${oc.env:PROFUSE_CACHE_DIR,${env.paths.root}/.cache}
+  
+WANDB_ENTITY: ${oc.env:WANDB_ENTITY,gokceuludogan}
+WANDB_PROJECT: ${oc.env:WANDB_PROJECT,profuse}

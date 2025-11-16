@@ -18,6 +18,6 @@ def get_pooling_module(pooling_type: str, **kwargs) -> BasePooling:
     elif pooling_type == "max":
         return MaxPooling(**kwargs)
     elif pooling_type == "attention":
-        return AttentionPooling(**kwargs)
+        raise NotImplementedError("AttentionPooling not implemented yet")
     else:
         raise ValueError(f"Unsupported pooling type: {pooling_type}") 

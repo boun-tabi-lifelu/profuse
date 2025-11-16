@@ -2,7 +2,23 @@ from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
 from typing import Dict, Any, List
+from dataclasses import dataclass, field
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
+
+
+@dataclass
+class FunctionHeadConfig:
+    input_dim: int = 0
+    output_dim: int = 0
+    hidden_dims: List[int] = field(default_factory=lambda: [512, 256])
+    dropout: float = 0.1
+    activation: str = "relu"
+    def __post_init__(self):
+        if self.output_dim <= 0:
+            raise ValueError("FunctionHeadConfig.output_dim must be > 0")
+        if not self.hidden_dims or any(h <= 0 for h in self.hidden_dims):
+            raise ValueError("FunctionHeadConfig.hidden_dims must be a non-empty list of positive ints.")
+
 
 class FunctionPredictionHead(BasePredictionHead):
     """Function prediction head."""
@@ -29,7 +45,7 @@ if __name__ == "__main__":
     from ..schema.inputs import ProteinInput, BatchProteinInput
     from ..schema.outputs import BatchResidueEmbeddingOutput
     from ..encoders.sequence.esm import ESMProteinEncoder
-    from ..architectures.pooling.base import MeanPooling
+    from ..pooling.base import MeanPooling
 
     encoder = ESMProteinEncoder(path="~/.cache/profuse/esm", model="ESM-2-8M")
     protein_input = ProteinInput(sequence="MALWMRLLPLLALLALWGPDPAAA")

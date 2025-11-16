@@ -1,0 +1,9 @@
+# conf/baseline.yaml
+defaults:
+   - baseline: default
+
+dataset:
+   format: json
+   aspect: MFO
+   dataset_name: blast_knn
+   download_if_missing: true

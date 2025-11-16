@@ -1,0 +1,204 @@
+import os
+from abc import ABC, abstractmethod
+from typing import List, Dict, Any, Tuple
+
+from profuse.data.dataset import ProteinDataset, ProteinRecord
+from profuse.models.baselines.base import Baseline
+from profuse.models.hub import ProfuseHubArtifactMixin
+
+from profuse.models.baselines.scoring import (
+    AlignmentHit,
+    get_scoring_scheme,
+    TermScore,
+)
+
+
+class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
+    """
+    Abstract alignment-based baseline for BLAST, DIAMOND, MMseqs2, etc.
+
+    Responsibilities:
+    - Build a searchable database from training proteins
+    - Run alignment tool to produce hits
+    - Convert hits into AlignmentHit objects
+    - Delegate scoring to scoring strategy classes (S1–S11)
+    """
+
+    def __init__(
+        self,
+        scoring_scheme: str = "bitscore",   
+        k: int = 5,
+        coverage_threshold: float = 0.5,
+        evalue_threshold: float = 1e-5,
+        max_predictions: int = -1,
+        work_dir: str = "./models/baselines/alignment_based",
+        db_basename: str = "database",
+    ):
+        self.max_predictions = max_predictions
+        self.scoring_scheme_name = scoring_scheme
+        self.k = k
+        self.coverage_threshold = coverage_threshold
+        self.evalue_threshold = evalue_threshold
+
+        self.train_records: Dict[str, ProteinRecord] = {}
+
+        # artifact directory for hub storage
+        self._work_dir = os.path.abspath(work_dir)
+        os.makedirs(self._work_dir, exist_ok=True)
+        self.db_basename = db_basename
+        self.db_path = os.path.join(self._work_dir, db_basename)
+        
+    # ----------------------------------------------------------------------
+    # Artifact interface
+    # ----------------------------------------------------------------------
+
+    @property
+    def work_dir(self) -> str:
+        return self._work_dir
+
+    def artifact_dir(self) -> str:
+        return self._work_dir
+
+    def restore_artifact(self, root: str) -> None:
+        self._work_dir = os.path.abspath(root)
+        base = os.path.basename(self.db_path)
+        self.db_path = os.path.join(self._work_dir, base)
+
+    def _extra_config(self) -> Dict[str, Any]:
+        return {}
+
+    def to_config_dict(self) -> Dict[str, Any]:
+        base = dict(
+            max_predictions=self.max_predictions,
+            scoring_scheme=self.scoring_scheme_name,
+            k=self.k,
+            coverage_threshold=self.coverage_threshold,
+            evalue_threshold=self.evalue_threshold,
+            work_dir=self._work_dir,
+            db_basename=os.path.basename(self.db_path),
+        )
+        base.update(self._extra_config())
+        return base
+
+    @classmethod
+    def from_config_dict(cls, cfg: Dict[str, Any]):
+        return cls(**cfg)
+
+    # ----------------------------------------------------------------------
+    # Abstract methods for subclasses (BLAST, MMseqs2, DIAMOND)
+    # ----------------------------------------------------------------------
+
+    @abstractmethod
+    def _build_database(self, train_data: ProteinDataset) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def _run_alignment_search(self, query_seq: str, query_id: str) -> List[Dict[str, Any]]:
+        """
+        Should return list of hits as raw dicts with fields:
+            qseqid, sseqid, bitscore, evalue, pident, qcovs,
+            qlen, slen, length
+        """
+        raise NotImplementedError
+
+    # ----------------------------------------------------------------------
+    # Training
+    # ----------------------------------------------------------------------
+
+    def train(self, train_data: ProteinDataset) -> None:
+        """
+        Build database and store training records (for GO term lookup).
+        """
+        self.train_records = train_data.records
+        self._build_database(train_data)
+
+    # ----------------------------------------------------------------------
+    # Hit conversion
+    # ----------------------------------------------------------------------
+
+    def _convert_hits(self, raw_hits: List[Dict[str, Any]]) -> List[AlignmentHit]:
+        """
+        Convert alignment-tool output into AlignmentHit dataclasses.
+        """
+        return [
+            AlignmentHit(
+                qseqid=h["qseqid"],
+                sseqid=h["sseqid"],
+                bitscore=float(h["bitscore"]),
+                evalue=float(h["evalue"]),
+                pident=float(h["pident"]),
+                qcovs=float(h["qcovs"]),
+                qlen=int(h["qlen"]),
+                slen=int(h["slen"]),
+                length=int(h["length"]),
+            )
+            for h in raw_hits
+            if h["sseqid"] in self.train_records  # ensure valid target
+        ]
+
+    # ----------------------------------------------------------------------
+    # Prediction
+    # ----------------------------------------------------------------------
+
+    def _score(self, hits: List[AlignmentHit]) -> List[TermScore]:
+        """
+        Delegate to scoring strategies (S1–S11).
+        """
+        scheme = get_scoring_scheme(self.scoring_scheme_name)
+        return scheme.score(
+            hits=hits,
+            train_records=self.train_records,
+            max_predictions=self.max_predictions,
+        )
+
+    def predict(self, protein_id: str, record: ProteinRecord) -> List[str]:
+        """
+        Predict GO terms (no scores).
+        """
+        if self.train_records is None:
+            raise ValueError("Model not trained yet. Call train().")
+
+        raw_hits = self._run_alignment_search(record.sequence, protein_id)
+        if not raw_hits:
+            return []
+
+        # convert to AlignmentHit objects
+        hits = self._convert_hits(raw_hits)
+
+        # best-hit special case
+        if self.scoring_scheme_name == "best_hit":
+            if not hits:
+                return []
+            top = hits[0]
+            return self.train_records[top.sseqid].get_go_terms()[: self.max_predictions]
+
+        # S1–S11 strategy scoring
+        term_scores = self._score(hits)
+        return [ts.term for ts in term_scores]
+
+    def predict_with_scores(
+        self, protein_id: str, record: ProteinRecord
+    ) -> List[Tuple[str, float]]:
+        """
+        Predict GO terms + numeric scores.
+        """
+        if self.train_records is None:
+            raise ValueError("Model not trained yet. Call train().")
+
+        raw_hits = self._run_alignment_search(record.sequence, protein_id)
+        if not raw_hits:
+            return []
+
+        hits = self._convert_hits(raw_hits)
+
+        if self.scoring_scheme_name == "best_hit":
+            if not hits:
+                return []
+            top = hits[0]
+            return [
+                (go, 1.0)
+                for go in self.train_records[top.sseqid].get_go_terms()
+            ][: self.max_predictions]
+
+        term_scores = self._score(hits)
+        return [(ts.term, ts.score) for ts in term_scores]

@@ -3,15 +3,18 @@ import logging
 import numpy as np
 import pandas as pd
 from collections import defaultdict
-from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any, Iterable
+from typing import Optional, Dict, List, Literal, Union, Callable, Iterator, Any, Iterable, Tuple, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from dataclasses import asdict, is_dataclass
 from Bio.SeqRecord import SeqRecord
 from Bio.Seq import Seq
 from Bio import SeqIO
+import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
+from profuse.data.structural_utils import _passes_hard_requirements, _score_structure, _effective_coverage
+from profuse.data.goontology import GOOntology
 
 logging.basicConfig(
     level=logging.INFO,
@@ -30,11 +33,12 @@ class StructureInfo:
     source: StructureSource
     structure_id: str                 # e.g., "1AKE_A" or "AF-P00533-F1"
     chain: Optional[str] = None
-    resolution: Optional[float] = None
-    coverage: Optional[float] = None
-    length: Optional[int] = None
+    resolution: Optional[float] = None     # Å
+    method: Optional[str] = None          # e.g., "X-ray", "EM", "NMR"
+    coverage: Optional[float] = None       # [0,1] fraction of UniProt sequence
+    length: Optional[int] = None           # length of UniProt sequence that coverage refers to
     path: Optional[str] = None
-    metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
+    metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
 
 @dataclass
 class GOAnnotation:
@@ -43,7 +47,8 @@ class GOAnnotation:
     """
     term_id: str
     aspect: Optional[OntologyAspect] = None
-    evidence_code: Optional[str] = None
+    # store evidence codes as a list (may be empty)
+    evidence_code: List[str] = field(default_factory=list)
 
 @dataclass
 class ProteinRecord:
@@ -54,8 +59,8 @@ class ProteinRecord:
     sequence: Optional[str] = None
     labels: Optional[List[int]] = None
     go_annotations: List[GOAnnotation] = field(default_factory=list)
-    structures: List[StructureInfo] = field(default_factory=list)
-    preferred_structure_id: Optional[str] = None
+    structures: Dict[str, StructureInfo] = field(default_factory=dict)
+    preferred_structure_id: Optional[str] = None  # key into `structures`
     taxon_id: Optional[str] = None
     taxon_name: Optional[str] = None
     metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
@@ -70,16 +75,63 @@ class ProteinRecord:
 
     def get_best_structure(self) -> Optional[StructureInfo]:
         """
-        Get the best structure for a protein. 
-        UniProt has multiple structures for a protein, and we need to choose the best one.
-        We use the following criteria:
-        - Resolution: higher is better
-        - Coverage: higher is better
-        - UniProt %70 coverage is need to be satisfied for choosing the best structure.
-        - UniProt 90% identity is need to be satisfied for transfering the annotions
-        If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
+        Choose the best structure among self.structures (dict[str, StructureInfo]).
+
+        Criteria:
+        - Coverage: higher is better (must be ≥ 0.70 to be eligible)
+        - Resolution (Å): lower is better
+        - Method preference: X-ray > EM (cryo-EM) > NMR > other
+        - Prefer experimental (PDB) over predicted (AFDB) if comparable
+        - Identity: must be ≥ 0.90 if available (0–1 or 0–100). If unknown, not enforced.
+        - If multiple tie, choose deterministically by stable key.
+
+        Side effect:
+        - Sets self.preferred_structure_id to the chosen key if a winner exists.
         """
-        pass # TODO: implement this # see issue #31  
+        if not self.structures:
+            self.preferred_structure_id = None
+            return None
+
+        # filter by hard requirements (coverage ≥ 0.70; identity ≥ 0.90 when present)
+        eligible = []
+        for k, s in self.structures.items():
+            try:
+                if _passes_hard_requirements(s, min_cov=0.70, require_identity=True):
+                    eligible.append((k, s))
+            except Exception:
+                # be conservative: skip broken entries
+                continue
+
+        # If nothing passes strict filters, try relaxing identity (keep coverage≥0.70)
+        if not eligible:
+            for k, s in self.structures.items():
+                try:
+                    if _passes_hard_requirements(s, min_cov=0.70, require_identity=False):
+                        eligible.append((k, s))
+                except Exception:
+                    continue
+
+        if not eligible:
+            self.preferred_structure_id = None
+            return None
+
+        # score and pick the best
+        best_key, best_struct = max(eligible, key=lambda ks: _score_structure(ks[0], ks[1]))
+
+        # persist selection
+        self.preferred_structure_id = best_key
+        # also mirror a compact summary in metadata for downstream use
+        # bs = {
+        #     "source": best_struct.source,
+        #     "structure_id": best_struct.structure_id,
+        #     "chain": best_struct.chain,
+        #     "coverage": float(_effective_coverage(best_struct)),
+        #     "resolution": None if best_struct.resolution is None else float(best_struct.resolution),
+        #     "length": best_struct.length,
+        #     "method": (getattr(best_struct, "method", None)
+        #             or (best_struct.metadata.get("method") if best_struct.metadata else None)),
+        # }
+        return best_struct
 
 def dataclass_to_dict(obj):
     if isinstance(obj, list):
@@ -92,11 +144,54 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
+    # Normalize evidence_code to list if input uses string
+    go_annotations = []
+    for a in d.get("go_annotations", []):
+        ev = a.get("evidence_code", [])
+        if ev is None:
+            ev_list = []
+        elif isinstance(ev, list):
+            ev_list = [str(x) for x in ev if x is not None and x != ""]
+        else:
+            ev_list = [str(ev)] if str(ev) != "" else []
+        go_annotations.append(GOAnnotation(term_id=a.get("term_id"), aspect=a.get("aspect"), evidence_code=ev_list))
+
+    # Parse structures as DICT (not list)
+    structures_dict = {}
+    structures_data = d.get("structures", {})
+    
+    if isinstance(structures_data, dict):
+        # New format: dict of {key: StructureInfo}
+        for key, struct_data in structures_data.items():
+            if isinstance(struct_data, dict):
+                structures_dict[key] = StructureInfo(**struct_data)
+            elif isinstance(struct_data, StructureInfo):
+                structures_dict[key] = struct_data
+    elif isinstance(structures_data, list):
+        # Old format: list of StructureInfo (convert to dict)
+        for struct_data in structures_data:
+            if isinstance(struct_data, dict):
+                s = StructureInfo(**struct_data)
+            elif isinstance(struct_data, StructureInfo):
+                s = struct_data
+            else:
+                continue
+            
+            # Generate key for old format
+            if s.source == "pdb":
+                key = f"pdb:{s.structure_id}:{s.chain or ''}"
+            elif s.source == "afdb":
+                key = f"afdb:{s.structure_id}"
+            else:
+                key = f"{s.source}:{s.structure_id}"
+            
+            structures_dict[key] = s
+
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
-        go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures=[StructureInfo(**s) for s in d.get("structures", [])],
+        go_annotations=go_annotations,
+        structures=structures_dict, 
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
@@ -109,18 +204,76 @@ class ProteinDataset:
     Protein dataset containing protein records.
     """
     records: Dict[str, ProteinRecord] = field(default_factory=dict)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def __add__(self, other: "ProteinDataset") -> "ProteinDataset":
+        """
+        Concatenate two ProteinDataset objects with the `+` operator.
+
+        Behaviour:
+        - Returns a NEW ProteinDataset.
+        - Keeps ALL records, even if some protein IDs appear in both datasets.
+        - When duplicates are found, new IDs are suffixed with _1, _2, etc.
+          The renaming is deterministic and preserves the original record content.
+        - Split info stored in ProteinRecord.metadata remains untouched.
+
+        Example:
+            ds_all = train_ds + val_ds + test_ds
+        """
+        if not isinstance(other, ProteinDataset):
+            raise TypeError(f"Can only add ProteinDataset, got {type(other)}")
+        rename_count = 0
+        merged = ProteinDataset()
+        merged.records = {}
+        merged.metadata = {**self.metadata, **other.metadata}
+
+        # Helper to generate unique ids
+        def _unique_uid(uid: str, existing: set[str]) -> str:
+            if uid not in existing:
+                return uid
+            i = 1
+            new_uid = f"{uid}_{i}"
+            while new_uid in existing:
+                i += 1
+                new_uid = f"{uid}_{i}"
+            return new_uid
+
+        existing_ids = set()
+
+        # Add records from self
+        for uid, rec in self.records.items():
+            merged.records[uid] = rec
+            existing_ids.add(uid)
+
+        # Add records from other, renaming duplicates
+        for uid, rec in other.records.items():
+            new_uid = _unique_uid(uid, existing_ids)
+            if new_uid != uid:
+                rename_count += 1
+                logger.warning("Renaming duplicate protein ID '%s' to '%s'", uid, new_uid)
+                # Clone record with updated uid
+                new_rec = copy.deepcopy(rec)
+                merged.records[new_uid] = new_rec
+            else:
+                merged.records[uid] = rec
+            existing_ids.add(new_uid)
+        if rename_count > 0:
+            logger.info("Total renamed protein IDs due to duplicates: %d", rename_count)
+        return merged
 
     def get_protein_ids(self) -> List[str]:
         """
-        Get protein IDs for a dataset.
+        Get all protein IDs in the dataset.
+        
+        Returns:
+            List of protein IDs
         """
         return list(self.records.keys())
     
     def get_sequences(self) -> Dict[str, str | None]:
         """
-        Get protein sequences for a dataset.    
-        Args:
-            None
+        Get protein sequences mapped by UniProt ID.
+
         Returns:
             Dict[str, str | None]: Dictionary mapping UniProt IDs to their protein sequences.
         """
@@ -168,10 +321,10 @@ class ProteinDataset:
             if all(isinstance(x, (int, float)) for x in record.labels):
                 label_matrix.append(record.labels)
             else:
-                raise ValueError("Expected labels to be one-hot encoded. Call transform_labels(..., one_hot=True) first.")
+                raise ValueError("Expected labels to be multi-hot encoded. Call transform_labels(..., multi_hot=True) first.")
 
         if not label_matrix:
-            raise ValueError("No label data found. Make sure you called transform_labels with one_hot=True.")
+            raise ValueError("No label data found. Make sure you called transform_labels with multi_hot=True.")
 
         label_matrix = np.array(label_matrix)
         n_samples, n_classes = label_matrix.shape
@@ -188,7 +341,85 @@ class ProteinDataset:
                 weights[c] = n_samples / positives_per_class[c]
 
         return weights
+    
+    def get_total_proteins(self) -> int:
+        """
+        Get the total number of proteins in the dataset.
+        
+        Returns:
+            Number of proteins
+        """
+        return len(self.records)
 
+ 
+    def get_protein_record(self, protein_id: str) -> Optional[ProteinRecord]:
+        """
+        Get a specific protein record by ID.
+        
+        Args:
+            protein_id: Protein identifier
+            
+        Returns:
+            ProteinRecord if found, None otherwise
+        """
+        return self.records.get(protein_id)
+
+    def get_sequence(self, protein_id: str) -> Optional[str]:
+        """
+        Get the protein sequence for a given protein ID.
+        
+        Args:
+            protein_id: Protein identifier
+            
+        Returns:
+            Protein sequence if available, None otherwise
+        """
+        record = self.get_protein_record(protein_id)
+        return record.sequence if record else None
+    
+    def get_number_of_go_terms(self, protein_id: str, aspect: Optional[OntologyAspect] = None) -> Optional[int]:
+        """
+        Get the count of GO terms for a specific protein.
+        
+        Args:
+            protein_id: Protein identifier
+            aspect: Optional GO aspect to filter by
+            
+        Returns:
+            Number of GO terms or None if protein not found
+        """
+        if aspect and aspect not in ["MFO", "BPO", "CCO"]:
+            raise ValueError(f"Unsupported aspect: '{aspect}'. Supported: MFO, BPO, CCO")
+        record = self.get_protein_record(protein_id)
+        if record is None:
+            logger.warning(f"Protein ID not found: {protein_id}")
+            return None
+        
+        if aspect:
+            return len([ann for ann in record.go_annotations if ann.aspect == aspect])
+        else:
+            return len(record.go_annotations)
+
+    def get_all_go_terms(self, protein_id: str) -> Optional[Dict[str, List[str]]]:
+        """
+        Get all GO terms for a protein organized by aspect.
+        
+        Args:
+            protein_id: Protein identifier
+            
+        Returns:
+            Dictionary mapping aspects to lists of GO terms, or None if protein not found
+        """
+        record = self.get_protein_record(protein_id)
+        if record is None:
+            logger.warning(f"Protein ID not found: {protein_id}")
+            return None
+        
+        result = {"MFO": [], "BPO": [], "CCO": []}
+        for annotation in record.go_annotations:
+            result[annotation.aspect].append(annotation.term_id)
+        
+        return result
 
     def get_preferred_structures(self) -> Dict[str, StructureInfo | None]:
         """
@@ -204,16 +435,25 @@ class ProteinDataset:
             if rec.get_best_structure() is not None
         }
 
-    def add_record(self, record: ProteinRecord):
+    def add_record(self, record: ProteinRecord, overwrite: bool = True) -> None:
         """
         Add a protein record to the dataset.
+
         Args:
             record (ProteinRecord): Protein record to add to the dataset.
-        Returns:
-            None
+            overwrite (bool): If True, overwrite existing record with same UID. Default: False.
+
+        Behavior:
+            - If a record with the same UID exists and overwrite=False -> skip and log.
+            - If overwrite=True -> replace the existing record.
         """
         if record.uid in self.records:
-            raise ValueError(f"Protein record with UID {record.uid} already exists in the dataset.")
+            if overwrite:
+                pass
+                # logger.warning(f"Overwriting existing protein record with UID {record.uid}")
+            else:
+                logger.warning(f"Protein record with UID {record.uid} already exists — skipping add_record")
+                return
         self.records[record.uid] = record
     
 
@@ -283,10 +523,34 @@ class ProteinDataset:
             inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
-        """        
-        def filter_func(record: ProteinRecord) -> bool:
-            return any(a.evidence_code in evidence_codes for a in record.go_annotations)
-        return self._filter_by_func(filter_func, inplace)
+        """
+        allowed_codes = {code.upper() for code in evidence_codes}
+        def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
+            out = {}
+            for uid, record in records.items():
+                kept = []
+                for a in record.go_annotations:
+                    # normalize to list
+                    evs = a.evidence_code if isinstance(a.evidence_code, list) else ([a.evidence_code] if a.evidence_code else [])
+                    if any((str(ev).upper() in allowed_codes) for ev in evs):
+                        kept.append(a)
+                if not kept:
+                    continue  # drop this protein
+                if inplace:
+                    record.go_annotations = kept
+                    out[uid] = record
+                else:
+                    r = copy.deepcopy(record)
+                    r.go_annotations = kept
+                    out[uid] = r
+            return out
+
+        if inplace:
+            self.records = process(self.records)
+            return self
+        else:
+            return ProteinDataset(process(self.records))
+        
     
     def filter_by_protein_ids(self, protein_ids: List[str], inplace: bool = True) -> "ProteinDataset":
         """
@@ -378,22 +642,301 @@ class ProteinDataset:
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
         pass # TODO: implement this
 
-    def _as_rows(self) -> Iterator[Dict[str, Any]]:
-        """Yield one flat dict per protein record (for CSV export)."""
-        for rec in self.records.values():
-            # helper generators that return only real str values
-            go_ids   = (a.term_id            for a in rec.go_annotations if a.term_id)
-            go_codes = (a.evidence_code      for a in rec.go_annotations if a.evidence_code)
-            structs  = (f"{s.source}:{s.structure_id}"
-                        for s in rec.structures if s.source and s.structure_id)
+    def compute_go_support(
+        self,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+    ) -> Dict[str, Dict[str, int]]:
+        """
+        Compute protein-level support for each GO term (after propagation).
+        A protein contributes at most 1 count to a GO term.
 
+        Args:
+            aspects: Aspects to include (defaults to all three).
+
+        Returns:
+            { aspect: { GO_ID: support_count, ... }, ... }
+        """
+        from collections import Counter
+
+        aspects = tuple(aspects)
+        # Per-aspect counters of GO_ID -> #proteins
+        support: Dict[str, Counter] = {a: Counter() for a in aspects}
+
+        for rec in self.records.values():
+            # Collect unique terms per aspect for this protein
+            per_aspect_terms: Dict[str, Set[str]] = {a: set() for a in aspects}
+            for ann in rec.go_annotations:
+                asp = ann.aspect
+                if asp in per_aspect_terms and ann.term_id:
+                    per_aspect_terms[asp].add(ann.term_id)
+
+            # Update counters with unique terms from this protein
+            for a in aspects:
+                if per_aspect_terms[a]:
+                    support[a].update(per_aspect_terms[a])
+
+        # Convert Counters to plain dicts for a stable, JSON-serializable return
+        return {a: dict(support[a]) for a in aspects}
+    
+    def fix_go_aspects(
+        self,
+        go_ontology: GOOntology,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+        inplace: bool = True,
+        return_seeds: bool = False,
+    ) -> Tuple["ProteinDataset", Dict[str, int]] | Tuple["ProteinDataset", Dict[str, int], Dict[str, Dict[str, list[str]]]]:
+        """
+        Ensure each GOAnnotation.aspect matches the GO DAG (via GOOntology.aspect_of),
+        and (optionally) return per-aspect seeds for later propagation.
+
+        Args:
+            go_ontology: A preloaded GOOntology instance.
+            aspects: Which aspects to consider.
+            inplace: If False, returns a deep-copied dataset with updates.
+            return_seeds: If True, also returns {aspect: {uid: [term_ids...]}} built during the pass.
+
+        Returns:
+            (dataset, stats) or (dataset, stats, seeds_by_aspect)
+                stats = {"aspect_updates": int}
+        """
+        import copy
+
+        ds = self if inplace else copy.deepcopy(self)
+        aspects = tuple(aspects)
+        records = ds.records
+
+        aspect_cache: Dict[str, Optional[OntologyAspect]] = {}  # GO ID -> aspect
+        seeds_by_aspect: Dict[str, Dict[str, list[str]]] = {a: defaultdict(list) for a in aspects}
+        updated_aspects = 0
+
+        for uid, rec in records.items():
+            for ann in rec.go_annotations:
+                asp = aspect_cache.get(ann.term_id)
+                if asp is None:
+                    asp = go_ontology.aspect_of(ann.term_id)
+                    aspect_cache[ann.term_id] = asp
+
+                if asp and ann.aspect != asp:
+                    ann.aspect = asp
+                    updated_aspects += 1
+
+                if asp in aspects:
+                    seeds_by_aspect[asp][uid].append(ann.term_id)
+
+        stats = {"aspect_updates": updated_aspects}
+        if return_seeds:
+            return ds, stats, seeds_by_aspect
+        else:
+            return ds, stats
+
+    def propagate_go_annotations(
+        self,
+        go_ontology: GOOntology,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+        inplace: bool = True,
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Batch-propagate GO annotations per aspect after ensuring aspects are correct via fix_go_aspects().
+
+        - Always returns (dataset, stats), where dataset == self if inplace=True, otherwise a deep copy.
+        - Preserves evidence codes and ensures deterministic ordering of propagated annotations.
+
+        Args:
+            go_ontology: A preloaded GOOntology instance.
+            aspects: Iterable of ontology aspects ("MFO", "BPO", "CCO").
+            inplace: Whether to modify the current dataset or return a new propagated copy.
+
+        Returns:
+            Tuple[ProteinDataset, Dict[str, int]]:
+                dataset: the modified (or copied) dataset
+                stats: dictionary with keys like {"aspect_updates": int}
+        """
+
+        #  Fix aspects and collect propagation seeds (honors `inplace`)
+        ds, fix_stats, seeds_by_aspect = self.fix_go_aspects(
+            go_ontology=go_ontology,
+            aspects=aspects,
+            inplace=inplace,
+            return_seeds=True,
+        )
+
+
+
+        aspects = tuple(aspects)
+        records = ds.records
+
+        # Batch propagation (only once per aspect)
+        propagated_by_aspect: Dict[str, Dict[str, Set[str]]] = {}
+        for aspect in aspects:
+            batch = seeds_by_aspect.get(aspect, {})
+            propagated_by_aspect[aspect] = (
+                go_ontology.propagate_annotations(aspect, batch) if batch else {}
+            )
+
+        #  Write back propagated annotations
+        for aspect in aspects:
+            result = propagated_by_aspect.get(aspect, {})
+            if not result:
+                continue
+
+            for uid, gos in result.items():
+                rec = records[uid]
+
+                # skip if identical
+                current_terms = {a.term_id for a in rec.go_annotations if a.aspect == aspect}
+                if current_terms == gos:
+                    continue
+
+                # preserve others and evidence codes
+                others = [a for a in rec.go_annotations if a.aspect != aspect]
+                evidence_by_term = {
+                    a.term_id: a.evidence_code
+                    for a in rec.go_annotations
+                    if a.aspect == aspect
+                }
+
+                rec.go_annotations = others + [
+                    GOAnnotation(term_id=tid, aspect=aspect, evidence_code=evidence_by_term.get(tid))
+                    for tid in sorted(gos)
+                ]
+
+        # Always return both dataset and stats
+        return ds, fix_stats
+    
+    def prune_go_terms_by_support(
+        self,
+        min_support: int,
+        *,
+        aspects: Iterable[OntologyAspect] = ("MFO", "BPO", "CCO"),
+        inplace: bool = True,
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Remove GO annotations whose protein-level support < min_support.
+
+        Assumes propagation already ran (so pruning reflects propagated space).
+
+        Returns:
+            stats: {"removed_terms": int, "kept_terms": int}
+            (counts are unique GO IDs across aspects, not per-annotation rows)
+        """
+        aspects = tuple(aspects)
+        support = self.compute_go_support(aspects=aspects)
+        keep_by_aspect: Dict[str, Set[str]] = {
+            a: {go for go, cnt in support[a].items() if cnt >= min_support}
+            for a in aspects
+        }
+
+        # Track unique GO IDs removed/kept (not counts of rows)
+        removed_terms: Set[str] = set()
+        kept_terms: Set[str] = set()
+
+        def process_record(rec: ProteinRecord) -> list[GOAnnotation]:
+            others = [ann for ann in rec.go_annotations if ann.aspect not in aspects]
+            by_aspect = {a: [] for a in aspects}
+            for ann in rec.go_annotations:
+                if ann.aspect in by_aspect:
+                    by_aspect[ann.aspect].append(ann)
+
+            rebuilt = []
+            for a in aspects:
+                if not by_aspect[a]:
+                    continue
+                kept = [ann for ann in by_aspect[a] if ann.term_id in keep_by_aspect[a]]
+                removed_terms.update({ann.term_id for ann in by_aspect[a] if ann.term_id not in keep_by_aspect[a]})
+                kept_terms.update({ann.term_id for ann in kept})
+                rebuilt.extend(kept)
+
+            return others + rebuilt
+
+        if inplace:
+            for rec in self.records.values():
+                rec.go_annotations = process_record(rec)
+            return self, {"removed_terms": len(removed_terms), "kept_terms": len(kept_terms)}
+        else:
+            new_ds = ProteinDataset()
+            for uid, rec in self.records.items():
+                new_rec = copy.deepcopy(rec)
+                new_rec.go_annotations = process_record(new_rec)
+                new_ds.records[uid] = new_rec
+            # you can choose to return new_ds and stats; here we return stats only
+            return new_ds, {"removed_terms": len(removed_terms), "kept_terms": len(kept_terms)}
+
+
+    def from_records(records: List[ProteinRecord]) -> "ProteinDataset":
+        """
+        Create a ProteinDataset from a list of ProteinRecords.
+        Args:
+            records (List[ProteinRecord]): List of ProteinRecords.
+        Returns:
+            ProteinDataset: Created ProteinDataset.
+        """
+        dataset = ProteinDataset()
+        for record in records:
+            dataset.add_record(record)
+        return dataset
+
+    def from_dict(cls, data: dict) -> "ProteinRecord":
+        """Create record from dictionary (for JSON loading)."""
+        # Parse structures from dict format
+        structures_dict = {}
+        if "structures" in data and isinstance(data["structures"], dict):
+            for key, struct_data in data["structures"].items():
+                if isinstance(struct_data, dict):
+                    structures_dict[key] = StructureInfo(**struct_data)
+                elif isinstance(struct_data, StructureInfo):
+                    structures_dict[key] = struct_data
+    
+        # Parse GO annotations
+        go_annotations = []
+        if "go_annotations" in data:
+            for go_data in data["go_annotations"]:
+                if isinstance(go_data, dict):
+                    go_annotations.append(GOAnnotation(**go_data))
+                elif isinstance(go_data, GOAnnotation):
+                    go_annotations.append(go_data)
+    
+        return cls(
+            uid=data["uid"],
+            sequence=data.get("sequence"),
+            labels=data.get("labels"),
+            go_annotations=go_annotations,
+            structures=structures_dict, 
+            preferred_structure_id=data.get("preferred_structure_id"),
+            taxon_id=data.get("taxon_id"),
+            taxon_name=data.get("taxon_name"),
+            metadata=data.get("metadata", {})
+        )
+
+    def _as_rows(self) -> Iterator[Dict[str, Any]]:
+        """Generate rows for CSV export."""
+        for rec in self.records.values():
+            # rec.structures is now Dict[str, StructureInfo], iterate over VALUES
+            structs = (
+                f"{s.source}:{s.structure_id}" + (f":{s.chain}" if s.chain else "")
+                for s in rec.structures.values()
+                if s.source and s.structure_id
+            )
+            
+            gos = ";".join(
+                f"{g.term_id}|{g.aspect or ''}|{','.join(g.evidence_code) if isinstance(g.evidence_code, list) else g.evidence_code}"
+                for g in rec.go_annotations
+            )
+            
+            labels_str = ";".join(map(str, rec.labels)) if rec.labels else "" 
+            
             yield {
-                "uid":        rec.uid,
-                "sequence":   rec.sequence,
-                "taxon_id":   rec.taxon_id,
-                "go_terms":   ";".join(go_ids),       
-                "go_codes":   ";".join(go_codes),     
-                "structures": ";".join(structs),      
+                "uid": rec.uid,
+                "sequence": rec.sequence or "",
+                "structures": ";".join(structs),
+                "go_annotations": gos,
+                "labels": labels_str,
+                "preferred_structure_id": rec.preferred_structure_id or "",
+                "taxon_id": rec.taxon_id or "",
+                "taxon_name": rec.taxon_name or "",
+                "metadata": str(rec.metadata) if rec.metadata else ""
             }
     
 
@@ -436,11 +979,82 @@ class ProteinDataset:
 
     def save_protein_ids(self, output_path: Path) -> None:
         """
-        Save all protein IDs in the dataset as a text file.
+        Save all protein IDs in the dataset.
+
+        Behaviour
+        ---------
+        • If no record has metadata["splits"], saves a plain TXT (one UID per line).
+        • Otherwise saves a CSV:
+            - One row per UID.
+            - Each split_type (temporal, sequence_similarity, etc.) is flattened:
+                * <split_type> (bool): record participates in that split.
+                * <split_type>_<field> for each scalar metadata field.
+                * For list/set fields, creates boolean one-hot columns like
+                <split_type>_<field>_<value>.
         """
-        with open(output_path, "w") as f:
-            for uid in self.records.keys():
-                f.write(uid + "\n")
+
+        # detect if any record contains split metadata
+        has_split_metadata = any(
+            getattr(rec, "metadata", {}).get("splits")
+            for rec in self.records.values()
+        )
+
+        # fallback: plain text file
+        if not has_split_metadata:
+            if not output_path.suffix:
+                output_path = output_path.with_suffix(".txt")
+            with open(output_path, "w") as f:
+                for uid in self.records.keys():
+                    f.write(uid + "\n")
+            return
+
+        # collect all split types and potential fields / categorical values
+        all_split_types: set[str] = set()
+        field_values: dict[tuple[str, str], set[str]] = {}  # (split_type, field) -> set of possible categorical values
+        scalar_fields: dict[str, set[str]] = {}  # split_type -> set of scalar field names
+
+        for rec in self.records.values():
+            splits = getattr(rec, "metadata", {}).get("splits", {}) or {}
+            for split_type, split_info in splits.items():
+                all_split_types.add(split_type)
+                for field, value in split_info.items():
+                    if isinstance(value, (list, set, tuple)):
+                        field_values.setdefault((split_type, field), set()).update(str(v) for v in value)
+                    else:
+                        scalar_fields.setdefault(split_type, set()).add(field)
+
+        # construct rows
+        rows = []
+        for uid, rec in self.records.items():
+            row: dict[str, object] = {"uid": uid}
+            splits = getattr(rec, "metadata", {}).get("splits", {}) or {}
+
+            for split_type in sorted(all_split_types):
+                info = splits.get(split_type, {}) or {}
+                row[split_type] = bool(info)
+
+                # scalar fields
+                for field in sorted(scalar_fields.get(split_type, [])):
+                    col = f"{split_type}_{field}"
+                    row[col] = info.get(field)
+
+                # one-hot list/set fields
+                for (st, field), possible_vals in field_values.items():
+                    if st != split_type:
+                        continue
+                    values = {str(v) for v in info.get(field, [])}
+                    for v in possible_vals:
+                        col = f"{split_type}_{field}_{v}"
+                        row[col] = v in values
+
+            rows.append(row)
+
+        df = pd.DataFrame(rows)
+
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(".csv")
+        df.to_csv(output_path, index=False)
+
 
     def save_sequences_as_fasta(self, output_path: Path) -> None:
         """
@@ -454,26 +1068,28 @@ class ProteinDataset:
             if record.sequence:
                 seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
                 records.append(seq_record)
+            else:
+                logger.warning(f"Protein {uid} has no sequence; skipping in FASTA export.")
         SeqIO.write(records, output_path, "fasta")
     
-    def transform_labels(self, go_terms_to_ids: Dict[str, int], one_hot: bool = False) -> None:
+    def transform_labels(self, go_terms_to_ids: Dict[str, int], multi_hot: bool = False) -> None:
         """
         Transform GO term annotations to either a list of label IDs or a one-hot encoded vector.
 
         Args:
             go_terms_to_ids (Dict[str, int]): Dictionary mapping GO term IDs to integer indices.
-            one_hot (bool): If True, produce one-hot encoded vectors; otherwise, store label ID lists.
+            multi_hot (bool): If True, produce multi-hot encoded vectors; otherwise, store label ID lists.
         """
         num_classes = len(go_terms_to_ids)
 
         for record in self.records.values():
             label_ids = [go_terms_to_ids[a.term_id] for a in record.go_annotations if a.term_id in go_terms_to_ids]
 
-            if one_hot:
-                one_hot_vec = [0] * num_classes
+            if multi_hot:
+                multi_hot_vec = [0] * num_classes
                 for idx in label_ids:
-                    one_hot_vec[idx] = 1
-                record.labels = one_hot_vec
+                    multi_hot_vec[idx] = 1
+                record.labels = multi_hot_vec
             else:
                 record.labels = label_ids
     
@@ -497,7 +1113,7 @@ class ProteinDataset:
         afdb_codes = []
 
         for record in self.records.values():
-            for structure in record.structures:
+            for s_id, structure in record.structures.items():
                 if structure.source == "pdb":
                     pdb_codes.append(structure.structure_id.split("_")[0])
                 elif structure.source == "afdb":
@@ -510,7 +1126,7 @@ class ProteinDataset:
         if pdb_codes:
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
-                out_dir=output_path / "pdb",
+                out_dir=output_path,
                 format=format,
                 overwrite=overwrite,
                 max_workers=max_workers,
@@ -522,7 +1138,7 @@ class ProteinDataset:
             for uniprot_id in afdb_codes:
                 download_alphafold_structure(
                     uniprot_id=uniprot_id,
-                    out_dir=str(output_path / "afdb"),
+                    out_dir=str(output_path),
                     version=2,
                     rename=True,
                     pdb=format == "pdb",
@@ -530,3 +1146,31 @@ class ProteinDataset:
                     aligned_score=True,
                 )
         return output_path
+
+    def _log_statistics(self):
+        """Log statistical information about the loaded dataset."""
+        logger.info("=== Dataset Statistics ===")
+        logger.info(f"Total proteins: {len(self.records)}")
+        
+        # Count GO terms by aspect
+        aspect_counts = {"MFO": 0, "BPO": 0, "CCO": 0}
+        total_annotations = 0
+        
+        for record in self.records.values():
+            for annotation in record.go_annotations:
+                aspect_counts[annotation.aspect] += 1
+                total_annotations += 1
+        
+        logger.info(f"Total GO annotations: {total_annotations}")
+        logger.info(f"Annotations by aspect:")
+        for aspect, count in aspect_counts.items():
+            logger.info(f"  {aspect}: {count}")
+        
+        # Proteins with sequences
+        proteins_with_sequences = sum(1 for record in self.records.values() if record.sequence)
+        logger.info(f"Proteins with sequences: {proteins_with_sequences}")
+        
+        # Proteins with structures
+        proteins_with_structures = sum(1 for record in self.records.values() if record.structures)
+        logger.info(f"Proteins with structures: {proteins_with_structures}")
+

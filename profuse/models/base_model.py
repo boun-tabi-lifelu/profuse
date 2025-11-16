@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 from typing import Union, List, Optional, Dict
 from hydra.utils import instantiate
-from omegaconf import OmegaConf, DictConfig, ListConfig
+from omegaconf import OmegaConf, ListConfig
 
 from .encoders.base import BaseProteinEncoder, MultiModalEncoder
 from .prediction_heads.base import BasePredictionHead
@@ -29,11 +29,15 @@ class BaseModel(nn.Module, abc.ABC):
         heads: Union[BasePredictionHead, List[BasePredictionHead]],
         go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
         fusion: Optional[Dict[str, BaseFusion]] = None,
+        featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
+        task_transform: Optional[nn.Module] = None,
     ):
         super().__init__()
         self.protein_encoder = protein_encoder
         self.pooling = pooling
         self.go_encoder = go_encoder
+        self.featuriser = featuriser         
+        self.task_transform = task_transform 
 
         if isinstance(heads, list):
             self.heads = nn.ModuleList(heads)
@@ -46,14 +50,24 @@ class BaseModel(nn.Module, abc.ABC):
             self.fusions = nn.ModuleDict({"default": fusion})
         else:
             self.fusions = nn.ModuleDict()
+            
+        logger.info(
+            f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
+            f"pooling={pooling.__class__.__name__}, "
+            f"heads={[h.__class__.__name__ for h in (heads if isinstance(heads, list) else [heads])]}, "
+            f"go_encoder={None if go_encoder is None else go_encoder.__class__.__name__}, "
+            f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion) if fusion is not None else []}, "
+            f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
+            f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
+        )
 
-        logger.info(f"Initialized BaseModel with encoder={protein_encoder.__class__.__name__}, "
-                    f"pooling={pooling.__class__.__name__}, heads={[h.__class__.__name__ for h in self.heads]}, "
-                    f"go_encoder={go_encoder.__class__.__name__ if go_encoder else None}, "
-                    f"fusions={list(self.fusions.keys())}")
 
     def forward(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Forward pass."""
+        if self.featuriser is not None:
+            protein_input = self.featuriser(protein_input)  
+        if self.task_transform is not None:
+            protein_input = self.task_transform(protein_input)
         protein_repr = self.protein_encoder(protein_input)
 
         if "early" in self.fusions:
@@ -92,7 +106,7 @@ class BaseModel(nn.Module, abc.ABC):
     def predict(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Predict annotations for a protein."""
         return self(protein_input, go_input)
-    
+
 
     @classmethod
     def from_config(cls, config):
@@ -121,12 +135,24 @@ class BaseModel(nn.Module, abc.ABC):
         else:
             fusion = None
 
+        if "featuriser" in config and config.featuriser: 
+            featuriser = instantiate(config.featuriser)
+        else: 
+            featuriser = None
+
+        if "task_transform" in config and config.task_transform:
+            task_transform = instantiate(config.task_transform)
+        else: 
+            task_transform = None 
+
         return cls(
             protein_encoder=protein_encoder,
             pooling=pooling,
             heads=heads,
             go_encoder=go_encoder,
             fusion=fusion,
+            featuriser=featuriser,
+            task_transform=task_transform
         )
 
     def get_config(self):
@@ -136,6 +162,8 @@ class BaseModel(nn.Module, abc.ABC):
             "heads": [h.__class__.__name__ for h in self.heads],
             "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
             "fusions": list(self.fusions.keys()),
+            "featuriser": self.featuriser.cfg if self.featuriser and hasattr(self.featuriser, 'cfg') else None,
+            "task_transform": self.task_transform.__class__.__name__ if self.task_transform else None
         }
     
     def save(self, config, save_dir: str, filename: str = "model.pt"):
@@ -173,16 +201,17 @@ class BaseModel(nn.Module, abc.ABC):
 
 
 if __name__ == "__main__":
-    from .encoders.sequence.esm import ESMProteinEncoder
-    from .pooling.base import MeanPooling
-    from .prediction_heads.classifier import FunctionPredictionHead
+    from profuse.models.encoders.sequence.esm import ESMProteinEncoder
+    from profuse.models.encoders.structure.gnn import GNNModel
+    from profuse.models.pooling.base import MeanPooling
+    from profuse.models.prediction_heads.classifier import FunctionPredictionHead
     
     
     protein_encoder = ESMProteinEncoder(path="~/.cache/profuse/esm", model="ESM-2-8M")
     pooling = MeanPooling()
     head = FunctionPredictionHead(input_dim=320, output_dim=10, hidden_dims=[100, 100])
     
-    model = BaseModel(protein_encoder, pooling, [head], go_encoder=None, fusion=None)
+    model = BaseModel(protein_encoder, pooling, [head], go_encoder=None, fusion=None, featuriser=None, task_transform=None)
     print(model)
 
    
@@ -190,4 +219,62 @@ if __name__ == "__main__":
     print(output)
     # run python -m profuse.models.base_model
     
+    from profuse.models.encoders.structure.gnn import GNNLayerType, ActivationType
+    structure_encoder = GNNModel(
+        model_name= "GCN",
+        layer_types= "GCN",
+        n_hid= [128, 128],
+        activations= ["relu"] * 2,
+        dropout= 0.1,
+        edge_types= 1,
+        use_edge_weight= False,
+        use_edge_features= False,   # use edge_attr
+        heads= None,       # for GAT/GATv2/TransformerConv
+        return_concat= True,        # also return concat per protein
+    )
+    from profuse.features.featurizer import ProteinFeaturizerConfig, StructureConfig, SequenceConfig, ProteinFeaturizer
+    featurizer_cfg = ProteinFeaturizerConfig(
+        mode="structure",
+        str_cfg= StructureConfig(
+            representation= "ca",
+            scalar_node_features= ["amino_acid_one_hot", "alpha", "kappa"],
+            vector_node_features= ["orientation"],
+            edge_types= ["seq_forward", "seq_backward", "knn_16"],
+            scalar_edge_features= ["edge_distance","edge_type","sequence_distance","pos_emb"],
+            vector_edge_features= ["edge_vectors"],
+            nan_to_num= True,
+        )
+    )
+    featurizer = ProteinFeaturizer(featurizer_cfg)
+    head = FunctionPredictionHead(input_dim=256, output_dim=489, hidden_dims=[100, 100])
+    structure_model = BaseModel(structure_encoder, pooling, [head], go_encoder=None, fusion=None, featuriser=featurizer, task_transform=None)
+    print(structure_model)
 
+    from torch.utils.data import DataLoader
+    from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.data.modules.structure_dataset import StructureDataset
+    mgr = ProteinDatasetManager(
+            source="data/benchmarks/PDBch",
+            format="pdbch",
+            aspect="MFO",
+            dataset_name="pdbch",
+            download_if_missing=True,
+            transform_labels=True,
+            num_classes=489,
+            report_stats=True,
+        )
+    
+
+    ds = StructureDataset(
+        records=list(mgr.get_split_records("train")),
+        device="cpu",
+        raw_dir="data/benchmarks/PDBch/cif",
+        processed_dir="data/benchmarks/PDBch/graphs",
+        build_if_missing=True,
+    )
+    loader = DataLoader(ds, batch_size=4, shuffle=False, collate_fn=ds.collate_fn)
+    batch = next(iter(loader))
+
+    output = structure_model(batch)
+    print(output)
+    # run python -m profuse
