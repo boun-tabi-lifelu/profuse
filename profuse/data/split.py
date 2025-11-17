@@ -653,9 +653,9 @@ class SequenceSimilaritySplit(BaseSplit):
         self.test_dataset = self.dataset.filter_by_protein_ids(final_test_ids, inplace=False)
 
         # --- annotate metadata for THIS split only ---
-        self._mark_partition(self.train_dataset, "train")
-        self._mark_partition(self.val_dataset, "val")
-        self._mark_partition(self.test_dataset, "test")
+        self._mark_split(self.train_dataset, "train")
+        self._mark_split(self.val_dataset, "val")
+        self._mark_split(self.test_dataset, "test")
 
         for uid, rec in self.test_dataset.records.items():
             split_meta = self._get_split_meta(rec)   # "sequence_similarity"
