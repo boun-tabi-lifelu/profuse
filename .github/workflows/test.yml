@@ -46,7 +46,7 @@ jobs:
             torch-geometric \
             goatools cafaeval biopython
 
-      Run tests (optionally skip "integration" tests if they need HF etc.)
+      # Run tests (optionally skip "integration" tests if they need HF etc.)
       - name: Run tests
         run: |
           pytest -m "not integration"
