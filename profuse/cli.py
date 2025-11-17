@@ -1,3 +1,4 @@
+from __future__ import annotations
 from email.policy import default
 import click
 from typing import List, Optional
@@ -1071,8 +1072,8 @@ def train_baseline(
     from pathlib import Path
     from profuse.data.dataset import ProteinDataset
     from profuse.data.dataset_manager import ProteinDatasetManager
-    from profuse.model.baselines.config import BaselineConfig
-    from profuse.model.baselines.factory import create_baseline
+    from profuse.models.baselines.factory import BaselineConfig
+    from profuse.models.baselines.factory import create_baseline
     from sklearn.model_selection import train_test_split
     import pandas as pd
     from tqdm import tqdm
