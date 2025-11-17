@@ -314,6 +314,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], sifts: Optional[bool], seq_sources: Optional[str],
+                   support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
