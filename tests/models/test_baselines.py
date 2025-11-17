@@ -194,7 +194,7 @@ class TestNaiveBaseline:
         predictions = baseline.predict("test_protein")
         assert predictions == []
 
-
+@pytest.mark.alignment
 class TestBlastBaseline:
     """Test the BlastBaseline implementation."""
 
@@ -243,7 +243,7 @@ class TestBlastBaseline:
             "makeblastdb" in str(arg) for arg in makeblastdb_call[0][0]
         )
 
-
+@pytest.mark.alignment
 class TestDiamondBaseline:
     """Test the DiamondBaseline implementation."""
 
@@ -275,7 +275,7 @@ class TestDiamondBaseline:
         # Check that diamond makedb was called
         assert any("makedb" in str(call) for call in mock_run.call_args_list)
 
-
+@pytest.mark.alignment
 class TestMMSeqs2Baseline:
     """Test the MMSeqs2Baseline implementation."""
 
