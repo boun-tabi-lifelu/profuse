@@ -27,26 +27,34 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install dependencies (CPU-only, minimal)
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
 
           # CPU-only torch (no gigantic CUDA wheels)
           pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-          # Install your package WITHOUT pulling all pyproject deps
+          # Core scientific + profuse deps used in tests
+          pip install \
+            numpy pandas scikit-learn \
+            hydra-core click \
+            goatools cafaeval biopython \
+            pytest pytest-cov
+
+          # GNN + graphein stack
+          pip install torch-geometric graphein
+
+          # HF / ESM stack used in encoders
+          pip install \
+            transformers datasets tokenizers sentencepiece \
+            accelerate safetensors huggingface-hub fair-esm
+
+          # Lightning-based modules
+          pip install pytorch-lightning
+
+          # Finally install profuse itself, but WITHOUT auto-installing all pyproject deps
           pip install --no-deps -e .
 
-          # Install only what tests actually need
-          pip install \
-            pytest pytest-cov \
-            numpy pandas scikit-learn \
-            hydra-core \
-            click \
-            torch-geometric \
-            goatools cafaeval biopython
-
-      # Run tests (optionally skip "integration" tests if they need HF etc.)
       - name: Run tests
         run: |
-          pytest -m "not integration"
+          pytest
