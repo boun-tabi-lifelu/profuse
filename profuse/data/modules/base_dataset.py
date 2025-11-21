@@ -43,20 +43,15 @@ class SequenceDataset(TorchProteinDataset):
     def __init__(self, records: List[ProteinRecord], device: str = "cpu", external_sequences: Dict[str, str] = None, **kwargs):
         super().__init__(records, **kwargs)
         self.device = device
-        self.external_sequences = external_sequences
-        from profuse.data.io.cafa5 import load_cafa_fasta
-        external_sequences = load_cafa_fasta("/Users/curiousspeck/Workspace/profuse/data/benchmarks/cafa5/Train/train_sequences.fasta")
-        self.fill_missing_sequences(external_sequences)
-        external_sequences = load_cafa_fasta("/Users/curiousspeck/Workspace/profuse/data/benchmarks/cafa5/Test (Targets)/testsuperset.fasta")
         self.fill_missing_sequences(external_sequences)
 
     def fill_missing_sequences(self, external_sequences: Dict[str, str]):
         counter = 0 
         for record in self.records:
             if record.sequence is None and external_sequences is not None:
-                if record.uid in external_sequences.records:
+                if record.uid in external_sequences:
                     counter += 1
-                    record.sequence = external_sequences.records[record.uid].sequence
+                    record.sequence = external_sequences[record.uid]
                 else:
                     raise ValueError(f"Missing sequence for protein ID {record.uid} and external sequence not exists in provided set.")
             elif record.sequence is None:
