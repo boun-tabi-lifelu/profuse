@@ -1,0 +1,25 @@
+# Main configuration for dataset creation
+defaults:
+  - dataset_creation: cafa5
+  - env: default
+  - _self_
+
+# Output settings
+output:
+  data_dir: ${env.paths.data_dir}
+  save_statistics: true
+  save_metadata: true
+
+# Processing settings
+processing:
+  max_workers: 8
+  chunk_size: 1000
+  verbose: true
+
+# Hydra settings
+hydra:
+  run:
+    dir: ${env.paths.output_dir}/dataset_creation/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: ${env.paths.output_dir}/dataset_creation/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
