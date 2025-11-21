@@ -49,6 +49,12 @@ class ProteinDatasetManager:
         Transform labels to vectors in aspect label space.
     num_classes : Optional[int]
         If provided, validates the discovered label space size.
+    report_stats : bool
+        If True, reports dataset statistics after loading and processing.
+    support_threshold : Optional[int]
+        If provided, prunes GO terms with protein-level support below this threshold.
+    go_obo_path : Optional[Path]
+        Path to GO OBO file for annotation propagation.
     """
 
     def __init__(
@@ -61,12 +67,9 @@ class ProteinDatasetManager:
         transform_labels: bool = True,
         num_classes: Optional[int] = None,
         report_stats: bool = False,
-        go_obo_path: Optional[Path] = None,
         support_threshold: Optional[int] = None,
+        go_obo_path: Optional[Path] = None,
     ) -> None:
-        go_obo_path = "/Users/curiousspeck/Workspace/profuse/data/benchmarks/cafa5/go-basic.obo"
-        support_threshold = 50
-        # ValueError: num_classes=7013 != aspect label space size 883
         self.root = Path(source) if source else None
         self.format = format
         self.aspect = aspect
@@ -139,8 +142,7 @@ class ProteinDatasetManager:
                 logger.info("Using custom loader_fn for dataset '%s'", spec.name)
                 loader = spec.loader_fn
                 self.dataset = loader(self.root)
-                # TODO: handle go_obo_path in spec?
-                self.go_obo_path = spec.go_obo_path
+                self.go_obo_path = self.root  / "go-basic.obo"
             else: 
                 # TODO: handle format-based loading in registry?
                 logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
@@ -157,13 +159,6 @@ class ProteinDatasetManager:
             if self.format == 'parquet':
                 logger.info("Loading dataset from Parquet format")
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="parquet")
-            # add them to loader registry?
-            # if self.format == "cafa5":
-            #     self.dataset = load_cafa5(str(self.root))
-            # elif self.format == "cafa6":
-            #     self.dataset = load_cafa6(str(self.root))
-            # elif self.format == "pdbch":
-            #     self.dataset = load_pdbch(str(self.root))
             elif self.format == "json":
                 logger.info("Loading dataset from JSON format")
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root))

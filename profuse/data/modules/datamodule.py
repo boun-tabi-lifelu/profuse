@@ -39,6 +39,8 @@ class ProteinDataModule(LightningDataModule):
         transform_labels: Optional[bool] = None,
         num_classes: Optional[int] = None,
         report_stats: Optional[bool] = None,
+        support_threshold: Optional[int] = None,
+        go_obo_path: Optional[Path] = None,
          
         # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
@@ -58,12 +60,15 @@ class ProteinDataModule(LightningDataModule):
             transform_labels: If True, transform the labels to vectors in aspect label space.
             num_classes: Number of classes.
             report_stats: If True, report statistics about the dataset.
+            support_threshold: Minimum protein-level support for GO terms to be retained.
+            go_obo_path: Path to the GO OBO file for annotation propagation.
             manager: ProteinDatasetManager instance.
             dataset_type: Type of the dataset.
             batch_size: Batch size.
             num_workers: Number of workers.
             pin_memory: If True, pin memory.
             shuffle_train: If True, shuffle the training data.
+            device: Device to load data onto.
         """
         super().__init__()
         # TODO: support datasets as input directly without manager
@@ -78,6 +83,8 @@ class ProteinDataModule(LightningDataModule):
                 transform_labels=transform_labels,
                 num_classes=num_classes,
                 report_stats=report_stats,
+                support_threshold=support_threshold,
+                go_obo_path=go_obo_path,
             )
         else:
             logger.info("Using provided ProteinDatasetManager.")
