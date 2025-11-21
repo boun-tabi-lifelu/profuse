@@ -80,20 +80,25 @@ def _encode_batch(
         )
 
 
-def _encode_loader(
+from typing import Iterator
+
+def _iter_encode_loader(
     protein_encoder: torch.nn.Module,
     pooling: torch.nn.Module | None,
     loader: DataLoader,
     device: str,
     level: str,
-) -> Tuple[List[str], List[torch.Tensor]]:
+) -> Iterator[Tuple[List[str], List[torch.Tensor]]]:
     """
-    Run encoder (+ optional pooling) over a DataLoader and return global lists
-    of (protein_ids, embeddings).
-    """
-    all_ids: List[str] = []
-    all_embs: List[torch.Tensor] = []
+    Streaming version of the encoding loop.
 
+    Yields per-batch (protein_ids, embeddings) instead of accumulating everything.
+
+    - protein_ids: List[str] of length B
+    - embeddings:  List[Tensor], each tensor is:
+        * for protein-level: shape (d,)
+        * for residue-level: shape (L_i, d)
+    """
     protein_encoder.eval()
     protein_encoder.to(device)
     if pooling is not None:
@@ -106,10 +111,6 @@ def _encode_loader(
                     f"Expected BatchProteinInput from DataLoader.collate_fn, got {type(batch)}"
                 )
 
-            # Move labels/structures/etc. to GPU if needed
-            # BatchProteinInput is a dataclass, so you may need to ensure internal
-            # tensors are already on the correct device in collate_fn; if they are
-            # still on CPU, adjust collate_fn accordingly.
             emb_out = _encode_batch(
                 protein_encoder=protein_encoder,
                 pooling=pooling,
@@ -119,19 +120,25 @@ def _encode_loader(
 
             emb = emb_out.embeddings
 
-            if isinstance(emb, torch.Tensor):
-                # (B, d) or (num_residues_total, d) — but we expect (B, d) here
-                emb = emb.detach().cpu()
-                for pid, e in zip(batch.protein_ids, emb):
-                    all_ids.append(pid)
-                    all_embs.append(e)
-            else:
-                # List-of-tensors; keep them ragged
-                for pid, e in zip(batch.protein_ids, emb):
-                    all_ids.append(pid)
-                    all_embs.append(e.detach().cpu())
+            batch_ids: List[str] = []
+            batch_embs: List[torch.Tensor] = []
 
-    return all_ids, all_embs
+            if isinstance(emb, torch.Tensor):
+                # Typical protein-level: (B, d)
+                # or flattened residue-level: (N_res_total, d) + some indexing,
+                # but here we assume (B, d) for protein-level.
+                emb_cpu = emb.detach().cpu()
+                for pid, e in zip(batch.protein_ids, emb_cpu):
+                    batch_ids.append(pid)
+                    batch_embs.append(e)
+            else:
+                # List-of-tensors (ragged, e.g. residue-level)
+                for pid, e in zip(batch.protein_ids, emb):
+                    batch_ids.append(pid)
+                    batch_embs.append(e.detach().cpu())
+
+            yield batch_ids, batch_embs
+
 
 
 @hydra.main(config_path="conf", config_name="embed_protein", version_base="1.1")
@@ -233,6 +240,64 @@ def main(cfg: DictConfig) -> None:
 
     logger.info("Generating embeddings at level='%s' for splits=%s", level, split_names)
 
+    # -------------------------------------------------------------
+    # Streaming buffers for shards
+    # -------------------------------------------------------------
+    current_ids: List[str] = []
+    current_embs: List[torch.Tensor] = []
+    shard_paths: List[str] = []
+    shard_idx: int = 0
+
+    # We'll infer embedding_dim from the first 1D embedding we see
+    inferred_embedding_dim: int | None = embed_cfg.get("embedding_dim", None)
+
+    def flush_shard() -> None:
+        nonlocal current_ids, current_embs, shard_idx, shard_paths
+        if not current_ids:
+            return  # nothing to write
+
+        # For protein-level: expect 1D tensors; for residue-level: ragged list
+        if current_embs and all(isinstance(e, torch.Tensor) and e.dim() == 1 for e in current_embs):
+            emb_tensor = torch.stack(current_embs, dim=0)  # (B, d)
+        else:
+            # Ragged residue-level / graph-level: store as list
+            emb_tensor = current_embs
+
+        shard_fname = f"{model_name}_shard_{shard_idx:03d}.pt"
+        shard_path = output_dir / shard_fname
+
+        torch.save(
+            {
+                "protein_ids": current_ids,
+                "embeddings": emb_tensor,
+                "model_name": model_name,
+                "level": level,
+            },
+            shard_path,
+        )
+
+        shard_paths.append(str(shard_path.relative_to(output_dir)))
+        logger.info(
+            "Saved shard %d with %d embeddings to %s",
+            shard_idx,
+            len(current_ids),
+            shard_path,
+        )
+
+        shard_idx += 1
+        # Clear buffers
+        current_ids = []
+        current_embs = []
+
+    # -------------------------------------------------------------
+    # Iterate over splits, stream batches, and flush shards
+    # -------------------------------------------------------------
+    split_to_loader = {
+        "train": dm.train_dataloader,
+        "val": dm.val_dataloader,
+        "test": dm.test_dataloader,
+    }
+
     for split in split_names:
         if split not in split_to_loader:
             raise ValueError(
@@ -242,91 +307,70 @@ def main(cfg: DictConfig) -> None:
         dl = split_to_loader[split]()
         logger.info(" (%d batches approx.)", len(dl))
 
-        split_ids, split_embs = _encode_loader(
+        for batch_ids, batch_embs in _iter_encode_loader(
             protein_encoder=protein_encoder,
             pooling=pooling,
             loader=dl,
             device=device,
             level=level,
-        )
-        logger.info("Split '%s': %d embeddings", split, len(split_ids))
+        ):
+            # Infer embedding_dim from the first 1D embedding
+            if inferred_embedding_dim is None:
+                for e in batch_embs:
+                    if isinstance(e, torch.Tensor) and e.dim() == 1:
+                        inferred_embedding_dim = int(e.size(0))
+                        logger.info("Inferred embedding_dim=%d", inferred_embedding_dim)
+                        break
 
-        all_ids.extend(split_ids)
-        all_embs.extend(split_embs)
+            current_ids.extend(batch_ids)
+            current_embs.extend(batch_embs)
 
-    logger.info("Total embeddings across splits: %d", len(all_ids))
+            # If we've accumulated >= shard_size embeddings, flush one shard
+            while len(current_ids) >= shard_size:
+                shard_ids = current_ids[:shard_size]
+                shard_embs = current_embs[:shard_size]
+
+                # Temporarily set buffers and flush
+                tmp_ids, tmp_embs = current_ids, current_embs
+                current_ids = shard_ids
+                current_embs = shard_embs
+                flush_shard()
+
+                # Restore remaining examples back to buffers
+                current_ids = tmp_ids[shard_size:]
+                current_embs = tmp_embs[shard_size:]
+
+    # Flush any remaining embeddings after all splits
+    flush_shard()
+
+    logger.info("Done. Total shards: %d", shard_idx)
 
     # -------------------------------------------------------------
-    # Shards + manifest (for ragged / graph / residue-level, etc.)
+    # Build manifest (no need to keep all embeddings in memory)
     # -------------------------------------------------------------
-    shard_paths: List[str] = []
-    shard_idx = 0
     manifest: Dict[str, Any] | None = None
-
     if write_shards:
-        repo_root = output_dir  # for relative paths
-
-        for start in range(0, len(all_ids), shard_size):
-            end = start + shard_size
-            shard_ids = all_ids[start:end]
-            shard_embs = all_embs[start:end]
-
-            if shard_embs and all(isinstance(e, torch.Tensor) and e.dim() == 1 for e in shard_embs):
-                emb_tensor = torch.stack(shard_embs, dim=0)  # (B, d)
-            else:
-                emb_tensor = shard_embs  # ragged (residue/graph-level)
-
-            shard_fname = f"{model_name}_shard_{shard_idx:03d}.pt"
-            shard_path = output_dir / shard_fname
-
-            torch.save(
-                {
-                    "protein_ids": shard_ids,
-                    "embeddings": emb_tensor,
-                    "model_name": model_name,
-                    "level": level,
-                },
-                shard_path,
+        if inferred_embedding_dim is None:
+            # If we still didn't infer, user must specify it in config
+            raise ValueError(
+                "Could not infer embedding_dim automatically; "
+                "please set embedding.embedding_dim in config."
             )
-
-            rel_path = shard_path.relative_to(repo_root)
-            shard_paths.append(str(rel_path))
-
-            logger.info(
-                "Saved shard %d with %d embeddings to %s",
-                shard_idx,
-                len(shard_ids),
-                shard_path,
-            )
-            shard_idx += 1
-
-        logger.info("Done. Total shards: %d", shard_idx)
 
         manifest = {
             "model_name": model_name,
-            "embedding_dim": embed_cfg.get("embedding_dim", None),
+            "embedding_dim": int(inferred_embedding_dim),
             "level": level,
             "shards": shard_paths,
         }
-
-        if manifest["embedding_dim"] is None:
-            for e in all_embs:
-                if isinstance(e, torch.Tensor) and e.dim() == 1:
-                    manifest["embedding_dim"] = int(e.size(0))
-                    break
-            if manifest["embedding_dim"] is None:
-                raise ValueError(
-                    "Could not infer embedding_dim automatically; "
-                    "please set embedding.embedding_dim in config."
-                )
 
         manifest_path = output_dir / "manifest.json"
         with manifest_path.open("w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
         logger.info("Wrote manifest to %s", manifest_path)
-
     else:
         logger.info("Skipping shards because write_shards=False")
+
 
     # -------------------------------------------------------------
     # Optional local memmap (for training)
