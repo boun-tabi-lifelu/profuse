@@ -206,7 +206,7 @@ class TemporalSplit(BaseSplit):
                 # Skip annotations with None aspect or aspect not in our expected aspects
                 if ann.aspect is None or ann.aspect not in self.ASPECTS:
                     continue
-                if ann.evidence_code in self.EXP_CODES:
+                if ann.evidence_code and any(code in self.EXP_CODES for code in ann.evidence_code):
                     per_aspect[ann.aspect].add(ann.term_id)
             out[uid] = per_aspect
         return out
