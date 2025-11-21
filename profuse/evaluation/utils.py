@@ -58,28 +58,46 @@ def save_predictions_to_csv(
             raise ValueError("GO term mapping not found. Provide `go_terms_to_ids` or valid `go_terms_to_ids_path`.")
 
     # Collect predictions
-    protein_ids, probs_list = [], []
+    protein_ids, logits_list = [], []
+    needs_sigmoid = False
+
     for batch in predictions:
         pids = batch.protein_ids
         logits = batch.logits.detach().cpu()
-        protein_ids.extend([str(pid) for pid in pids])
-        probs_list.append(logits)
 
-    logits = torch.cat(probs_list, dim=0)  # [N, C]
-    N, C = logits.shape
+        # Check if logits seem to be unbounded → require sigmoid
+        if logits.min() < 0 or logits.max() > 1:
+            needs_sigmoid = True
+
+        protein_ids.extend([str(pid) for pid in pids])
+        logits_list.append(logits)
+
+    # Concatenate first
+    logits = torch.cat(logits_list, dim=0)  # [N, C]
+
+    # Apply sigmoid to ALL or NONE
+    if needs_sigmoid:
+        probs = torch.sigmoid(logits)
+    else:
+        probs = logits
+
+    N, C = probs.shape
 
     # Convert to rows
     rows = []
-    logits_np = logits.numpy()
+    probs_np = probs.numpy()
     for i, pid in enumerate(protein_ids):
         for c in range(C):
-            rows.append((pid, idx_to_go[c], float(logits_np[i, c])))
+            rows.append((pid, idx_to_go[c], float(probs_np[i, c])))
 
     df = pd.DataFrame(rows)
 
+    # Save
     out_path = output_dir / filename
     df.to_csv(out_path, index=False)
     logger.info(f"Saved predictions to {out_path} ({len(df)} rows, {N} proteins, {C} classes)")
+
     with open(output_dir / "go_terms_to_ids.json", "w") as f:
-            json.dump(go_terms_to_ids, f)
+        json.dump(go_terms_to_ids, f)
+
     return out_path
