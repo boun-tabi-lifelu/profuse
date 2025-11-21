@@ -4,7 +4,7 @@ defaults:
   - dataset: cafa5
   - objective: bce
   - logger: default
-  - callbacks: none
+  - callbacks: default
   - env: default
   - optimizer: adamw
   - scheduler: none
@@ -12,8 +12,18 @@ defaults:
 
 # Any other global settings (e.g., training loop, dataset)
 train:
-  batch_size: 16
-
+  # batch_size: 16
 
 test: true
 
+exp_name: profuse_model
+
+hydra:
+  run:
+    # e.g. outputs/cafa5/MFO/esm2_8m_mlp_v1/2025-11-18_23-09-30
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ #${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ # ${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: False
