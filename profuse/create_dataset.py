@@ -43,7 +43,6 @@ from profuse.data.io.cafa5 import load_cafa_fasta
 
 logger = logging.getLogger(__name__)
 
-
 class DatasetCreator:
     """Unified dataset creation from Hydra config."""
     
@@ -79,11 +78,8 @@ class DatasetCreator:
         logger.info(f"Description: {self.cfg.description}")
         logger.info(f"Type: {self.cfg.dataset_type}")
         logger.info("="*80)
-        
-        # Step 1: Download required data
-        self._download_sources()
-        
-        # Step 2: Create individual datasets
+
+        # Create individual datasets (downloads happen on-demand)
         datasets = []
         for i, dataset_cfg in enumerate(self.cfg.datasets):
             logger.info(f"\n{'='*60}")
@@ -93,12 +89,12 @@ class DatasetCreator:
             dataset = self._create_single_dataset(dataset_cfg)
             datasets.append(dataset)
             
-        # Step 3: Create splits if enabled
-        if self.cfg.split.enabled:
+        # Create splits if enabled
+        if self.cfg.get('split', {}).get('enabled', False):
             self._create_splits(datasets)
         
-        # Step 4: Save statistics
-        if self.cfg.output.save_statistics:
+        # Save statistics
+        if self.cfg.get('output', {}).get('save_statistics', False):
             self._save_statistics(datasets)
         
         logger.info("\n" + "="*80)
@@ -106,61 +102,10 @@ class DatasetCreator:
         logger.info("="*80)
         
         return datasets
-    
-    def _download_sources(self):
-        """Download all required data sources."""
         
-        logger.info("\nDownloading data sources...")
-        
-        # Download UniProt
-        if self.cfg.sources.get('uniprot', {}).get('enabled', False):
-            logger.info("  • UniProt sequences and annotations")
-            try:
-                self.uniprot_downloader.download()
-            except Exception as e:
-                logger.warning(f" Could not download UniProt: {e}")
-        # Download GOA
-        if self.cfg.sources.get('goa', {}).get('enabled', False):
-            for version in self.cfg.sources.goa.versions:
-                logger.info(f"  • GOA version: {version}")
-                try:
-                    # GOA download is handled by the downloader
-                    # This will be called during dataset creation
-                    pass
-                except Exception as e:
-                    logger.warning(f" Could not verify GOA {version}: {e}")
-        
-        # Download CAFA5 benchmark if enabled
-        if self.cfg.sources.get('cafa5', {}).get('enabled', False):
-            logger.info("  • CAFA5 benchmark dataset")
-            try:
-                cafa5_dir = self.benchmark_downloader.download('cafa5')
-                logger.info(f"    ✅ CAFA5 benchmark available at: {cafa5_dir}")
-            except Exception as e:
-                logger.warning(f"    ⚠️  Could not download CAFA5 benchmark: {e}")
-        
-        # Handle sequence sources
-        if 'seq_sources' in self.cfg.sources:
-            seq_sources = self.cfg.sources.seq_sources
-            
-            # Normalize source names (handle both hyphen and underscore)
-            normalized_sources = [s.replace('-', '_').lower() for s in seq_sources]
-            
-            # Download current UniProt/SwissProt
-            if 'current_swissprot' in normalized_sources or 'current_uniprot' in normalized_sources:
-                logger.info("  • Current UniProt/SwissProt sequences")
-                try:
-                    self.uniprot_fasta_downloader.download()
-                except Exception as e:
-                    logger.warning(f"    ⚠️  Could not download UniProt: {e}")
-            
-            # CAFA5 sequences (part of benchmark)
-            if 'cafa5' in normalized_sources:
-                logger.info("  • CAFA5 sequences (from benchmark)")
-    
     def _create_single_dataset(self, dataset_cfg: DictConfig) -> ProteinDataset:
         """
-        Create a single dataset from config.
+        Create a single dataset from config - replicates CLI create_dataset workflow.
         
         Args:
             dataset_cfg: Configuration for this specific dataset
@@ -168,159 +113,158 @@ class DatasetCreator:
         Returns:
             Created ProteinDataset
         """
+        from profuse.data.utils import get_data_root
+        data_root = get_data_root()
         
-        logger.info(f"Loading GOA version: {dataset_cfg.goa_version}")
-        
-        # Prepare parameters
         evidence_codes = list(self.cfg.filtering.evidence_codes)
         logger.info(f"Evidence codes: {', '.join(evidence_codes)}")
         
-        # Use the CLI-style dataset creation
-        # This integrates with existing ProFuSE functionality
-        from profuse.data.utils import get_data_root
-        data_root = get_data_root()
+        dataset = ProteinDataset()
         
-        # Parse GOA for this version
-        goa_dataset = self.goa_downloader.parse_goa(
-            goa_version=dataset_cfg.goa_version,
-            evidence_codes=evidence_codes
-        )
-        
-        logger.info(f"Initial GOA dataset: {len(goa_dataset.records)} proteins")
-        
-        # If CAFA5 is enabled, filter using CAFA5 benchmark (like CLI does)
-        if self.cfg.sources.get('cafa5', {}).get('enabled', False):
-            logger.info("Filtering by CAFA5 benchmark...")
+        # Path 1: UniProt-based dataset creation
+        if hasattr(dataset_cfg, 'uniprot_version') and dataset_cfg.uniprot_version:
+            logger.info(f"Creating dataset from UniProt {dataset_cfg.uniprot_version}")
             
-            # Map GOA version to CAFA5 split
-            cafa5_split_map = {
-                "2022-11-17": "train",
-                "2023-07-12": "valid",
-                "2023-12-04": "test"
-            }
+            # Download and parse UniProt
+            dataset = self.uniprot_downloader.download(
+                version=dataset_cfg.uniprot_version,
+                evidence_codes=evidence_codes,
+                output_filename=f"uniprot_{dataset_cfg.uniprot_version}"
+            )[1]  # Returns (path, dataset)
             
-            split = cafa5_split_map.get(dataset_cfg.goa_version)
-            if split:
-                cafa5_fasta = data_root / "benchmarks" / "cafa5" / f"{split}_sequences.fasta"
-                goa_dataset = self.goa_downloader.filter_cafa5(
+            logger.info(f"Loaded {len(dataset.records)} proteins from UniProt")
+        
+        # Path 2: GOA-based dataset creation
+        elif hasattr(dataset_cfg, 'goa_version') and dataset_cfg.goa_version:
+            logger.info(f"Creating dataset from GOA {dataset_cfg.goa_version}")
+            
+            # Parse GOA
+            goa_dataset = self.goa_downloader.parse_goa(
+                goa_version=dataset_cfg.goa_version,
+                evidence_codes=evidence_codes
+            )
+            
+            logger.info(f"Parsed {len(goa_dataset.records)} proteins from GOA")
+            
+            # Process sequence sources
+            seq_sources = self.cfg.sources.get('seq_sources', [])
+            seq_sources_list = [src.strip().lower() for src in seq_sources]
+            
+            # Filter by current-swissprot
+            if 'current-swissprot' in seq_sources_list:
+                logger.info("Filtering by current-swissprot...")
+                
+                fasta_path = data_root / "raw" / "uniprot" / "current_fasta" / "uniprot_sprot.fasta"
+                if not fasta_path.exists():
+                    logger.info("  Downloading current SwissProt FASTA...")
+                    fasta_path = self.uniprot_fasta_downloader.download_and_extract(keep_compressed=True)
+                
+                dataset = self.goa_downloader.filter_current_swissprot(
                     goa_dataset=goa_dataset,
-                    cafa5_fasta_path=cafa5_fasta,
+                    fasta_path=fasta_path,
                     goa_version=dataset_cfg.goa_version,
                     evidence_codes=evidence_codes
                 )
-                logger.info(f"  After CAFA5 filtering: {len(goa_dataset.records)} proteins")
-            else:
-                logger.warning(f"  ⚠️  No CAFA5 split mapping for GOA {dataset_cfg.goa_version}")
-        
-        # Handle additional sequence sources (if not using CAFA5)
-        elif 'seq_sources' in self.cfg.sources:
-            seq_sources = self.cfg.sources.seq_sources
-            # Normalize source names (handle both hyphen and underscore)
-            normalized_sources = [s.replace('-', '_').lower() for s in seq_sources] if seq_sources else []
+                logger.info(f"  After current-swissprot filtering: {len(dataset.records)} proteins")
             
-            # Add current UniProt/SwissProt sequences
-            if 'current_swissprot' in normalized_sources or 'current_uniprot' in normalized_sources:
-                logger.info("Adding current UniProt/SwissProt sequences...")
-                goa_dataset = self._add_uniprot_sequences(goa_dataset)
+            # Filter by cafa5
+            if 'cafa5' in seq_sources_list:
+                logger.info("Filtering by CAFA5...")
+                
+                # Check if CAFA5 benchmark exists, download if needed
+                cafa5_dir = data_root / "benchmarks" / "cafa5"
+                if not cafa5_dir.exists() or not any(cafa5_dir.iterdir()):
+                    logger.info("  Downloading CAFA5 benchmark...")
+                    self.benchmark_downloader.download('cafa5')
+                
+                # Map GOA version to CAFA5 split
+                cafa5_split_map = {
+                    "2022-11-17": "Train/train_sequences.fasta",
+                    "2023-07-12": "Valid/valid_sequences.fasta",
+                    "2023-12-04": "Test/test_sequences.fasta"
+                }
+                
+                split_file = cafa5_split_map.get(dataset_cfg.goa_version)
+                if split_file:
+                    cafa5_fasta = data_root / "benchmarks" / "cafa5" / split_file
+                    cafa5_dataset = self.goa_downloader.filter_cafa5(
+                        goa_dataset=goa_dataset,
+                        cafa5_fasta_path=cafa5_fasta,
+                        goa_version=dataset_cfg.goa_version,
+                        evidence_codes=evidence_codes
+                    )
+                    
+                    # Merge with existing dataset if we have one
+                    if len(dataset.records) > 0:
+                        logger.info(f"  Merging CAFA5 ({len(cafa5_dataset.records)}) with current ({len(dataset.records)})...")
+                        for uid, record in cafa5_dataset.records.items():
+                            if uid not in dataset.records:
+                                dataset.add_record(record)
+                    else:
+                        dataset = cafa5_dataset
+                    
+                    logger.info(f"  After CAFA5 filtering: {len(dataset.records)} proteins")
             
-            # Add CAFA5 sequences
-            if 'cafa5' in normalized_sources:
-                logger.info("Adding CAFA5 sequences...")
-                goa_dataset = self._add_cafa5_sequences(goa_dataset, dataset_cfg.goa_version)
+            # If no sequence sources specified, use GOA dataset directly
+            if len(dataset.records) == 0:
+                dataset = goa_dataset
+                logger.info(f"Using GOA dataset directly: {len(dataset.records)} proteins")
+            
+            # Fill missing sequences from UniProt REST API
+            missing_sequences = [uid for uid, rec in dataset.records.items() if not rec.sequence]
+            if missing_sequences:
+                logger.info(f"Fetching {len(missing_sequences)} missing sequences from UniProt REST API...")
+                
+                updated_records = self.uniprot_rest_downloader.get_sequences_with_records(
+                    protein_ids=missing_sequences,
+                    goa_dataset=goa_dataset,
+                    max_workers=8
+                )
+                
+                for record in updated_records:
+                    dataset.add_record(record)
+                
+                logger.info(f"  Added {len(updated_records)} proteins with sequences")
         
-        # Filter sequences
+        # Apply filtering
         if 'sequence' in self.cfg.filtering:
-            goa_dataset = self._filter_sequences(goa_dataset)
+            dataset = self._filter_sequences(dataset)
         
         # Quality control
-        if self.cfg.quality_control.check_sequence_completeness:
-            goa_dataset = self._ensure_sequence_completeness(goa_dataset)
+        if self.cfg.get('quality_control', {}).get('check_sequence_completeness', True):
+            dataset = self._ensure_sequence_completeness(dataset)
         
-        if self.cfg.quality_control.remove_duplicates:
-            goa_dataset = self._remove_duplicates(goa_dataset)
+        if self.cfg.get('quality_control', {}).get('check_annotation_consistency', False):
+            dataset = self._check_annotation_consistency(dataset)
+        
+        if self.cfg.get('quality_control', {}).get('remove_duplicates', True):
+            dataset = self._remove_duplicates(dataset)
+        
+        if self.cfg.get('quality_control', {}).get('validate_go_terms', False):
+            dataset = self._validate_go_terms(dataset)
         
         # Save dataset
-        output_path = self.output_dir / dataset_cfg.name
+        output_path = self.output_dir / "benchmarks" / self.cfg.name / dataset_cfg.name
         output_path.mkdir(parents=True, exist_ok=True)
         
         dataset_file = output_path / "dataset.json"
-        goa_dataset.save(dataset_file)
+        dataset.save(dataset_file)
         
         logger.info(f"✅ Saved to: {dataset_file}")
-        logger.info(f"   Final dataset: {len(goa_dataset.records)} proteins")
+        logger.info(f"   Final dataset: {len(dataset.records)} proteins")
         
         # Save metadata if enabled
-        if self.cfg.output.save_metadata:
+        if self.cfg.get('output', {}).get('save_metadata', False):
             self._save_metadata(output_path, dataset_cfg)
         
-        return goa_dataset
-    
-    def _add_cafa5_sequences(self, dataset: ProteinDataset, goa_version: str) -> ProteinDataset:
-        """Add CAFA5 sequences to dataset."""
-        
-        from profuse.data.utils import get_data_root
-        data_root = get_data_root()
-        
-        # Map GOA version to CAFA5 file
-        cafa5_files = {
-            "2022-11-17": "cafa5_train_sequences.fasta",
-            "2023-07-12": "cafa5_valid_sequences.fasta", 
-            "2023-12-04": "cafa5_test_sequences.fasta"
-        }
-        
-        if goa_version in cafa5_files:
-            cafa5_path = data_root / "downloads" / "cafa5" / cafa5_files[goa_version]
-            
-            if cafa5_path.exists():
-                logger.info(f"  Loading CAFA5 sequences from: {cafa5_path}")
-                cafa5_sequences = load_cafa_fasta(cafa5_path)
-                
-                # Add sequences to dataset
-                added = 0
-                for uid, record in dataset.records.items():
-                    if uid in cafa5_sequences and not record.sequence:
-                        record.sequence = cafa5_sequences[uid].sequence
-                        added += 1
-                
-                logger.info(f"  ✅ Added {added} sequences from CAFA5")
-        
         return dataset
     
-    def _add_uniprot_sequences(self, dataset: ProteinDataset) -> ProteinDataset:
-        """Add current UniProt/SwissProt sequences to dataset."""
-        
-        from profuse.data.utils import get_data_root
-        data_root = get_data_root()
-        
-        # Path to current UniProt FASTA
-        uniprot_fasta = data_root / "downloads" / "uniprot" / "uniprot_sprot.fasta"
-        
-        if uniprot_fasta.exists():
-            logger.info(f"  Loading UniProt sequences from: {uniprot_fasta}")
-            
-            # Parse FASTA file
-            from Bio import SeqIO
-            uniprot_sequences = {}
-            for record in SeqIO.parse(str(uniprot_fasta), "fasta"):
-                # Extract UniProt ID from header (e.g., sp|P12345|PROTEIN_NAME)
-                uniprot_id = record.id.split('|')[1] if '|' in record.id else record.id
-                uniprot_sequences[uniprot_id] = str(record.seq)
-            
-            # Add sequences to dataset
-            added = 0
-            for uid, record in dataset.records.items():
-                if uid in uniprot_sequences and not record.sequence:
-                    record.sequence = uniprot_sequences[uid]
-                    added += 1
-            
-            logger.info(f"  ✅ Added {added} sequences from UniProt")
-        else:
-            logger.warning(f"  ⚠️  UniProt FASTA not found: {uniprot_fasta}")
-        
-        return dataset
     
     def _filter_sequences(self, dataset: ProteinDataset) -> ProteinDataset:
         """Filter by sequence properties."""
+        
+        if 'sequence' not in self.cfg.filtering:
+            return dataset
         
         cfg = self.cfg.filtering.sequence
         min_len = cfg.get('min_length', 0)
@@ -347,12 +291,15 @@ class DatasetCreator:
     def _ensure_sequence_completeness(self, dataset: ProteinDataset) -> ProteinDataset:
         """Ensure all proteins have sequences."""
         
+        if not self.cfg.get('quality_control', {}).get('check_sequence_completeness', True):
+            return dataset
+        
         logger.info("Checking sequence completeness...")
         
         missing = [uid for uid, rec in dataset.records.items() if not rec.sequence]
         
         if missing:
-            logger.warning(f"  ⚠️  {len(missing)} proteins without sequences")
+            logger.warning(f"{len(missing)} proteins without sequences")
             logger.info("  Removing proteins without sequences...")
             
             dataset.records = {
@@ -360,14 +307,17 @@ class DatasetCreator:
                 if rec.sequence
             }
             
-            logger.info(f"  ✅ Removed {len(missing)} proteins")
+            logger.info(f"Removed {len(missing)} proteins")
         else:
-            logger.info("  ✅ All proteins have sequences")
+            logger.info("All proteins have sequences")
         
         return dataset
     
     def _remove_duplicates(self, dataset: ProteinDataset) -> ProteinDataset:
         """Remove duplicate annotations."""
+        
+        if not self.cfg.get('quality_control', {}).get('remove_duplicates', True):
+            return dataset
         
         logger.info("Removing duplicate annotations...")
         
@@ -393,9 +343,112 @@ class DatasetCreator:
             total_removed += removed
         
         if total_removed > 0:
-            logger.info(f"  ✅ Removed {total_removed} duplicate annotations")
+            logger.info(f"Removed {total_removed} duplicate annotations")
         else:
-            logger.info("  ✅ No duplicates found")
+            logger.info("No duplicates found")
+        
+        return dataset
+    
+    def _check_annotation_consistency(self, dataset: ProteinDataset) -> ProteinDataset:
+        """Check and fix annotation consistency issues."""
+        
+        if not self.cfg.get('quality_control', {}).get('check_annotation_consistency', False):
+            return dataset
+        
+        logger.info("Checking annotation consistency...")
+        
+        issues_found = 0
+        
+        for uid, record in dataset.records.items():
+            # Remove annotations with invalid aspects
+            valid_aspects = {'MFO', 'BPO', 'CCO'}
+            original_count = len(record.go_annotations)
+            
+            record.go_annotations = [
+                ann for ann in record.go_annotations
+                if ann.aspect in valid_aspects
+            ]
+            
+            removed = original_count - len(record.go_annotations)
+            if removed > 0:
+                issues_found += removed
+        
+        if issues_found > 0:
+            logger.info(f"Fixed {issues_found} annotation consistency issues")
+        else:
+            logger.info("No annotation consistency issues found")
+        
+        return dataset
+    
+    def _validate_go_terms(self, dataset: ProteinDataset) -> ProteinDataset:
+        """Validate GO terms against GO ontology."""
+        
+        if not self.cfg.get('quality_control', {}).get('validate_go_terms', False):
+            return dataset
+        
+        logger.info("Validating GO terms...")
+        
+        # Download GO ontology if needed
+        from profuse.data.utils import get_data_root
+        data_root = get_data_root()
+        
+        # Try to find GO OBO file
+        go_obo_path = data_root / "raw" / "go" / "go.obo"
+        
+        if not go_obo_path.exists():
+            logger.info("  Downloading GO ontology...")
+            try:
+                # Check if GO version is specified in config
+                go_version = self.cfg.sources.get('go', {}).get('version')
+                if go_version:
+                    self.go_downloader.download_and_extract(go_version)
+                else:
+                    logger.warning(f"No GO version specified in config")
+                    logger.warning(f"Skipping GO term validation")
+                    return dataset
+            except Exception as e:
+                logger.warning(f"Could not download GO: {e}")
+                logger.warning(f"Skipping GO term validation")
+                return dataset
+        
+        # Load GO terms
+        logger.info("  Loading GO ontology...")
+        valid_go_terms = set()
+        
+        try:
+            with open(go_obo_path, 'r') as f:
+                for line in f:
+                    if line.startswith('id: GO:'):
+                        go_id = line.strip().split('id: ')[1]
+                        valid_go_terms.add(go_id)
+        except Exception as e:
+            logger.warning(f"Could not parse GO ontology: {e}")
+            logger.warning(f"Skipping GO term validation")
+            return dataset
+        
+        logger.info(f"Loaded {len(valid_go_terms)} valid GO terms")
+        
+        # Validate annotations
+        invalid_count = 0
+        removed_count = 0
+        
+        for uid, record in dataset.records.items():
+            valid_annotations = []
+            
+            for ann in record.go_annotations:
+                if ann.term_id in valid_go_terms:
+                    valid_annotations.append(ann)
+                else:
+                    invalid_count += 1
+                    removed_count += 1
+            
+            record.go_annotations = valid_annotations
+        
+        if invalid_count > 0:
+            logger.warning(f"Found {invalid_count} invalid GO terms")
+            logger.info(f"Removed {removed_count} invalid annotations")
+        else:
+            logger.info(f"All GO terms are valid")
         
         return dataset
     
@@ -410,7 +463,7 @@ class DatasetCreator:
         if split_type == "temporal":
             self._create_temporal_split(datasets)
         else:
-            logger.warning(f"⚠️  Split type '{split_type}' not yet implemented")
+            logger.warning(f"Split type '{split_type}' not yet implemented")
     
     def _create_temporal_split(self, datasets: List[ProteinDataset]):
         """Create temporal split (2-way or 3-way)."""
@@ -422,13 +475,14 @@ class DatasetCreator:
         logger.info(f"Output: {output_name}")
         
         # Get dataset paths
+        benchmark_dir = self.output_dir / "benchmarks" / self.cfg.name
         dataset_paths = [
-            self.output_dir / name / "dataset.json"
+            benchmark_dir / name / "dataset.json"
             for name in self.cfg.split.dataset_names
         ]
         
         # Create split directory
-        split_dir = self.output_dir / self.cfg.split.dataset_names[0] / "temporal_split"
+        split_dir = benchmark_dir / "temporal_split"
         split_dir.mkdir(parents=True, exist_ok=True)
         
         if strategy == "two_way":
@@ -470,7 +524,7 @@ class DatasetCreator:
             sequences=True
         )
         
-        logger.info(f"✅ Temporal split saved to: {split_dir}")
+        logger.info(f"Temporal split saved to: {split_dir}")
     
     def _save_metadata(self, output_path: Path, dataset_cfg: DictConfig):
         """Save dataset metadata."""
@@ -521,7 +575,7 @@ class DatasetCreator:
                 f.write(f"BPO annotations: {aspect_counts['BPO']}\n")
                 f.write(f"CCO annotations: {aspect_counts['CCO']}\n")
         
-        logger.info(f"\n📊 Statistics saved to: {stats_file}")
+        logger.info(f"\nStatistics saved to: {stats_file}")
 
 
 @hydra.main(version_base="1.1", config_path="conf", config_name="create_dataset")

@@ -33,20 +33,6 @@ filtering:
     - IDA
     - IPI
   
-  sequence:
-    min_length: 50
-    max_length: 5000
-    remove_fragments: true
-  
-  annotations:
-    min_annotations: 1
-    aspects:
-      - MFO
-  
-  taxonomy:
-    include: []  # e.g., [9606, 10090] for human and mouse
-    exclude: []
-
 # Datasets to create
 datasets:
   - name: custom_dataset
@@ -62,9 +48,3 @@ split:
   val_ratio: 0.1
   seed: 42
 
-# Quality control
-quality_control:
-  check_sequence_completeness: true
-  check_annotation_consistency: true
-  remove_duplicates: true
-  validate_go_terms: true

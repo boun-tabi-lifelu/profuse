@@ -54,4 +54,21 @@ split:
   dataset_names:
     - cafa6_t0
     - cafa6_t1
+  protein_ids: true
+  annotations: true
+  annotation_format: "cafa5"
+  sequences: true
   output_name: profuse-cafa6
+
+# Quality control
+quality_control:
+  check_sequence_completeness: true
+  check_annotation_consistency: true
+  remove_duplicates: true
+  validate_go_terms: true
+
+# Output settings
+output:
+  data_dir: data
+  save_statistics: true
+  save_metadata: true
