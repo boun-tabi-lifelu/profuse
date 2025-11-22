@@ -1,7 +1,7 @@
 # conf/embed_protein.yaml
 
 defaults:
-  - dataset: cafa5
+  - dataset: profuse-cafa5
   - encoder: esm1b
   - pooling: mean
   - env: default
@@ -17,8 +17,8 @@ device: cuda        # or "cpu"
 dataset:
   # These keys merge into the dataset group config.
   dataset_type: sequence      # "sequence" or "structure"
-  batch_size: 128
-  num_workers: 4
+  batch_size: 32
+  num_workers: 32
   pin_memory: true
   shuffle_train: false
   device: ${device}
@@ -33,10 +33,10 @@ embedding:
 
   # Where to write shards + manifest. Typically inside a local clone
   # of your HF dataset repo, e.g. "<repo_root>/embeddings".
-  output_dir: data/embeddings/cafa5_esm1b_all
+  output_dir: data/embeddings/profuse-cafa5-esm1b-all
 
   # Number of proteins per shard .pt file
-  shard_size: 10000
+  shard_size: 4096
 
   # Logical name of the encoder; used in filenames & manifest["model_name"]
   model_name: ${encoder.model}
@@ -55,8 +55,12 @@ embedding:
   write_parquet: true           # write protein_embeddings.parquet (protein-level only)
 
 
+hydra:
+  job:
+    chdir: False
+
   # --- Optional Hugging Face Hub upload ---
-  push_to_hub: true           # set true to auto-upload
-  repo_id: gokceuludogan/profuse-embeddings-cafa5-esm1b-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
-  private: true
-  hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var
+  # push_to_hub: true           # set true to auto-upload
+  # repo_id: gokceuludogan/profuse-embeddings-profuse-cafa5-esm1b-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
+  # private: true
+  # hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var

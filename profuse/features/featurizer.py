@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Sequence, Union
 import torch
 import torch.nn as nn
 from pathlib import Path
@@ -13,9 +13,12 @@ from profuse.features.structural.representation import _transform_representation
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.features.precomputed_store import (
     BaseEmbeddingStore,
-    InMemoryEmbeddingStore,
-    MemmapEmbeddingStore,
 )
+
+from profuse.features.precomputed_config import (   
+    PrecomputedEmbeddingConfig
+)
+
 
 
 ScalarNodeFeature = Literal[
@@ -52,22 +55,19 @@ class StructureConfig:
     nan_to_num: bool = True
 
 
-@dataclass
-class PrecomputedEmbeddingConfig:
-    enabled: bool = False
-    feature_key: str = "hf"   # key in batch.features
-    backend: Literal["in_memory", "memmap"] = "memmap"
 
-    # HF dataset parameters (to build or load the store)
-    hf_repo_id: Optional[str] = None
-    hf_config_name: Optional[str] = None
-    hf_split: str = "train"
-    hf_cache_dir: Optional[str] = None
+@dataclass(frozen=True)
+class _ResolvedSource:
+    """
+    Resolved, runtime version of a PrecomputedEmbeddingConfig.
+    """
+    name: str              # for error messages; we use feature_key
+    feature_key: str
+    level: str             # "protein" | "residue"
+    store: BaseEmbeddingStore
 
-    # Local cache for memmap/index
-    cache_dir: Optional[str] = None   # e.g. "cache/esm2_650m"
-    base_name: str = "embeddings"     # embeddings.npy / embeddings_index.json
-    overwrite: bool = False           # rebuild memmap if already exists
+
+
 @dataclass
 class PPICfg:
     # expand as you add PPI features
@@ -80,7 +80,7 @@ class ProteinFeaturizerConfig:
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
-    precomputed_cfg: Optional[PrecomputedEmbeddingConfig] = None
+    precomputed_cfg: Optional[Union[PrecomputedEmbeddingConfig, List[PrecomputedEmbeddingConfig]]] = None
 
 
 class SequenceFeaturizer(BaseFeaturizer):
@@ -157,99 +157,138 @@ class StructureFeaturizer(BaseFeaturizer):
         batch.features[self.feature_key] = pyg  # PyG Batch
 
         return batch
-    
-
+ 
 class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
     """
-    Featurizer that attaches precomputed protein-level embeddings
-    from an EmbeddingStore into batch.features[feature_key].
+    Attach one or more precomputed embedding sources to `batch.features`.
 
-    It does *not* modify sequences/structures; it only adds a (B, d) tensor.
+    Each source is defined by a `PrecomputedEmbeddingConfig` and resolved to
+    a `_ResolvedSource` at construction time.
     """
 
-    def __init__(self, cfg: PrecomputedEmbeddingConfig):
+    def __init__(
+        self,
+        cfg: Union[PrecomputedEmbeddingConfig, Sequence[PrecomputedEmbeddingConfig]],
+    ) -> None:
         super().__init__()
-        self.cfg = cfg
-        self.feature_key = cfg.feature_key
-        self.store: BaseEmbeddingStore = self._init_store(cfg)
 
-    def _init_store(self, cfg: PrecomputedEmbeddingConfig) -> BaseEmbeddingStore:
-        # Sanity checks
-        if cfg.backend not in ("in_memory", "memmap"):
-            raise ValueError(f"Unknown precomputed backend: {cfg.backend}")
+        # Normalize to list
+        cfgs: List[PrecomputedEmbeddingConfig]
+        if isinstance(cfg, PrecomputedEmbeddingConfig):
+            cfgs = [cfg]
+        else:
+            cfgs = list(cfg)
 
-        if cfg.backend == "in_memory":
-            # simplest: read directly from HF into RAM, optionally filtered
-            if cfg.hf_repo_id is None:
-                raise ValueError("hf_repo_id must be set for in_memory backend")
-            return InMemoryEmbeddingStore.from_hf_dataset(
-                hf_repo_id=cfg.hf_repo_id,
-                hf_config_name=cfg.hf_config_name,
-                hf_split=cfg.hf_split,
-                hf_cache_dir=cfg.hf_cache_dir,
-                filter_ids=None,
+        if not cfgs:
+            raise ValueError("PrecomputedEmbeddingFeaturizer: got empty config list.")
+
+        self._sources: List[_ResolvedSource] = []
+        for c in cfgs:
+            store = c.build_store()
+            self._sources.append(
+                _ResolvedSource(
+                    name=c.feature_key,
+                    feature_key=c.feature_key,
+                    level=c.level,
+                    store=store,
+                )
             )
 
-        else:  # "memmap"
-            if cfg.cache_dir is None:
-                raise ValueError(
-                    "cache_dir must be set for memmap backend "
-                    "(where embeddings.npy + index.json will live)."
-                )
-            cache_dir = Path(cfg.cache_dir)
-            try:
-                # Try to reuse existing memmap/index
-                store = MemmapEmbeddingStore.load_existing(
-                    out_dir=cache_dir,
-                    base_name=cfg.base_name,
-                )
-            except FileNotFoundError:
-                if cfg.hf_repo_id is None:
-                    raise ValueError(
-                        "hf_repo_id must be set to build memmap from HF dataset"
-                    )
-                store = MemmapEmbeddingStore.build_from_hf_dataset(
-                    hf_repo_id=cfg.hf_repo_id,
-                    hf_config_name=cfg.hf_config_name,
-                    hf_split=cfg.hf_split,
-                    out_dir=cache_dir,
-                    base_name=cfg.base_name,
-                    hf_cache_dir=cfg.hf_cache_dir,
-                    filter_ids=None,   # load all in the HF dataset
-                    overwrite=cfg.overwrite,
-                )
-            return store
+        # Enforce unique feature_keys
+        keys = [s.feature_key for s in self._sources]
+        if len(keys) != len(set(keys)):
+            dups = {k for k in keys if keys.count(k) > 1}
+            raise ValueError(
+                f"PrecomputedEmbeddingFeaturizer: duplicate feature_key(s): {sorted(dups)}"
+            )
 
+    # ------------------------------------------------------------------ #
+    # Forward
+    # ------------------------------------------------------------------ #
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if batch.protein_ids is None:
-            # nothing to do
             return batch
 
         if batch.features is None:
             batch.features = {}
 
-        if self.feature_key in batch.features:
-            # avoid silent overwrite
-            raise ValueError(
-                f"PrecomputedEmbeddingFeaturizer: features['{self.feature_key}'] "
-                f"already exists in batch.features"
-            )
+        device = self._infer_device(batch)
+        ids = batch.protein_ids
 
-        # Get (B, d) embeddings on CPU and move to same device as labels or struct
-        embs = self.store.get_batch(batch.protein_ids)  # (B, d) on CPU
-        # pick a/device: prefer structure device, then labels device, else keep CPU
-        device = None
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
-        elif batch.labels is not None:
-            device = batch.labels.device
+        for src in self._sources:
+            fk = src.feature_key
+            if fk in batch.features:
+                raise ValueError(
+                    f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists "
+                    f"(source name='{src.name}')."
+                )
 
-        if device is not None:
-            embs = embs.to(device)
+            embs = src.store.get_batch(ids)
 
-        batch.features[self.feature_key] = embs  # (B, d)
+            if src.level == "protein":
+                # Expect Tensor[B, D]
+                if not isinstance(embs, torch.Tensor):
+                    raise TypeError(
+                        f"Source '{src.name}' (feature_key='{fk}', level='protein') "
+                        f"expected Tensor[B, D], got {type(embs)}."
+                    )
+                if embs.size(0) != len(ids):
+                    raise ValueError(
+                        f"Source '{src.name}' (feature_key='{fk}', level='protein') "
+                        f"returned {embs.size(0)} rows for {len(ids)} ids."
+                    )
+                if device is not None:
+                    embs = embs.to(device)
+                batch.features[fk] = embs
+
+            elif src.level == "residue":
+                # Expect List[Tensor[L_i, D]]
+                if isinstance(embs, torch.Tensor):
+                    raise TypeError(
+                        f"Source '{src.name}' (feature_key='{fk}', level='residue') "
+                        f"expected List[Tensor[L_i, D]], got Tensor with shape={tuple(embs.shape)}."
+                    )
+                if len(embs) != len(ids):
+                    raise ValueError(
+                        f"Source '{src.name}' (feature_key='{fk}', level='residue') "
+                        f"returned {len(embs)} embeddings for {len(ids)} ids."
+                    )
+                if device is not None:
+                    embs = [e.to(device) for e in embs]
+                batch.features[fk] = embs
+
+            else:
+                raise ValueError(
+                    f"PrecomputedEmbeddingFeaturizer: unknown level='{src.level}' "
+                    f"for source name='{src.name}', feature_key='{fk}'."
+                )
+
         return batch
 
+    # ------------------------------------------------------------------ #
+    # Helpers
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _infer_device(batch: BatchProteinInput) -> Optional[torch.device]:
+        """
+        Heuristic to pick a target device:
+
+          1. PyG Batch (structures.x or .batch),
+          2. labels tensor,
+          3. otherwise None (leave on CPU).
+        """
+        # 1) Graph structures
+        if batch.structures is not None and isinstance(batch.structures, Batch):
+            if getattr(batch.structures, "x", None) is not None:
+                return batch.structures.x.device
+            if hasattr(batch.structures, "batch"):
+                return batch.structures.batch.device
+
+        # 2) Labels
+        if isinstance(batch.labels, torch.Tensor):
+            return batch.labels.device
+
+        return None
 
 
 class ProteinFeaturizer(BaseFeaturizer):
@@ -328,3 +367,147 @@ if __name__ == "__main__":
 
     featurized_batch = featurizer(batch)
     
+
+
+
+# from dataclasses import dataclass
+# from typing import List, Sequence, Union
+
+# import torch
+# from torch_geometric.data import Batch as PyGBatch  # for device detection
+
+# from profuse.features.base import BaseFeaturizer
+# from profuse.features.precomputed_config import PrecomputedEmbeddingConfig
+# from profuse.features.embedding_store.base import BaseEmbeddingStore
+# from profuse.models.schema.inputs import BatchProteinInput
+
+
+# @dataclass
+# class _ResolvedSpec:
+#     feature_key: str
+#     level: str  # "protein" or "residue"
+#     store: BaseEmbeddingStore
+
+
+# class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
+#     """
+#     Single featurizer that can attach *multiple* precomputed embeddings,
+#     both protein-level and residue-level, in one pass.
+
+#     Each embedding source is defined by a PrecomputedEmbeddingConfig:
+
+#       - level="protein" -> store.get_batch(...) returns Tensor[B, D]
+#       - level="residue" -> store.get_batch(...) returns List[Tensor[L_i, D]]
+
+#     The outputs are attached to `batch.features[feature_key]`.
+
+#     Examples:
+#       - Only protein-level embeddings ("hf"):
+#           cfg: PrecomputedEmbeddingConfig(level="protein", feature_key="hf")
+
+#       - Both protein- and residue-level embeddings:
+#           cfg: List[PrecomputedEmbeddingConfig] with different feature_keys:
+#             - feature_key="hf_prot", level="protein"
+#             - feature_key="hf_res",  level="residue"
+#     """
+
+#     def __init__(self, cfg: Union[PrecomputedEmbeddingConfig, List[PrecomputedEmbeddingConfig]]):
+#         super().__init__()
+
+#         # Normalize to list of configs
+#         if isinstance(cfg, PrecomputedEmbeddingConfig):
+#             cfgs: List[PrecomputedEmbeddingConfig] = [cfg]
+#         else:
+#             # assume it's already a list-like of PrecomputedEmbeddingConfig
+#             cfgs = list(cfg)
+
+#         if not cfgs:
+#             raise ValueError("PrecomputedEmbeddingFeaturizer: got empty config list.")
+
+#         self._specs: List[_ResolvedSpec] = []
+#         for c in cfgs:
+#             store = c.build_store()
+#             self._specs.append(
+#                 _ResolvedSpec(
+#                     feature_key=c.feature_key,
+#                     level=c.level,
+#                     store=store,
+#                 )
+#             )
+
+#     # ------------------------------------------------------------------ #
+#     # Forward
+#     # ------------------------------------------------------------------ #
+#     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
+#         if batch.protein_ids is None:
+#             return batch
+
+#         if batch.features is None:
+#             batch.features = {}
+
+#         # Pick device for tensors (if any)
+#         device = self._infer_device(batch)
+
+#         for spec in self._specs:
+#             fk = spec.feature_key
+#             if fk in batch.features:
+#                 raise ValueError(
+#                     f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists in batch.features"
+#                 )
+
+#             embs = spec.store.get_batch(batch.protein_ids)
+
+#             if spec.level == "protein":
+#                 # Expect Tensor[B, D]
+#                 if not isinstance(embs, torch.Tensor):
+#                     raise TypeError(
+#                         f"Spec '{fk}' (level=protein) expected store to return Tensor[B, D], "
+#                         f"got {type(embs)} instead."
+#                     )
+#                 if device is not None:
+#                     embs = embs.to(device)
+#                 batch.features[fk] = embs
+
+#             elif spec.level == "residue":
+#                 # Expect List[Tensor[L_i, D]]
+#                 if isinstance(embs, torch.Tensor):
+#                     raise TypeError(
+#                         f"Spec '{fk}' (level=residue) expected store to return List[Tensor[L_i, D]], "
+#                         f"got Tensor instead (shape={tuple(embs.shape)})."
+#                     )
+#                 if len(embs) != len(batch.protein_ids):
+#                     raise ValueError(
+#                         f"Spec '{fk}' residue embeddings length mismatch: "
+#                         f"{len(embs)} embeddings for {len(batch.protein_ids)} protein_ids."
+#                     )
+#                 if device is not None:
+#                     embs = [e.to(device) for e in embs]
+#                 # We store ragged list as-is; downstream code must know it's residue-level.
+#                 batch.features[fk] = embs
+#             else:
+#                 raise ValueError(f"Unknown spec.level='{spec.level}' for feature_key='{fk}'")
+
+#         return batch
+
+#     # ------------------------------------------------------------------ #
+#     # Helpers
+#     # ------------------------------------------------------------------ #
+#     @staticmethod
+#     def _infer_device(batch: BatchProteinInput):
+#         """
+#         Heuristic to pick a target device:
+#           1. structure graphs (PyG Batch)
+#           2. labels
+#           3. otherwise None (keep CPU)
+#         """
+#         device = None
+#         if batch.structures is not None and isinstance(batch.structures, PyGBatch):
+#             if hasattr(batch.structures, "x") and batch.structures.x is not None:
+#                 device = batch.structures.x.device
+#             elif hasattr(batch.structures, "batch"):
+#                 device = batch.structures.batch.device
+#         elif batch.labels is not None:
+#             # labels can be list or tensor; handle tensor case
+#             if isinstance(batch.labels, torch.Tensor):
+#                 device = batch.labels.device
+#         return device
