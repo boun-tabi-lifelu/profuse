@@ -55,10 +55,7 @@ class DatasetCreator:
         self.cfg = cfg
         self.output_dir = Path(cfg.output.data_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        
-        # Initialize downloaders
-        self.go_downloader = GODownloader(self.output_dir / "raw" / "go")
-        
+                
     def create_datasets(self) -> List[ProteinDataset]:
         """
         Create all datasets specified in config.
@@ -206,7 +203,7 @@ class DatasetCreator:
 
             if len(dataset.records > 0):
                 missing_sequences = goa_dataset.records.keys() - dataset.records.keys()
-                logger.info(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
+                logger.info(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_sequences)} proteins from GOA")
    
                 if missing_sequences:
                     logger.info(f"Fetching {len(missing_sequences)} missing sequences from UniProt REST API...")
@@ -229,6 +226,42 @@ class DatasetCreator:
             if  len(dataset.records) == 0:
                 dataset = goa_dataset
                 logger.info(f"Using GOA dataset directly: {len(dataset.records)} proteins")
+
+        # Step: GO ontology processing (if enabled)
+        go_versions = self.cfg.sources.get('go', {}).get('versions', [])
+        if go_versions and len(dataset.records) > 0:
+            go_version = go_versions[0] if isinstance(go_versions, list) else go_versions
+            
+            logger.info("Downloading GO data...")
+            go_downloader = GODownloader(self.output_dir / "raw" / "go")
+
+            go_obo_path = go_downloader.download(go_version)
+            logger.info(f"Downloaded GO data to {go_obo_path}")
+            
+            if go_obo_path and go_obo_path.exists():
+                logger.info("Mapping GO terms to aspects and propagating annotations...")
+                
+                from profuse.data.goontology import GOOntology
+                
+                go_ontology = GOOntology()
+                go_ontology.load(obo_file=go_obo_path)
+                
+                # Propagate annotations (in place)
+                dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+                logger.info(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+                
+                # Prune low-support GO terms if threshold is specified
+                support_threshold = self.cfg.get('filtering', {}).get('support_threshold')
+                if support_threshold is not None:
+                    logger.info(f"Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
+                    dataset, stats_prune = dataset.prune_go_terms_by_support(min_support=support_threshold, inplace=True)
+                    logger.info(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
+            else:
+                logger.warning(f"GO file not found at {go_obo_path}, skipping GO aspect mapping")
+
+        # Apply filtering
+        if 'sequence' in self.cfg.filtering:
+            dataset = self._filter_sequences(dataset)
         
         # Quality control
         if self.cfg.get('quality_control', {}).get('check_sequence_completeness', True):
@@ -244,7 +277,8 @@ class DatasetCreator:
             dataset = self._validate_go_terms(dataset)
         
         # Save dataset
-        output_path = self.output_dir / "benchmarks" / self.cfg.name / dataset_cfg.name
+        logger.info("Saving dataset...")
+        output_path = self.output_dir / "benchmarks" / dataset_cfg.name
         output_path.mkdir(parents=True, exist_ok=True)
         
         dataset_file = output_path / "dataset.json"
