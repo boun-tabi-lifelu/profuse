@@ -57,8 +57,6 @@ class DatasetCreator:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
         # Initialize downloaders
-        self.goa_downloader = GOADownloader(self.output_dir / "raw" / "goa")
-        self.uniprot_downloader = UniProtDownloader(self.output_dir / "raw" / "uniprot")
         self.go_downloader = GODownloader(self.output_dir / "raw" / "go")
         self.uniprot_fasta_downloader = UniProtCurrentFastaDownloader(self.output_dir / "raw" / "uniprot")
         self.uniprot_rest_downloader = UniProtRestAPIDownloader()
@@ -108,9 +106,10 @@ class DatasetCreator:
         Returns:
             Created ProteinDataset
         """
-        from profuse.data.utils import get_data_root
-        data_root = get_data_root()
         
+        data_root = self.output_dir
+        logger.info(dataset_cfg.name)
+
         evidence_codes = list(self.cfg.filtering.evidence_codes)
         logger.info(f"Evidence codes: {', '.join(evidence_codes)}")
         
@@ -119,7 +118,8 @@ class DatasetCreator:
         # Path 1: UniProt-based dataset creation
         if hasattr(dataset_cfg, 'uniprot_version') and dataset_cfg.uniprot_version:
             logger.info(f"Creating dataset from UniProt {dataset_cfg.uniprot_version}")
-            
+            self.uniprot_downloader = UniProtDownloader(self.output_dir / "raw" / "uniprot" / f"release_{dataset_cfg.uniprot_version}")
+
             # Download and parse UniProt
             dataset = self.uniprot_downloader.download(
                 version=dataset_cfg.uniprot_version,
@@ -132,7 +132,8 @@ class DatasetCreator:
         # Path 2: GOA-based dataset creation
         elif hasattr(dataset_cfg, 'goa_version') and dataset_cfg.goa_version:
             logger.info(f"Creating dataset from GOA {dataset_cfg.goa_version}")
-            
+            self.goa_downloader = GOADownloader(self.output_dir / "raw" / "goa" / f"release_{dataset_cfg.goa_version}")
+
             # Parse GOA
             goa_dataset = self.goa_downloader.parse_goa(
                 goa_version=dataset_cfg.goa_version,

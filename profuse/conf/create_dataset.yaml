@@ -19,7 +19,9 @@ processing:
 # Hydra settings
 hydra:
   run:
-    dir: ${env.paths.output_dir}/dataset_creation/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    dir: ${env.paths.output_dir}/data_pipeline/${now:%Y-%m-%d}/${now:%H-%M-%S}
   sweep:
-    dir: ${env.paths.output_dir}/dataset_creation/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    dir: ${env.paths.output_dir}/data_pipeline/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
     subdir: ${hydra.job.num}
+  job:
+    chdir: false

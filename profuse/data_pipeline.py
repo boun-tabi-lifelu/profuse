@@ -47,19 +47,19 @@ class DataPipeline:
         
         # Step 1: Create datasets
         if self.cfg.get('run_dataset_creation', True):
-            logger.info("\n" + "🔨 STEP 1: DATASET CREATION")
+            logger.info("\n" + "STEP 1: DATASET CREATION")
             logger.info("="*80)
             
             dataset_creator = DatasetCreator(self.cfg.dataset_creation)
             datasets = dataset_creator.create_datasets()
             
-            logger.info(f"✅ Created {len(datasets)} datasets")
+            logger.info(f"Created {len(datasets)} datasets")
         else:
-            logger.info("\n⏭️  Skipping dataset creation")
+            logger.info("\nSkipping dataset creation")
         
         # Step 2: Create splits
         if self.cfg.get('run_split_creation', True):
-            logger.info("\n" + "✂️  STEP 2: SPLIT CREATION")
+            logger.info("\n" + "STEP 2: SPLIT CREATION")
             logger.info("="*80)
             
             # Update split paths based on created datasets
@@ -69,19 +69,18 @@ class DataPipeline:
             split_creator = SplitCreator(self.cfg.split_creation)
             split_creator.create_split()
             
-            logger.info("✅ Split created")
+            logger.info("Split created")
         else:
-            logger.info("\n⏭️  Skipping split creation")
+            logger.info("\nSkipping split creation")
         
         logger.info("\n" + "="*80)
-        logger.info(f"✅ DATA PIPELINE COMPLETED: {self.cfg.name}")
+        logger.info(f"DATA PIPELINE COMPLETED: {self.cfg.name}")
         logger.info("="*80)
     
     def _update_split_paths(self):
         """Update split dataset paths based on created datasets."""
         
-        from profuse.data.utils import get_data_root
-        data_root = get_data_root()
+        data_root = self.cfg.output.data_dir
         
         # Build paths from dataset creation config using dataset_names from split config
         dataset_names = self.cfg.split_creation.split.dataset_names

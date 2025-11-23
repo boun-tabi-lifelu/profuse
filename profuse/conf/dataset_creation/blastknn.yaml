@@ -56,6 +56,6 @@ quality_control:
 
 # Output settings
 output:
-  data_dir: data
+  data_dir: ${env.paths.data_dir}
   save_statistics: true
   save_metadata: true
