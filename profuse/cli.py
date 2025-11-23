@@ -404,24 +404,24 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     output_path.mkdir(parents=True, exist_ok=True)
 
-    from profuse.data.utils import _check_existing_filtered_dataset
-    existing_dataset_path = _check_existing_filtered_dataset(
-        root_path=root_path,
-        use_sifts=sifts,
-        uniprot_version=uniprot_version,
-        go_version=go_version,
-        goa_version=goa_version,
-        evidence_codes=evidence_codes,
-        seq_sources=seq_sources,
-        structure_source=structure_source,
-        structure_strategy=structure_strategy,
-        extract_pdb_chains=extract_pdb_chains,
-        download_structures=download_structures
-    )
+    # from profuse.data.utils import _check_existing_filtered_dataset
+    # existing_dataset_path = _check_existing_filtered_dataset(
+    #     root_path=root_path,
+    #     use_sifts=sifts,
+    #     uniprot_version=uniprot_version,
+    #     go_version=go_version,
+    #     goa_version=goa_version,
+    #     evidence_codes=evidence_codes,
+    #     seq_sources=seq_sources,
+    #     structure_source=structure_source,
+    #     structure_strategy=structure_strategy,
+    #     extract_pdb_chains=extract_pdb_chains,
+    #     download_structures=download_structures
+    # )
 
-    if existing_dataset_path:
-        click.echo(f"Found existing dataset: {existing_dataset_path}")
-        return existing_dataset_path
+    # if existing_dataset_path:
+    #     click.echo(f"Found existing dataset: {existing_dataset_path}")
+    #     return existing_dataset_path
 
     click.echo(f"Creating dataset in {output_path}")
 

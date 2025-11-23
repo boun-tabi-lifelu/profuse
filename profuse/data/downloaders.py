@@ -1814,54 +1814,54 @@ class SIFTSDownloader(BaseDownloader):
         if self._files is not None and not force_reload:
             return self._files
         
-        # Download pdb_chain_go.csv
+        # # Download pdb_chain_go.csv
         go_csv_path = self.output_dir / "pdb_chain_go.csv"
-        if not go_csv_path.exists() or force_reload:
-            logger.info(f"Downloading SIFTS GO CSV from {self.GO_CSV_URL}")
-            self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
-            logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
-        elif not self._is_file_complete(go_csv_path, self.GO_CSV_URL) or self._is_file_outdated(go_csv_path, self.GO_CSV_URL):
-            logger.info("SIFTS GO CSV file is incomplete or outdated, re-downloading...")
-            go_csv_path.unlink()
-            self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
-            logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
-        else:
-            logger.info(f"SIFTS GO CSV already exists and is up-to-date: {go_csv_path}")
+        # if not go_csv_path.exists() or force_reload:
+        #     logger.info(f"Downloading SIFTS GO CSV from {self.GO_CSV_URL}")
+        #     self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
+        #     logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
+        # elif not self._is_file_complete(go_csv_path, self.GO_CSV_URL) or self._is_file_outdated(go_csv_path, self.GO_CSV_URL):
+        #     logger.info("SIFTS GO CSV file is incomplete or outdated, re-downloading...")
+        #     go_csv_path.unlink()
+        #     self._download_file(self.GO_CSV_URL, go_csv_path, "Downloading SIFTS GO CSV")
+        #     logger.info(f"Downloaded SIFTS GO CSV to {go_csv_path}")
+        # else:
+        #     logger.info(f"SIFTS GO CSV already exists and is up-to-date: {go_csv_path}")
 
-        # Download pdb_chain_uniprot.csv.gz (optional)
+        # # Download pdb_chain_uniprot.csv.gz (optional)
         
         uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
-        if not uniprot_csv_path.exists() or force_reload:
-            logger.info(f"Downloading SIFTS UniProt CSV from {self.CHAIN_UNIPROT_CSV_URL}")
-            try:
-                self._download_file(
-                    self.CHAIN_UNIPROT_CSV_URL, 
-                    uniprot_csv_path, 
-                    "Downloading SIFTS UniProt CSV"
-                )
-                logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
+        # if not uniprot_csv_path.exists() or force_reload:
+        #     logger.info(f"Downloading SIFTS UniProt CSV from {self.CHAIN_UNIPROT_CSV_URL}")
+        #     try:
+        #         self._download_file(
+        #             self.CHAIN_UNIPROT_CSV_URL, 
+        #             uniprot_csv_path, 
+        #             "Downloading SIFTS UniProt CSV"
+        #         )
+        #         logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
                 
                 
-            except Exception as e:
-                logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
-        else:
-            # Check if file is complete
-            if not self._is_file_complete(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL) or self._is_file_outdated(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL):
-                logger.info("SIFTS UniProt CSV is incomplete or outdated, re-downloading...")
-                uniprot_csv_path.unlink()
-                try:
-                    self._download_file(
-                        self.CHAIN_UNIPROT_CSV_URL, 
-                        uniprot_csv_path, 
-                        "Downloading SIFTS UniProt CSV"
-                    )
-                    logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
-                except Exception as e:
-                    logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
-            else:
-                # Check if decompressed version exists
-                uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
-                logger.info(f"SIFTS UniProt CSV already exists and is up-to-date: {uniprot_csv_path}")
+        #     except Exception as e:
+        #         logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
+        # else:
+        #     # Check if file is complete
+        #     if not self._is_file_complete(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL) or self._is_file_outdated(uniprot_csv_path, self.CHAIN_UNIPROT_CSV_URL):
+        #         logger.info("SIFTS UniProt CSV is incomplete or outdated, re-downloading...")
+        #         uniprot_csv_path.unlink()
+        #         try:
+        #             self._download_file(
+        #                 self.CHAIN_UNIPROT_CSV_URL, 
+        #                 uniprot_csv_path, 
+        #                 "Downloading SIFTS UniProt CSV"
+        #             )
+        #             logger.info(f"Downloaded SIFTS UniProt CSV to {uniprot_csv_path}")
+        #         except Exception as e:
+        #             logger.warning(f"Could not download SIFTS UniProt CSV: {e}")
+        #     else:
+        #         # Check if decompressed version exists
+        #         uniprot_csv_path = self.output_dir / "pdb_chain_uniprot.csv"
+        #         logger.info(f"SIFTS UniProt CSV already exists and is up-to-date: {uniprot_csv_path}")
         
         self._files = SiftsFiles(
             pdb_chain_go_csv=go_csv_path,
@@ -1982,21 +1982,13 @@ class SIFTSDownloader(BaseDownloader):
             evidence_codes: Optional list of GO evidence codes to filter
             require_sp_primary: If True, only keep records with SP_PRIMARY
         """
-        import time
-        start = time.time()
         
         df = self.combined_pdb_chain_go_table(ensure_sp_primary=True)
-        logger.info(f"combined_pdb_chain_go_table: {time.time() - start:.2f}s")
         
-        filter_start = time.time()
         if evidence_codes:
             df = df[df["EVIDENCE"].isin(set(evidence_codes))]
         if require_sp_primary:
             df = df[df["SP_PRIMARY"].astype(str).str.len() > 0]
-        logger.info(f"filtering: {time.time() - filter_start:.2f}s")
-
-        # Pure vectorization with minimal Python loops**
-        build_start = time.time()
         
         # Create composite keys
         df["uid"] = (df["PDB"] + "_" + df["CHAIN"]).str.lower()
@@ -2011,12 +2003,9 @@ class SIFTSDownloader(BaseDownloader):
             "EVIDENCE": list,
             "SP_PRIMARY": lambda x: ";".join(sorted(set(str(s).strip() for s in x if str(s).strip())))
         }).reset_index()
-        
-        logger.info(f"groupby aggregation: {time.time() - build_start:.2f}s")
-        
+                
         # Batch processing with numpy arrays
-        record_start = time.time()
-        logger.info(f"Processing {len(grouped)} records with optimized vectorization...")
+        logger.info(f"Processing {len(grouped)} records...")
         
         # Pre-allocate lists for batch operations
         valid_records = []
@@ -2080,8 +2069,6 @@ class SIFTSDownloader(BaseDownloader):
         for rec in valid_records:
             ds.add_record(rec)
         
-        logger.info(f"record creation: {time.time() - record_start:.2f}s")
-        logger.info(f"building dataset: {time.time() - build_start:.2f}s")
         logger.info(f"SIFTS PDB+CHAIN dataset built with {len(valid_records)} valid records")
         return ds
 
