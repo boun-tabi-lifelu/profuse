@@ -58,9 +58,6 @@ class DatasetCreator:
         
         # Initialize downloaders
         self.go_downloader = GODownloader(self.output_dir / "raw" / "go")
-        self.uniprot_fasta_downloader = UniProtCurrentFastaDownloader(self.output_dir / "raw" / "uniprot")
-        self.uniprot_rest_downloader = UniProtRestAPIDownloader()
-        self.benchmark_downloader = BenchmarkDownloader(self.output_dir / "benchmarks")
         
     def create_datasets(self) -> List[ProteinDataset]:
         """
@@ -118,10 +115,10 @@ class DatasetCreator:
         # Path 1: UniProt-based dataset creation
         if hasattr(dataset_cfg, 'uniprot_version') and dataset_cfg.uniprot_version:
             logger.info(f"Creating dataset from UniProt {dataset_cfg.uniprot_version}")
-            self.uniprot_downloader = UniProtDownloader(self.output_dir / "raw" / "uniprot" / f"release_{dataset_cfg.uniprot_version}")
+            uniprot_downloader = UniProtDownloader(self.output_dir / "raw" / "uniprot" / f"release_{dataset_cfg.uniprot_version}")
 
             # Download and parse UniProt
-            dataset = self.uniprot_downloader.download(
+            dataset = uniprot_downloader.download(
                 version=dataset_cfg.uniprot_version,
                 evidence_codes=evidence_codes,
                 output_filename=f"uniprot_{dataset_cfg.uniprot_version}"
@@ -132,10 +129,10 @@ class DatasetCreator:
         # Path 2: GOA-based dataset creation
         elif hasattr(dataset_cfg, 'goa_version') and dataset_cfg.goa_version:
             logger.info(f"Creating dataset from GOA {dataset_cfg.goa_version}")
-            self.goa_downloader = GOADownloader(self.output_dir / "raw" / "goa" / f"release_{dataset_cfg.goa_version}")
+            goa_downloader = GOADownloader(self.output_dir / "raw" / "goa" / f"release_{dataset_cfg.goa_version}")
 
             # Parse GOA
-            goa_dataset = self.goa_downloader.parse_goa(
+            goa_dataset = goa_downloader.parse_goa(
                 goa_version=dataset_cfg.goa_version,
                 evidence_codes=evidence_codes
             )
@@ -150,17 +147,24 @@ class DatasetCreator:
             if 'current-swissprot' in seq_sources_list:
                 logger.info("Filtering by current-swissprot...")
                 
-                fasta_path = data_root / "raw" / "uniprot" / "current_fasta" / "uniprot_sprot.fasta"
+                current_fasta_dir = data_root / "raw" / "uniprot" / "current_fasta"
+                fasta_path = current_fasta_dir / "uniprot_sprot.fasta"
                 if not fasta_path.exists():
                     logger.info("  Downloading current SwissProt FASTA...")
-                    fasta_path = self.uniprot_fasta_downloader.download_and_extract(keep_compressed=True)
+                    uniprot_fasta_downloader = UniProtCurrentFastaDownloader(current_fasta_dir)
+                    fasta_path = uniprot_fasta_downloader.download_and_extract(keep_compressed=True)
+                    logger.info(f"Downloaded current SwissProt FASTA to {fasta_path}")
+                else:
+                    logger.info(f"Using existing current SwissProt FASTA: {fasta_path}")
                 
-                dataset = self.goa_downloader.filter_current_swissprot(
+                current_swissprot_dataset = goa_downloader.filter_current_swissprot(
                     goa_dataset=goa_dataset,
                     fasta_path=fasta_path,
                     goa_version=dataset_cfg.goa_version,
                     evidence_codes=evidence_codes
                 )
+
+                dataset = current_swissprot_dataset
                 logger.info(f"  After current-swissprot filtering: {len(dataset.records)} proteins")
             
             # Filter by cafa5
@@ -171,60 +175,60 @@ class DatasetCreator:
                 cafa5_dir = data_root / "benchmarks" / "cafa5"
                 if not cafa5_dir.exists() or not any(cafa5_dir.iterdir()):
                     logger.info("  Downloading CAFA5 benchmark...")
-                    self.benchmark_downloader.download('cafa5')
+                    benchmark_downloader = BenchmarkDownloader(cafa5_dir)
+                    cafa5_path = benchmark_downloader.download('cafa5')
+                    logger.info(f"Downloaded CAFA5 dataset to {cafa5_path}")
+                else:
+                    logger.info(f"Using existing CAFA5 dataset: {cafa5_dir}")
                 
-                # Map GOA version to CAFA5 split
-                cafa5_split_map = {
-                    "2022-11-17": "Train/train_sequences.fasta",
-                    "2023-07-12": "Valid/valid_sequences.fasta",
-                    "2023-12-04": "Test/test_sequences.fasta"
-                }
-                
-                split_file = cafa5_split_map.get(dataset_cfg.goa_version)
-                if split_file:
-                    cafa5_fasta = data_root / "benchmarks" / "cafa5" / split_file
-                    cafa5_dataset = self.goa_downloader.filter_cafa5(
+                # Parse the CAFA5 FASTA and filter GOA annotations to create dataset
+                cafa5_fasta_path = cafa5_dir / "Train" / "train_sequences.fasta"
+                cafa5_dataset = goa_downloader.filter_cafa5(
+                    goa_dataset=goa_dataset,
+                    cafa5_fasta_path=cafa5_fasta_path,
+                    goa_version=dataset_cfg.goa_version,
+                    evidence_codes=evidence_codes
+                )
+                    
+                # Merge with existing dataset if there is one
+                if dataset and len(dataset.records) > 0:
+                    logger.info(f"Merging CAFA5 dataset ({len(cafa5_dataset.records)} proteins) with existing dataset ({len(dataset.records)} proteins)...")
+                    # Manual merge: add all records from cafa5_dataset to dataset
+                    for uid, record in cafa5_dataset.records.items():
+                        if uid in dataset.records:
+                            continue
+                        else:
+                            dataset.add_record(record)
+                    logger.info(f"Merged dataset now has {len(dataset.records)} proteins")
+                else:
+                    dataset = cafa5_dataset
+                    logger.info(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
+
+            if len(dataset.records > 0):
+                missing_sequences = goa_dataset.records.keys() - dataset.records.keys()
+                logger.info(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
+   
+                if missing_sequences:
+                    logger.info(f"Fetching {len(missing_sequences)} missing sequences from UniProt REST API...")
+                    uniprot_rest_downloader = UniProtRestAPIDownloader()
+
+                    updated_records = uniprot_rest_downloader.get_sequences_with_records(
+                        protein_ids=missing_sequences,
                         goa_dataset=goa_dataset,
-                        cafa5_fasta_path=cafa5_fasta,
-                        goa_version=dataset_cfg.goa_version,
-                        evidence_codes=evidence_codes
+                        max_workers=8
                     )
                     
-                    # Merge with existing dataset if we have one
-                    if len(dataset.records) > 0:
-                        logger.info(f"  Merging CAFA5 ({len(cafa5_dataset.records)}) with current ({len(dataset.records)})...")
-                        for uid, record in cafa5_dataset.records.items():
-                            if uid not in dataset.records:
-                                dataset.add_record(record)
-                    else:
-                        dataset = cafa5_dataset
+                    for record in updated_records:
+                        dataset.add_record(record)
                     
-                    logger.info(f"  After CAFA5 filtering: {len(dataset.records)} proteins")
-            
+                    logger.info(f"  Added {len(updated_records)} proteins with sequences")
+                    logger.info(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
+                    logger.info(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
+
             # If no sequence sources specified, use GOA dataset directly
-            if len(dataset.records) == 0:
+            if  len(dataset.records) == 0:
                 dataset = goa_dataset
                 logger.info(f"Using GOA dataset directly: {len(dataset.records)} proteins")
-            
-            # Fill missing sequences from UniProt REST API
-            missing_sequences = [uid for uid, rec in dataset.records.items() if not rec.sequence]
-            if missing_sequences:
-                logger.info(f"Fetching {len(missing_sequences)} missing sequences from UniProt REST API...")
-                
-                updated_records = self.uniprot_rest_downloader.get_sequences_with_records(
-                    protein_ids=missing_sequences,
-                    goa_dataset=goa_dataset,
-                    max_workers=8
-                )
-                
-                for record in updated_records:
-                    dataset.add_record(record)
-                
-                logger.info(f"  Added {len(updated_records)} proteins with sequences")
-        
-        # Apply filtering
-        if 'sequence' in self.cfg.filtering:
-            dataset = self._filter_sequences(dataset)
         
         # Quality control
         if self.cfg.get('quality_control', {}).get('check_sequence_completeness', True):
@@ -246,8 +250,8 @@ class DatasetCreator:
         dataset_file = output_path / "dataset.json"
         dataset.save(dataset_file)
         
-        logger.info(f"✅ Saved to: {dataset_file}")
-        logger.info(f"   Final dataset: {len(dataset.records)} proteins")
+        logger.info(f"Saved to: {dataset_file}")
+        logger.info(f"Final dataset: {len(dataset.records)} proteins")
         
         # Save metadata if enabled
         if self.cfg.get('output', {}).get('save_metadata', False):
