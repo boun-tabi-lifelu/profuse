@@ -38,7 +38,6 @@ from profuse.data.downloaders import (
     UniProtRestAPIDownloader
 )
 from profuse.data.benchmarks.downloader import BenchmarkDownloader
-from profuse.data.split import TemporalSplit, ThreeWayTemporalSplit
 from profuse.data.io.cafa5 import load_cafa_fasta
 
 logger = logging.getLogger(__name__)
@@ -88,10 +87,6 @@ class DatasetCreator:
             
             dataset = self._create_single_dataset(dataset_cfg)
             datasets.append(dataset)
-            
-        # Create splits if enabled
-        if self.cfg.get('split', {}).get('enabled', False):
-            self._create_splits(datasets)
         
         # Save statistics
         if self.cfg.get('output', {}).get('save_statistics', False):
@@ -451,80 +446,6 @@ class DatasetCreator:
             logger.info(f"All GO terms are valid")
         
         return dataset
-    
-    def _create_splits(self, datasets: List[ProteinDataset]):
-        """Create train/val/test splits based on config."""
-        
-        split_type = self.cfg.split.type
-        logger.info(f"\n{'='*60}")
-        logger.info(f"Creating {split_type} split...")
-        logger.info(f"{'='*60}")
-        
-        if split_type == "temporal":
-            self._create_temporal_split(datasets)
-        else:
-            logger.warning(f"Split type '{split_type}' not yet implemented")
-    
-    def _create_temporal_split(self, datasets: List[ProteinDataset]):
-        """Create temporal split (2-way or 3-way)."""
-        
-        strategy = self.cfg.split.strategy
-        output_name = self.cfg.split.output_name
-        
-        logger.info(f"Strategy: {strategy}")
-        logger.info(f"Output: {output_name}")
-        
-        # Get dataset paths
-        benchmark_dir = self.output_dir / "benchmarks" / self.cfg.name
-        dataset_paths = [
-            benchmark_dir / name / "dataset.json"
-            for name in self.cfg.split.dataset_names
-        ]
-        
-        # Create split directory
-        split_dir = benchmark_dir / "temporal_split"
-        split_dir.mkdir(parents=True, exist_ok=True)
-        
-        if strategy == "two_way":
-            if len(dataset_paths) != 2:
-                raise ValueError(f"Two-way split requires 2 datasets, got {len(dataset_paths)}")
-            
-            logger.info(f"  Dataset 1: {dataset_paths[0]}")
-            logger.info(f"  Dataset 2: {dataset_paths[1]}")
-            
-            split = TemporalSplit(
-                dataset_path=str(dataset_paths[0]),
-                dataset_path_2=str(dataset_paths[1]),
-                output_path=str(split_dir)
-            )
-            
-        elif strategy == "three_way":
-            if len(dataset_paths) != 3:
-                raise ValueError(f"Three-way split requires 3 datasets, got {len(dataset_paths)}")
-            
-            logger.info(f"  Dataset 1 (t0): {dataset_paths[0]}")
-            logger.info(f"  Dataset 2 (t1): {dataset_paths[1]}")
-            logger.info(f"  Dataset 3 (t2): {dataset_paths[2]}")
-            
-            split = ThreeWayTemporalSplit(
-                dataset_path_1=str(dataset_paths[0]),
-                dataset_path_2=str(dataset_paths[1]),
-                dataset_path_3=str(dataset_paths[2]),
-                output_path=str(split_dir)
-            )
-        else:
-            raise ValueError(f"Unknown strategy: {strategy}")
-        
-        # Perform split and save
-        logger.info(f"Performing split...")
-        split.split_and_save(
-            protein_ids=True,
-            annotations=True,
-            annotation_format="cafa5",
-            sequences=True
-        )
-        
-        logger.info(f"Temporal split saved to: {split_dir}")
     
     def _save_metadata(self, output_path: Path, dataset_cfg: DictConfig):
         """Save dataset metadata."""

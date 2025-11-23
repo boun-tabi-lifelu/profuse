@@ -1,0 +1,8 @@
+# @package _global_
+
+# Main data pipeline configuration
+# This config orchestrates dataset creation and split creation
+
+defaults:
+  - pipeline: cafa5  # Which pipeline to run (cafa5, cafa6, blastknn)
+  - _self_
