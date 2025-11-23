@@ -12,9 +12,9 @@ sources:
   goa:
     enabled: true
     versions:
-      - 2022-11-17  # t0 (train)
-      - 2023-07-12  # t1 (val)
-      - 2023-12-04  # t2 (test)
+      - "2022-11-17"  # t0 (train)
+      - "2023-07-12"  # t1 (val)
+      - "2023-12-04"  # t2 (test)
   go:
     enabled: false
   seq_sources:
@@ -41,31 +41,16 @@ filtering:
 # Datasets to create
 datasets:
   - name: cafa5_t0
-    goa_version: 2022-11-17
+    goa_version: "2022-11-17"
     description: "Training reference (GOA 2022-11-17)"
     
   - name: cafa5_t1
-    goa_version: 2023-07-12
+    goa_version: "2023-07-12"
     description: "Validation reference (GOA 2023-07-12)"
     
   - name: cafa5_t2
-    goa_version: 2023-12-04
+    goa_version: "2023-12-04"
     description: "Test reference (GOA 2023-12-04)"
-
-# Split configuration
-split:
-  enabled: true
-  type: temporal
-  strategy: three_way  # two_way or three_way
-  dataset_names:
-    - cafa5_t0
-    - cafa5_t1
-    - cafa5_t2
-  protein_ids: true
-  annotations: true
-  annotation_format: "cafa5"
-  sequences: true
-  output_name: profuse-cafa5
 
 # Quality control
 quality_control:

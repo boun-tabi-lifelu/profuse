@@ -12,8 +12,8 @@ sources:
   goa:
     enabled: true
     versions:
-      - 2022-11-17
-      - 2023-07-12
+      - "2022-11-17"
+      - "2023-07-12"
   go:
     enabled: false
   seq_sources:
@@ -40,26 +40,12 @@ filtering:
 # Datasets to create
 datasets:
   - name: blast_knn_t0
-    goa_version: 2022-11-17
+    goa_version: "2022-11-17"
     description: "Training reference"
     
   - name: blast_knn_t1
-    goa_version: 2023-07-12
+    goa_version: "2023-07-12"
     description: "Test reference"
-
-# Split configuration
-split:
-  enabled: true
-  type: temporal
-  strategy: two_way
-  dataset_names:
-    - blast_knn_t0
-    - blast_knn_t1
-  protein_ids: true
-  annotations: true
-  annotation_format: "cafa5"
-  sequences: true
-  output_name: profuse-blastknn
 
 # Quality control
 quality_control:

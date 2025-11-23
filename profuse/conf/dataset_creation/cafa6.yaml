@@ -10,14 +10,14 @@ sources:
   uniprot:
     enabled: true
     versions:
-      - 2025_01  # t0 (train)
-      - 2025_03  # t1 (val)
+      - "2025_01"  # t0 (train)
+      - "2025_03"  # t1 (val)
   goa:
     enabled: false
   go:
     enabled: true
     versions:
-      - 2025-06-01
+      - "2025-06-01"
 
 # Filtering criteria
 filtering:
@@ -39,27 +39,13 @@ filtering:
 # Datasets to create
 datasets:
   - name: cafa6_t0
-    uniprot_version: 2025_01
+    uniprot_version: "2025_01"
     description: "Training reference (Uniprot 2025_01)"
     
   - name: cafa6_t1
-    uniprot_version: 2025_03
+    uniprot_version: "2025_03"
     description: "Validation reference (Uniprot 2025_03)"
     
-# Split configuration
-split:
-  enabled: true
-  type: temporal
-  strategy: two_way  # two_way or three_way
-  dataset_names:
-    - cafa6_t0
-    - cafa6_t1
-  protein_ids: true
-  annotations: true
-  annotation_format: "cafa5"
-  sequences: true
-  output_name: profuse-cafa6
-
 # Quality control
 quality_control:
   check_sequence_completeness: true
