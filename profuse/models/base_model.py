@@ -227,49 +227,63 @@ class BaseModel(nn.Module, abc.ABC):
     @classmethod
     def from_config(cls, config):
         """Hydra-style instantiation from config."""
-        protein_encoder = instantiate(config.protein_encoder)
-        pooling = instantiate(config.pooling)
 
-        # Support list or single head
-        if isinstance(config.heads, (list, ListConfig)):
-            heads = [instantiate(h) for h in config.heads]
-        else:
-            heads = [instantiate(config.heads)]
-        # if isinstance(config.heads, list):
-        #     heads = [instantiate(h) for h in config.heads]
-        # else:
-        #     heads = [instantiate(config.heads)]
+        target = config.get("_target_", "")
 
-        go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
-
-        # Handle single fusion or dict of fusions
-        if "fusion" in config and config.fusion:
-            if isinstance(config.fusion, dict):
-                fusion = {k: instantiate(v) for k, v in config.fusion.items()}
-            else:
-                fusion = instantiate(config.fusion)
-        else:
-            fusion = None
-
-        if "featuriser" in config and config.featuriser: 
-            featuriser = instantiate(config.featuriser)
-        else: 
-            featuriser = None
-
-        if "task_transform" in config and config.task_transform:
-            task_transform = instantiate(config.task_transform)
-        else: 
-            task_transform = None 
-
-        return cls(
-            protein_encoder=protein_encoder,
-            pooling=pooling,
-            heads=heads,
-            go_encoder=go_encoder,
-            fusion=fusion,
-            featuriser=featuriser,
-            task_transform=task_transform
+        is_base_model_target = target in (
+            "profuse.models.base_model.BaseModel",
+            # "profuse.models.base_model.BaseModel.from_config",
         )
+        has_base_model_fields = "protein_encoder" in config and "heads" in config
+
+        if is_base_model_target or has_base_model_fields:
+            protein_encoder = instantiate(config.protein_encoder)
+            pooling = instantiate(config.pooling)
+
+            # Support list or single head
+            if isinstance(config.heads, (list, ListConfig)):
+                heads = [instantiate(h) for h in config.heads]
+            else:
+                heads = [instantiate(config.heads)]
+            # if isinstance(config.heads, list):
+            #     heads = [instantiate(h) for h in config.heads]
+            # else:
+            #     heads = [instantiate(config.heads)]
+
+            go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
+
+            # Handle single fusion or dict of fusions
+            if "fusion" in config and config.fusion:
+                if isinstance(config.fusion, dict):
+                    fusion = {k: instantiate(v) for k, v in config.fusion.items()}
+                else:
+                    fusion = instantiate(config.fusion)
+            else:
+                fusion = None
+
+            if "featuriser" in config and config.featuriser: 
+                featuriser = instantiate(config.featuriser)
+            else: 
+                featuriser = None
+
+            if "task_transform" in config and config.task_transform:
+                task_transform = instantiate(config.task_transform)
+            else: 
+                task_transform = None 
+
+            return cls(
+                protein_encoder=protein_encoder,
+                pooling=pooling,
+                heads=heads,
+                go_encoder=go_encoder,
+                fusion=fusion,
+                featuriser=featuriser,
+                task_transform=task_transform
+            )
+        else:
+            # e.g. _target_: profuse.models.deepgoplus.build_deepgoplus
+            # or _target_: profuse.models.deepgoplus.DeepGOPlus
+            return instantiate(config)
 
     def get_config(self):
         return {
