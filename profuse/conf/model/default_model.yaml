@@ -18,8 +18,8 @@ go_encoder: null
   
 fusion: null
 
-featuriser:
-  _target_: profuse.features.featurizer.ProteinFeaturizer
+# featuriser:
+#   _target_: profuse.features.featurizer.ProteinFeaturizer
   # seq_cfg:
   #   _target_: profuse.features.featurizer.SequenceConfig
   #   use_positional_encoding: false

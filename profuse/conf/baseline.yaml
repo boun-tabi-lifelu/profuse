@@ -3,7 +3,21 @@ defaults:
    - baseline: default
 
 dataset:
-   format: json
+   format: parquet
    aspect: MFO
    dataset_name: blast_knn
    download_if_missing: true
+
+
+exp_name: blast
+
+hydra:
+  run:
+    # e.g. outputs/cafa5/MFO/esm2_8m_mlp_v1/2025-11-18_23-09-30
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ # ${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ #${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
+    job:
+    chdir: False
+

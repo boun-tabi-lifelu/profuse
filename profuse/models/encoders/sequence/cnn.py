@@ -28,6 +28,7 @@ class ProteinCNNEncoderConfig:
     activation: str = "relu"        # via profuse.models.utils.get_activation inside MultiKernelCNN
     dropout: float = 0.0
     initializer: Optional[str] = "glorot_normal"
+    default_feature_key: str = "seq"
 
     def to_kwargs(self) -> Dict[str, Any]:
         # Safe conversion to a plain kwargs dict that matches ProteinCNNEncoder.__init__
@@ -43,6 +44,7 @@ class ProteinCNNEncoderConfig:
             "activation": str(self.activation),
             "dropout": float(self.dropout),
             "initializer": self.initializer,
+            "default_feature_key": self.default_feature_key
         }
 
 
@@ -63,6 +65,7 @@ class ProteinCNNEncoder(BaseProteinEncoder):
         use_batch_norm: bool = True,
         dropout: float = 0.0,
         initializer: Optional[str] = "glorot_normal",
+        default_feature_key: str = "seq"
     ):
         super().__init__()
         self.cnn = MultiKernelCNN(
@@ -79,7 +82,7 @@ class ProteinCNNEncoder(BaseProteinEncoder):
             initializer=initializer,
         )
         self.output_dim = self.cnn.output_dim
-
+        self.default_feature_key = default_feature_key
     @classmethod
     def from_config(cls, cfg: Union[Dict, object]) -> "ProteinCNNEncoder":
         if is_dataclass(cfg):
@@ -88,8 +91,21 @@ class ProteinCNNEncoder(BaseProteinEncoder):
             raise TypeError("cfg must be a dict or dataclass with encoder params")
         return cls(**cfg)
 
-    def forward(self, protein_input: BatchProteinInput, **kwargs) -> BatchProteinEmbeddingOutput:
-        x = protein_input.features  # [B, L, C]
+    def forward(self, protein_input: BatchProteinInput, feature_key: Optional[str]=None, **kwargs) -> BatchProteinEmbeddingOutput:
+        key = feature_key or self.default_feature_key
+
+        if protein_input.features is None:
+            raise ValueError("ProteinCNNEncoder: protein_input.features is None")
+
+        if not isinstance(protein_input.features, dict):
+            # legacy case: features is directly a tensor
+            x = protein_input.features
+        else:
+            if key not in protein_input.features:
+                raise KeyError(
+                    f"ProteinCNNEncoder: features['{key}'] not found in batch.features"
+                )
+            x = protein_input.features[key] # [B, L, C]
         lengths = getattr(protein_input, "lengths", None)
         z = self.cnn(x, lengths=lengths)  # [B, D]
         return BatchProteinEmbeddingOutput(embeddings=z)

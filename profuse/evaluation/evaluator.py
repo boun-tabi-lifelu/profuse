@@ -103,13 +103,21 @@ class Evaluator:
         self.propagate_mode = propagate_mode or "max"
         self.exclude_generic = exclude_generic
         self.split = split
-        self.filter_by_predictions = filter_by_predictions
+        self.filter_by_predictions = filter_by_predictions 
 
         # Cached state
         self._label_space_terms: Dict[OntologyAspect, List[str]] = {}  # columns actually used in GT
         
         # Pre-scan predictions to get protein IDs for filtering (if enabled)
         predicted_protein_ids: Optional[set] = None
+        if self.filter_by_predictions:
+            logger.info("Pre-scanning prediction files to identify proteins (filter_by_predictions=True)...")
+            predicted_protein_ids = self._prescan_prediction_files(self.pred_files)
+            logger.info(f"Found {len(predicted_protein_ids)} unique proteins in prediction files")
+            logger.warning(
+                "filter_by_predictions=True: Ground-truth will be limited to predicted proteins. "
+                "This may bias metrics if predictions are incomplete. Use filter_by_predictions=False for unbiased evaluation."
+            )
  
         if isinstance(ground_truth, Path) and ground_truth.exists(): 
             self.ground_truth: Dict[OntologyAspect, GroundTruth] = self._parse_ground_truth(
