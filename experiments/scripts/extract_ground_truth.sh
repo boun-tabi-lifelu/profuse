@@ -28,7 +28,7 @@ echo "Date: $(date)"
 echo "========================================"
 
 # Extract ground truth for test split
-python extract_ground_truth.py \
+python experiments/extract_ground_truth.py \
   --benchmark profuse-cafa5 \
   --split test \
   --output results/ground_truth_test.txt
