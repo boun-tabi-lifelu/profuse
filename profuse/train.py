@@ -17,7 +17,7 @@ from omegaconf import OmegaConf
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-@hydra.main(config_path="conf", config_name="config", version_base="1.1")
+@hydra.main(config_path="conf", config_name="train", version_base="1.1")
 def main(cfg: DictConfig):
 
     # Hydra run dir ---

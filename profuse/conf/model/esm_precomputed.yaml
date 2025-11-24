@@ -16,13 +16,26 @@ featuriser:
     device: ${trainer.accelerator}
     precomputed_cfg:
       _target_: profuse.features.featurizer.PrecomputedEmbeddingConfig
-      enabled: true
+      # identification
       feature_key: "hf"
-      backend: "memmap"
-      hf_repo_id: "${oc.env:HF_HUB_REPO_PREFIX:boun-tabi-lifelu}/profuse-embeddings-profuse-cafa5-esm1b-all"
-      hf_config_name: "default"
-      hf_split: "train"
-      hf_cache_dir: null
-      cache_dir: "/cta/users/guludogan/profuse/outputs/profuse-cafa5/MFO/esm_precomputed_profuse_cafa5_bce/2025-11-17_23-31-32/cache/profuse-cafa5-esm1b"
-      base_name: "default"
-      overwrite: true
+      level: "protein"
+      backend: "in_memory"
+
+      # where protein shards + cache live
+      manifest_path: "data/embeddings/profuse-cafa5-esm1b-all/manifest.json"
+      max_cached_shards: 2
+      cache_dir: "data/embeddings/profuse-cafa5-esm1b-all"
+      base_name: "embeddings"
+
+      # shard (re)build behaviour
+      build_if_missing: false
+      overwrite: false
+
+      # HF source (still here in case shard backend uses it)
+      #hf_repo_id: "${env.HF_HUB_REPO_PREFIX}/profuse-embeddings-profuse-cafa5-esm1b-all"
+      #hf_config_name: "default"
+      #hf_split: "train"
+      #hf_cache_dir: "data/embeddings/profuse-cafa5-esm1b-all"
+
+      # optional / leave default
+      local_dir: data/embeddings/profuse-cafa5-esm1b-all
