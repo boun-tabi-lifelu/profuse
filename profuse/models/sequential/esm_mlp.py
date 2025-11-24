@@ -29,7 +29,7 @@ class ESMMLPConfig:
     featuriser: Optional[nn.Module] = None
     task_transform: Optional[nn.Module] = None
     label_map: Optional[Dict[str, int]] = None
-    ontology: Optional[str] = None
+    aspect: Optional[str] = None
 
     def to_kwargs(self) -> Dict[str, Any]:
         return {
@@ -40,7 +40,7 @@ class ESMMLPConfig:
             "featuriser": self.featuriser,
             "task_transform": self.task_transform,
             "label_map": self.label_map,
-            "ontology": self.ontology,
+            "aspect": self.aspect,
         }
 
 
@@ -60,7 +60,7 @@ class ESMMLPPresetConfig:
     featuriser: Optional[nn.Module] = None
     task_transform: Optional[nn.Module] = None
     label_map: Optional[Dict[str, int]] = None
-    ontology: Optional[str] = None
+    aspect: Optional[str] = None
 
 
 def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
@@ -72,7 +72,7 @@ def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
         featuriser=cfg.featuriser,
         task_transform=cfg.task_transform,
         label_map=cfg.label_map,
-        ontology=cfg.ontology,
+        aspect=cfg.aspect,
     )
     return ESMMLP.from_config(full)
 
@@ -93,7 +93,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
         layer_merge: str = "concat",
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
-        ontology: Optional[str] = None,
+        aspect: Optional[str] = None,
         label_map: Optional[Dict[str, int]] = None,
     ):
         # Normalize configs
@@ -155,7 +155,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             task_transform=task_transform,
         )
 
-        self.ontology = ontology
+        self.aspect = aspect
         self.label_map = label_map
         self._config_cache: Optional[ESMMLPConfig] = None
 
@@ -167,7 +167,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             "layer_merge": layer_merge,
             "featuriser": featuriser.__class__.__name__,
             "task_transform": task_transform.__class__.__name__ if task_transform is not None else None,
-            "ontology": ontology,
+            "aspect": aspect,
             "label_map": label_map,
         }
 
@@ -181,7 +181,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             layer_merge=cfg.layer_merge,
             featuriser=cfg.featuriser,
             task_transform=cfg.task_transform,
-            ontology=cfg.ontology,
+            aspect=cfg.aspect,
             label_map=cfg.label_map,
         )
         model._config_cache = cfg
@@ -201,7 +201,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
                     "layer_merge": c.layer_merge,
                     "featuriser": c.featuriser.__class__.__name__ if c.featuriser is not None else None,
                     "task_transform": c.task_transform.__class__.__name__ if c.task_transform is not None else None,
-                    "ontology": c.ontology,
+                    "aspect": c.aspect,
                     "label_map": c.label_map,
                 },
             })
@@ -220,7 +220,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
                     "dropout": getattr(self.heads, "dropout", None),
                 },
                 "layer_merge": self._layer_merge,
-                "ontology": self.ontology,
+                "aspect": self.aspect,
                 "label_map": self.label_map,
             },
         })
@@ -237,7 +237,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
                     pooling=ReducePoolingConfig(**em["pooling"]),
                     head=FunctionHeadConfig(**em["head"]),
                     layer_merge=em.get("layer_merge", "concat"),
-                    ontology=em.get("ontology"),
+                    aspect=em.get("aspect"),
                     label_map=em.get("label_map"),
                 )
             )
@@ -250,7 +250,7 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
                 pooling=ReducePoolingConfig(**em.get("pooling", {})),
                 head=FunctionHeadConfig(**em.get("head", {})),
                 layer_merge=em.get("layer_merge", "concat"),
-                ontology=em.get("ontology"),
+                aspect=em.get("aspect"),
                 label_map=em.get("label_map"),
             )
 
