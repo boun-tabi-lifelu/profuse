@@ -1,0 +1,11 @@
+_target_: profuse.models.sequential.interlabelgo.build_interlabelgo
+cfg:
+  _target_: profuse.models.sequential.interlabelgo.InterLabelGOPresetConfig
+  path: ~/.cache/profuse/esm
+  esm_model: ESM-2-3B
+  esm_layers: [34, 35, 36]
+  pooling: mean
+  head_hidden: [512, 256]
+  dropout: 0.1
+  label_map: ${dataset.label_map_path}
+  aspect: ${dataset.aspect}

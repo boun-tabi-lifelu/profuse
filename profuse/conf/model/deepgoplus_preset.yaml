@@ -1,0 +1,14 @@
+_target_: profuse.models.sequential.deepgoplus.build_deepgoplus
+cfg:
+  _target_: profuse.models.sequential.deepgoplus.DeepGOPlusPresetConfig
+  nb_filters: 512
+  min_kernel: 8
+  max_kernel: 128
+  step: 8
+  activation: "relu"
+  head_hidden: [100, 100]
+  dropout: 0.0
+  num_classes: ${dataset.num_classes}
+  aspect: ${dataset.aspect}
+  label_map: ${dataset.label_map_path}
+  device: ${trainer.accelerator} 
