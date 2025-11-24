@@ -5,13 +5,15 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
-
+import logging
 import numpy as np
 import torch
 
 from profuse.features.precomputed_store import BaseEmbeddingStore
 
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 # --------------------------------------------------------------------------- #
 # Constants / dataclasses
 # --------------------------------------------------------------------------- #
@@ -261,7 +263,8 @@ class ResidueShardStore(BaseEmbeddingStore):
             local_idx = int(entry["local_idx"])
 
             if pid in self._id_to_loc:
-                raise ValueError(f"Duplicate id in index: {pid}")
+                logger.warning(f"Duplicate id in index: {pid}")
+                #raise ValueError(f"Duplicate id in index: {pid}")
 
             shard_path = (self.shard_root / shard_rel).resolve()
             self._id_to_loc[pid] = (shard_path, local_idx)

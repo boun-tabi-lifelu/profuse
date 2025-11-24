@@ -558,6 +558,18 @@ class MemmapEmbeddingStore(BaseEmbeddingStore):
         )
         return store
 
+    @classmethod
+    def load_existing(
+        cls,
+        *,
+        out_dir: Path,
+        base_name: str = "default",
+    ) -> "MemmapEmbeddingStore":
+        out_dir = Path(out_dir)
+        data_path = out_dir / f"{base_name}.npy"
+        index_path = out_dir / f"{base_name}_index.json"
+
+        return cls(data_path=data_path, index_path=index_path)
 
 
 
