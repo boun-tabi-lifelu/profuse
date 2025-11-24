@@ -138,10 +138,24 @@ class MetricsCalculator:
         return np.array([n, tp, fp, fn, pr, rc], dtype=float)
 
 
-    def _compute_metrics(self, pred: Prediction, gt: GroundTruth, ontology: _OntologyNS) -> pd.DataFrame:
-        """Compute metrics over all tau thresholds for one namespace."""
+    def _compute_metrics(self, pred: Prediction, gt: GroundTruth, ontology: _OntologyNS, use_weighted: bool = False) -> pd.DataFrame:
+        """
+        Compute metrics over all tau thresholds for one namespace.
         
-        terms_of_interest = ontology.ids
+        Args:
+            pred: Prediction object
+            gt: GroundTruth object
+            ontology: Ontology namespace
+            use_weighted: If True, use only terms with IA > 0 (for weighted metrics).
+                         If False, use all terms (for unweighted metrics).
+        """
+        # Select terms based on metric type
+        if use_weighted and ontology.toi_ia is not None:
+            # Weighted: use only terms with IA > 0
+            terms_of_interest = [ontology.ids[idx] for idx in ontology.toi_ia]
+        else:
+            # Unweighted: use all terms
+            terms_of_interest = ontology.ids
         
         # Align by term IDs
         gt_toi = [gt.idx_topo[tid] for tid in terms_of_interest]
@@ -152,14 +166,15 @@ class MetricsCalculator:
         ground_truth_matrix = gt.propagated_matrix[:, gt_toi]
         pred_matrix = pred.propagated_matrix[:, pred_toi]
 
-        # Get IC values in the same order as columns
-        ic_arr = np.array([ontology.get_ic(tid) for tid in terms_of_interest]) if ontology.ic_arr is not None else None
+        # Get IC values in the same order as columns (only for weighted metrics)
+        if use_weighted and ontology.ic_arr is not None:
+            ic_arr = np.array([ontology.get_ic(tid) for tid in terms_of_interest])
+        else:
+            ic_arr = None
 
-        if ontology.ic_arr is None:
+        if ic_arr is None:
             num_ground_truth = ground_truth_matrix.sum(axis=1)
         else:
-            # TODO: toi is not applied to the ground truth matrix in cafaeval
-            # num_ground_truth = (ground_truth_matrix * ontology.ia[terms_of_interest]).sum(axis=1)
             num_ground_truth = (ground_truth_matrix * ic_arr).sum(axis=1)
       
         
@@ -265,13 +280,15 @@ class MetricsCalculator:
             n_proteins, n_terms = gt_matrix.shape
             ne = np.full(len(self.tau_arr), n_proteins)
             
-            df_unw = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont)
+            # Compute UNWEIGHTED metrics (use all terms)
+            df_unw = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=False)
             df_unw = self._normalize(df_unw, namespace, ne, n_proteins, n_terms)
             dfs.append(df_unw)
 
+            # Compute WEIGHTED metrics (use only terms with IA > 0)
             if ont.ic_arr is not None:
                 ne_w = np.full(len(self.tau_arr), n_proteins)
-                df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont)
+                df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
                 df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
 
