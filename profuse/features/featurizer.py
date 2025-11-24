@@ -2,6 +2,8 @@ from __future__ import annotations
 from typing import List, Literal, Optional, Sequence, Union
 import torch
 import torch.nn as nn
+from torch.nn.utils.rnn import pad_sequence
+
 from pathlib import Path
 from dataclasses import dataclass, field
 from torch_geometric.data import Batch
@@ -253,9 +255,25 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                         f"Source '{src.name}' (feature_key='{fk}', level='residue') "
                         f"returned {len(embs)} embeddings for {len(ids)} ids."
                     )
+                
+                # pad + lengths ---
+                lengths = torch.tensor(
+                    [t.size(0) for t in embs],
+                    dtype=torch.long,
+                )
+
+                # [B, L_max, D], batch_first=True
+                padded = pad_sequence(embs, batch_first=True)
                 if device is not None:
-                    embs = [e.to(device) for e in embs]
-                batch.features[fk] = embs
+                    # embs = [e.to(device) for e in embs]
+
+                    padded = padded.to(device)
+                    lengths = lengths.to(device)
+
+                batch.features[fk] = padded           # Tensor[B, L_max, D]
+                batch.lengths = lengths               # Tensor[B]
+
+                print(batch.features[fk].shape)
 
             else:
                 raise ValueError(
@@ -303,7 +321,7 @@ class ProteinFeaturizer(BaseFeaturizer):
             self.str_featurizer = StructureFeaturizer(cfg.str_cfg)
         else:
             self.str_featurizer = None
-        if cfg.precomputed_cfg is not None and cfg.precomputed_cfg.enabled:
+        if cfg.precomputed_cfg is not None:
             self.precomputed_featurizer = PrecomputedEmbeddingFeaturizer(cfg.precomputed_cfg)
         else:
             self.precomputed_featurizer = None
@@ -367,147 +385,3 @@ if __name__ == "__main__":
 
     featurized_batch = featurizer(batch)
     
-
-
-
-# from dataclasses import dataclass
-# from typing import List, Sequence, Union
-
-# import torch
-# from torch_geometric.data import Batch as PyGBatch  # for device detection
-
-# from profuse.features.base import BaseFeaturizer
-# from profuse.features.precomputed_config import PrecomputedEmbeddingConfig
-# from profuse.features.embedding_store.base import BaseEmbeddingStore
-# from profuse.models.schema.inputs import BatchProteinInput
-
-
-# @dataclass
-# class _ResolvedSpec:
-#     feature_key: str
-#     level: str  # "protein" or "residue"
-#     store: BaseEmbeddingStore
-
-
-# class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
-#     """
-#     Single featurizer that can attach *multiple* precomputed embeddings,
-#     both protein-level and residue-level, in one pass.
-
-#     Each embedding source is defined by a PrecomputedEmbeddingConfig:
-
-#       - level="protein" -> store.get_batch(...) returns Tensor[B, D]
-#       - level="residue" -> store.get_batch(...) returns List[Tensor[L_i, D]]
-
-#     The outputs are attached to `batch.features[feature_key]`.
-
-#     Examples:
-#       - Only protein-level embeddings ("hf"):
-#           cfg: PrecomputedEmbeddingConfig(level="protein", feature_key="hf")
-
-#       - Both protein- and residue-level embeddings:
-#           cfg: List[PrecomputedEmbeddingConfig] with different feature_keys:
-#             - feature_key="hf_prot", level="protein"
-#             - feature_key="hf_res",  level="residue"
-#     """
-
-#     def __init__(self, cfg: Union[PrecomputedEmbeddingConfig, List[PrecomputedEmbeddingConfig]]):
-#         super().__init__()
-
-#         # Normalize to list of configs
-#         if isinstance(cfg, PrecomputedEmbeddingConfig):
-#             cfgs: List[PrecomputedEmbeddingConfig] = [cfg]
-#         else:
-#             # assume it's already a list-like of PrecomputedEmbeddingConfig
-#             cfgs = list(cfg)
-
-#         if not cfgs:
-#             raise ValueError("PrecomputedEmbeddingFeaturizer: got empty config list.")
-
-#         self._specs: List[_ResolvedSpec] = []
-#         for c in cfgs:
-#             store = c.build_store()
-#             self._specs.append(
-#                 _ResolvedSpec(
-#                     feature_key=c.feature_key,
-#                     level=c.level,
-#                     store=store,
-#                 )
-#             )
-
-#     # ------------------------------------------------------------------ #
-#     # Forward
-#     # ------------------------------------------------------------------ #
-#     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
-#         if batch.protein_ids is None:
-#             return batch
-
-#         if batch.features is None:
-#             batch.features = {}
-
-#         # Pick device for tensors (if any)
-#         device = self._infer_device(batch)
-
-#         for spec in self._specs:
-#             fk = spec.feature_key
-#             if fk in batch.features:
-#                 raise ValueError(
-#                     f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists in batch.features"
-#                 )
-
-#             embs = spec.store.get_batch(batch.protein_ids)
-
-#             if spec.level == "protein":
-#                 # Expect Tensor[B, D]
-#                 if not isinstance(embs, torch.Tensor):
-#                     raise TypeError(
-#                         f"Spec '{fk}' (level=protein) expected store to return Tensor[B, D], "
-#                         f"got {type(embs)} instead."
-#                     )
-#                 if device is not None:
-#                     embs = embs.to(device)
-#                 batch.features[fk] = embs
-
-#             elif spec.level == "residue":
-#                 # Expect List[Tensor[L_i, D]]
-#                 if isinstance(embs, torch.Tensor):
-#                     raise TypeError(
-#                         f"Spec '{fk}' (level=residue) expected store to return List[Tensor[L_i, D]], "
-#                         f"got Tensor instead (shape={tuple(embs.shape)})."
-#                     )
-#                 if len(embs) != len(batch.protein_ids):
-#                     raise ValueError(
-#                         f"Spec '{fk}' residue embeddings length mismatch: "
-#                         f"{len(embs)} embeddings for {len(batch.protein_ids)} protein_ids."
-#                     )
-#                 if device is not None:
-#                     embs = [e.to(device) for e in embs]
-#                 # We store ragged list as-is; downstream code must know it's residue-level.
-#                 batch.features[fk] = embs
-#             else:
-#                 raise ValueError(f"Unknown spec.level='{spec.level}' for feature_key='{fk}'")
-
-#         return batch
-
-#     # ------------------------------------------------------------------ #
-#     # Helpers
-#     # ------------------------------------------------------------------ #
-#     @staticmethod
-#     def _infer_device(batch: BatchProteinInput):
-#         """
-#         Heuristic to pick a target device:
-#           1. structure graphs (PyG Batch)
-#           2. labels
-#           3. otherwise None (keep CPU)
-#         """
-#         device = None
-#         if batch.structures is not None and isinstance(batch.structures, PyGBatch):
-#             if hasattr(batch.structures, "x") and batch.structures.x is not None:
-#                 device = batch.structures.x.device
-#             elif hasattr(batch.structures, "batch"):
-#                 device = batch.structures.batch.device
-#         elif batch.labels is not None:
-#             # labels can be list or tensor; handle tensor case
-#             if isinstance(batch.labels, torch.Tensor):
-#                 device = batch.labels.device
-#         return device
