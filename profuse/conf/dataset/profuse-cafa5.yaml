@@ -13,3 +13,4 @@ pin_memory: True
 shuffle_train: True
 go_obo_path: ${env.paths.benchmarks_dir}/cafa5/Train/go-basic.obo
 support_threshold: 50
+label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json

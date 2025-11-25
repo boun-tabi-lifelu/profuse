@@ -41,6 +41,7 @@ class ProteinDataModule(LightningDataModule):
         report_stats: Optional[bool] = None,
         support_threshold: Optional[int] = None,
         go_obo_path: Optional[Path] = None,
+        label_map_path: Optional[Path] = None,
          
         # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
@@ -62,6 +63,8 @@ class ProteinDataModule(LightningDataModule):
             report_stats: If True, report statistics about the dataset.
             support_threshold: Minimum protein-level support for GO terms to be retained.
             go_obo_path: Path to the GO OBO file for annotation propagation.
+            label_map_path: Path to the label map JSON file.
+
             manager: ProteinDatasetManager instance.
             dataset_type: Type of the dataset.
             batch_size: Batch size.
@@ -89,6 +92,9 @@ class ProteinDataModule(LightningDataModule):
         else:
             logger.info("Using provided ProteinDatasetManager.")
             self.mgr = manager
+
+        self.label_map_path = label_map_path
+       
         self.dataset_type = dataset_type
         self.batch_size = batch_size
         self.num_workers = num_workers
@@ -107,6 +113,7 @@ class ProteinDataModule(LightningDataModule):
     def setup(self, stage: Optional[str] = None) -> None:
         logger.info("Setting up ProteinDataModule...")
         self.mgr.ensure_ready()
+        self.mgr.save_go_terms_to_ids(self.label_map_path)
         # TODO: add taking torch datasets as input directly
         if isinstance(self.dataset_type, str):
             logger.info("Dataset type is a string, converting to lowercase...")
@@ -121,7 +128,7 @@ class ProteinDataModule(LightningDataModule):
         logger.info(f"Datasets - Train: {len(self._train)}, Val: {len(self._val)}, Test: {len(self._test)}")
         
         self.class_weights = self.mgr.dataset.get_class_weights() if self.mgr.dataset.has_labels() else None
-
+        
 
     
     def train_dataloader(self) -> DataLoader:

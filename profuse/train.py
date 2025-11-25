@@ -30,13 +30,15 @@ def main(cfg: DictConfig):
 
     logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
 
-    lightning_module = BaseLightningModule(cfg) # model, objective)
-    logger.info("Lightning module initialized %s", lightning_module)
 
     logger.info("Loading dataset with config: %s", cfg.dataset)
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
+
+    lightning_module = BaseLightningModule(cfg) # model, objective)
+    logger.info("Lightning module initialized %s", lightning_module)
+
     # is setup needed? 
     # loader.setup()
     callbacks = [
