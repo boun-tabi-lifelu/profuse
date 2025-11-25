@@ -64,6 +64,7 @@ def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
     """
     Beginner-friendly builder that wraps a full DeepGOPlusConfig internally.
     """
+    cfg.label_map = json.load(open(cfg.label_map)) if isinstance(cfg.label_map, str) else cfg.label_map
     full = DeepGOPlusConfig(
         protein_encoder=ProteinCNNEncoderConfig(
             in_channels=cfg.in_channels,
@@ -171,6 +172,11 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
     # --------------------------
     @classmethod
     def from_config(cls, cfg: DeepGOPlusConfig) -> "DeepGOPlus":
+        # if label_map is a path to JSON, load it
+        if cfg.label_map is not None:
+            if isinstance(cfg.label_map, str):
+                with open(cfg.label_map, "r") as f:
+                    cfg.label_map = json.load(f)
         model = cls(
             protein_encoder=cfg.protein_encoder,
             head=cfg.head,

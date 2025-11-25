@@ -7,5 +7,6 @@ cfg:
   pooling: mean
   head_hidden: [512, 256]
   dropout: 0.1
+  num_classes: ${dataset.num_classes}
   label_map: ${dataset.label_map_path}
   aspect: ${dataset.aspect}

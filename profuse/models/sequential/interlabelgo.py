@@ -1,20 +1,17 @@
+import json
 from typing import List, Union, Optional, Dict, Any
 from dataclasses import dataclass, field, asdict
 import torch.nn as nn
 from profuse.models.base_model import BaseModel
-from profuse.models.encoders.base import BaseProteinEncoder
-from profuse.models.pooling.base import ReducePooling
+from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
+from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.prediction_heads.base import BasePredictionHead
-from profuse.models.encoders.base import BaseGOEncoder
-from profuse.models.fusion.base import ConcatFusion
-from profuse.models.encoders.sequence.esm import ESMProteinEncoder
-from profuse.models.prediction_heads.classifier import FunctionPredictionHead
-from profuse.models.hub import register_model, ProfuseHubMixin
-from profuse.models.encoders.sequence.esm import ESMEncoderConfig
-from profuse.models.pooling.base import ReducePoolingConfig
-from profuse.models.fusion.base import BaseFusionConfig
-from profuse.models.prediction_heads.classifier import FunctionHeadConfig
+from profuse.models.fusion.base import ConcatFusion, BaseFusionConfig
 from profuse.models.fusion.mlp_fusion import MLPFusion, MLPFusionConfig
+from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
+from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
+from profuse.models.hub import register_model, ProfuseHubMixin
+
 
 @dataclass
 class InterLabelGOConfig:
@@ -39,6 +36,7 @@ class InterLabelGOPresetConfig:
     pooling: str = "mean"
     head_hidden: List[int] = field(default_factory=lambda: [512, 256])
     dropout: float = 0.1
+    num_classes: Optional[int] = None
     label_map: Optional[Dict[str, int]] = None
     aspect: Optional[str] = None
 
@@ -48,12 +46,18 @@ def build_interlabelgo(cfg: InterLabelGOPresetConfig) -> "InterLabelGOModel":
     Beginner-friendly builder that composes a generic InterLabelConfig
     and calls InterLabelGOModel.from_config(). No duplicated logic.
     """
+
+    cfg.label_map = json.load(open(cfg.label_map)) if isinstance(cfg.label_map, str) else cfg.label_map
+
+    assert cfg.num_classes is not None or cfg.label_map is not None, "Either num_classes or label_map must be provided."
+    assert isinstance(cfg.label_map, dict) or cfg.label_map is None, "label_map must be a dict if provided."
+
     generic = InterLabelGOConfig(
         protein_encoder=ESMEncoderConfig(model=cfg.esm_model, layers=cfg.esm_layers),
         pooling=ReducePoolingConfig(cfg.pooling),
         # TODO: expose fusion params?
         fusion=MLPFusionConfig(), # might be included later
-        head=FunctionHeadConfig(hidden_dims=cfg.head_hidden, dropout=cfg.dropout, output_dim=len(cfg.label_map) if cfg.label_map else 1),
+        head=FunctionHeadConfig(hidden_dims=cfg.head_hidden, dropout=cfg.dropout, output_dim=len(cfg.label_map) if cfg.label_map else (cfg.num_classes or 1)),
         label_map=cfg.label_map,
     )
     return InterLabelGOModel.from_config(generic)
@@ -111,6 +115,13 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
         concat_dim = per_branch_out * n_branches
         final_dim = concat_dim if cfg.fusion.post_concat_dim is None else cfg.fusion.post_concat_dim
 
+        # if label_map is a path to JSON, load it
+        if cfg.label_map is not None:
+            if isinstance(cfg.label_map, str):
+                with open(cfg.label_map, "r") as f:
+                    cfg.label_map = json.load(f)
+
+        
         head = FunctionPredictionHead(
             input_dim=final_dim,
             output_dim=cfg.head.output_dim,
