@@ -35,6 +35,7 @@ def _cdhit_word_size(threshold: float) -> int:
         return 3
     else:
         return 2
+    
 
 def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_jobs: int = 1) -> List[List[str]]:
     """
@@ -54,7 +55,7 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
         >>> pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, threshold, n_jobs)
         >>> print(pdb2cluster)
     """
-    assert 0.4 <= threshold <= 1.0, "Threshold must be in [0.4, 1.0]"
+    assert 0.4 <= threshold <= 1.0, "Threshold must be in [0.3, 1.0]"
     word_size = _cdhit_word_size(threshold)
     assert shutil.which("cd-hit"), "CD-HIT must be installed and in PATH"
 
@@ -88,10 +89,9 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
                     cluster = []
                 else:
                     pdb_id = line.split('|')[1].split('_')[0]
-                    cluster.append(pdb_id)
-            if cluster is not None and len(cluster) > 0:
-                cluster2pdb.append(cluster)
-        return cluster2pdb
+                    pdb2cluster[pdb_id] = cluster_id
+                    cluster2pdb[cluster_id].append(pdb_id)
+        return pdb2cluster, cluster2pdb
 
 def filter_by_similarity(train_seqs: Dict[str, str], test_seqs: Dict[str, str], threshold: float, n_jobs: int = 8) -> List[str]:
     """

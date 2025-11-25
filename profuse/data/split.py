@@ -587,13 +587,10 @@ class SequenceSimilaritySplit(BaseSplit):
         max_thresh = min(self.thresholds)
         logger.info(f"Using max threshold {max_thresh} for main clustering")
 
-        sequences = self.dataset.get_sequences()
-        ids = list(sequences.keys())
-        pdb2cluster, cluster2pdb = cdhit_wrapper(
-            ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8
-        )
+        sequences: Dict[str, str | None] = self.dataset.get_sequences()
+        clusters: List[List[str]] = cdhit_wrapper(sequences, threshold=max_thresh, n_jobs=8)
 
-        clusters = list(cluster2pdb.values())
+
         clusters = [c for c in clusters if len(c) > 1]
         if len(clusters) < 3:
             raise ValueError(
