@@ -1,9 +1,12 @@
-import os, io, json, shutil, tempfile, tarfile
+import os, json, tarfile
 import torch.nn as nn
 from safetensors.torch import save_model as st_save_model, load_model as st_load_model
 from safetensors.torch import save_file as st_save_file, load_file as st_load_file
 import hashlib
 from typing import Dict, Any, Optional, Union, Type
+import abc
+from typing import Dict, Any
+from profuse.models.base_model import BaseModel
 from huggingface_hub import ModelHubMixin, hf_hub_download
 
 class ProfuseHubArtifactMixin(ModelHubMixin,
@@ -219,3 +222,20 @@ class ProfuseHubMixin(ModelHubMixin,
             if missing or unexpected:
                 print(f"[from_pretrained] missing={missing}, unexpected={unexpected}")
             return model
+
+class HubBaseModel(BaseModel, ProfuseHubMixin, abc.ABC):
+    """
+    BaseModel + ProfuseHubMixin combo.
+
+    Subclasses must implement:
+      - to_config_dict(self) -> Dict[str, Any]
+      - from_config_dict(cls, cfg: Dict[str, Any]) -> Self
+    """
+    @abc.abstractmethod
+    def to_config_dict(self) -> Dict[str, Any]:
+        ...
+
+    @classmethod
+    @abc.abstractmethod
+    def from_config_dict(cls, cfg: Dict[str, Any]):
+        ...

@@ -1,5 +1,4 @@
-from profuse.models.base_model import BaseModel
-from profuse.models.hub import register_model, ProfuseHubMixin
+from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
 from typing import Any, Dict, List, Optional, Union
 from dataclasses import dataclass, field, asdict
@@ -98,7 +97,7 @@ def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
 # Model Definition
 # ==============================
 @register_model("deepgoplus")
-class DeepGOPlus(BaseModel, ProfuseHubMixin):
+class DeepGOPlus(HubBaseModel):
     """
     DeepGOPlus: Multi-kernel 1D CNN protein encoder + classification head.
     """

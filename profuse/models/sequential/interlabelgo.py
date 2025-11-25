@@ -2,7 +2,7 @@ import json
 from typing import List, Union, Optional, Dict, Any
 from dataclasses import dataclass, field, asdict
 import torch.nn as nn
-from profuse.models.base_model import BaseModel
+from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.prediction_heads.base import BasePredictionHead
@@ -10,7 +10,6 @@ from profuse.models.fusion.base import ConcatFusion, BaseFusionConfig
 from profuse.models.fusion.mlp_fusion import MLPFusion, MLPFusionConfig
 from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
-from profuse.models.hub import register_model, ProfuseHubMixin
 
 
 @dataclass
@@ -63,7 +62,7 @@ def build_interlabelgo(cfg: InterLabelGOPresetConfig) -> "InterLabelGOModel":
     return InterLabelGOModel.from_config(generic)
 
 @register_model("interlabel_go")
-class InterLabelGOModel(BaseModel, ProfuseHubMixin):
+class InterLabelGOModel(HubBaseModel):
     """
     Canonical model that supports:
       - Dependency Injection (__init__)

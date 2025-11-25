@@ -5,8 +5,7 @@ from dataclasses import dataclass, field, asdict, is_dataclass
 import json
 import torch.nn as nn
 
-from profuse.models.base_model import BaseModel
-from profuse.models.hub import register_model, ProfuseHubMixin
+from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.schema.inputs import ProteinInput, BatchProteinInput
@@ -81,7 +80,7 @@ def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
 
 
 @register_model("esm_mlp")
-class ESMMLP(BaseModel, ProfuseHubMixin):
+class ESMMLP(HubBaseModel):
     """
     ESM encoder → (optionally merge multiple layers) → ReducePooling over residues → MLP head.
     - Supports layers=None (last layer) or a list of layer IDs.
