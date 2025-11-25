@@ -141,6 +141,12 @@ class ProteinDataModule(LightningDataModule):
 
     def val_dataloader(self) -> DataLoader:
         logger.info("Creating val DataLoader...")
+        if self._val is None:
+            logger.warning("Validation dataset is not set up.")
+            return None
+        elif len(self._val) == 0:
+            logger.warning("Validation dataset is empty.")
+            return None
         return DataLoader(
             self._val, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=False, collate_fn=self._val.collate_fn,
@@ -149,6 +155,14 @@ class ProteinDataModule(LightningDataModule):
 
     def test_dataloader(self) -> DataLoader:
         logger.info("Creating test DataLoader...")
+        if self._test is None:
+            logger.warning("Test dataset is not set up.")
+            return None
+        
+        elif len(self._test) == 0:
+            logger.warning("Test dataset is empty.")
+            return None
+        
         return DataLoader(
             self._test, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=False, collate_fn=self._test.collate_fn,
