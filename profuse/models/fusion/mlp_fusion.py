@@ -162,13 +162,16 @@ class MLPFusion(BaseFusion):
         else:
             branches = list(embeddings.embeddings)
             srcs = embeddings.sources
+
         if not self._built:
             self._build(branches)
-
+            self.to(branches[0].device)
+        
         outs: List[torch.Tensor] = []
         for i, x in enumerate(branches):
             x = self.input_norms[i](x)
             outs.append(self.branches[i](x))
+
         fused = torch.cat(outs, dim=-1)
         if self.post_proj is not None:
             fused = self.post_proj(fused)

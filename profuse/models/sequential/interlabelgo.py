@@ -106,7 +106,6 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
         protein_encoder = ESMProteinEncoder(**cfg.protein_encoder.to_kwargs())
         pooling = ReducePooling(**cfg.pooling.to_kwargs())
         fusion = nn.ModuleDict({"late": MLPFusion(**cfg.fusion.to_kwargs())})
-
         n_branches = len(cfg.protein_encoder.layers)
         per_branch_out = cfg.fusion.branch_hidden[-1]
         concat_dim = per_branch_out * n_branches
