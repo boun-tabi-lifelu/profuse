@@ -78,6 +78,7 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
         subprocess.run(cmd, check=True)
 
         cluster2pdb = []
+        
         with open(str(out_file) + ".clstr", 'r') as f:
             cluster = None
             for line in f:

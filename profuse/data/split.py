@@ -364,7 +364,7 @@ class SequenceSimilaritySplit(BaseSplit):
         Split the dataset based on sequence similarity.
         """
         logger.info(f"Splitting dataset based on sequence similarity with thresholds {self.thresholds}")
-        max_thresh = max(self.thresholds)
+        max_thresh = min(self.thresholds)
         logger.info(f"Using max threshold {max_thresh} for main clustering")
 
         sequences: Dict[str, str | None] = self.dataset.get_sequences()
@@ -397,11 +397,11 @@ class SequenceSimilaritySplit(BaseSplit):
 
         self.test_datasets = {}
         for t in sorted(self.thresholds):
-            logger.info(f"Filtering test proteins with sequence similarity < {t} to train proteins")
+            logger.info(f"Filtering test proteins with sequence similarity > {t} to train proteins")
             test_subset = self.dataset.filter_by_protein_ids(base_test_ids, inplace=False)
             filtered_ids = filter_by_similarity(self.train_dataset.get_sequences(), test_subset.get_sequences(), threshold=t, n_jobs=8)
             self.test_datasets[f"test_<{t}"] = self.dataset.filter_by_protein_ids(filtered_ids, inplace=False)
-
+        return self.test_datasets
         self.save()
 
 class StructuralSimilaritySplit(BaseSplit):
