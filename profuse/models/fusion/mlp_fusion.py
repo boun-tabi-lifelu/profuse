@@ -82,6 +82,7 @@ class MLPFusion(BaseFusion):
         self.post_proj: Optional[nn.Linear] = None
         self.post_norm: Optional[nn.Module] = None
         self.post_residual: Optional[Residual] = None
+        print("MLPFusion initialized")
 
     def _maybe_norm(self, dim: int) -> nn.Module:
         if self.pre_input_norm == "bn":
@@ -100,17 +101,18 @@ class MLPFusion(BaseFusion):
         if self.shared_weights:
             if not all(d == in_dims[0] for d in in_dims):
                 raise ValueError("shared_weights=True requires equal per-branch dims.")
-            shared = nn.ModuleList([
-                nn.Sequential(MLPArchitecture(
+            shared = nn.Sequential(
+                MLPArchitecture(
                     input_dim=in_dims[0],
                     output_dim=self.branch_hidden[-1],
                     hidden_dims=self.branch_hidden[:-1] or [],
                     dropout=self.branch_dropout,
                     activation=self.branch_activation,
                 ),
-                nn.BatchNorm1d(self.branch_hidden[-1]))  # ← add normalization after MLP
-            ])
-            self.branches = nn.ModuleList([shared for _ in in_dims])  # references
+                nn.BatchNorm1d(self.branch_hidden[-1]),
+            )
+            # store multiple references to the same module
+            self.branches = nn.ModuleList([shared for _ in in_dims])
             out_dims = [self.branch_hidden[-1]] * len(in_dims)
         else:
             self.branches = nn.ModuleList([
@@ -160,7 +162,6 @@ class MLPFusion(BaseFusion):
         else:
             branches = list(embeddings.embeddings)
             srcs = embeddings.sources
-
         if not self._built:
             self._build(branches)
 
@@ -174,7 +175,6 @@ class MLPFusion(BaseFusion):
         if self.add_residual:
             fused = self.post_norm(fused)
             fused = self.post_residual(fused)
-
         return EmbeddingOutput(
             embeddings=fused,
             sources="mlp_fusion(" + ",".join(srcs if isinstance(srcs, list) else [str(srcs)]) + ")"

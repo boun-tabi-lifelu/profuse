@@ -28,7 +28,7 @@ class BaseModel(nn.Module, abc.ABC):
         pooling: BasePooling,
         heads: Union[BasePredictionHead, List[BasePredictionHead]],
         go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
-        fusion: Optional[Dict[str, BaseFusion]] = None,
+        fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]] = None,
         featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
         task_transform: Optional[nn.Module] = None,
     ):
@@ -46,6 +46,8 @@ class BaseModel(nn.Module, abc.ABC):
 
         if isinstance(fusion, dict):
             self.fusions = nn.ModuleDict(fusion)
+        elif isinstance(fusion, nn.ModuleDict):
+            self.fusions = fusion
         elif fusion is not None:
             self.fusions = nn.ModuleDict({"default": fusion})
         else:
