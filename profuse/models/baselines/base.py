@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict
+from typing import List, Dict, Optional
 import csv
 import os
-from profuse.data.dataset import ProteinDataset
+from profuse.data.dataset import ProteinDataset, ProteinRecord
 
 
 class Baseline(ABC):
@@ -32,6 +32,48 @@ class Baseline(ABC):
             List of predicted GO terms for the single aspect this baseline was trained on
         """
         pass
+
+        def to_score_vector(
+            self,
+            protein_id: str,
+            label_map: Dict[str, int],
+            record: Optional[ProteinRecord] = None,
+        ) -> torch.Tensor:
+            """
+            Convenience helper: map predictions onto a fixed label vector.
+            Used by ensemble wrappers.
+
+            Args:
+                protein_id: ID of the protein
+                label_map: mapping from GO term -> index
+                record: Optional ProteinRecord for baselines that need it.
+
+            Returns:
+                torch.FloatTensor of shape [num_labels].
+            """
+            num_labels = len(label_map)
+            scores = [0.0] * num_labels
+
+            # Try predict_with_scores first, with or without record
+            if hasattr(self, "predict_with_scores"):
+                try:
+                    preds = self.predict_with_scores(protein_id, record)  # type: ignore[arg-type]
+                except TypeError:
+                    preds = self.predict_with_scores(protein_id)  # type: ignore[call-arg]
+            else:
+                # Fallback: predict with rank-based scores
+                try:
+                    terms = self.predict(protein_id, record)  # type: ignore[arg-type]
+                except TypeError:
+                    terms = self.predict(protein_id)  # type: ignore[call-arg]
+                preds = [(go, 1.0 / (i + 1)) for i, go in enumerate(terms)]
+
+            for term, s in preds:
+                idx = label_map.get(term)
+                if idx is not None:
+                    scores[idx] = float(s)
+
+            return scores
 
     def save_predictions_csv(self, protein_ids: List[str], output_file: str) -> str:
         """
