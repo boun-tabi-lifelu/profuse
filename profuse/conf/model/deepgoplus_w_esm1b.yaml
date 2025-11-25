@@ -1,0 +1,49 @@
+_target_: profuse.models.base_model.BaseModel
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.cnn.ProteinCNNEncoder
+  in_channels: 1280
+  nb_filters: 512
+  max_kernel: 129  
+  initializer: glorot_normal
+  default_feature_key: "hf"
+ 
+pooling: null
+
+heads:
+  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: 8192 
+    output_dim: ${dataset.num_classes}
+    hidden_dims: [100, 100]
+
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg: 
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: sequence
+    device: ${trainer.accelerator}
+    precomputed_cfg:
+      _target_: profuse.features.featurizer.PrecomputedEmbeddingConfig
+      # identification
+      feature_key: "hf"
+      level: "residue"
+      backend: "shard"
+
+      # where residue shards + cache live
+      manifest_path: "data/embeddings/profuse-cafa5-esm1b-residue-all/manifest.json"
+      max_cached_shards: 2
+      cache_dir: "data/embeddings/profuse-cafa5-esm1b-residue-all"
+      base_name: "embeddings"
+
+      # shard (re)build behaviour
+      build_if_missing: false
+      overwrite: false
+
+      # HF source (still here in case shard backend uses it)
+      #hf_repo_id: "${env.HF_HUB_REPO_PREFIX}/profuse-embeddings-profuse-cafa5-esm1b-residue-all"
+      #hf_config_name: "default"
+      #hf_split: "train"
+      #hf_cache_dir: "data/embeddings/profuse-cafa5-esm1b-residue-all"
+
+      # optional / leave default
+      local_dir: data/embeddings/profuse-cafa5-esm1b-residue-all
+      # filter_ids: []

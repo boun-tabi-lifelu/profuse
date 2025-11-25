@@ -8,10 +8,11 @@ import torch
 from torch.utils.data import Dataset, DataLoader
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
-from profuse.data.io import load_cafa5, load_pdbch
+from profuse.data.io import load_cafa5, load_cafa6, load_pdbch
 from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
 from profuse.data.benchmarks.registry import benchmark_registry
+from profuse.data.goontology import GOOntology
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,7 +21,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-DatasetFormat = Literal["cafa5", "pdbch", "json"]
+DatasetFormat = Literal["cafa5", "cafa6", "pdbch", "json"]
 
 # =============================
 # Manager: owns data lifecycle
@@ -48,6 +49,12 @@ class ProteinDatasetManager:
         Transform labels to vectors in aspect label space.
     num_classes : Optional[int]
         If provided, validates the discovered label space size.
+    report_stats : bool
+        If True, reports dataset statistics after loading and processing.
+    support_threshold : Optional[int]
+        If provided, prunes GO terms with protein-level support below this threshold.
+    go_obo_path : Optional[Path]
+        Path to GO OBO file for annotation propagation.
     """
 
     def __init__(
@@ -60,6 +67,8 @@ class ProteinDatasetManager:
         transform_labels: bool = True,
         num_classes: Optional[int] = None,
         report_stats: bool = False,
+        support_threshold: Optional[int] = None,
+        go_obo_path: Optional[Path] = None,
     ) -> None:
         self.root = Path(source) if source else None
         self.format = format
@@ -69,6 +78,8 @@ class ProteinDatasetManager:
         self.transform_labels = transform_labels
         self.num_classes = num_classes
         self.report_stats = report_stats
+        self.go_obo_path = Path(go_obo_path) if go_obo_path else None
+        self.support_threshold = support_threshold
   
 
         self.dataset: ProteinDataset = ProteinDataset()
@@ -86,11 +97,18 @@ class ProteinDatasetManager:
                     f"Dataset not found at {self.root}. "
                     f"Set download_if_missing=True and provide dataset_name to auto-fetch."
                 )
+            # Get benchmarks directory from data utils if root is None
+            from profuse.data.utils import get_data_root
+            if self.root is None:
+                benchmarks_dir = get_data_root() / "benchmarks" / self.dataset_name
+            else:
+                benchmarks_dir = self.root
             logger.info("Dataset not found at %s — invoking BenchmarkDownloader('%s')", self.root, self.dataset_name)
-            dl = BenchmarkDownloader(self.root)
+            dl = BenchmarkDownloader(benchmarks_dir)
             extracted = dl.download(self.dataset_name)
-            # align root to extracted dataset directory if needed
-            self.root = extracted
+            # For benchmarks, use the benchmark root directory (where files are actually located after flattening)
+            # not the extracted subdirectory path
+            self.root = benchmarks_dir
 
         self._load()
         self._loaded = True
@@ -115,7 +133,7 @@ class ProteinDatasetManager:
         return self.root is not None and self.root.exists() and any(self.root.iterdir())
 
     def _load(self) -> None:
-        logger.info("Loading dataset '%s' from %s", self.format, self.root)
+        logger.info("Loading dataset %s with %s format from %s", self.dataset_name, self.format, self.root)
         # TODO: decide on when to use benchmark loader and when to use local loader
         if self.dataset_name:
             spec = benchmark_registry.get(self.dataset_name)
@@ -124,22 +142,50 @@ class ProteinDatasetManager:
                 logger.info("Using custom loader_fn for dataset '%s'", spec.name)
                 loader = spec.loader_fn
                 self.dataset = loader(self.root)
+                self.go_obo_path = self.root  / "go-basic.obo"
             else: 
-                loader = get_loader(self.dataset_name)
-                self.dataset = loader(self.root)
-        else:
-            if self.format == "cafa5":
-                self.dataset = load_cafa5(str(self.root))
-            elif self.format == "pdbch":
-                self.dataset = load_pdbch(str(self.root))
+                # TODO: handle format-based loading in registry?
+                logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
+                train_ds = ProteinDataset.load_proteins(self.root, "train")
+                val_ds = ProteinDataset.load_proteins(self.root, "val")
+                test_ds = ProteinDataset.load_proteins(self.root, "test")
+                self.dataset = train_ds + val_ds + test_ds
+            # TODO: consider repurposing loader registry, with formats rather than dataset names
+            # else:
+            #     loader = get_loader(self.dataset_name)
+            #     self.dataset = loader(self.root)
+        
+        if not self.dataset.records:
+            if self.format == 'parquet':
+                logger.info("Loading dataset from Parquet format")
+                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="parquet")
             elif self.format == "json":
+                logger.info("Loading dataset from JSON format")
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
             else:
                 raise ValueError(f"Unsupported format: {self.format}")
+            logger.info("Dataset loaded with %d records", len(self.dataset.records))
         self.dataset._log_statistics()
+
+        if self.go_obo_path and self.go_obo_path.exists():
+            go_ontology = GOOntology()
+            go_ontology.load(obo_file=self.go_obo_path)
+            # Load GO ontology for propagation
+            logger.info("Loading GO ontology for annotation propagation...")
+            # Propagate (in place)
+            self.dataset, stats_prop = self.dataset.propagate_go_annotations(go_ontology, inplace=True)
+            logger.info(f" Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+
+     
+        if self.support_threshold is not None:
+            logger.info(f"Pruning low-support GO terms (protein-level support ≥ {self.support_threshold})...")
+            self.dataset, stats_prune = self.dataset.prune_go_terms_by_support(min_support=self.support_threshold, inplace=True)
+            logger.info(f"Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
+                            
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
-        self.dataset.filter_by_aspect(self.aspect, inplace=True)
+        if self.aspect is not None:
+            self.dataset.filter_by_aspect(self.aspect, inplace=True)
        
         self.dataset._log_statistics()
         logger.info(f"Transforming labels")

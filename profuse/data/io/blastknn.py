@@ -209,15 +209,7 @@ def load_blastknn(data_dir: Union[str, Path], split: str = "both") -> ProteinDat
         # Combine training and validation
         train_dataset = load_blastknn_split(data_dir, "train")
         val_dataset = load_blastknn_split(data_dir, "val")
-        
-        # Merge datasets
-        for uid, record in val_dataset.records.items():
-            if uid not in train_dataset.records:
-                train_dataset.add_record(record)
-            else:
-                logger.warning(f"Protein {uid} exists in both training and validation sets")
-        
-        logger.info(f"Created combined BlastKNN dataset with {len(train_dataset.records)} proteins")
-        return train_dataset
+
+        return train_dataset + val_dataset
     else:
         return load_blastknn_split(data_dir, split)

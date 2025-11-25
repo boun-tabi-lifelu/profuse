@@ -1,0 +1,12 @@
+_target_: profuse.models.baselines.factory.BaselineConfig
+
+baseline_type: mmseqs2
+scoring_scheme: bitscore_identity
+blast_exe: blastp
+diamond_exe: diamond
+mmseqs_exe: mmseqs
+work_dir: ./models/baselines/mmseqs2
+db_basename: database
+hub_repo_prefix: ${oc.env:HF_HUB_REPO_PREFIX:boun-tabi-lifelu}
+num_workers: 1
+

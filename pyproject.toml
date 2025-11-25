@@ -50,6 +50,7 @@ dependencies = [
     "graphein",
     "click>=8.0.0",
     "goatools",
+    "cafaeval",
     "pytest>=6.0",
     "pytest-cov>=2.0",
     "sphinx>=4.0",
@@ -58,6 +59,7 @@ dependencies = [
     "sphinx-click",
     "sphinx_copybutton",
     "furo",
+    "biopython",
 ]
 
 [project.optional-dependencies]

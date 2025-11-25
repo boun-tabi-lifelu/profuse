@@ -1,0 +1,30 @@
+# conf/model/loss/interlabel_paper.yaml
+_target_: profuse.models.losses.interlabelgo.InterLabelCompositeLoss
+num_classes: ${dataset.num_classes}
+
+# primary branch from the paper:
+primary: "zlpr"           # {"zlpr","bce"}
+composite: "mul"          # {"mul","add"}  <-- paper uses multiplicative
+
+# component weights (multiplicative means these act as scale factors)
+lambda_zlpr: 1.0
+lambda_fbeta_protein: 1.0   # protein-centric (1 - Fβ_protein)
+lambda_fbeta_go: 1.0        # go-centric (1 - Fβ_macro)
+
+# soft-Fβ settings
+fbeta_beta: 1.0             # β = 1 per paper (F1)
+
+# ZLPR settings (defaults per Su et al.)
+zlpr_temperature: 1.0       # T
+zlpr_margin: 0.0            # optional margin on (s_i - s_j - m)
+# s0 = 0 is implicit in the implementation
+
+# BCE is unused here but kept for interface symmetry
+lambda_ce: 0.0
+bce_label_smoothing: 0.0
+pos_weight: null            # optional: list/vec of length C
+
+# runtime (broadcast) weights/masks can be passed from the training loop:
+# class_weight:  null        # [C] or [B,C]
+# sample_weight: null        # [B] or [B,C]
+# label_mask:    null        # [C] or [B,C]   (e.g., prune DAG)

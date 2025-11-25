@@ -7,11 +7,11 @@ and structure data, separating data processing from the neural architecture.
 import os
 import hashlib
 from typing import Dict, List, Optional, Union, Any, Tuple
+from dataclasses import dataclass, asdict, field
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
- 
 import logging
 
 # Setup logging first
@@ -112,7 +112,7 @@ class ESMArchitecture(BaseArchitecture):
             **kwargs: Additional arguments passed to BaseArchitecture
         """
         if model_name not in self.MODEL_CONFIGS:
-            raise ValueError(f"Unknown ESM model: {model_name}")
+            raise ValueError(f"Unknown ESM model: {model_name} . Available models: {list(self.MODEL_CONFIGS.keys())}")
         
         config = self.MODEL_CONFIGS[model_name]
         super().__init__(
@@ -270,6 +270,16 @@ class ESMArchitecture(BaseArchitecture):
         })
         return config
 
+@dataclass
+class ESMEncoderConfig:
+    path: str = "~/.cache/profuse/esm"
+    model: str = "ESM-2-8M"
+    finetune: bool = False
+    layers: Optional[List[int]] = None
+    save_backbone: Optional[bool] = None  # None -> follow finetune
+
+    def to_kwargs(self) -> Dict[str, Any]:
+        return asdict(self)
 
 class ESMProteinEncoder(BaseProteinEncoder):
     """ESM encoder for protein representations.
@@ -279,9 +289,11 @@ class ESMProteinEncoder(BaseProteinEncoder):
     """
     
     def __init__(self, 
-                 path: str,
                  model: str,
+                 path: str = "~/.cache/profuse/esm",
                  finetune: bool = False,
+                 layers: Optional[List[int]] = None,
+                 save_backbone: Optional[bool] = None,
                  **kwargs):
         """Initialize ESM protein encoder.
         
@@ -297,6 +309,8 @@ class ESMProteinEncoder(BaseProteinEncoder):
             cache_dir=path,
             finetune=finetune,
         )
+        self.layers = layers
+        self._save_backbone = finetune if save_backbone is None else save_backbone
 
         # Residue mapping for sequence processing
         self.residue_map = {
@@ -306,7 +320,12 @@ class ESMProteinEncoder(BaseProteinEncoder):
             "SER": "S", "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V",
             "UNK": "<unk>"
         }
-    
+
+    @property
+    def output_dim(self) -> int:
+        """Get output dimension of the encoder."""
+        return self.architecture.output_dim
+
     def _process_sequences(self, sequences: List[str], repr_layers: Optional[List[int]] = None) -> Union[ResidueEmbeddingOutput, BatchResidueEmbeddingOutput]:
         """Process protein sequences for ESM encoding.
         Args:
@@ -316,7 +335,10 @@ class ESMProteinEncoder(BaseProteinEncoder):
             Residue embeddings of shape (batch_size, sequence_length, embedding_dim).
         """
         if repr_layers is None:
-            repr_layers = [self.architecture.repr_layer]
+            if self.layers is not None:
+                repr_layers = self.layers
+            else:
+                repr_layers = [self.architecture.repr_layer]
             source = f"{self.architecture.model_name}-L{self.architecture.repr_layer}"
         else:
             source = [f"{self.architecture.model_name}-L{layer}" for layer in repr_layers]
@@ -415,6 +437,24 @@ class ESMProteinEncoder(BaseProteinEncoder):
         if batch_info:
             return torch.tensor(batch_info, device=next(self.parameters()).device)
         return None
+    
+    def state_dict(self, *args, **kwargs):
+        """
+        When not finetuning, drop raw ESM backbone weights so checkpoints stay small
+        and avoid tied-weight issues. Keep any extra params you added on top.
+        """
+        sd = super().state_dict(*args, **kwargs)
+        if not self._save_backbone:
+            for k in [k for k in sd.keys() if k.startswith("architecture.esm_model.")]:
+                sd.pop(k)
+        return sd
+
+    def load_state_dict(self, state_dict: dict, strict: bool = False):
+        """
+        Accept checkpoints that don’t include ESM backbone weights (common when finetune=False).
+        """
+        # Nothing special required: missing ESM keys are fine when not finetuning.
+        return super().load_state_dict(state_dict, strict=strict)
     
 if __name__ == "__main__":
     encoder = ESMProteinEncoder(
