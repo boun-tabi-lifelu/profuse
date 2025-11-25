@@ -37,9 +37,7 @@ class SplitCreator:
             cfg: Hydra configuration object
         """
         self.cfg = cfg
-        from profuse.data.utils import get_data_root
-        data_root = get_data_root()
-        self.output_dir = data_root / "benchmarks" / cfg.split.output_name
+        self.output_dir = Path(self.cfg.output.data_dir) / "benchmarks" / self.cfg.split.output_name
         self.output_dir.mkdir(parents=True, exist_ok=True)
     
     def create_split(self):
@@ -55,11 +53,17 @@ class SplitCreator:
             self._create_temporal_split()
         elif self.cfg.split.type == "random":
             self._create_random_split()
+        elif self.cfg.split.type == "sequence_similarity":
+            self._create_sequence_similarity_split()
+        elif self.cfg.split.type == "structural_similarity":
+            self._create_structural_similarity_split()
+        elif self.cfg.split.type == "species":
+            self._create_species_split()
         else:
             raise ValueError(f"Unknown split type: {self.cfg.split.type}")
         
         logger.info("="*80)
-        logger.info(f"✅ Split created successfully: {self.output_dir}")
+        logger.info(f"Split created successfully: {self.output_dir}")
         logger.info("="*80)
     
     def _create_temporal_split(self):
@@ -115,6 +119,19 @@ class SplitCreator:
     def _create_random_split(self):
         """Create random split - TODO: Implement."""
         logger.warning("Random split not yet implemented")
+    
+    def _create_sequence_similarity_split(self):
+        """Create sequence similarity split - TODO: Implement."""
+        logger.warning("Sequence similarity split not yet implemented")
+    
+    def _create_structural_similarity_split(self):
+        """Create structural similarity split - TODO: Implement."""
+        logger.warning("Structural similarity split not yet implemented")
+    
+    def _create_species_split(self):
+        """Create species-based split - TODO: Implement."""
+        logger.warning("Species-based split not yet implemented")
+    
 
 
 @hydra.main(version_base="1.1", config_path="conf", config_name="create_split")

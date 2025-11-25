@@ -18,7 +18,7 @@ split:
     - cafa6_t1
   protein_ids: true
   annotations: true
-  annotation_format: "cafa6"
+  annotation_format: "cafa5"
   sequences: true
   output_name: profuse-cafa6
 

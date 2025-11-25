@@ -85,7 +85,7 @@ class DatasetCreator:
             self._save_statistics(datasets)
         
         logger.info("\n" + "="*80)
-        logger.info(f"✅ Successfully created {len(datasets)} dataset(s)")
+        logger.info(f"Successfully created {len(datasets)} dataset(s)")
         logger.info("="*80)
         
         return datasets
@@ -127,6 +127,8 @@ class DatasetCreator:
         elif hasattr(dataset_cfg, 'goa_version') and dataset_cfg.goa_version:
             logger.info(f"Creating dataset from GOA {dataset_cfg.goa_version}")
             goa_downloader = GOADownloader(self.output_dir / "raw" / "goa" / f"release_{dataset_cfg.goa_version}")
+            
+            goa_path = goa_downloader.download(version=dataset_cfg.goa_version, evidence_codes=evidence_codes)
 
             # Parse GOA
             goa_dataset = goa_downloader.parse_goa(
@@ -230,10 +232,11 @@ class DatasetCreator:
         # Step: GO ontology processing (if enabled)
         go_versions = self.cfg.sources.get('go', {}).get('versions', [])
         if go_versions and len(dataset.records) > 0:
-            go_version = go_versions[0] if isinstance(go_versions, list) else go_versions
+            go_version = go_versions[0]
             
             logger.info("Downloading GO data...")
-            go_downloader = GODownloader(self.output_dir / "raw" / "go")
+            go_dir = self.output_dir / "raw" / "go"
+            go_downloader = GODownloader(go_dir)
 
             go_obo_path = go_downloader.download(go_version)
             logger.info(f"Downloaded GO data to {go_obo_path}")
@@ -495,10 +498,16 @@ class DatasetCreator:
         metadata = {
             "name": dataset_cfg.name,
             "description": dataset_cfg.description,
-            "goa_version": dataset_cfg.goa_version,
             "filtering": OmegaConf.to_container(self.cfg.filtering),
             "created_with": "profuse.create_dataset (Hydra)",
         }
+        
+        # Add optional fields if they exist
+        if hasattr(dataset_cfg, 'goa_version') and dataset_cfg.goa_version:
+            metadata["goa_version"] = dataset_cfg.goa_version
+        
+        if hasattr(dataset_cfg, 'uniprot_version') and dataset_cfg.uniprot_version:
+            metadata["uniprot_version"] = dataset_cfg.uniprot_version
         
         with open(metadata_file, 'w') as f:
             json.dump(metadata, f, indent=2)
