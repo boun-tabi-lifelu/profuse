@@ -203,7 +203,7 @@ class DatasetCreator:
                     dataset = cafa5_dataset
                     logger.info(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
 
-            if len(dataset.records > 0):
+            if len(dataset.records) > 0:
                 missing_sequences = goa_dataset.records.keys() - dataset.records.keys()
                 logger.info(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_sequences)} proteins from GOA")
    
