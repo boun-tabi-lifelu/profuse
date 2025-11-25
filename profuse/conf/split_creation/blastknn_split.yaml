@@ -1,6 +1,6 @@
 # BLAST-KNN 2-way temporal split configuration
 
-# Dataset paths (will be auto-updated by pipeline)
+# Dataset paths 
 datasets:
   paths:
     - "data/benchmarks/blast_knn_t0/dataset.json"
@@ -25,6 +25,6 @@ split:
 
 # Output configuration
 output:
-  data_dir: "data"
+  data_dir: ${env.paths.data_dir}
   save_splits: true
   save_metadata: true
