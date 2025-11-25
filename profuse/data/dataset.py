@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import numpy as np
 import pandas as pd
 from collections import defaultdict
@@ -24,6 +25,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 OntologyAspect = Literal["MFO", "BPO", "CCO"]
 StructureSource = Literal["pdb", "afdb"]
+AnnotationLayout = Literal["long", "flat", "auto"]
 
 @dataclass
 class StructureInfo:
@@ -435,7 +437,7 @@ class ProteinDataset:
             if rec.get_best_structure() is not None
         }
 
-    def add_record(self, record: ProteinRecord, overwrite: bool = True) -> None:
+    def add_record(self, record: ProteinRecord, overwrite: bool = False) -> None:
         """
         Add a protein record to the dataset.
 
@@ -449,8 +451,8 @@ class ProteinDataset:
         """
         if record.uid in self.records:
             if overwrite:
+                logger.warning(f"Overwriting existing protein record with UID {record.uid}")
                 pass
-                # logger.warning(f"Overwriting existing protein record with UID {record.uid}")
             else:
                 logger.warning(f"Protein record with UID {record.uid} already exists — skipping add_record")
                 return
@@ -938,9 +940,10 @@ class ProteinDataset:
                 "taxon_name": rec.taxon_name or "",
                 "metadata": str(rec.metadata) if rec.metadata else ""
             }
+
     
 
-    def save(self, output_path: Path, *, fmt: Literal["json", "csv"] = "json") -> None:
+    def save(self, output_path: Path, *, fmt: Literal["json", "csv", "parquet"] = "json") -> None:
         """
         Save the dataset to a JSON file or CSV file.
         Args:
@@ -954,6 +957,9 @@ class ProteinDataset:
         if fmt == "csv":
             df = pd.DataFrame(list(self._as_rows()))
             df.to_csv(output_path, index=False)
+        elif fmt == "parquet":
+            df = pd.DataFrame(list(self._as_rows()))
+            df.to_parquet(output_path, index=False)
         else:
             try:
                 with open(output_path, "w") as f:
@@ -967,15 +973,30 @@ class ProteinDataset:
                 logger.error(f"Error saving dataset: {e}")
                 raise Exception(f"Error saving dataset: {e}")
 
-    def load(self, input_path: Path) -> None:
+    def load(self, input_path: Union[str, Path], format: Literal["json", "parquet"]) -> None:
         """
-        Load the dataset from a JSON file.
+        Load the dataset from a JSON file or Parquet file.
+        Args:
+            input_path (Path): Path to the input file or directory.
+            format (Literal["json", "parquet"]): Format of the input file.
         """
-        with open(input_path, "r") as f:
-            data = json.load(f)
-            for uid, record_dict in data.items():
+        input_path = Path(input_path)
+        if input_path.is_dir():
+            input_path = input_path / f"dataset.{format}"
+            logger.info(f"Loading dataset from directory, using file: {input_path}")
+
+        if format == "parquet":
+            df = pd.read_parquet(input_path)
+            for _, row in df.iterrows():
+                uid = row["uid"]
+                record_dict = row.to_dict()
                 self.records[uid] = dict_to_protein_record(record_dict)
-    
+        else:
+            with open(input_path, "r") as f:
+                data = json.load(f)
+                for uid, record_dict in data.items():
+                    self.records[uid] = dict_to_protein_record(record_dict)
+
 
     def save_protein_ids(self, output_path: Path) -> None:
         """
@@ -1071,6 +1092,355 @@ class ProteinDataset:
             else:
                 logger.warning(f"Protein {uid} has no sequence; skipping in FASTA export.")
         SeqIO.write(records, output_path, "fasta")
+
+    @staticmethod
+    def _parse_bool(value: Any) -> bool:
+        """Robust boolean parser for CSV values."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, np.integer)):
+            return bool(value)
+        if isinstance(value, str):
+            v = value.strip().lower()
+            if v in {"1", "true", "t", "yes", "y"}:
+                return True
+            if v in {"0", "false", "f", "no", "n"}:
+                return False
+        return False
+
+    # ---- low-level loaders for individual files ----------------------
+
+    @staticmethod
+    def load_sequences(
+        fasta_path: Union[str, Path],
+    ) -> Dict[str, str]:
+        """
+        Load sequences from `.fasta`.
+
+        Returns:
+            Dict[uid, sequence]
+        """
+        fasta_path = Path(fasta_path)
+        if not fasta_path.exists():
+            logger.warning(f"FASTA file not found': {fasta_path}")
+            return {}
+
+        sequences: Dict[str, str] = {}
+        for rec in SeqIO.parse(str(fasta_path), "fasta"):
+            # keep only first token as ID (handles "A0A8M3B8C3 some desc")
+            uid = rec.id.split()[0]
+            sequences[uid] = str(rec.seq)
+        logger.info(f"Loaded {len(sequences)} sequences from {fasta_path}")
+        return sequences
+
+    @staticmethod
+    def load_annotations(
+        ann_path: Union[str, Path],
+        layout: AnnotationLayout = "long",
+    ) -> Dict[str, List[GOAnnotation]]:
+        """
+        Load GO annotations from `tsv`.
+
+        Expected columns (TSV):
+            EntryID   term   aspect
+
+        Returns:
+            Dict[uid, List[GOAnnotation]]
+        """
+        ann_path = Path(ann_path)
+        if not ann_path.exists():
+            logger.warning(f"Annotation file not found: {ann_path}")
+            return {}
+        if layout == "long":
+            df = pd.read_csv(ann_path, sep="\t", dtype=str)
+            # be a bit forgiving with column names
+            col_map = {c.lower(): c for c in df.columns}
+            entry_col = col_map.get("entryid", None)
+            term_col = col_map.get("term", None)
+            aspect_col = col_map.get("aspect", None)
+
+            if entry_col is None or term_col is None:
+                raise ValueError(
+                    f"Expected columns 'EntryID' and 'term' in {ann_path},"
+                    f" got {list(df.columns)}"
+                )
+
+            annotations: Dict[str, List[GOAnnotation]] = defaultdict(list)
+            for _, row in df.iterrows():
+                uid = row[entry_col]
+                term = row[term_col]
+                aspect = None
+                if aspect_col is not None:
+                    asp = str(row[aspect_col]) if not pd.isna(row[aspect_col]) else None
+                    if asp:
+                        # make sure the aspect is in canonical form if possible
+                        asp = asp.upper()
+                        if asp in {"MFO", "BPO", "CCO"}:
+                            aspect = asp  # type: ignore[assignment]
+                annotations[uid].append(
+                    GOAnnotation(term_id=term, aspect=aspect, evidence_code=None)
+                )
+
+            logger.info(
+                f"Loaded annotations for {len(annotations)} proteins from {ann_path}"
+            )
+            return annotations
+        elif layout == "flat":
+            raise NotImplementedError("Flat annotation layout is not implemented yet.")
+        else:
+            raise ValueError(f"Unknown annotation layout: {layout}")
+
+    @staticmethod
+    def _load_split_metadata(
+        meta_path: Union[str, Path],
+        split_type: str = "temporal",
+    ) -> Dict[str, Dict[str, Any]]:
+        """
+        Load split metadata from `<split>.txt` (CSV with header like
+
+            uid,temporal,temporal_interval,temporal_is_lk,...
+            temporal_nk_aspects_MFO, ...
+
+        Returns:
+            Dict[uid, split_info_dict] where split_info_dict is suitable to
+            stash into record.metadata["splits"][split_type].
+        """
+        meta_path = Path(meta_path)
+        if not meta_path.exists():
+            logger.warning(f"Split metadata file not found': {meta_path}")
+            return {}
+
+        df = pd.read_csv(meta_path, dtype=object)
+        if "uid" not in df.columns:
+            raise ValueError(f"No 'uid' column in split file: {meta_path}")
+
+        # columns belonging to this split_type
+        prefix = f"{split_type}_"
+        cols_for_type = [c for c in df.columns if c.startswith(prefix)]
+        # one-hot fields for nk_aspects / lk_aspects
+        nk_prefix = f"{split_type}_nk_aspects_"
+        lk_prefix = f"{split_type}_lk_aspects_"
+
+        metadata_by_uid: Dict[str, Dict[str, Any]] = {}
+
+        for _, row in df.iterrows():
+            uid = str(row["uid"])
+            info: Dict[str, Any] = {}
+
+            # basic scalar / boolean fields
+            for col in cols_for_type:
+                if col.startswith(nk_prefix) or col.startswith(lk_prefix):
+                    continue  # handled below
+                short = col[len(prefix) :]  # e.g. "interval", "is_lk", "split"
+                val = row[col]
+                if short == split_type:  # e.g. "temporal" main bool column
+                    info["active"] = ProteinDataset._parse_bool(val)
+                elif short.startswith("is_"):
+                    info[short] = ProteinDataset._parse_bool(val)
+                else:
+                    info[short] = None if pd.isna(val) else val
+
+            # nk_aspects / lk_aspects lists (MFO/BPO/CCO)
+            nk_aspects: List[str] = []
+            lk_aspects: List[str] = []
+            for col in df.columns:
+                if col.startswith(nk_prefix):
+                    asp = col[len(nk_prefix) :]
+                    if ProteinDataset._parse_bool(row[col]):
+                        nk_aspects.append(asp)
+                elif col.startswith(lk_prefix):
+                    asp = col[len(lk_prefix) :]
+                    if ProteinDataset._parse_bool(row[col]):
+                        lk_aspects.append(asp)
+            if nk_aspects:
+                info["nk_aspects"] = nk_aspects
+            if lk_aspects:
+                info["lk_aspects"] = lk_aspects
+
+            metadata_by_uid[uid] = info
+
+        logger.info(
+            f"Loaded split metadata for {len(metadata_by_uid)} proteins from {meta_path}"
+        )
+        return metadata_by_uid
+
+
+    @classmethod
+    def load_proteins(
+        cls,
+        root: Union[str, Path],
+        split: Literal["train", "val", "test"],
+        *,
+        split_type: str = "temporal",
+        log_stats: bool = True,
+    ) -> "ProteinDataset":
+        """
+        Build a ProteinDataset for a given split (train/val/test) from three files:
+            <split>_sequences.fasta
+            <split>_annotations.tsv
+            <split>.txt
+
+        The split metadata is stored under record.metadata["splits"][split_type],
+        and record.metadata["split"] is set to the split name for convenience.
+
+        Returns:
+            ProteinDataset
+        """
+        root = Path(root)
+        seqs = cls.load_sequences(root / f"{split}_sequences.fasta")
+        anns = cls.load_annotations(root / f"{split}_annotations.tsv")
+        split_meta = cls._load_split_metadata(root / f"{split}.txt", split_type=split_type)
+
+        all_ids: Set[str] = set(seqs.keys()) | set(anns.keys()) | set(split_meta.keys())
+        dataset = cls()
+
+        for uid in sorted(all_ids):
+            record = ProteinRecord(uid=uid)
+            if uid in seqs:
+                record.sequence = seqs[uid]
+            if uid in anns:
+                record.go_annotations = anns[uid]
+
+            # metadata
+            meta: Dict[str, Any] = {}
+            meta["split"] = split
+            if uid in split_meta:
+                meta["splits"] = {split_type: split_meta[uid]}
+            record.metadata = meta
+
+            dataset.records[uid] = record
+
+        logger.info(
+            f"Constructed ProteinDataset for split '{split}' with {len(dataset.records)} proteins"
+        )
+        if log_stats:
+            dataset._log_statistics()
+        return dataset
+
+    def to_dataframe(self) -> pd.DataFrame:
+        """
+        Convert dataset to a flat pandas DataFrame (same schema as CSV export).
+
+        Columns:
+            uid, sequence, taxon_id, go_terms, go_codes, structures
+        """
+        return pd.DataFrame(list(self._as_rows()))
+
+    def save_parquet(self, output_path: Path) -> None:
+        """
+        Save the flat table representation to a Parquet file.
+
+        NOTE: This stores only the flattened representation used in `_as_rows`,
+        i.e. GO aspects are not preserved (same limitation as CSV export).
+        """
+        output_path = Path(output_path)
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(".parquet")
+
+        df = self.to_dataframe()
+        df.to_parquet(output_path, index=False)
+        logger.info(f"Saved dataset table to Parquet: {output_path}")
+
+    @classmethod
+    def load_parquet(cls, input_path: Path) -> "ProteinDataset":
+        """
+        Reconstruct a ProteinDataset from a Parquet file produced by `save_parquet`.
+
+        Expected columns:
+            uid, sequence, taxon_id, go_terms, go_aspects, go_codes, structures?
+
+        Behaviour:
+            - Rebuilds GOAnnotation(term_id, aspect, evidence_code) lists.
+            - If 'go_aspects' is missing (older files), aspects are set to None.
+            - Structures are not reconstructed beyond 'source:structure_id' strings
+            (same limitation as CSV/flat export).
+        """
+        input_path = Path(input_path)
+        df = pd.read_parquet(input_path)
+        dataset = cls()
+
+        for _, row in df.iterrows():
+            uid = str(row["uid"])
+
+            # sequence
+            sequence = row.get("sequence", None)
+            if isinstance(sequence, float) and pd.isna(sequence):
+                sequence = None
+
+            # taxon_id
+            taxon_id = row.get("taxon_id", None)
+            if isinstance(taxon_id, float) and pd.isna(taxon_id):
+                taxon_id = None
+
+            # GO terms, aspects, evidence codes (semicolon-separated)
+            go_terms_raw   = row.get("go_terms", "")
+            go_aspects_raw = row.get("go_aspects", None)  # may not exist in older files
+            go_codes_raw   = row.get("go_codes", "")
+
+            terms = (
+                [t for t in str(go_terms_raw).split(";") if t]
+                if pd.notna(go_terms_raw)
+                else []
+            )
+
+            aspects = []
+            if "go_aspects" in df.columns and pd.notna(go_aspects_raw):
+                aspects = [a for a in str(go_aspects_raw).split(";")]
+            else:
+                # Backward compatibility: no aspect info stored
+                aspects = ["" for _ in terms]
+
+            codes = (
+                [c for c in str(go_codes_raw).split(";")]
+                if pd.notna(go_codes_raw)
+                else []
+            )
+
+            # Rebuild GOAnnotation list with aligned term / aspect / code
+            go_annotations: List[GOAnnotation] = []
+            n = len(terms)
+            for i in range(n):
+                term = terms[i]
+                aspect_str = aspects[i] if i < len(aspects) else ""
+                code_str   = codes[i] if i < len(codes) else ""
+
+                aspect = aspect_str or None
+                evidence = code_str or None
+
+                go_annotations.append(
+                    GOAnnotation(term_id=term, aspect=aspect, evidence_code=evidence)
+                )
+
+            rec = ProteinRecord(
+                uid=uid,
+                sequence=sequence,
+                labels=None,
+                go_annotations=go_annotations,
+                structures={},          # structures not encoded in flat table
+                preferred_structure_id=None,
+                taxon_id=taxon_id,
+                taxon_name=None,
+                metadata={},            # you can fill this if you also store split etc. in flat form
+            )
+            dataset.records[uid] = rec
+
+        logger.info(
+            f"Loaded ProteinDataset from Parquet {input_path} with {len(dataset.records)} proteins"
+        )
+        return dataset
+
+
+    def has_labels(self) -> bool:
+        """
+        Check if the dataset has labels.
+
+        Returns:
+            bool: True if the dataset has labels, False otherwise.
+        """
+        for record in self.records.values():
+            if record.labels is not None:
+                return True
+        return False
     
     def transform_labels(self, go_terms_to_ids: Dict[str, int], multi_hot: bool = False) -> None:
         """
@@ -1092,6 +1462,7 @@ class ProteinDataset:
                 record.labels = multi_hot_vec
             else:
                 record.labels = label_ids
+    
     
     def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False,
                             max_workers: int = 8, chunksize: int = 16) -> Path:
@@ -1174,3 +1545,30 @@ class ProteinDataset:
         proteins_with_structures = sum(1 for record in self.records.values() if record.structures)
         logger.info(f"Proteins with structures: {proteins_with_structures}")
 
+
+
+if __name__ == '__main__':
+    root = Path("data/benchmarks/profuse-cafa5")  # directory with train/val/test files
+
+    val_ds   = ProteinDataset.load_proteins(root, "val")
+    test_ds  = ProteinDataset.load_proteins(root, "test")
+    train_ds = ProteinDataset.load_proteins(root, "train")
+
+    merged_ds = train_ds + val_ds + test_ds  # merge datasets
+    # Save a fast Parquet table:
+    merged_ds.save_parquet(root / "dataset.parquet")
+
+    test_ds.save_parquet(root / "test_table.parquet")
+    val_ds.save_parquet(root / "val_table.parquet")
+    train_ds.save_parquet(root / "train_table.parquet")
+
+    # Load it back later:
+    train_ds_fast = ProteinDataset.load_parquet(root / "train_table.parquet")
+    test_ds_fast = ProteinDataset.load_parquet(root / "test_table.parquet")
+    val_ds_fast = ProteinDataset.load_parquet(root / "val_table.parquet")
+
+    assert len(train_ds.records) == len(train_ds_fast.records)
+    assert len(test_ds.records) == len(test_ds_fast.records)
+
+    assert len(merged_ds.records) == len(ProteinDataset.load_parquet(root / "dataset.parquet").records)
+    merged_ds._log_statistics()

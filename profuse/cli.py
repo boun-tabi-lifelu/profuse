@@ -1,3 +1,4 @@
+from __future__ import annotations
 from email.policy import default
 import click
 from typing import List, Optional
@@ -314,6 +315,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], sifts: Optional[bool], seq_sources: Optional[str],
+                   support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
@@ -1070,8 +1072,8 @@ def train_baseline(
     from pathlib import Path
     from profuse.data.dataset import ProteinDataset
     from profuse.data.dataset_manager import ProteinDatasetManager
-    from profuse.model.baselines.config import BaselineConfig
-    from profuse.model.baselines.factory import create_baseline
+    from profuse.models.baselines.factory import BaselineConfig
+    from profuse.models.baselines.factory import create_baseline
     from sklearn.model_selection import train_test_split
     import pandas as pd
     from tqdm import tqdm
@@ -1188,8 +1190,9 @@ def evaluate():
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1262,7 +1265,8 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         propagate_mode=propagate_mode,
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
-        exclude_generic=exclude_generic)
+        exclude_generic=exclude_generic,
+        filter_by_predictions=filter_by_predictions)
     results = eval.evaluate(save_dir=save_dir)
     print(results)
 
@@ -1287,8 +1291,9 @@ def benchmark():
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1433,6 +1438,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
+        filter_by_predictions=filter_by_predictions,
         split=split)
 
     results = eval.evaluate(save_dir=save_dir)

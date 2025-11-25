@@ -19,7 +19,7 @@ pip install -e .
 
 # t0
 profuse create-dataset --name cafa6_t0 \
-  --uniprot-version 2025_02 \
+  --uniprot-version 2025_01 \
   --go-version 2025-06-01 \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
   

@@ -28,7 +28,7 @@ class BaseModel(nn.Module, abc.ABC):
         pooling: BasePooling,
         heads: Union[BasePredictionHead, List[BasePredictionHead]],
         go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
-        fusion: Optional[Dict[str, BaseFusion]] = None,
+        fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]] = None,
         featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
         task_transform: Optional[nn.Module] = None,
     ):
@@ -46,6 +46,8 @@ class BaseModel(nn.Module, abc.ABC):
 
         if isinstance(fusion, dict):
             self.fusions = nn.ModuleDict(fusion)
+        elif isinstance(fusion, nn.ModuleDict):
+            self.fusions = fusion
         elif fusion is not None:
             self.fusions = nn.ModuleDict({"default": fusion})
         else:
@@ -60,7 +62,123 @@ class BaseModel(nn.Module, abc.ABC):
             f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
             f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
         )
+    
+    def encode_protein(
+        self,
+        protein_input: BatchProteinInput,
+        *,
+        level: str = "protein",  # "protein" or "residue"
+        apply_fusion: bool = True,
+    ) -> Union[BatchProteinEmbeddingOutput, BatchResidueEmbeddingOutput]:
+        """
+        Generic encoding API that works with any BaseProteinEncoder.
 
+        Parameters
+        ----------
+        protein_input : BatchProteinInput
+            Batched protein data as used in `forward`.
+        level : {"protein", "residue"}
+            - "protein": return BatchProteinEmbeddingOutput
+              (residue-level encoders are pooled; protein-level encoders pass through).
+            - "residue": return BatchResidueEmbeddingOutput
+              (only valid if encoder actually returns residue-level embeddings).
+        apply_fusion : bool
+            If True, apply "early" and "late" fusions that are purely protein-side.
+            Crossmodal/GO-specific fusions are intentionally NOT applied here.
+
+        Returns
+        -------
+        Union[BatchProteinEmbeddingOutput, BatchResidueEmbeddingOutput]
+        """
+
+        # 1) Apply optional featuriser / task_transform, same as in forward
+        if self.featuriser is not None:
+            protein_input = self.featuriser(protein_input)
+        if self.task_transform is not None:
+            protein_input = self.task_transform(protein_input)
+
+        # 2) Encode with arbitrary protein_encoder
+        protein_repr = self.protein_encoder(protein_input)
+
+        # 3) Early fusion (pure protein side)
+        if apply_fusion and "early" in self.fusions:
+            protein_repr = self.fusions["early"](protein_repr)
+
+        # 4) Handle residue-level vs protein-level encoder outputs
+        if isinstance(protein_repr, BatchResidueEmbeddingOutput):
+            if level == "residue":
+                # Optionally apply late fusion at residue-level (if defined that way)
+                if apply_fusion and "late" in self.fusions:
+                    protein_repr = self.fusions["late"](protein_repr)
+                return protein_repr
+
+            elif level == "protein":
+                if self.pooling is None:
+                    raise ValueError(
+                        "encode_protein(level='protein') called on residue-level encoder "
+                        "but BaseModel.pooling is None."
+                    )
+                # Pool residues -> protein-level
+                protein_repr = self.pooling(protein_repr)
+
+                if apply_fusion and "late" in self.fusions:
+                    protein_repr = self.fusions["late"](protein_repr)
+
+                if not isinstance(protein_repr, BatchProteinEmbeddingOutput):
+                    raise TypeError(
+                        f"Pooling must return BatchProteinEmbeddingOutput, got {type(protein_repr)}"
+                    )
+                return protein_repr
+
+            else:
+                raise ValueError(f"Unknown level '{level}', expected 'protein' or 'residue'.")
+
+        elif isinstance(protein_repr, BatchProteinEmbeddingOutput):
+            # Encoder already gives protein-level embeddings
+            if level == "residue":
+                raise ValueError(
+                    "encode_protein(level='residue') requested, but protein_encoder "
+                    "returns BatchProteinEmbeddingOutput (no residue-level available)."
+                )
+
+            # level == "protein"
+            # Optionally let pooling operate at protein-level (e.g., if it's identity or some block)
+            if self.pooling is not None:
+                protein_repr = self.pooling(protein_repr)
+
+            if apply_fusion and "late" in self.fusions:
+                protein_repr = self.fusions["late"](protein_repr)
+
+            return protein_repr
+
+        else:
+            raise TypeError(
+                f"protein_encoder must return BatchResidueEmbeddingOutput or "
+                f"BatchProteinEmbeddingOutput, got {type(protein_repr)}"
+            )
+
+    def encoder_go(
+        self,
+        go_input: BatchGOInput,
+    ) -> BatchGOEmbeddingOutput:
+        """
+        Generic GO encoding API that works with any BaseGOEncoder.
+
+        Parameters
+        ----------
+        go_input : BatchGOInput
+            Batched GO data as used in `forward`.
+
+        Returns
+        -------
+        BatchGOEmbeddingOutput
+        """
+
+        if self.go_encoder is None:
+            raise ValueError("BaseModel.encoder_go() called but go_encoder is None.")
+
+        go_repr = self.go_encoder(go_input)
+        return go_repr
 
     def forward(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Forward pass."""
@@ -111,49 +229,63 @@ class BaseModel(nn.Module, abc.ABC):
     @classmethod
     def from_config(cls, config):
         """Hydra-style instantiation from config."""
-        protein_encoder = instantiate(config.protein_encoder)
-        pooling = instantiate(config.pooling)
 
-        # Support list or single head
-        if isinstance(config.heads, (list, ListConfig)):
-            heads = [instantiate(h) for h in config.heads]
-        else:
-            heads = [instantiate(config.heads)]
-        # if isinstance(config.heads, list):
-        #     heads = [instantiate(h) for h in config.heads]
-        # else:
-        #     heads = [instantiate(config.heads)]
+        target = config.get("_target_", "")
 
-        go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
-
-        # Handle single fusion or dict of fusions
-        if "fusion" in config and config.fusion:
-            if isinstance(config.fusion, dict):
-                fusion = {k: instantiate(v) for k, v in config.fusion.items()}
-            else:
-                fusion = instantiate(config.fusion)
-        else:
-            fusion = None
-
-        if "featuriser" in config and config.featuriser: 
-            featuriser = instantiate(config.featuriser)
-        else: 
-            featuriser = None
-
-        if "task_transform" in config and config.task_transform:
-            task_transform = instantiate(config.task_transform)
-        else: 
-            task_transform = None 
-
-        return cls(
-            protein_encoder=protein_encoder,
-            pooling=pooling,
-            heads=heads,
-            go_encoder=go_encoder,
-            fusion=fusion,
-            featuriser=featuriser,
-            task_transform=task_transform
+        is_base_model_target = target in (
+            "profuse.models.base_model.BaseModel",
+            # "profuse.models.base_model.BaseModel.from_config",
         )
+        has_base_model_fields = "protein_encoder" in config and "heads" in config
+
+        if is_base_model_target or has_base_model_fields:
+            protein_encoder = instantiate(config.protein_encoder)
+            pooling = instantiate(config.pooling)
+
+            # Support list or single head
+            if isinstance(config.heads, (list, ListConfig)):
+                heads = [instantiate(h) for h in config.heads]
+            else:
+                heads = [instantiate(config.heads)]
+            # if isinstance(config.heads, list):
+            #     heads = [instantiate(h) for h in config.heads]
+            # else:
+            #     heads = [instantiate(config.heads)]
+
+            go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
+
+            # Handle single fusion or dict of fusions
+            if "fusion" in config and config.fusion:
+                if isinstance(config.fusion, dict):
+                    fusion = {k: instantiate(v) for k, v in config.fusion.items()}
+                else:
+                    fusion = instantiate(config.fusion)
+            else:
+                fusion = None
+
+            if "featuriser" in config and config.featuriser: 
+                featuriser = instantiate(config.featuriser)
+            else: 
+                featuriser = None
+
+            if "task_transform" in config and config.task_transform:
+                task_transform = instantiate(config.task_transform)
+            else: 
+                task_transform = None 
+
+            return cls(
+                protein_encoder=protein_encoder,
+                pooling=pooling,
+                heads=heads,
+                go_encoder=go_encoder,
+                fusion=fusion,
+                featuriser=featuriser,
+                task_transform=task_transform
+            )
+        else:
+            # e.g. _target_: profuse.models.deepgoplus.build_deepgoplus
+            # or _target_: profuse.models.deepgoplus.DeepGOPlus
+            return instantiate(config)
 
     def get_config(self):
         return {

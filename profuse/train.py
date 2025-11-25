@@ -1,6 +1,7 @@
 import hydra
 import logging
 import copy
+from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
@@ -11,27 +12,40 @@ from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
+from omegaconf import OmegaConf
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# @hydra.main(config_path="conf/model", config_name="default_model.yaml")
-@hydra.main(config_path="conf", config_name="config", version_base="1.1")
+@hydra.main(config_path="conf", config_name="train", version_base="1.1")
 def main(cfg: DictConfig):
-    logger.info("Hydra config:\n", cfg)
 
-    lightning_module = BaseLightningModule(cfg) # model, objective)
-    logger.info("Lightning module initialized", lightning_module)
-    # Relative path not working
-    # path = "/Users/curiousspeck/profuse/data/cafa5" # "data/cafa5"
-    # loader = ProteinDataModule( 
-    #     path=path, format="cafa5", aspect="MFO", dataset_type="sequence", batch_size=16, num_workers=4, report_stats=True, device=cfg.trainer.accelerator)
-    logger.info("Loading dataset", cfg.dataset)
+    # Hydra run dir ---
+    run_dir = Path(HydraConfig.get().run.dir)
+    logger.info(f"Hydra run dir: {run_dir}")
+
+    # Ensure trainer.default_root_dir points to Hydrating run dir ---
+    if "default_root_dir" not in cfg.trainer or cfg.trainer.default_root_dir is None:
+        cfg.trainer.default_root_dir = str(run_dir)
+
+    logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
+
+
+    logger.info("Loading dataset with config: %s", cfg.dataset)
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
+
+    lightning_module = BaseLightningModule(cfg) # model, objective)
+    logger.info("Lightning module initialized %s", lightning_module)
+
     # is setup needed? 
     # loader.setup()
-    callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
+    callbacks = [
+        BaseCallback.from_config(cb_cfg)
+        for name, cb_cfg in cfg.callbacks.items()
+        if name != "_self_"
+    ]
     trainer_logger = BaseLogger.from_config(cfg.logger)
 
     trainer = Trainer(**cfg.trainer,

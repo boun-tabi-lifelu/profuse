@@ -79,7 +79,7 @@ class AutoEncoder(Dictionary, nn.Module):
     def decode(self, f):
         return self.decoder(f) + self.bias
 
-    def forward(self, x, output_features=False, ghost_mask=None):
+    def forward(self, x, output_features=False, ghost_mask=None, **kwargs):
         """
         Forward pass of an autoencoder.
         x : activations to be autoencoded
