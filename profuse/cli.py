@@ -282,6 +282,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--propagate-go', is_flag=True, help='Propagate GO annotations using the GO ontology')
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
@@ -314,8 +315,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   goa_version: Optional[str], sifts: Optional[bool], seq_sources: Optional[str],
-                   support_threshold: Optional[int],
+                   goa_version: Optional[str], propagate_go: Optional[bool], sifts: Optional[bool], 
+                   seq_sources: Optional[str], support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
@@ -343,6 +344,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --goa-version TEXT
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
+        
+        --propagate-go
+            If set, propagates GO annotations using the GO ontology after downloading GO data.
+        
+        --sifts
+            If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --seq-sources TEXT
             Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5').
@@ -648,9 +655,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             go_ontology = GOOntology()
             go_ontology.load(obo_file=go_obo_path)
 
-            # Propagate (in place)
-            dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
-            click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+            if propagate_go:
+                click.echo("  - Propagating GO annotations using the GO ontology...")
+                dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+                click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+            else:
+                click.echo("  - Mapping GO annotations to aspects without propagation...")
+                dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                click.echo(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
 
             if support_threshold is not None:
                 click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
