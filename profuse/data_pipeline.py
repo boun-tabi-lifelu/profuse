@@ -44,8 +44,7 @@ class DataPipeline:
         logger.info("\n" + "="*80)
         logger.info(f"RUNNING DATA PIPELINE: {self.cfg.name}")
         logger.info("="*80)
-        
-        """         
+                 
         # Step 1: Create datasets
         if self.cfg.get('run_dataset_creation', True):
             logger.info("\n" + "STEP 1: DATASET CREATION")
@@ -57,7 +56,7 @@ class DataPipeline:
             logger.info(f"Created {len(datasets)} datasets")
         else:
             logger.info("\nSkipping dataset creation")
-         """        
+                
         # Step 2: Create splits
         if self.cfg.get('run_split_creation', True):
             logger.info("\n" + "STEP 2: SPLIT CREATION")
