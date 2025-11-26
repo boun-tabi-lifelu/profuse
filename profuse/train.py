@@ -36,6 +36,9 @@ def main(cfg: DictConfig):
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
 
+    cfg.model.label2id = copy.deepcopy(loader.mgr.id_mapping())
+    cfg.model.id2label = {v: k for k, v in cfg.model.label2id.items()}
+
     lightning_module = BaseLightningModule(cfg) # model, objective)
     logger.info("Lightning module initialized %s", lightning_module)
 
