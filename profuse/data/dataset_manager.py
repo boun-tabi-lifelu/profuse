@@ -126,8 +126,18 @@ class ProteinDatasetManager:
         return ids, labels
 
     def id_mapping(self) -> Dict[str, int]:
-        self.ensure_ready()
-        return dict(self.go_terms_to_ids)
+        """Return GO term → numeric id mapping after labels are transformed."""
+        if not self.transform_labels:
+            raise RuntimeError(
+                "transform_labels=False, so no GO term → id mapping is available."
+            )
+        if not self.go_terms_to_ids:
+            raise RuntimeError(
+                "Label mapping is empty. Make sure you have called `.load()` / "
+                "the method that builds labels before accessing id_mapping()."
+            )
+        return self.go_terms_to_ids
+
 
     def _exists_locally(self) -> bool:
         return self.root is not None and self.root.exists() and any(self.root.iterdir())
