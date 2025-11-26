@@ -409,6 +409,8 @@ class BaseModel(nn.Module, abc.ABC):
             
         model = instantiate(model_cfg)
         # model = cls.from_config(config)
+        model.id2label = model_cfg.get("id2label", None)
+        model.label2id = model_cfg.get("label2id", None)
 
         ckpt = torch.load(model_path, map_location=map_location, weights_only=False)
 
