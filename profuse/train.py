@@ -35,15 +35,21 @@ def main(cfg: DictConfig):
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
+    loader.setup()
+    logger.info("Dataset loaded: %s", loader)
 
-    cfg.model.label2id = copy.deepcopy(loader.mgr.id_mapping())
-    cfg.model.id2label = {v: k for k, v in cfg.model.label2id.items()}
+    # TODO: revise the following logic for label2id/id2label injection
+    if hasattr(cfg.model, "label2id"):
+        logger.warning("Overriding cfg.model.label2id from dataset manager")
+        cfg.model.label2id = copy.deepcopy(loader.mgr.id_mapping())
+        cfg.model.id2label = {v: k for k, v in cfg.model.label2id.items()}
+
+   
 
     lightning_module = BaseLightningModule(cfg) # model, objective)
     logger.info("Lightning module initialized %s", lightning_module)
 
-    # is setup needed? 
-    # loader.setup()
+    
     callbacks = [
         BaseCallback.from_config(cb_cfg)
         for name, cb_cfg in cfg.callbacks.items()

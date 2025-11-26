@@ -11,5 +11,6 @@ cfg:
   num_classes: ${dataset.num_classes}
   featuriser: null
   task_transform: null
-  label_map: null
+  label2id: null
+  id2label: null
   aspect: ${dataset.aspect}

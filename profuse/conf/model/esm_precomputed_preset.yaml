@@ -30,5 +30,6 @@ featuriser:
     local_dir: data/embeddings/profuse-cafa5-esm1b-all
 
 task_transform: null
-label_map: null
-aspect: "MF"   # or BP/CC if you want to bake it in
+label2id: null
+id2label: null
+aspect: "MFO"   # or BP/CC if you want to bake it in

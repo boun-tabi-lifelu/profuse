@@ -1,7 +1,7 @@
 defaults:
   - model: default_model
   - trainer: gpu 
-  - dataset: cafa5
+  - dataset: profuse-cafa5
   - objective: bce
   - logger: default
   - callbacks: default

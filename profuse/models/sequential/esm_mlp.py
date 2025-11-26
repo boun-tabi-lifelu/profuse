@@ -44,7 +44,8 @@ class ESMMLPConfig:
     layer_merge: str = "concat"
     featuriser: Optional[nn.Module] = None
     task_transform: Optional[nn.Module] = None
-    label_map: Optional[Dict[str, int]] = None
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
     aspect: Optional[str] = None
 
     def to_kwargs(self) -> Dict[str, Any]:
@@ -55,7 +56,8 @@ class ESMMLPConfig:
             "layer_merge": self.layer_merge,
             "featuriser": self.featuriser,
             "task_transform": self.task_transform,
-            "label_map": self.label_map,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
             "aspect": self.aspect,
         }
 
@@ -76,15 +78,16 @@ class ESMMLPPresetConfig:
     featuriser: Optional[nn.Module] = None
     task_transform: Optional[nn.Module] = None
     # can be a dict or a JSON path
-    label_map: Optional[Dict[str, int] | str] = None
+    label2id: Optional[Dict[str, int] | str] = None
+    id2label: Optional[Dict[int, str]] = None
     aspect: Optional[str] = None
 
 
 def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
-    # allow label_map to be a JSON path
-    if isinstance(cfg.label_map, str):
-        with open(cfg.label_map, "r") as f:
-            cfg.label_map = json.load(f)
+    # allow label2id to be a JSON path
+    if isinstance(cfg.label2id, str):
+        with open(cfg.label2id, "r") as f:
+            cfg.label2id = json.load(f)
 
     full = ESMMLPConfig(
         protein_encoder=ESMEncoderConfig(
@@ -99,7 +102,8 @@ def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
         layer_merge=cfg.layer_merge,
         featuriser=cfg.featuriser,
         task_transform=cfg.task_transform,
-        label_map=cfg.label_map,
+        label2id=cfg.label2id,
+        id2label=cfg.id2label,
         aspect=cfg.aspect,
     )
     return ESMMLP.from_config(full)
@@ -122,7 +126,8 @@ class ESMMLP(HubBaseModel):
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,
-        label_map: Optional[Dict[str, int]] = None,
+        label2id: Optional[Dict[str, int]] = None,
+        id2label: Optional[Dict[int, str]] = None,
     ):
         # Normalize configs -----------------------
         if protein_encoder is None:
@@ -188,10 +193,10 @@ class ESMMLP(HubBaseModel):
         )
 
         self.aspect = aspect
-        if label_map is not None:
-            if isinstance(label_map, str):
-                label_map = json.load(open(label_map))
-        self.label_map = label_map
+        if label2id is not None:
+            if isinstance(label2id, str):
+                label2id = json.load(open(label2id))
+        self.label2id = label2id
         self._config_cache: Optional[ESMMLPConfig] = None
 
         # cache a minimal DI snapshot (JSON-serializable)
@@ -206,16 +211,17 @@ class ESMMLP(HubBaseModel):
                 task_transform.__class__.__name__ if task_transform is not None else None
             ),
             "aspect": aspect,
-            "label_map": label_map,
+            "label2id": label2id,
+            "id2label": id2label,
         }
 
     # ---- Builders ----
     @classmethod
     def from_config(cls, cfg: ESMMLPConfig) -> "ESMMLP":
-        # if label_map is a path to JSON, load it
-        if cfg.label_map is not None and isinstance(cfg.label_map, str):
-            with open(cfg.label_map, "r") as f:
-                cfg.label_map = json.load(f)
+        # if label2id is a path to JSON, load it
+        if cfg.label2id is not None and isinstance(cfg.label2id, str):
+            with open(cfg.label2id, "r") as f:
+                cfg.label2id = json.load(f)
 
         model = cls(
             protein_encoder=cfg.protein_encoder,
@@ -225,7 +231,9 @@ class ESMMLP(HubBaseModel):
             featuriser=cfg.featuriser,
             task_transform=cfg.task_transform,
             aspect=cfg.aspect,
-            label_map=cfg.label_map,
+            label2id=cfg.label2id,
+            id2label=cfg.id2label,
+            
         )
         model._config_cache = cfg
         return model
@@ -264,7 +272,8 @@ class ESMMLP(HubBaseModel):
                             else None
                         ),
                         "aspect": c.aspect,
-                        "label_map": c.label_map,
+                        "label2id": c.label2id,
+                        "id2label": c.id2label,
                     },
                 }
             )
@@ -281,7 +290,8 @@ class ESMMLP(HubBaseModel):
                     "head": self._init_kwargs.get("head"),
                     "layer_merge": self._init_kwargs.get("layer_merge", "concat"),
                     "aspect": self._init_kwargs.get("aspect"),
-                    "label_map": self._init_kwargs.get("label_map"),
+                    "label2id": self._init_kwargs.get("label2id"),
+                    "id2label": self._init_kwargs.get("id2label"),
                     # we could include featuriser/task_transform names if needed
                 },
             }
@@ -302,7 +312,8 @@ class ESMMLP(HubBaseModel):
                     head=FunctionHeadConfig(**em["head"]),
                     layer_merge=em.get("layer_merge", "concat"),
                     aspect=em.get("aspect"),
-                    label_map=em.get("label_map"),
+                    label2id=em.get("label2id"),
+                    id2label=em.get("id2label"),
                 )
             )
 
@@ -315,7 +326,8 @@ class ESMMLP(HubBaseModel):
                 head=em.get("head", {}),
                 layer_merge=em.get("layer_merge", "concat"),
                 aspect=em.get("aspect"),
-                label_map=em.get("label_map"),
+                label2id=em.get("label2id"),
+                id2label=em.get("id2label"),
             )
 
         raise ValueError(f"Unsupported config kind: {kind}")

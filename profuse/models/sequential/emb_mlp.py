@@ -40,8 +40,9 @@ class EmbeddingMLPConfig:
     )
     featuriser: Optional[ProteinFeaturizerConfig] = None
     task_transform: Optional[nn.Module] = None
-    label_map: Optional[Dict[str, int]] = None
     aspect: Optional[str] = None
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
 
     def to_kwargs(self) -> Dict[str, Any]:
         return {
@@ -50,8 +51,9 @@ class EmbeddingMLPConfig:
             "head": self.head,
             "featuriser": self.featuriser,
             "task_transform": self.task_transform,
-            "label_map": self.label_map,
             "aspect": self.aspect,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
         }
 
 
@@ -68,19 +70,23 @@ class EmbeddingMLPPresetConfig:
     # featuriser is important here: you usually want a precomputed_cfg set
     featuriser: Optional[ProteinFeaturizerConfig] = None
     task_transform: Optional[nn.Module] = None
-    label_map: Optional[Dict[str, int]] = None
     aspect: Optional[str] = None
-
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
 
 def build_embedding_mlp(cfg: EmbeddingMLPPresetConfig) -> "EmbeddingMLP":
     """
     Beginner-friendly builder that wraps a full EmbeddingMLPConfig internally.
     """
-    # If label_map is a path, load JSON
-    cfg.label_map = (
-        json.load(open(cfg.label_map))
-        if isinstance(cfg.label_map, str)
-        else cfg.label_map
+    cfg.label2id = (
+        json.load(open(cfg.label2id))
+        if isinstance(cfg.label2id, str)
+        else cfg.label2id
+    )
+    cfg.id2label = (
+        json.load(open(cfg.id2label))
+        if isinstance(cfg.id2label, str)
+        else cfg.id2label
     )
 
     full = EmbeddingMLPConfig(
@@ -93,8 +99,9 @@ def build_embedding_mlp(cfg: EmbeddingMLPPresetConfig) -> "EmbeddingMLP":
         ),
         featuriser=cfg.featuriser,
         task_transform=cfg.task_transform,
-        label_map=cfg.label_map,
         aspect=cfg.aspect,
+        label2id=cfg.label2id,
+        id2label=cfg.id2label,
     )
     return EmbeddingMLP.from_config(full)
 
@@ -121,8 +128,9 @@ class EmbeddingMLP(HubBaseModel):
         featuriser: Optional[Union[ProteinFeaturizer, ProteinFeaturizerConfig, Dict[str, Any]]] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,
-        label_map: Optional[Dict[str, int]] = None,
-    ):
+        label2id: Optional[Dict[str, int]] = None,
+        id2label: Optional[Dict[int, str]] = None,
+        ):
         # Normalize head config
         if head is None:
             head = FunctionHeadConfig(
@@ -174,12 +182,20 @@ class EmbeddingMLP(HubBaseModel):
         )
 
         self.aspect = aspect
+        self.label2id = label2id
+        self.id2label = id2label
 
-        # label_map can be a path or dict
-        if label_map is not None and isinstance(label_map, str) and label_map.endswith(".json"):
-            self.label_map = json.load(open(label_map))
+        # label2id can be a path or dict
+        if label2id is not None and isinstance(label2id, str) and label2id.endswith(".json"):
+            self.label2id = json.load(open(label2id, "r"   ))
         else:
-            self.label_map = label_map
+            self.label2id = label2id
+
+        # id2label can be a path or dict
+        if id2label is not None and isinstance(id2label, str) and id2label.endswith(".json"):
+            self.id2label = json.load(open(id2label, "r"))
+        else:
+            self.id2label = id2label
 
         # caches for serialization
         self._config_cache: Optional[EmbeddingMLPConfig] = None
@@ -192,7 +208,8 @@ class EmbeddingMLP(HubBaseModel):
             ),
             "task_transform": task_transform.__class__.__name__ if task_transform is not None else None,
             "aspect": aspect,
-            "label_map": self.label_map,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
         }
 
     # --------------------------
@@ -200,10 +217,15 @@ class EmbeddingMLP(HubBaseModel):
     # --------------------------
     @classmethod
     def from_config(cls, cfg: EmbeddingMLPConfig) -> "EmbeddingMLP":
-        # if label_map is a path to JSON, load it
-        if cfg.label_map is not None and isinstance(cfg.label_map, str):
-            with open(cfg.label_map, "r") as f:
-                cfg.label_map = json.load(f)
+        # if label2id is a path to JSON, load it
+        if cfg.label2id is not None and isinstance(cfg.label2id, str):
+            with open(cfg.label2id, "r") as f:
+                cfg.label2id = json.load(f)
+
+        # if id2label is a path to JSON, load it
+        if cfg.id2label is not None and isinstance(cfg.id2label, str):
+            with open(cfg.id2label, "r") as f:
+                cfg.id2label = json.load(f)
 
         model = cls(
             encoder_dim=cfg.encoder_dim,
@@ -212,7 +234,8 @@ class EmbeddingMLP(HubBaseModel):
             featuriser=cfg.featuriser,
             task_transform=cfg.task_transform,
             aspect=cfg.aspect,
-            label_map=cfg.label_map,
+            label2id=cfg.label2id,
+            id2label=cfg.id2label,
         )
         model._config_cache = cfg
         return model
@@ -247,7 +270,8 @@ class EmbeddingMLP(HubBaseModel):
                             else None
                         ),
                         "aspect": c.aspect,
-                        "label_map": c.label_map,
+                        "label2id": c.label2id,
+                        "id2label": c.id2label,
                     },
                 }
             )
@@ -262,7 +286,8 @@ class EmbeddingMLP(HubBaseModel):
                     "source_name": getattr(self, "_init_kwargs", {}).get("source_name", None),
                     "head": getattr(self, "_init_kwargs", {}).get("head", None),
                     "aspect": self.aspect,
-                    "label_map": self.label_map,
+                    "label2id": self.label2id,
+                    "id2label": self.id2label,
                 },
             }
         )
@@ -284,7 +309,8 @@ class EmbeddingMLP(HubBaseModel):
                 featuriser=featuriser_cfg,
                 task_transform=None,  # not reconstructing arbitrary modules here
                 aspect=em.get("aspect"),
-                label_map=em.get("label_map"),
+                label2id=em.get("label2id"),
+                id2label=em.get("id2label"),
             )
 
         if kind == "di":
@@ -296,7 +322,8 @@ class EmbeddingMLP(HubBaseModel):
                 featuriser=None,
                 task_transform=None,
                 aspect=em.get("aspect"),
-                label_map=em.get("label_map"),
+                label2id=em.get("label2id"),
+                id2label=em.get("id2label"),
             )
 
         raise ValueError(f"Unsupported config kind: {kind}")
