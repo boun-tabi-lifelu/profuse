@@ -178,7 +178,9 @@ def _check_existing_filtered_dataset(
         seq_sources: Optional[List[str]] = None,
         download_structures: bool = False,
         structure_format: Optional[str] = None,
-        afdb_version: Optional[int] = None
+        afdb_version: Optional[int] = None,
+        propagate_go: Optional[bool] = False,
+        go_strategy: str = 'remove'
     ) -> Optional[Path]:
         """
         Check if a compatible filtered dataset already exists by comparing metadata.
@@ -231,6 +233,10 @@ def _check_existing_filtered_dataset(
             "structure_format": structure_format if download_structures else None,
             "afdb_version": afdb_version if download_structures else None,
             
+            # GO processing options
+            "propagate_go": propagate_go,
+            "go_strategy": go_strategy,
+
             # SIFTS usage
             "sifts_used": use_sifts,
         }
@@ -271,6 +277,10 @@ def _check_existing_filtered_dataset(
                     "download_structures",
                     "structure_format",
                     "afdb_version",
+
+                    # GO processing options
+                    "propagate_go",
+                    "go_strategy",
                 
                     # SIFTS usage
                     "sifts_used",
@@ -298,7 +308,8 @@ def _check_existing_filtered_dataset(
                     logger.info(f"  - Evidence codes: {metadata.get('evidence_codes')}")
                     logger.info(f"  - Structure source: {metadata.get('structure_source')}")
                     logger.info(f"  - Structure strategy: {metadata.get('structure_strategy')}")
-                    
+                    logger.info(f"  - GO strategy: {metadata.get('go_strategy')}")
+                    logger.info(f"  - Propagate GO: {metadata.get('propagate_go')}")
                     # Verify dataset is not corrupted
                     try:
                         test_dataset = ProteinDataset()

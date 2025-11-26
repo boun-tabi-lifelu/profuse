@@ -433,7 +433,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         structure_source=structure_source,
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
-        download_structures=download_structures
+        download_structures=download_structures,
+        propagate_go=propagate_go,
+        go_strategy=go_strategy    
     )
 
     if existing_dataset_path:
@@ -763,6 +765,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "download_structures": download_structures,
         "structure_format": structure_format if download_structures else None,
         "afdb_version": afdb_version if download_structures else None,
+
+        # GO processing options
+        "propagate_go": propagate_go,
+        "go_strategy": go_strategy,
         
         # SIFTS usage
         "sifts_used": sifts,
