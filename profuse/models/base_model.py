@@ -8,7 +8,7 @@ import os
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-from typing import Union, List, Optional, Dict
+from typing import Union, List, Optional, Dict, Iterable, Tuple
 from hydra.utils import instantiate
 from omegaconf import OmegaConf, ListConfig, DictConfig
 
@@ -223,6 +223,66 @@ class BaseModel(nn.Module, abc.ABC):
     def predict(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
         """Predict annotations for a protein."""
         return self(protein_input, go_input)
+
+    def predict_loader(
+        self,
+        loader: Iterable,
+        *,
+        device: str = "cpu",
+        threshold: float = 0.0,
+        id_to_go: Optional[Dict[int, str]] = None,
+        apply_sigmoid: bool = True,
+    ) -> List[Tuple[str, str, float]]:
+        """
+        Run inference over a DataLoader / iterable of batches and return
+        (protein_id, label_or_go_term, score) rows.
+
+        Parameters
+        ----------
+        loader : Iterable
+            Iterable yielding batches compatible with `self.predict`.
+        device : str
+            Device to move batches to if they have a `.to()` method.
+        threshold : float
+            Keep only scores >= threshold.
+        id_to_go : Optional[Dict[int, str]]
+            Optional mapping from label index -> GO term. If None, use "label_{j}".
+        apply_sigmoid : bool
+            If True, apply sigmoid to logits before thresholding.
+        """
+        self.eval()
+        all_rows: List[Tuple[str, str, float]] = []
+
+        with torch.no_grad():
+            for batch in loader:
+                if hasattr(batch, "to"):
+                    batch = batch.to(device)
+
+                out = self.predict(batch)  # BatchAnnotationOutput
+                logits = out.logits  # (B, num_labels)
+
+                if apply_sigmoid:
+                    scores = torch.sigmoid(logits)
+                else:
+                    scores = logits
+
+                scores = scores.cpu()
+                protein_ids = list(out.protein_ids)
+
+                for i, pid in enumerate(protein_ids):
+                    row_scores = scores[i]
+                    for j, score in enumerate(row_scores):
+                        s = float(score)
+                        if s < threshold:
+                            continue
+                        if id_to_go is not None:
+                            label = id_to_go.get(int(j), f"label_{j}")
+                        else:
+                            label = f"label_{j}"
+                        all_rows.append((pid, label, s))
+
+        return all_rows
+
 
 
     @classmethod
