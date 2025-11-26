@@ -296,6 +296,7 @@ class NeuralEnsembleMember(EnsembleMember):
         triples: List[MemberPrediction] = []
         batch_ids = list(protein_input.protein_ids)
 
+
         # Validate dimensions
         if scores.size(1) != len(self.id2label):
             raise ValueError(
@@ -306,7 +307,7 @@ class NeuralEnsembleMember(EnsembleMember):
         for b_idx, pid in enumerate(batch_ids):
             row = scores[b_idx]
 
-            for l_idx, go_id in self.id2label.items():
+            for go_id, l_idx in self.id2label.items():
                 s = float(row[l_idx].item())
                 triples.append(
                     MemberPrediction(
