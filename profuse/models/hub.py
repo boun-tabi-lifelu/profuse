@@ -114,7 +114,13 @@ class ProfuseHubMixin(ModelHubMixin,
 
     def _save_pretrained(self, save_directory: str, **kwargs):
         os.makedirs(save_directory, exist_ok=True)
-        cfg = self.to_config_dict()
+
+        raw_cfg = self.to_config_dict()
+        cfg = OmegaConf.to_container(
+            OmegaConf.create(raw_cfg),
+            resolve=True,
+            enum_to_str=True,
+        )
 
         # 1) config
         with open(os.path.join(save_directory, "config.json"), "w") as f:
