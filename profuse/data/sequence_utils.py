@@ -37,11 +37,11 @@ def _cdhit_word_size(threshold: float) -> int:
         return 2
     
 
-def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_jobs: int = 1) -> List[List[str]]:
+def cdhit_wrapper(sequences: Dict[str, str], threshold: float = 0.95, n_jobs: int = 1) -> Tuple[Dict[str, str], Dict[str, List[str]]]:
     """
     CD-HIT wrapper.
     Args:
-        sequences (Dict[str, str | None]): Dictionary of protein ID -> sequence.
+        sequences (Dict[str, str]): Dictionary of protein ID -> sequence.
         threshold (float): Threshold for CD-HIT clustering.
         n_jobs (int): Number of threads for CD-HIT.
     Returns:
@@ -52,10 +52,10 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
         >>> sequences = {"P00533": "MALWMRLLPLLALLALWGPDPAAA", "P00534": "MALWMRLLPLLALLALWGPDPAAA", "P00535": "MALWMRLLPLLALLALWGPDPAAA"}
         >>> threshold = 0.95
         >>> n_jobs = 1
-        >>> pdb2cluster, cluster2pdb = cdhit_wrapper(ids, sequences, threshold, n_jobs)
-        >>> print(pdb2cluster)
+        >>> cluster2pdb = cdhit_wrapper(ids, sequences, threshold, n_jobs)
+        >>> print(cluster2pdb)
     """
-    assert 0.4 <= threshold <= 1.0, "Threshold must be in [0.3, 1.0]"
+    assert 0.4 <= threshold <= 1.0, "Threshold must be in [0.4, 1.0]"
     word_size = _cdhit_word_size(threshold)
     assert shutil.which("cd-hit"), "CD-HIT must be installed and in PATH"
 
@@ -81,17 +81,19 @@ def cdhit_wrapper(sequences: Dict[str, str | None], threshold: float = 0.95, n_j
         cluster2pdb = []
         
         with open(str(out_file) + ".clstr", 'r') as f:
-            cluster = None
-            for line in f:
+            cluster_id = -1
+            for line in f:   
                 if line.startswith('>Cluster'):
                     if cluster is not None:
                         cluster2pdb.append(cluster)
                     cluster = []
                 else:
-                    pdb_id = line.split('|')[1].split('_')[0]
-                    pdb2cluster[pdb_id] = cluster_id
+                    try:
+                        pdb_id = line.split('>')[1].split('.')[0]
+                    except IndexError:
+                        print(f"Error parsing line: {line}")
                     cluster2pdb[cluster_id].append(pdb_id)
-        return pdb2cluster, cluster2pdb
+        return list(cluster2pdb.values())
 
 def filter_by_similarity(train_seqs: Dict[str, str], test_seqs: Dict[str, str], threshold: float, n_jobs: int = 8) -> List[str]:
     """

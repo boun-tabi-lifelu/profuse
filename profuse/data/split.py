@@ -47,7 +47,7 @@ class BaseSplit(ABC):
         self.val_ratio = val_ratio
         self.seed = seed
         self.dataset = ProteinDataset()
-        self.dataset.load(self.dataset_path)
+        self.dataset.load(self.dataset_path, format='json')
         self.train_dataset: Optional[ProteinDataset] = None
         self.val_dataset: Optional[ProteinDataset] = None
         self.test_dataset: Optional[ProteinDataset] = None
@@ -107,6 +107,7 @@ class BaseSplit(ABC):
         def save_part(name: str, dataset: ProteinDataset):
             if protein_ids:
                 dataset.save_protein_ids(self.output_path / f"{name}.txt")
+                logger.info(f"Saved {name} protein IDs to {self.output_path / f'{name}.txt'}")
             if annotations:
                 if annotation_format == "json":
                     dataset.save(self.output_path  / f"{name}_annotations.json")
@@ -590,8 +591,8 @@ class SequenceSimilaritySplit(BaseSplit):
         sequences: Dict[str, str | None] = self.dataset.get_sequences()
         clusters: List[List[str]] = cdhit_wrapper(sequences, threshold=max_thresh, n_jobs=8)
 
-
-        clusters = [c for c in clusters if len(c) > 1]
+        # clusters = [c for c in clusters if len(c) > 1]
+        
         if len(clusters) < 3:
             raise ValueError(
                 "Not enough clusters to perform a train/val/test split. "
@@ -603,6 +604,7 @@ class SequenceSimilaritySplit(BaseSplit):
             test_size=self.test_ratio + self.val_ratio,
             random_state=self.seed,
         )
+        
         val_clusters, test_clusters = train_test_split(
             valtest_clusters,
             test_size=self.test_ratio / (self.test_ratio + self.val_ratio),
