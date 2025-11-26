@@ -291,7 +291,7 @@ class GOOntology:
             go_id: GO term ID to check
             strategy: How to handle obsolete terms:
                 - "remove": Return None (term will be filtered out)
-                - "replace": Return replaced_by term if available, else None
+                - "replace": Return replaced_by term if available, else return original term (will have aspect=None)
                 - "keep": Return original term unchanged
         
         Returns:
@@ -303,7 +303,13 @@ class GOOntology:
         if strategy == "remove":
             return None
         elif strategy == "replace":
-            return self.get_replacement(go_id)
+            replacement = self.get_replacement(go_id)
+            if replacement:
+                # Recursively handle replacement in case it's also obsolete
+                return self.handle_obsolete_term(replacement, strategy="replace")
+            else:
+                # No replacement available, remove the term
+                return go_id
         elif strategy == "keep":
             return go_id
         else:
