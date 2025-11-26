@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 from typing import Union, List, Optional, Dict
 from hydra.utils import instantiate
-from omegaconf import OmegaConf, ListConfig
+from omegaconf import OmegaConf, ListConfig, DictConfig
 
 from .encoders.base import BaseProteinEncoder, MultiModalEncoder
 from .prediction_heads.base import BasePredictionHead
@@ -19,7 +19,6 @@ from .encoders.base import BaseGOEncoder
 from .fusion.base import BaseFusion
 from .schema.inputs import BatchProteinInput, BatchGOInput
 from .schema.outputs import BatchAnnotationOutput, BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput, BatchGOEmbeddingOutput
-
 
 class BaseModel(nn.Module, abc.ABC):
     def __init__(
@@ -313,16 +312,70 @@ class BaseModel(nn.Module, abc.ABC):
         logger.info(f"Saved config to {config_path}")
 
     @classmethod
-    def load_from_dir(cls, load_dir: str, filename: str = "model.pt", map_location: str = "cpu") -> "BaseModel":
+    def load_from_dir(cls, load_dir: str, 
+                      filename: str = "model.pt", 
+                      map_location: str = "cpu", strict: bool = True,  
+                      config_override: Optional[DictConfig] = None,
+                      ) -> "BaseModel":
         """
-        Load model from directory containing model.pt and config.yaml.
+        Load model from directory containing model.pt and config.yaml, with optional config overrides.
+         - config_override: a DictConfig or dict merged into the loaded model config.
+
+        Expected layout:
+          load_dir/
+            config.yaml   # Hydra run config OR bare model config
+            epoch=..step=..ckpt  # Lightning checkpoint with 'state_dict'
         """
         config_path = os.path.join(load_dir, "config.yaml")
         model_path = os.path.join(load_dir, filename)
 
+        assert os.path.exists(config_path), f"Config file not found: {config_path}"
+        assert os.path.exists(model_path), f"Model file not found: {model_path}"
+
+  
+
         config = OmegaConf.load(config_path)
-        model = cls.from_config(config)
-        model.load_state_dict(torch.load(model_path, map_location=map_location))
+        if isinstance(config, DictConfig) and "model" in config:
+            model_cfg = config.model
+        else:
+            model_cfg = config  
+
+       # Generic overrides (e.g. change feature_key, change pooling, etc.)
+        if config_override is not None:
+            # allow plain dict or DictConfig
+            if not isinstance(config_override, DictConfig):
+                config_override = OmegaConf.create(config_override)
+            model_cfg = OmegaConf.merge(model_cfg, config_override)
+            
+        model = instantiate(model_cfg)
+        # model = cls.from_config(config)
+
+        ckpt = torch.load(model_path, map_location=map_location, weights_only=False)
+
+        # Lightning-style checkpoint → weights are under "state_dict"
+        if isinstance(ckpt, dict) and "state_dict" in ckpt:
+            state_dict = ckpt["state_dict"]
+        else:
+            # plain torch.save(model.state_dict()) case
+            state_dict = ckpt
+
+        # Fix prefixes:
+        #    - when model was stored as `self.model` in LightningModule → "model."
+        #    - (optionally) when using DDP → "module."
+        def strip_prefix(d, prefix):
+            if any(k.startswith(prefix) for k in d.keys()):
+                return {k[len(prefix):]: v for k, v in d.items()}
+            return d
+
+        state_dict = strip_prefix(state_dict, "model.")
+        state_dict = strip_prefix(state_dict, "module.")
+
+        # Load weights (set strict=False if you expect minor key mismatches)
+        missing, unexpected = model.load_state_dict(state_dict, strict=strict)
+        if missing or unexpected:
+            logger.warning(
+                f"While loading {model_path}, missing keys: {missing}, unexpected keys: {unexpected}"
+            )
 
         logger.info(f"Loaded model from {model_path}")
         return model

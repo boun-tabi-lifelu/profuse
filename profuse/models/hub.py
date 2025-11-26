@@ -6,6 +6,7 @@ import hashlib
 from typing import Dict, Any, Optional, Union, Type
 import abc
 from typing import Dict, Any
+from omegaconf import OmegaConf
 from profuse.models.base_model import BaseModel
 from huggingface_hub import ModelHubMixin, hf_hub_download
 
@@ -28,8 +29,10 @@ class ProfuseHubArtifactMixin(ModelHubMixin,
         os.makedirs(save_directory, exist_ok=True)
         # 1) config
         cfg = self.to_config_dict()
+        cfg_dict = OmegaConf.to_container(cfg, resolve=True)
+
         with open(os.path.join(save_directory, "config.json"), "w") as f:
-            json.dump(cfg, f, indent=2)
+            json.dump(cfg_dict, f, indent=2)
 
         # 2) tar the artifact_dir
         root = self.artifact_dir()
@@ -60,7 +63,8 @@ class ProfuseHubArtifactMixin(ModelHubMixin,
                                        local_files_only=local_files_only)
 
         with open(cfg_path) as f:
-            cfg = json.load(f)
+            # cfg = json.load(f)
+            cfg = OmegaConf.create(json.load(f))
         obj = cls.from_config_dict(cfg)
 
         # extract tar to a temp cache folder
@@ -114,7 +118,7 @@ class ProfuseHubMixin(ModelHubMixin,
 
         # 1) config
         with open(os.path.join(save_directory, "config.json"), "w") as f:
-            json.dump(cfg, f, indent=2)
+            json.dump(cfg_dict, f, indent=2)
 
         # 2) label map
         label_map = getattr(self, "label_map", None)
