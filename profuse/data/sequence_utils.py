@@ -78,15 +78,14 @@ def cdhit_wrapper(sequences: Dict[str, str], threshold: float = 0.95, n_jobs: in
         ]
         subprocess.run(cmd, check=True)
 
-        cluster2pdb = []
+        cluster2pdb = defaultdict(list)
         
         with open(str(out_file) + ".clstr", 'r') as f:
             cluster_id = -1
             for line in f:   
                 if line.startswith('>Cluster'):
-                    if cluster is not None:
-                        cluster2pdb.append(cluster)
-                    cluster = []
+                    if line.startswith('>Cluster'):
+                        cluster_id += 1
                 else:
                     try:
                         pdb_id = line.split('>')[1].split('.')[0]
