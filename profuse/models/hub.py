@@ -118,17 +118,17 @@ class ProfuseHubMixin(ModelHubMixin,
 
         # 1) config
         with open(os.path.join(save_directory, "config.json"), "w") as f:
-            json.dump(cfg_dict, f, indent=2)
+            json.dump(cfg, f, indent=2)
 
-        # 2) label map
-        label_map = getattr(self, "label_map", None)
-        if label_map is not None:
-            with open(os.path.join(save_directory, "label_map.json"), "w") as f:
-                json.dump(label_map, f, indent=2)
-            cfg_hash = hashlib.sha256(json.dumps(label_map, sort_keys=True).encode()).hexdigest()
-            cfg["label_map_sha256"] = cfg_hash
-            with open(os.path.join(save_directory, "config.json"), "w") as f:
-                json.dump(cfg, f, indent=2)
+        # # 2) label map
+        # label_map = getattr(self, "label_map", None)
+        # if label_map is not None:
+        #     with open(os.path.join(save_directory, "label_map.json"), "w") as f:
+        #         json.dump(label_map, f, indent=2)
+        #     cfg_hash = hashlib.sha256(json.dumps(label_map, sort_keys=True).encode()).hexdigest()
+        #     cfg["label_map_sha256"] = cfg_hash
+        #     with open(os.path.join(save_directory, "config.json"), "w") as f:
+        #         json.dump(cfg, f, indent=2)
 
         # 3) weights
         weights_path = os.path.join(save_directory, "pytorch_model.safetensors")
