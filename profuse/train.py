@@ -79,6 +79,25 @@ def main(cfg: DictConfig):
         output_dir = Path(trainer.checkpoint_callback.dirpath or ".")
         csv_path = save_predictions_to_csv(predictions, output_dir, loader.mgr.go_terms_to_ids)
         logger.info(f"Predictions saved to {csv_path}")
+    
+    if cfg.get("save_model"):
+        # Available only for Hub-capable models
+        logger.info("Saving model to disk")
+        save_dir = run_dir / "saved_model"
+        # check if model has save_pretrained
+        if lightning_module.model is None or not hasattr(lightning_module.model, "save_pretrained"):
+            logger.error("Model does not support save_pretrained method; cannot save.")
+            return
+         
+        lightning_module.model.save_pretrained(save_dir)
+        logger.info(f"Model saved to {save_dir}")
+        lightning_module.model.push_to_hub(
+            repo_name=cfg.save_model.repo_name,
+            organization=cfg.save_model.get("organization", None),
+            private=cfg.save_model.get("private", False),
+            commit_message=cfg.save_model.get("commit_message", "Initial commit"),
+        )
+        logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
 
 if __name__ == "__main__":
     main()
