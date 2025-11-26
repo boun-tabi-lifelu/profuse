@@ -1,0 +1,4 @@
+combiner:
+  _target_: profuse.models.ensemble.base.WeightedSumCombiner
+  normalize_weights: true
+

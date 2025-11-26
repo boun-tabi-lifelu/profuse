@@ -1,16 +1,32 @@
 defaults:
-  - ensemble: esm1b_weighting
-  - dataset: cafa5
+  - ensemble_members: esm_dual                # choose any member group
+  - ensemble_combiner: weighted_sum           # or meta_rf
+  - dataset: profuse-cafa5
   - trainer: gpu
   - env: default
   - _self_
 
-# Any other global settings (e.g., training loop, dataset)
-train:
-  # batch_size: 16
+ensemble:
+  _target_: profuse.models.ensemble.base.EnsembleModel
+  members: ${ensemble_members.members}
+  combiner: ${ensemble_combiner.combiner}
 
-test: true
-num_workers: 20
+apply_sigmoid: false
+
+# Optional per-member modifiers
+diversity_bonuses: null
+confidence_thresholds: null
+noise_std: null
+
+mode: inference # inference, meta_train, meta_test, meta_full
+
+inference:
+  source: dataset # options: fasta, dataset
+  fasta_path: data/queries.fasta
+  batch_size: 16
+  num_workers: 4
+  output_csv: ensemble_fasta_predictions.csv
+
 exp_name: profuse_model
 
 hydra:
