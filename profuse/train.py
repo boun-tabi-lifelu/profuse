@@ -39,10 +39,10 @@ def main(cfg: DictConfig):
     logger.info("Dataset loaded: %s", loader)
 
     # TODO: revise the following logic for label2id/id2label injection
-    if hasattr(cfg.model, "label2id"):
+    if hasattr(cfg.model, "id2label"):
         logger.warning("Overriding cfg.model.label2id from dataset manager")
-        cfg.model.label2id = copy.deepcopy(loader.mgr.id_mapping())
-        cfg.model.id2label = {v: k for k, v in cfg.model.label2id.items()}
+        cfg.model.id2label = copy.deepcopy(loader.mgr.id_mapping())
+        cfg.model.label2id = {v: k for k, v in cfg.model.id2label.items()}
 
    
 
