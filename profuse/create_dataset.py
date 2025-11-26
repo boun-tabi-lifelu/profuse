@@ -27,7 +27,6 @@ from omegaconf import DictConfig, OmegaConf
 from pathlib import Path
 import logging
 from typing import List, Optional, Dict
-import click
 
 from profuse.data.dataset import ProteinDataset
 from profuse.data.downloaders import (
@@ -38,7 +37,6 @@ from profuse.data.downloaders import (
     UniProtRestAPIDownloader
 )
 from profuse.data.benchmarks.downloader import BenchmarkDownloader
-from profuse.data.io.cafa5 import load_cafa_fasta
 
 logger = logging.getLogger(__name__)
 
