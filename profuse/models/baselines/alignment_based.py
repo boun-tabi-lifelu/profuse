@@ -105,11 +105,11 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
     # Training
     # ----------------------------------------------------------------------
 
-    def train(self, train_data: ProteinDataset) -> None:
+    def train(self, train_dataset: ProteinDataset) -> None:
         """
         Build database and store training records (for GO term lookup).
         """
-        self.train_records = train_data.records
+        self.train_records = train_dataset.records
         self._build_database(train_data)
 
     # ----------------------------------------------------------------------
@@ -202,3 +202,46 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
 
         term_scores = self._score(hits)
         return [(ts.term, ts.score) for ts in term_scores]
+
+    def predict_data(self, test_dataset: ProteinDataset, with_scores: bool = True, num_workers: int = 1):
+        items = list(test_dataset.records.items())
+        if not num_workers or num_workers <= 1:
+            # Sequential
+            if with_scores:
+                results = []
+                for pid, rec in tqdm(items, desc="Evaluating baseline"):
+                    for term, score in self.predict_with_scores(pid, rec):
+                        results.append((rec.uid, term, score))
+                return results
+            else:
+                results = []
+                for pid, rec in tqdm(items, desc="Evaluating baseline"):
+                    for term in self.predict(pid, rec):
+                        results.append((rec.uid, term))
+                return results
+        
+        # Parallel
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        results = []
+        with ThreadPoolExecutor(max_workers=num_workers) as ex:
+
+            if with_scores:
+                futures = {
+                    ex.submit(self.predict_with_scores, pid, rec): rec
+                    for pid, rec in items
+                }
+                for fut in tqdm(as_completed(futures), total=len(futures), desc="Evaluating baseline"):
+                    rec = futures[fut]
+                    for term, score in fut.result():
+                        results.append((rec.uid, term, score))
+            else:
+                futures = {
+                    ex.submit(self.predict, pid, rec): rec
+                    for pid, rec in items
+                }
+                for fut in tqdm(as_completed(futures), total=len(futures), desc="Evaluating baseline"):
+                    rec = futures[fut]
+                    for term in fut.result():
+                        results.append((rec.uid, term))
+
+        return results

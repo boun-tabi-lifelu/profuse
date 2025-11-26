@@ -9,7 +9,7 @@ dataset:
    download_if_missing: true
 
 
-exp_name: blast
+exp_name: mmseqs2_baseline
 
 hydra:
   run:
@@ -18,6 +18,6 @@ hydra:
   sweep:
     dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ #${now:%Y-%m-%d_%H-%M-%S}
     subdir: ${hydra.job.num}
-    job:
+  job:
     chdir: False
 
