@@ -1229,6 +1229,7 @@ class ProteinDataset:
                         # Term was replaced
                         stats["obsolete_replaced"] += 1
                         ann.term_id = new_term
+                        ann.evidence_code = None  # Evidence code will be removed because it's a new term
                         # Aspect will be set in fix_go_aspects
                     else:
                         # Term kept as-is (will have None aspect)
