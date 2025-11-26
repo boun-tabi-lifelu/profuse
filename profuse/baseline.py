@@ -17,66 +17,6 @@ from profuse.models.baselines.base import Baseline
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-
-def evaluate_baseline(
-    model: Baseline,
-    test_dataset: ProteinDataset,
-    with_scores: bool = True,
-    num_workers: int = 0,
-):
-    """
-    Returns:
-        If with_scores=True:
-            List[(protein_id, GO_term, score)]
-        else:
-            List[(protein_id, GO_term)]
-    """
-    items = list(test_dataset.records.items())
-
-    # Sequential
-    if not num_workers or num_workers <= 1:
-        if with_scores:
-            results: List[Tuple[str, str, float]] = []
-            for pid, rec in tqdm(items, desc="Evaluating baseline"):
-                for term, score in model.predict_with_scores(pid, rec):
-                    results.append((rec.uid, term, score))
-            return results
-        else:
-            results: List[Tuple[str, str]] = []
-            for pid, rec in tqdm(items, desc="Evaluating baseline"):
-                for term in model.predict(pid, rec):
-                    results.append((rec.uid, term))
-            return results
-
-    # Parallel
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
-    results = []
-    with ThreadPoolExecutor(max_workers=num_workers) as ex:
-        if with_scores:
-            futures = {
-                ex.submit(model.predict_with_scores, pid, rec): rec
-                for pid, rec in items
-            }
-            for fut in tqdm(as_completed(futures), total=len(futures),
-                            desc="Evaluating baseline"):
-                rec = futures[fut]
-                for term, score in fut.result():
-                    results.append((rec.uid, term, score))
-        else:
-            futures = {
-                ex.submit(model.predict, pid, rec): rec
-                for pid, rec in items
-            }
-            for fut in tqdm(as_completed(futures), total=len(futures),
-                            desc="Evaluating baseline"):
-                rec = futures[fut]
-                for term in fut.result():
-                    results.append((rec.uid, term))
-
-    return results
-
-
 @hydra.main(config_path="conf", config_name="baseline", version_base="1.1")
 def main(cfg: DictConfig):
     """
@@ -114,16 +54,16 @@ def main(cfg: DictConfig):
 
     logger.info(f"Baseline config: {baseline_cfg.to_dict()}")
     model = create_baseline(baseline_cfg)
-
-    # Optional: pass aspect to model if it needs it
-    aspect = cfg.dataset.get("aspect", None)
-    if aspect is not None and hasattr(model, "set_aspect"):
-        model.set_aspect(aspect)
+    aspect = cfg.dataset.get("aspect", "MFO/BPO/CCO")
 
     # ------------------------------------------------------------------ #
     # INFERENCE MODE: load queries from FASTA, no training
     # ------------------------------------------------------------------ #
-    if mode == "inference" or fasta_path:
+    if mode == "inference":
+        if not fasta_path:
+            raise ValueError(
+                "mode='inference' requires cfg.dataset.fasta_path to be set."
+            )
         fasta_path = Path(fasta_path)
         if not fasta_path.is_file():
             raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
@@ -131,7 +71,7 @@ def main(cfg: DictConfig):
         logger.info("Running in INFERENCE mode.")
         logger.info("Loading sequences from FASTA: %s", fasta_path)
 
-        # *** key requirement ***
+        
         test_dataset = ProteinDataset.load_sequences(str(fasta_path))
         logger.info("Loaded %d query proteins from FASTA", len(test_dataset.records))
 
@@ -139,13 +79,13 @@ def main(cfg: DictConfig):
             "Generating predictions for %d query proteins...",
             len(test_dataset.records),
         )
-        predictions = evaluate_baseline(
-            model=model,
-            test_dataset=test_dataset,
+
+        predictions = model.evaluate_dataset(
+            dataset=test_dataset,
             with_scores=True,
             num_workers=cfg.baseline.get("num_workers", 0),
+            desc="Evaluating baseline (inference)",
         )
-
         # Output path
         dataset_name = cfg.dataset.get("dataset_name", "inference")
         exp_name = cfg.get("exp_name", baseline_cfg.baseline_type)
@@ -220,11 +160,12 @@ def main(cfg: DictConfig):
         "Generating predictions for %d test proteins...",
         len(test_dataset.records),
     )
-    predictions = evaluate_baseline(
-        model=model,
-        test_dataset=test_dataset,
-        with_scores=True,
-        num_workers=cfg.baseline.get("num_workers", 8),
+
+    predictions = model.evaluate_dataset(
+            dataset=test_dataset,
+            with_scores=True,
+            num_workers=cfg.baseline.get("num_workers", 0),
+            desc="Evaluating baseline (inference)",
     )
 
     df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
