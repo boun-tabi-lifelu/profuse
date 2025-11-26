@@ -1174,3 +1174,69 @@ class ProteinDataset:
         proteins_with_structures = sum(1 for record in self.records.values() if record.structures)
         logger.info(f"Proteins with structures: {proteins_with_structures}")
 
+    def handle_obsolete_terms(
+        self,
+        go_ontology: 'GOOntology',
+        strategy: Literal["remove", "replace", "keep"] = "remove",
+        inplace: bool = True
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Handle obsolete GO terms in the dataset based on strategy.
+        
+        This method uses the obsolete term information collected during GOOntology.load()
+        to clean dataset annotations BEFORE aspect mapping.
+        
+        Args:
+            go_ontology: A preloaded GOOntology instance (with obsolete terms collected)
+            strategy: How to handle obsolete terms:
+                - "remove": Remove obsolete terms from annotations
+                - "replace": Replace with replaced_by term if available, else remove
+                - "keep": Keep obsolete terms as-is (aspect will remain None)
+            inplace: If False, returns a deep-copied dataset with updates
+        
+        Returns:
+            Tuple of (dataset, stats) where stats contains:
+                - "obsolete_found": number of obsolete terms found
+                - "obsolete_removed": number of terms removed
+                - "obsolete_replaced": number of terms replaced
+                - "obsolete_kept": number of obsolete terms kept
+        """
+        import copy
+        
+        ds = self if inplace else copy.deepcopy(self)
+        
+        stats = {
+            "obsolete_found": 0,
+            "obsolete_removed": 0,
+            "obsolete_replaced": 0,
+            "obsolete_kept": 0
+        }
+        
+        for uid, rec in ds.records.items():
+            new_annotations = []
+            
+            for ann in rec.go_annotations:
+                if go_ontology.is_obsolete(ann.term_id):
+                    stats["obsolete_found"] += 1
+                    
+                    new_term = go_ontology.handle_obsolete_term(ann.term_id, strategy)
+                    
+                    if new_term is None:
+                        # Term should be removed
+                        stats["obsolete_removed"] += 1
+                        continue
+                    elif new_term != ann.term_id:
+                        # Term was replaced
+                        stats["obsolete_replaced"] += 1
+                        ann.term_id = new_term
+                        # Aspect will be set in fix_go_aspects
+                    else:
+                        # Term kept as-is (will have None aspect)
+                        stats["obsolete_kept"] += 1
+                
+                new_annotations.append(ann)
+            
+            rec.go_annotations = new_annotations
+        
+        return ds, stats
+

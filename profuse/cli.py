@@ -313,6 +313,10 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
+@click.option('--go-strategy', 
+              type=click.Choice(['remove', 'replace', 'keep']), 
+              default='remove',
+              help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], propagate_go: Optional[bool], sifts: Optional[bool], 
@@ -321,7 +325,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool):
+                   download_structures: bool, go_strategy: str):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -384,6 +388,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         --afdb-version INTEGER
             AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
+
+        --go-strategy [remove|replace|keep]
+            Strategy for handling obsolete GO terms (default: remove):
+            - remove: Remove obsolete terms from annotations (default)
+            - replace: Replace with replaced_by term if available, else remove
+            - keep: Keep obsolete terms as-is (aspect will be None)
 
     Examples:
         - Sequence-only dataset with experimental evidence codes
@@ -655,6 +665,26 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             go_ontology = GOOntology()
             go_ontology.load(obo_file=go_obo_path)
 
+            # Track unique GO terms before and after
+            unique_before = len(dataset.get_go_terms())
+            click.echo(f"  - Unique GO terms before obsolete handling: {unique_before}")
+
+            # Handle obsolete terms first
+            click.echo(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
+            dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                go_ontology=go_ontology,
+                strategy=go_strategy,
+                inplace=True
+            )
+            click.echo(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
+            if go_strategy == "remove":
+                click.echo(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
+            elif go_strategy == "replace":
+                click.echo(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
+                click.echo(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
+            elif go_strategy == "keep":
+                click.echo(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
+
             if propagate_go:
                 click.echo("  - Propagating GO annotations using the GO ontology...")
                 dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
@@ -663,6 +693,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo("  - Mapping GO annotations to aspects without propagation...")
                 dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
                 click.echo(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
+
+            unique_final = len(dataset.get_go_terms())
+            click.echo(f"  - Unique GO terms after aspect mapping: {unique_final}")
+            click.echo(f"  - Net change in unique terms: {unique_final - unique_before}")
 
             if support_threshold is not None:
                 click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
@@ -735,6 +769,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         # Dataset characteristics
         "sequence_only": sequence_only,
+        "go_strategy": go_strategy,  # Add GO strategy to metadata
 
     }
 

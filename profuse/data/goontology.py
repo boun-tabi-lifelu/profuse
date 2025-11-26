@@ -93,9 +93,12 @@ def _build_ontologies_from_goatools(
     valid_rel: Tuple[str, ...] = ("is_a", "part_of"),
     ia_map: Optional[Mapping[str, float]] = None,
     include_orphans: bool = True,
+    godag: Optional[GODag] = None,  # Accept pre-loaded GODag
 ) -> Dict[OntologyAspect, _OntologyNS]:
     """Parse OBO with GOATOOLS and construct per-aspect adapters."""
-    godag = GODag(str(obo_file), optional_attrs={"relationship"})
+    # Use provided GODag or load new one
+    if godag is None:
+        godag = GODag(str(obo_file), optional_attrs={"relationship", "replaced_by", "consider"})
 
     per_ns_ids: Dict[str, List[str]] = {
         "biological_process": [],
@@ -107,9 +110,10 @@ def _build_ontologies_from_goatools(
 
     # Collect nodes and allowed parent edges (within namespace)
     for go_id, term in godag.items():
-   
+        # KEEP THIS: Filter obsolete terms from ontology DAG
         if getattr(term, "is_obsolete", False):
             continue
+            
         ns = getattr(term, "namespace", None)
         if ns not in per_ns_ids:
             continue
@@ -213,10 +217,12 @@ class GOOntology:
 
     # filled by load()
     _ont: Dict[OntologyAspect, _OntologyNS] = field(init=False, default_factory=dict)
+    _godag: Optional[GODag] = field(init=False, default=None)  # Store GODag for obsolete checking
 
     # lightweight metadata/utilities
     _alt_to_primary: Dict[str, str] = field(init=False, default_factory=dict)
     _term_namespace: Dict[str, str] = field(init=False, default_factory=dict)
+    _obsolete_terms: Dict[str, Optional[str]] = field(init=False, default_factory=dict)  # obsolete -> replaced_by
 
     def load(self, obo_file: Path | str, ia_file: Optional[Path | str] = None,
              ia_map: Optional[Mapping[str, float]] = None) -> GOOntology:
@@ -227,16 +233,31 @@ class GOOntology:
         if ia_map is None and ia_file is not None:
             ia_map = _ia_parser(Path(ia_file))
 
+        # FIRST: Load GODag with all attributes to collect obsolete terms
+        self._godag = GODag(str(obo_file), optional_attrs={"relationship", "replaced_by", "consider"}, load_obsolete=True)
+
+        # SECOND: Collect obsolete terms BEFORE building ontologies
+        self._obsolete_terms.clear()
+        for go_id, term in self._godag.items():
+            if getattr(term, "is_obsolete", False):
+                replaced_by = getattr(term, "replaced_by", None)
+                if replaced_by:
+                    replaced_by = list(replaced_by)[0] if isinstance(replaced_by, set) else replaced_by
+                self._obsolete_terms[go_id] = replaced_by
+
+        # THIRD: Build ontologies (this will filter obsolete terms from DAG)
         self._ont = _build_ontologies_from_goatools(
             obo_file=obo_file,
             valid_rel=tuple(self.valid_rel),
             ia_map=ia_map,
             include_orphans=self.allow_orphans,
+            godag=self._godag,  # Pass pre-loaded GODag
         )
 
         # Build alt->primary (pick the first canonical ID deterministically)
         self._alt_to_primary.clear()
         self._term_namespace.clear()
+        
         for aspect, o in self._ont.items():
             ns = o.namespace
             for go_id in o.ids:
@@ -246,12 +267,47 @@ class GOOntology:
                 self._alt_to_primary[alt_id] = primary
 
         logger.info(
-            "Built GO (relations=%s) aspects=%s sizes=%s",
+            "Built GO (relations=%s) aspects=%s sizes=%s, obsolete_terms=%d",
             tuple(self.valid_rel),
             list(self._ont.keys()),
             {a: o.N for a, o in self._ont.items()},
+            len(self._obsolete_terms),
         )
         return self
+
+    def is_obsolete(self, go_id: str) -> bool:
+        """Check if a GO term is obsolete."""
+        return go_id in self._obsolete_terms
+
+    def get_replacement(self, go_id: str) -> Optional[str]:
+        """Get the replacement term for an obsolete term, if available."""
+        return self._obsolete_terms.get(go_id)
+
+    def handle_obsolete_term(self, go_id: str, strategy: Literal["remove", "replace", "keep"] = "remove") -> Optional[str]:
+        """
+        Handle obsolete GO terms based on strategy.
+        
+        Args:
+            go_id: GO term ID to check
+            strategy: How to handle obsolete terms:
+                - "remove": Return None (term will be filtered out)
+                - "replace": Return replaced_by term if available, else None
+                - "keep": Return original term unchanged
+        
+        Returns:
+            GO term ID to use, or None if term should be removed
+        """
+        if not self.is_obsolete(go_id):
+            return go_id
+        
+        if strategy == "remove":
+            return None
+        elif strategy == "replace":
+            return self.get_replacement(go_id)
+        elif strategy == "keep":
+            return go_id
+        else:
+            raise ValueError(f"Unknown strategy: {strategy}")
 
     # -------------------- lookups --------------------
 
