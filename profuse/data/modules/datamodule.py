@@ -113,7 +113,10 @@ class ProteinDataModule(LightningDataModule):
     def setup(self, stage: Optional[str] = None) -> None:
         logger.info("Setting up ProteinDataModule...")
         self.mgr.ensure_ready()
-        self.mgr.save_go_terms_to_ids(self.label_map_path)
+        # TODO: save label map if path provided
+        if self.label_map_path is not None:
+            logger.info(f"Saving label map to {self.label_map_path}...")
+            self.mgr.save_go_terms_to_ids(self.label_map_path)
         # TODO: add taking torch datasets as input directly
         if isinstance(self.dataset_type, str):
             logger.info("Dataset type is a string, converting to lowercase...")
