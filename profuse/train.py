@@ -101,7 +101,7 @@ def main(cfg: DictConfig):
         lightning_module.model.save_pretrained(save_dir)
         logger.info(f"Model saved to {save_dir}")
         lightning_module.model.push_to_hub(
-            repo_name=cfg.save_model.repo_name,
+            repo_id=cfg.save_model.repo_name,
             organization=cfg.save_model.get("organization", None),
             private=cfg.save_model.get("private", False),
             commit_message=cfg.save_model.get("commit_message", "Initial commit"),
