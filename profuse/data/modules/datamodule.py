@@ -113,7 +113,10 @@ class ProteinDataModule(LightningDataModule):
     def setup(self, stage: Optional[str] = None) -> None:
         logger.info("Setting up ProteinDataModule...")
         self.mgr.ensure_ready()
-        self.mgr.save_go_terms_to_ids(self.label_map_path)
+        # TODO: save label map if path provided
+        if self.label_map_path is not None:
+            logger.info(f"Saving label map to {self.label_map_path}...")
+            self.mgr.save_go_terms_to_ids(self.label_map_path)
         # TODO: add taking torch datasets as input directly
         if isinstance(self.dataset_type, str):
             logger.info("Dataset type is a string, converting to lowercase...")
@@ -141,6 +144,12 @@ class ProteinDataModule(LightningDataModule):
 
     def val_dataloader(self) -> DataLoader:
         logger.info("Creating val DataLoader...")
+        if self._val is None:
+            logger.warning("Validation dataset is not set up.")
+            return None
+        elif len(self._val) == 0:
+            logger.warning("Validation dataset is empty.")
+            return None
         return DataLoader(
             self._val, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=False, collate_fn=self._val.collate_fn,
@@ -149,6 +158,14 @@ class ProteinDataModule(LightningDataModule):
 
     def test_dataloader(self) -> DataLoader:
         logger.info("Creating test DataLoader...")
+        if self._test is None:
+            logger.warning("Test dataset is not set up.")
+            return None
+        
+        elif len(self._test) == 0:
+            logger.warning("Test dataset is empty.")
+            return None
+        
         return DataLoader(
             self._test, batch_size=self.batch_size, num_workers=self.num_workers,
             pin_memory=self.pin_memory, shuffle=False, collate_fn=self._test.collate_fn,

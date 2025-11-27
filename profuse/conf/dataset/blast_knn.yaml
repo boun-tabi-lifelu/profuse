@@ -11,3 +11,4 @@ batch_size: 16
 num_workers: 4
 pin_memory: True
 shuffle_train: True
+label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json

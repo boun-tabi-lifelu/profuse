@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import List, Literal, Optional, Sequence, Union
 import torch
 import torch.nn as nn
+import logging
 from torch.nn.utils.rnn import pad_sequence
 
 from pathlib import Path
@@ -21,6 +22,12 @@ from profuse.features.precomputed_config import (
     PrecomputedEmbeddingConfig
 )
 
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s'
+)
+
+logger = logging.getLogger(__name__)
 
 
 ScalarNodeFeature = Literal[
@@ -200,9 +207,30 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
         keys = [s.feature_key for s in self._sources]
         if len(keys) != len(set(keys)):
             dups = {k for k in keys if keys.count(k) > 1}
-            raise ValueError(
-                f"PrecomputedEmbeddingFeaturizer: duplicate feature_key(s): {sorted(dups)}"
+            logger.warning(
+                f"PrecomputedEmbeddingFeaturizer: duplicate feature_key(s) detected: {sorted(dups)}"
             )
+            # TODO: Reevaluate feature key uniqueness policy: allow duplicates 
+            # overwrite previous ones
+
+            # for k in dups:
+            #     logger.warning(
+            #         f"PrecomputedEmbeddingFeaturizer: overwriting feature_key='{k}'"
+            #     )
+            #     # Overwrite previous ones
+            #     self._sources = [s for s in self._sources if s.feature_key != k]
+            #     self._sources.append(
+            #         _ResolvedSource(
+            #             name=f"{k}_new",
+            #             feature_key=k,
+            #             level="residue",
+            #             store=store,
+            #         )
+            #     )
+
+            # raise ValueError(
+            #     f"PrecomputedEmbeddingFeaturizer: duplicate feature_key(s): {sorted(dups)}"
+            # )
 
     # ------------------------------------------------------------------ #
     # Forward
@@ -219,12 +247,21 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
 
         for src in self._sources:
             fk = src.feature_key
-            if fk in batch.features:
-                raise ValueError(
-                    f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists "
-                    f"(source name='{src.name}')."
-                )
-
+            # TODO: revisit this policy
+            # if fk in batch.features:
+            #     raise ValueError(
+            #         f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists "
+            #         f"(source name='{src.name}')."
+            #     )
+            # If feature already present, **trust the upstream DataModule** and skip.
+            if batch.features is not None and fk in batch.features:
+                # optional: log once
+                # logger.debug(
+                #     "PrecomputedEmbeddingFeaturizer: features['%s'] already exists; "
+                #     "skipping re-loading embeddings.",
+                #     fk,
+                # )
+                return batch
             embs = src.store.get_batch(ids)
 
             if src.level == "protein":

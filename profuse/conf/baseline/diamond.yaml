@@ -7,8 +7,8 @@ e_value: 0.001
 coverage_threshold: null
 sensitivity: sensitive
 diamond_exe: diamond
-work_dir: ./models/baselines/diamond
+work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ 
 db_basename: database
-hub_repo_prefix: gokceuludogan
+hub_repo_prefix: ${env.HF_HUB_REPO_PREFIX}
 num_workers: 1
 

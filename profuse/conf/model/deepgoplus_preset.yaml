@@ -10,5 +10,6 @@ cfg:
   dropout: 0.0
   num_classes: ${dataset.num_classes}
   aspect: ${dataset.aspect}
-  label_map: ${dataset.label_map_path}
+  label2id: ${dataset.label_map_path}
+  id2label: null
   device: ${trainer.accelerator} 

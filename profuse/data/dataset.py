@@ -1113,6 +1113,7 @@ class ProteinDataset:
     @staticmethod
     def load_sequences(
         fasta_path: Union[str, Path],
+        return_type: Literal["dict"] = "dict", 
     ) -> Dict[str, str]:
         """
         Load sequences from `.fasta`.
@@ -1131,7 +1132,15 @@ class ProteinDataset:
             uid = rec.id.split()[0]
             sequences[uid] = str(rec.seq)
         logger.info(f"Loaded {len(sequences)} sequences from {fasta_path}")
-        return sequences
+        if return_type == "dict":
+            return sequences
+        else:
+            # return dataset
+            dataset = ProteinDataset()
+            for uid, seq in sequences.items():
+                record = ProteinRecord(uid=uid, sequence=seq)
+                dataset.add_record(record)
+            return dataset
 
     @staticmethod
     def load_annotations(
