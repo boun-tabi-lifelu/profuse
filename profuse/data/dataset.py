@@ -1096,7 +1096,7 @@ class ProteinDataset:
         """
         return pd.DataFrame(list(self._as_rows()))
 
-        def save(
+    def save(
         self,
         output_path: Path,
         *,
@@ -1633,27 +1633,117 @@ class ProteinDataset:
 
 
 if __name__ == '__main__':
-    root = Path("data/benchmarks/profuse-cafa5")  # directory with train/val/test files
+    # root = Path("data/benchmarks/profuse-cafa5")  # directory with train/val/test files
 
-    val_ds   = ProteinDataset.load_proteins(root, "val")
-    test_ds  = ProteinDataset.load_proteins(root, "test")
-    train_ds = ProteinDataset.load_proteins(root, "train")
+    # val_ds   = ProteinDataset.load_proteins(root, "val")
+    # test_ds  = ProteinDataset.load_proteins(root, "test")
+    # train_ds = ProteinDataset.load_proteins(root, "train")
 
-    merged_ds = train_ds + val_ds + test_ds  # merge datasets
-    # Save a fast Parquet table:
-    merged_ds.save_parquet(root / "dataset.parquet")
+    # merged_ds = train_ds + val_ds + test_ds  # merge datasets
+    # # Save a fast Parquet table:
+    # merged_ds.save_parquet(root / "dataset.parquet")
 
-    test_ds.save_parquet(root / "test_table.parquet")
-    val_ds.save_parquet(root / "val_table.parquet")
-    train_ds.save_parquet(root / "train_table.parquet")
+    # test_ds.save_parquet(root / "test_table.parquet")
+    # val_ds.save_parquet(root / "val_table.parquet")
+    # train_ds.save_parquet(root / "train_table.parquet")
 
-    # Load it back later:
-    train_ds_fast = ProteinDataset.load_parquet(root / "train_table.parquet")
-    test_ds_fast = ProteinDataset.load_parquet(root / "test_table.parquet")
-    val_ds_fast = ProteinDataset.load_parquet(root / "val_table.parquet")
+    # # Load it back later:
+    # train_ds_fast = ProteinDataset.load_parquet(root / "train_table.parquet")
+    # test_ds_fast = ProteinDataset.load_parquet(root / "test_table.parquet")
+    # val_ds_fast = ProteinDataset.load_parquet(root / "val_table.parquet")
 
-    assert len(train_ds.records) == len(train_ds_fast.records)
-    assert len(test_ds.records) == len(test_ds_fast.records)
+    # assert len(train_ds.records) == len(train_ds_fast.records)
+    # assert len(test_ds.records) == len(test_ds_fast.records)
 
-    assert len(merged_ds.records) == len(ProteinDataset.load_parquet(root / "dataset.parquet").records)
-    merged_ds._log_statistics()
+    # assert len(merged_ds.records) == len(ProteinDataset.load_parquet(root / "dataset.parquet").records)
+    # merged_ds._log_statistics()
+
+    # Test 2: JSON to Parquet conversion
+    logger.info("\n=== Testing JSON to Parquet Conversion ===")
+    
+    # Create sample dataset with JSON format
+    sample_dataset = ProteinDataset()
+    
+    # Add sample protein records
+    sample_records = [
+        ProteinRecord(
+            uid="P12345",
+            sequence="MKTIIALSYIFCLVFA",
+            go_annotations=[
+                GOAnnotation(term_id="GO:0005515", aspect="MFO", evidence_code=["IDA", "IPI"]),
+                GOAnnotation(term_id="GO:0008150", aspect="BPO", evidence_code=["IEA"])
+            ],
+            structures={
+                "pdb:1ABC:A": StructureInfo(
+                    source="pdb",
+                    structure_id="1ABC",
+                    chain="A",
+                    resolution=2.5,
+                    method="X-ray"
+                )
+            },
+            taxon_id="9606",
+            taxon_name="Homo sapiens",
+            metadata={"split": "train"}
+        ),
+        ProteinRecord(
+            uid="Q67890",
+            sequence="ALIVEKTYR",
+            go_annotations=[
+                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code=["EXP"])
+            ],
+            structures={
+                "afdb:Q67890": StructureInfo(
+                    source="afdb",
+                    structure_id="AF-Q67890-F1"
+                )
+            },
+            taxon_id="10090",
+            taxon_name="Mus musculus",
+            metadata={"split": "test"}
+        )
+    ]
+    
+    for record in sample_records:
+        sample_dataset.add_record(record)
+    
+    # Test saving and loading as JSON
+    json_path = Path("test_dataset.json")
+    sample_dataset.save(json_path, fmt="json")
+    logger.info(f"Saved sample dataset to {json_path}")
+    
+    # Test saving and loading as Parquet
+    parquet_path = Path("test_dataset.parquet")
+    sample_dataset.save_parquet(parquet_path)
+    logger.info(f"Saved sample dataset to {parquet_path}")
+    
+    # Load back from Parquet
+    loaded_dataset = ProteinDataset.load_parquet(parquet_path)
+    logger.info(f"Loaded {len(loaded_dataset.records)} proteins from Parquet")
+    
+    # Verify data integrity
+    assert len(loaded_dataset.records) == len(sample_dataset.records)
+    
+    for uid in sample_dataset.records:
+        original = sample_dataset.records[uid]
+        loaded = loaded_dataset.records[uid]
+        
+        assert original.uid == loaded.uid
+        assert original.sequence == loaded.sequence
+        assert len(original.go_annotations) == len(loaded.go_annotations)
+        assert original.taxon_id == loaded.taxon_id
+        
+        logger.info(f"✓ Record {uid} verified successfully")
+    
+    # Load from JSON and compare
+    json_loaded = ProteinDataset()
+    json_loaded.load(json_path, format="json")
+    logger.info(f"Loaded {len(json_loaded.records)} proteins from JSON")
+    
+    assert len(json_loaded.records) == len(sample_dataset.records)
+    logger.info("✓ All tests passed!")
+    
+    # Cleanup test files
+    json_path.unlink()
+    parquet_path.unlink()
+    logger.info("Test files cleaned up")
