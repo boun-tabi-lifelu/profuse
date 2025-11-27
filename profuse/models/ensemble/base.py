@@ -393,8 +393,12 @@ class BaselineEnsembleMember(EnsembleMember):
     def baseline(self) -> Baseline:
         return self._baseline
 
-    def _predict_single(self, protein_id: str) -> List[MemberPrediction]:
-        record = self.id_to_record.get(protein_id, None)
+    def _predict_single(self, protein_id: str, seq: str=None) -> List[MemberPrediction]:
+        # TODO: revise this part to make it consistent with other profuse baseline handling
+        if seq is not None:
+            record = ProteinRecord(uid=protein_id, sequence=seq)
+        else:
+            record = self.id_to_record.get(protein_id, None)
 
         # Prefer predict_with_scores if available
         if hasattr(self.baseline, "predict_with_scores"):
@@ -429,8 +433,8 @@ class BaselineEnsembleMember(EnsembleMember):
         go_input: Optional[BatchGOInput],
     ) -> List[MemberPrediction]:
         triples: List[MemberPrediction] = []
-        for pid in protein_input.protein_ids:
-            triples.extend(self._predict_single(pid))
+        for pid, seq in zip(protein_input.protein_ids, protein_input.protein_sequences):
+            triples.extend(self._predict_single(pid, seq))
         return triples
 
 
