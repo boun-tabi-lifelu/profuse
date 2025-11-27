@@ -95,7 +95,17 @@ def _build_ontologies_from_goatools(
     include_orphans: bool = True,
     godag: Optional[GODag] = None,  # Accept pre-loaded GODag
 ) -> Dict[OntologyAspect, _OntologyNS]:
-    """Parse OBO with GOATOOLS and construct per-aspect adapters."""
+    """
+    Parse OBO with GOATOOLS and construct per-aspect adapters.
+    
+    IMPORTANT: Obsolete terms are ALWAYS filtered out from the ontology DAG,
+    regardless of the obsolete handling strategy used later. This is because:
+    1. Obsolete terms have no valid namespace/aspect
+    2. They cannot participate in propagation (no parent relationships)
+    3. Strategy (remove/replace/keep) only affects dataset annotations, not the DAG
+    
+    Use handle_obsolete_terms() on ProteinDataset to manage obsolete annotations.
+    """
     # Use provided GODag or load new one
     if godag is None:
         godag = GODag(str(obo_file), optional_attrs={"relationship", "replaced_by", "consider"})
