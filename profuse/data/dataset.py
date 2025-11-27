@@ -1198,6 +1198,36 @@ class ProteinDataset:
             raise NotImplementedError("Flat annotation layout is not implemented yet.")
         else:
             raise ValueError(f"Unknown annotation layout: {layout}")
+    
+    def save_annotations(
+        self,
+        output_path: Union[str, Path],
+        layout: AnnotationLayout = "long",
+    ) -> None:
+        """
+        Save GO annotations to a TSV file.
+
+        Args:
+            output_path (Union[str, Path]): Path to the output TSV file.
+            layout (AnnotationLayout): Layout of the annotation file ("long" or "flat").
+        """
+        output_path = Path(output_path)
+        if layout == "long":
+            rows = []
+            for uid, record in self.records.items():
+                for ann in record.go_annotations:
+                    rows.append({
+                        "EntryID": uid,
+                        "term": ann.term_id,
+                        "aspect": ann.aspect or "",
+                    })
+            df = pd.DataFrame(rows)
+            df.to_csv(output_path, sep="\t", index=False)
+            logger.info(f"Saved annotations for {len(self.records)} proteins to {output_path}")
+        elif layout == "flat":
+            raise NotImplementedError("Flat annotation layout is not implemented yet.")
+        else:
+            raise ValueError(f"Unknown annotation layout: {layout}")
 
     @staticmethod
     def _load_split_metadata(
