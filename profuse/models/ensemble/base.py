@@ -417,7 +417,6 @@ class BaselineEnsembleMember(EnsembleMember):
             # Convert ranking into scores
             preds = [(go, 1.0 / (i + 1)) for i, go in enumerate(terms)]
 
-
         triples: List[MemberPrediction] = []
         for go_id, s in preds:
             triples.append(
