@@ -5,7 +5,8 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Dict, Optional, Any, Sequence, Union, Tuple
-
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from tqdm import tqdm
 from dataclasses import is_dataclass
 from typing import Any, Dict, List, Optional
 
@@ -766,7 +767,7 @@ class EnsembleModel(nn.Module):
         all_triples = []
 
         with torch.no_grad():
-            for batch in dataloader:
+            for batch in tqdm(dataloader, desc="Ensemble prediction"):
                 if hasattr(batch, "to"):
                     batch = batch.to(device)
 
