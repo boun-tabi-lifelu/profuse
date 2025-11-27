@@ -1,6 +1,6 @@
 # conf/model/loss/interlabel_paper.yaml
 _target_: profuse.models.losses.interlabelgo.InterLabelCompositeLoss
-num_classes: ${data.num_classes}
+num_classes: ${dataset.num_classes}
 
 # primary branch from the paper:
 primary: "zlpr"           # {"zlpr","bce"}

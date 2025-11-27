@@ -13,7 +13,7 @@ pooling:
 heads:
   - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
     input_dim: 4096  # SAE dimension
-    output_dim: 10
+    output_dim: ${dataset.num_classes}
     hidden_dims: [100, 100]
 
 go_encoder: null

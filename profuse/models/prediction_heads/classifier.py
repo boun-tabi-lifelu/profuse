@@ -36,7 +36,7 @@ class FunctionPredictionHead(BasePredictionHead):
                 logits=self.architecture(embeddings.embeddings),
             )
         else:
-            raise ValueError("BatchEmbeddingOutput must contain a single tensor.")
+            raise ValueError("BatchEmbeddingOutput must contain a single tensor. But got: {}".format(type(embeddings.embeddings)))
     
     def get_config(self) -> Dict[str, Any]:
         return self.architecture.get_config()

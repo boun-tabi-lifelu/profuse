@@ -1,20 +1,16 @@
+import json
 from typing import List, Union, Optional, Dict, Any
 from dataclasses import dataclass, field, asdict
 import torch.nn as nn
-from profuse.models.base_model import BaseModel
-from profuse.models.encoders.base import BaseProteinEncoder
-from profuse.models.pooling.base import ReducePooling
+from profuse.models.hub import register_model, HubBaseModel
+from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
+from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.prediction_heads.base import BasePredictionHead
-from profuse.models.encoders.base import BaseGOEncoder
-from profuse.models.fusion.base import ConcatFusion
-from profuse.models.encoders.sequence.esm import ESMProteinEncoder
-from profuse.models.prediction_heads.classifier import FunctionPredictionHead
-from profuse.models.hub import register_model, ProfuseHubMixin
-from profuse.models.encoders.sequence.esm import ESMEncoderConfig
-from profuse.models.pooling.base import ReducePoolingConfig
-from profuse.models.fusion.base import BaseFusionConfig
-from profuse.models.prediction_heads.classifier import FunctionHeadConfig
+from profuse.models.fusion.base import ConcatFusion, BaseFusionConfig
 from profuse.models.fusion.mlp_fusion import MLPFusion, MLPFusionConfig
+from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
+from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
+
 
 @dataclass
 class InterLabelGOConfig:
@@ -24,8 +20,9 @@ class InterLabelGOConfig:
     head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1)  # override in YAML
     go_encoder: Optional[Dict[str, Any]] = None
     task_transform: Optional[Dict[str, Any]] = None
-    label_map: Optional[Dict[str, int]] = None   # persisted for stable class order
-    ontology: Optional[str] = None  # e.g., "MF", "BP", "CC"
+    aspect: Optional[str] = None  # e.g., "MF", "BP", "CC"
+    label2id: Optional[Dict[str, int]] = None   
+    id2label: Optional[Dict[int, str]] = None
 
 
 # ==============================
@@ -39,26 +36,37 @@ class InterLabelGOPresetConfig:
     pooling: str = "mean"
     head_hidden: List[int] = field(default_factory=lambda: [512, 256])
     dropout: float = 0.1
-    label_map: Optional[Dict[str, int]] = None
-    ontology: Optional[str] = None
+    num_classes: Optional[int] = None
+    aspect: Optional[str] = None
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
 
 
-def build_interlabel_go(cfg: InterLabelGOPresetConfig) -> "InterLabelGOModel":
+def build_interlabelgo(cfg: InterLabelGOPresetConfig) -> "InterLabelGOModel":
     """
     Beginner-friendly builder that composes a generic InterLabelConfig
     and calls InterLabelGOModel.from_config(). No duplicated logic.
     """
+
+    cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
+    cfg.id2label = json.load(open(cfg.id2label)) if isinstance(cfg.id2label, str) else cfg.id2label
+
+    assert cfg.num_classes is not None or cfg.label2id is not None, "Either num_classes or label2id must be provided."
+    assert isinstance(cfg.label2id, dict) or cfg.label2id is None, "label2id must be a dict if provided."
+
     generic = InterLabelGOConfig(
         protein_encoder=ESMEncoderConfig(model=cfg.esm_model, layers=cfg.esm_layers),
         pooling=ReducePoolingConfig(cfg.pooling),
+        # TODO: expose fusion params?
         fusion=MLPFusionConfig(), # might be included later
-        head=FunctionHeadConfig(hidden_dims=cfg.head_hidden, dropout=cfg.dropout, output_dim=len(cfg.label_map) if cfg.label_map else 1),
-        label_map=cfg.label_map,
+        head=FunctionHeadConfig(hidden_dims=cfg.head_hidden, dropout=cfg.dropout, output_dim=len(cfg.label2id) if cfg.label2id else (cfg.num_classes or 1)),
+        label2id=cfg.label2id,
+        id2label=cfg.id2label,
     )
     return InterLabelGOModel.from_config(generic)
 
 @register_model("interlabel_go")
-class InterLabelGOModel(BaseModel, ProfuseHubMixin):
+class InterLabelGOModel(HubBaseModel):
     """
     Canonical model that supports:
       - Dependency Injection (__init__)
@@ -76,8 +84,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
         fusion: Optional[Dict[str, nn.Module]] = None,
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
-        ontology: Optional[str] = None,
-        label_map: Optional[Dict[str, int]] = None,
+        aspect: Optional[str] = None,
+        label2id: Optional[Dict[str, int]] = None,
+        id2label: Optional[Dict[int, str]] = None,
     ):
         if pooling is None:
             pooling = ReducePooling("mean")
@@ -95,8 +104,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
             featuriser=featuriser,
             task_transform=task_transform,
         )
-        self.ontology = ontology
-        self.label_map = label_map
+        self.aspect = aspect
+        self.label2id = label2id
+        self.id2label = id2label
         self._config_cache: Optional[InterLabelGOConfig] = None  # set if built via from_config
 
     # Generic builder (Hydra-friendly)
@@ -105,11 +115,22 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
         protein_encoder = ESMProteinEncoder(**cfg.protein_encoder.to_kwargs())
         pooling = ReducePooling(**cfg.pooling.to_kwargs())
         fusion = nn.ModuleDict({"late": MLPFusion(**cfg.fusion.to_kwargs())})
-
         n_branches = len(cfg.protein_encoder.layers)
         per_branch_out = cfg.fusion.branch_hidden[-1]
         concat_dim = per_branch_out * n_branches
         final_dim = concat_dim if cfg.fusion.post_concat_dim is None else cfg.fusion.post_concat_dim
+
+        # if label2id is a path to JSON, load it
+        if cfg.label2id is not None:
+            if isinstance(cfg.label2id, str):
+                with open(cfg.label2id, "r") as f:
+                    cfg.label2id = json.load(f)
+
+        # if id2label is a path to JSON, load it
+        if cfg.id2label is not None:
+            if isinstance(cfg.id2label, str):
+                with open(cfg.id2label, "r") as f:
+                    cfg.id2label = json.load(f)
 
         head = FunctionPredictionHead(
             input_dim=final_dim,
@@ -124,8 +145,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
             heads=head,
             go_encoder=None if cfg.go_encoder is None else BaseGOEncoder.from_config(cfg.go_encoder),
             task_transform=None,  # wire if/when you expose a factory
-            ontology=cfg.ontology,
-            label_map=cfg.label_map,
+            aspect=cfg.aspect,
+            label2id=cfg.label2id,
+            id2label=cfg.id2label,
         )
         model._config_cache = cfg
         return model
@@ -150,7 +172,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
                     "head": asdict(ilc.head),
                     "go_encoder": ilc.go_encoder,
                     "task_transform": ilc.task_transform,
-                    "label_map": ilc.label_map,
+                    "aspect": ilc.aspect,
+                    "label2id": ilc.label2id,
+                    "id2label": ilc.id2label,
                 },
             })
             return base
@@ -175,8 +199,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
                     "hidden_dims": getattr(head, "hidden_dims", None),
                     "dropout": getattr(head, "dropout", None),
                 },
-                "ontology": self.ontology,
-                "label_map": self.label_map,
+                "aspect": self.aspect,
+                "label2id": self.label2id,
+                "id2label": self.id2label,
             },
         })
         return base
@@ -195,8 +220,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
                     head=FunctionHeadConfig(**ilc["head"]),
                     go_encoder=ilc.get("go_encoder"),
                     task_transform=ilc.get("task_transform"),
-                    ontology=ilc.get("ontology"),
-                    label_map=ilc.get("label_map"),
+                    aspect=ilc.get("aspect"),
+                    label2id=ilc.get("label2id"),
+                    id2label=ilc.get("id2label"),
                 )
             )
             return model
@@ -218,8 +244,9 @@ class InterLabelGOModel(BaseModel, ProfuseHubMixin):
                 pooling=pooling,
                 fusion=fusion,
                 heads=head,
-                ontology=cfg["di"].get("ontology"),
-                label_map=cfg["di"].get("label_map"),
+                aspect=cfg["di"].get("aspect"),
+                label2id=cfg["di"].get("label2id"),
+                id2label=cfg["di"].get("id2label"),
             )
             return model
 
@@ -241,18 +268,19 @@ if __name__ == "__main__":
         heads=FunctionPredictionHead(input_dim=320*3, output_dim=mf_classes, hidden_dims=[512,256], dropout=0.1),
         pooling=ReducePooling("mean"),
         fusion={"late": MLPFusion()},  # will be wrapped into ModuleDict
-        ontology="MF",
-        label_map=id_to_idx,
+        aspect="MF",
+        label2id={k: v for v, k in id_to_idx.items()},
+        id2label=id_to_idx,
     )
 
     preset = InterLabelGOPresetConfig(esm_model="ESM-2-8M", esm_layers=[3,4,5],
-                                     pooling="mean", head_hidden=[512,256], dropout=0.1, label_map=id_to_idx)
-    model = build_interlabel_go(preset)
+                                     pooling="mean", head_hidden=[512,256], dropout=0.1, label2id=id_to_idx, id2label=id_to_idx)
+    model = build_interlabelgo(preset)
 
     cfg = InterLabelGOConfig(
         protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=[3,4,5]),
         head=FunctionHeadConfig(output_dim=mf_classes, hidden_dims=[512,256], dropout=0.1),
-        ontology="MF",
+        aspect="MF",
     )
     model = InterLabelGOModel.from_config(cfg)
 

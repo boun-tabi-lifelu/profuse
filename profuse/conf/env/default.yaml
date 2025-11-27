@@ -24,3 +24,4 @@ paths:
   
 WANDB_ENTITY: ${oc.env:WANDB_ENTITY,gokceuludogan}
 WANDB_PROJECT: ${oc.env:WANDB_PROJECT,profuse}
+HF_HUB_REPO_PREFIX: ${oc.env:HF_HUB_REPO_PREFIX,boun-tabi-lifelu}

@@ -1,0 +1,11 @@
+# conf/sweep/train_sweep.yaml
+# no defaults block here – this is just extra config layered on top of train.yaml
+
+hydra:
+  sweeper:
+    _target_: hydra._internal.core_plugins.basic_sweeper.BasicSweeper
+    max_batch_size: 16
+    params:
+      optimizer.lr: 1e-5,3e-5,1e-4
+      trainer.max_epochs: 5,10
+      train.batch_size: 8,16

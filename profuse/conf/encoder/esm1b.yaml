@@ -1,0 +1,7 @@
+# ESM encoder configuration for Profuse
+_target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+model: ESM-1b
+path: ~/.cache/profuse/esm-1b
+finetune: false # set True to finetune the ESM model
+layers: null # which layers to extract (None → last layer)
+save_backbone: null  # None -> follow finetune

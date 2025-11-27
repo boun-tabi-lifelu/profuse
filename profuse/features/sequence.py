@@ -50,6 +50,7 @@ def encode_sequences(
 def one_hot_aa(
     sequences: Union[Sequence[str], torch.Tensor],
     num_classes: int = NUM_AAS,
+    max_len: Optional[int] = None,
     device: Union[str, torch.device] = "cpu",
 ) -> torch.Tensor:
     """
@@ -64,14 +65,14 @@ def one_hot_aa(
         idx_tensor = sequences.to(device)
     else:
         # sequences is likely a List[str]
-        idx_tensor = encode_sequences(sequences, device=device)
+        idx_tensor = encode_sequences(sequences, device=device, max_len=max_len)
 
     return F.one_hot(idx_tensor, num_classes=num_classes).float()
 
 # --- Public API used by your code -------------------------------------------
 def amino_acid_one_hot(
     x: Union["Batch", "Data", torch.Tensor, Sequence[str]],
-    num_classes: int = NUM_AAS,
+    num_classes: int = NUM_AAS, max_len: Optional[int] = None,
 ) -> torch.Tensor:
     """
     Returns one-hot encoding of amino acid sequence.
@@ -88,13 +89,12 @@ def amino_acid_one_hot(
     # PyG objects with sequences as list[str]
     if hasattr(x, "sequences"):
         seqs = getattr(x, "sequences")
-        return one_hot_aa(seqs, num_classes=num_classes, device=device)
-       
+        return one_hot_aa(seqs, num_classes=num_classes, max_len=max_len, device=device)
 
     # PyG objects with residue types as LongTensor
     if hasattr(x, "residue_types"):
         rt = getattr(x, "residue_types")
-        return one_hot_aa(rt, num_classes=num_classes, device=device)
+        return one_hot_aa(rt, num_classes=num_classes, max_len=max_len, device=device)
 
     # Direct tensor input (indices) or list[str]
     if isinstance(x, torch.Tensor) or isinstance(x, Sequence):

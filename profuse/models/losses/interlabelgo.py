@@ -1,9 +1,8 @@
-# profuse/models/losses/classification.py
 from typing import Dict, Any, Optional, Tuple, Literal
 import torch
 import torch.nn.functional as F
 
-from .classification import BaseClassificationObjective
+from profuse.models.losses.classification import BaseClassificationObjective
 
 
 class ZLPRLoss(BaseClassificationObjective):
@@ -72,9 +71,36 @@ class ZLPRLoss(BaseClassificationObjective):
             pos = pos * m
             neg = neg * m
 
-        # Zero-bounded terms wrt s0=0
-        L_zb_pos = torch.log1p(torch.sum(torch.exp(-s) * pos, dim=1))  # [B]
-        L_zb_neg = torch.log1p(torch.sum(torch.exp( s) * neg, dim=1))  # [B]
+        # # Zero-bounded terms wrt s0=0
+        # L_zb_pos = torch.log1p(torch.sum(torch.exp(-s) * pos, dim=1))  # [B]
+        # L_zb_neg = torch.log1p(torch.sum(torch.exp( s) * neg, dim=1))  # [B]
+        # L_zb = L_zb_pos + L_zb_neg
+
+
+        # sum over positives: Σ_pos exp(-s)
+        pos_sum = pos.sum(dim=1)
+        neg_sum = neg.sum(dim=1)
+
+        # mask out non-selected entries with -inf before logsumexp
+        pos_term = torch.where(pos > 0, -s, torch.full_like(s, -float("inf")))
+        neg_term = torch.where(neg > 0,  s, torch.full_like(s, -float("inf")))
+
+        # log Σ exp(...)
+        lse_pos = torch.logsumexp(pos_term, dim=1)  # = log Σ_pos exp(-s)
+        lse_neg = torch.logsumexp(neg_term, dim=1)  # = log Σ_neg exp( s)
+
+        # log(1 + Σ exp(...)) = softplus(lse)
+        L_zb_pos = torch.where(
+            pos_sum > 0,
+            F.softplus(lse_pos),
+            torch.zeros_like(lse_pos),
+        )
+        L_zb_neg = torch.where(
+            neg_sum > 0,
+            F.softplus(lse_neg),
+            torch.zeros_like(lse_neg),
+        )
+
         L_zb = L_zb_pos + L_zb_neg
 
         # Pairwise ranking term
@@ -90,7 +116,11 @@ class ZLPRLoss(BaseClassificationObjective):
             s_pos = sb[pb]   # [P]
             s_neg = sb[nb]   # [N]
             diff = s_pos.unsqueeze(1) - s_neg.unsqueeze(0) - adj_margin  # [P,N]
-            L_pr_list.append(torch.log1p(torch.exp(-diff)).sum())
+            # L_pr_list.append(torch.log1p(torch.exp(-diff)).sum())
+            # diff = diff.clamp(min=-50.0, max=50.0)
+            # log(1 + exp(-diff)) in a stable way
+            L_pr_list.append(F.softplus(-diff).sum())
+
         L_pr = torch.stack(L_pr_list, dim=0)  # [B]
 
         L = L_zb + L_pr  # [B]
