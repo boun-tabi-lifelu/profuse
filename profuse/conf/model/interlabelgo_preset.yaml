@@ -8,5 +8,6 @@ cfg:
   head_hidden: [512, 256]
   dropout: 0.1
   num_classes: ${dataset.num_classes}
-  label_map: ${dataset.label_map_path}
+  label2id: ${dataset.label_map_path}
+  id2label: null
   aspect: ${dataset.aspect}

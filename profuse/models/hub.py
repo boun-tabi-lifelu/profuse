@@ -1,9 +1,13 @@
-import os, io, json, shutil, tempfile, tarfile
+import os, json, tarfile
 import torch.nn as nn
 from safetensors.torch import save_model as st_save_model, load_model as st_load_model
 from safetensors.torch import save_file as st_save_file, load_file as st_load_file
 import hashlib
 from typing import Dict, Any, Optional, Union, Type
+import abc
+from typing import Dict, Any
+from omegaconf import OmegaConf
+from profuse.models.base_model import BaseModel
 from huggingface_hub import ModelHubMixin, hf_hub_download
 
 class ProfuseHubArtifactMixin(ModelHubMixin,
@@ -25,8 +29,10 @@ class ProfuseHubArtifactMixin(ModelHubMixin,
         os.makedirs(save_directory, exist_ok=True)
         # 1) config
         cfg = self.to_config_dict()
+        cfg_dict = OmegaConf.to_container(cfg, resolve=True)
+
         with open(os.path.join(save_directory, "config.json"), "w") as f:
-            json.dump(cfg, f, indent=2)
+            json.dump(cfg_dict, f, indent=2)
 
         # 2) tar the artifact_dir
         root = self.artifact_dir()
@@ -57,7 +63,8 @@ class ProfuseHubArtifactMixin(ModelHubMixin,
                                        local_files_only=local_files_only)
 
         with open(cfg_path) as f:
-            cfg = json.load(f)
+            # cfg = json.load(f)
+            cfg = OmegaConf.create(json.load(f))
         obj = cls.from_config_dict(cfg)
 
         # extract tar to a temp cache folder
@@ -107,21 +114,27 @@ class ProfuseHubMixin(ModelHubMixin,
 
     def _save_pretrained(self, save_directory: str, **kwargs):
         os.makedirs(save_directory, exist_ok=True)
-        cfg = self.to_config_dict()
+
+        raw_cfg = self.to_config_dict()
+        cfg = OmegaConf.to_container(
+            OmegaConf.create(raw_cfg),
+            resolve=True,
+            enum_to_str=True,
+        )
 
         # 1) config
         with open(os.path.join(save_directory, "config.json"), "w") as f:
             json.dump(cfg, f, indent=2)
 
-        # 2) label map
-        label_map = getattr(self, "label_map", None)
-        if label_map is not None:
-            with open(os.path.join(save_directory, "label_map.json"), "w") as f:
-                json.dump(label_map, f, indent=2)
-            cfg_hash = hashlib.sha256(json.dumps(label_map, sort_keys=True).encode()).hexdigest()
-            cfg["label_map_sha256"] = cfg_hash
-            with open(os.path.join(save_directory, "config.json"), "w") as f:
-                json.dump(cfg, f, indent=2)
+        # # 2) label map
+        # label_map = getattr(self, "label_map", None)
+        # if label_map is not None:
+        #     with open(os.path.join(save_directory, "label_map.json"), "w") as f:
+        #         json.dump(label_map, f, indent=2)
+        #     cfg_hash = hashlib.sha256(json.dumps(label_map, sort_keys=True).encode()).hexdigest()
+        #     cfg["label_map_sha256"] = cfg_hash
+        #     with open(os.path.join(save_directory, "config.json"), "w") as f:
+        #         json.dump(cfg, f, indent=2)
 
         # 3) weights
         weights_path = os.path.join(save_directory, "pytorch_model.safetensors")
@@ -219,3 +232,20 @@ class ProfuseHubMixin(ModelHubMixin,
             if missing or unexpected:
                 print(f"[from_pretrained] missing={missing}, unexpected={unexpected}")
             return model
+
+class HubBaseModel(BaseModel, ProfuseHubMixin, abc.ABC):
+    """
+    BaseModel + ProfuseHubMixin combo.
+
+    Subclasses must implement:
+      - to_config_dict(self) -> Dict[str, Any]
+      - from_config_dict(cls, cfg: Dict[str, Any]) -> Self
+    """
+    @abc.abstractmethod
+    def to_config_dict(self) -> Dict[str, Any]:
+        ...
+
+    @classmethod
+    @abc.abstractmethod
+    def from_config_dict(cls, cfg: Dict[str, Any]):
+        ...

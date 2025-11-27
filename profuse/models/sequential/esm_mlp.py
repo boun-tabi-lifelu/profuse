@@ -5,15 +5,24 @@ from dataclasses import dataclass, field, asdict, is_dataclass
 import json
 import torch.nn as nn
 
-from profuse.models.base_model import BaseModel
-from profuse.models.hub import register_model, ProfuseHubMixin
-from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
+from profuse.models.hub import register_model, HubBaseModel
+from profuse.models.prediction_heads.classifier import (
+    FunctionPredictionHead,
+    FunctionHeadConfig,
+)
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.schema.inputs import ProteinInput, BatchProteinInput
-from profuse.models.schema.outputs import BatchProteinEmbeddingOutput, BatchAnnotationOutput
+from profuse.models.schema.outputs import (
+    BatchProteinEmbeddingOutput,
+    BatchAnnotationOutput,
+)
 
 from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
-from profuse.features.featurizer import ProteinFeaturizer, ProteinFeaturizerConfig, SequenceConfig
+from profuse.features.featurizer import (
+    ProteinFeaturizer,
+    ProteinFeaturizerConfig,
+    SequenceConfig,
+)
 
 
 # ==============================
@@ -21,14 +30,22 @@ from profuse.features.featurizer import ProteinFeaturizer, ProteinFeaturizerConf
 # ==============================
 @dataclass
 class ESMMLPConfig:
-    protein_encoder: ESMEncoderConfig = ESMEncoderConfig(path="~/.cache/profuse/esm", model="ESM-2-8M", finetune=False, layers=None)  # layers=None → last layer
-    pooling: ReducePoolingConfig = ReducePoolingConfig("mean")   # "mean" | "max"
-    head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1, hidden_dims=[512, 256], dropout=0.1)
+    protein_encoder: ESMEncoderConfig = ESMEncoderConfig(
+        path="~/.cache/profuse/esm",
+        model="ESM-2-8M",
+        finetune=False,
+        layers=None,  # layers=None → last layer
+    )
+    pooling: ReducePoolingConfig = ReducePoolingConfig("mean")  # "mean" | "max"
+    head: FunctionHeadConfig = FunctionHeadConfig(
+        output_dim=1, hidden_dims=[512, 256], dropout=0.1
+    )
     # if layers is a list, set layer_merge: "concat" | "mean"
     layer_merge: str = "concat"
     featuriser: Optional[nn.Module] = None
     task_transform: Optional[nn.Module] = None
-    label_map: Optional[Dict[str, int]] = None
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
     aspect: Optional[str] = None
 
     def to_kwargs(self) -> Dict[str, Any]:
@@ -39,7 +56,8 @@ class ESMMLPConfig:
             "layer_merge": self.layer_merge,
             "featuriser": self.featuriser,
             "task_transform": self.task_transform,
-            "label_map": self.label_map,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
             "aspect": self.aspect,
         }
 
@@ -50,8 +68,8 @@ class ESMMLPConfig:
 @dataclass
 class ESMMLPPresetConfig:
     esm_model: str = "ESM-2-8M"
-    layers: Optional[List[int]] = None        # e.g., [33,34,35] or None for last
-    layer_merge: str = "concat"               # "concat" or "mean"
+    layers: Optional[List[int]] = None  # e.g., [33,34,35] or None for last
+    layer_merge: str = "concat"  # "concat" or "mean"
     pooling: str = "mean"
     head_hidden: List[int] = field(default_factory=lambda: [512, 256])
     head_dropout: float = 0.1
@@ -59,29 +77,40 @@ class ESMMLPPresetConfig:
     num_classes: int = 1
     featuriser: Optional[nn.Module] = None
     task_transform: Optional[nn.Module] = None
-    label_map: Optional[Dict[str, int]] = None
+    # can be a dict or a JSON path
+    label2id: Optional[Dict[str, int] | str] = None
+    id2label: Optional[Dict[int, str]] = None
     aspect: Optional[str] = None
 
 
 def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
-
-    cfg.label_map = json.load(open(cfg.label_map)) if isinstance(cfg.label_map, str) else cfg.label_map
+    # allow label2id to be a JSON path
+    if isinstance(cfg.label2id, str):
+        with open(cfg.label2id, "r") as f:
+            cfg.label2id = json.load(f)
 
     full = ESMMLPConfig(
-        protein_encoder=ESMEncoderConfig(model=cfg.esm_model, layers=cfg.layers, finetune=cfg.finetune),
+        protein_encoder=ESMEncoderConfig(
+            model=cfg.esm_model, layers=cfg.layers, finetune=cfg.finetune
+        ),
         pooling=ReducePoolingConfig(cfg.pooling),
-        head=FunctionHeadConfig(output_dim=cfg.num_classes, hidden_dims=cfg.head_hidden, dropout=cfg.head_dropout),
+        head=FunctionHeadConfig(
+            output_dim=cfg.num_classes,
+            hidden_dims=cfg.head_hidden,
+            dropout=cfg.head_dropout,
+        ),
         layer_merge=cfg.layer_merge,
         featuriser=cfg.featuriser,
         task_transform=cfg.task_transform,
-        label_map=cfg.label_map,
+        label2id=cfg.label2id,
+        id2label=cfg.id2label,
         aspect=cfg.aspect,
     )
     return ESMMLP.from_config(full)
 
 
 @register_model("esm_mlp")
-class ESMMLP(BaseModel, ProfuseHubMixin):
+class ESMMLP(HubBaseModel):
     """
     ESM encoder → (optionally merge multiple layers) → ReducePooling over residues → MLP head.
     - Supports layers=None (last layer) or a list of layer IDs.
@@ -97,9 +126,10 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,
-        label_map: Optional[Dict[str, int]] = None,
+        label2id: Optional[Dict[str, int]] = None,
+        id2label: Optional[Dict[int, str]] = None,
     ):
-        # Normalize configs
+        # Normalize configs -----------------------
         if protein_encoder is None:
             protein_encoder = ESMEncoderConfig(model="ESM-2-8M", finetune=False, layers=None)
         if is_dataclass(protein_encoder):
@@ -120,11 +150,13 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             featuriser = ProteinFeaturizer(
                 cfg=ProteinFeaturizerConfig(
                     mode="sequence",
-                    seq_cfg=SequenceConfig(amino_acid_one_hot=True, use_positional_encoding=False),
+                    seq_cfg=SequenceConfig(
+                        amino_acid_one_hot=True, use_positional_encoding=False
+                    ),
                 )
             )
 
-        # Build encoder and pooling
+        # Build encoder and pooling ----------------
         enc = ESMProteinEncoder(**protein_encoder)
         pool = ReducePooling(**pooling)
 
@@ -134,7 +166,9 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
         # - If multiple layers and layer_merge == "mean": enc.output_dim
         self._layers = protein_encoder.get("layers", None)
         self._layer_merge = layer_merge
-        if self._layers is None or (isinstance(self._layers, Sequence) and len(self._layers) == 1):
+        if self._layers is None or (
+            isinstance(self._layers, Sequence) and len(self._layers) == 1
+        ):
             head_in = enc.output_dim
             n_layers = 1
         else:
@@ -159,29 +193,36 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
         )
 
         self.aspect = aspect
-        self.label_map = label_map
+        if label2id is not None:
+            if isinstance(label2id, str):
+                label2id = json.load(open(label2id))
+        self.label2id = label2id
         self._config_cache: Optional[ESMMLPConfig] = None
 
-        # cache a minimal DI snapshot
+        # cache a minimal DI snapshot (JSON-serializable)
         self._init_kwargs: Dict[str, Any] = {
             "protein_encoder": protein_encoder,
             "pooling": pooling,
             "head": head,
             "layer_merge": layer_merge,
+            # we intentionally store featuriser/task_transform only by name here
             "featuriser": featuriser.__class__.__name__,
-            "task_transform": task_transform.__class__.__name__ if task_transform is not None else None,
+            "task_transform": (
+                task_transform.__class__.__name__ if task_transform is not None else None
+            ),
             "aspect": aspect,
-            "label_map": label_map,
+            "label2id": label2id,
+            "id2label": id2label,
         }
 
     # ---- Builders ----
     @classmethod
     def from_config(cls, cfg: ESMMLPConfig) -> "ESMMLP":
-        # if label_map is a path to JSON, load it
-        if cfg.label_map is not None:
-            if isinstance(cfg.label_map, str):
-                with open(cfg.label_map, "r") as f:
-                    cfg.label_map = json.load(f)
+        # if label2id is a path to JSON, load it
+        if cfg.label2id is not None and isinstance(cfg.label2id, str):
+            with open(cfg.label2id, "r") as f:
+                cfg.label2id = json.load(f)
+
         model = cls(
             protein_encoder=cfg.protein_encoder,
             pooling=cfg.pooling,
@@ -190,53 +231,78 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
             featuriser=cfg.featuriser,
             task_transform=cfg.task_transform,
             aspect=cfg.aspect,
-            label_map=cfg.label_map,
+            label2id=cfg.label2id,
+            id2label=cfg.id2label,
+            
         )
         model._config_cache = cfg
         return model
 
     # ---- Serialization ----
     def to_config_dict(self) -> Dict[str, Any]:
-        base = {"model_key": getattr(self, "model_key", "esm_mlp"), "schema_version": 1}
+        """
+        Return a JSON-serializable config dict.
+
+        No OmegaConf types here; this must be safe for `json.dump`.
+        """
+        base: Dict[str, Any] = {
+            "model_key": getattr(self, "model_key", "esm_mlp"),
+            "schema_version": 1,
+        }
+
+        # Preferred path: we were built from an ESMMLPConfig
         if self._config_cache is not None:
             c = self._config_cache
-            base.update({
-                "kind": "generic",
-                "esm_mlp_config": {
-                    "protein_encoder": asdict(c.protein_encoder),
-                    "pooling": asdict(c.pooling),
-                    "head": asdict(c.head),
-                    "layer_merge": c.layer_merge,
-                    "featuriser": c.featuriser.__class__.__name__ if c.featuriser is not None else None,
-                    "task_transform": c.task_transform.__class__.__name__ if c.task_transform is not None else None,
-                    "aspect": c.aspect,
-                    "label_map": c.label_map,
-                },
-            })
+            base.update(
+                {
+                    "kind": "generic",
+                    "esm_mlp_config": {
+                        "protein_encoder": asdict(c.protein_encoder),
+                        "pooling": asdict(c.pooling),
+                        "head": asdict(c.head),
+                        "layer_merge": c.layer_merge,
+                        "featuriser": (
+                            c.featuriser.__class__.__name__
+                            if c.featuriser is not None
+                            else None
+                        ),
+                        "task_transform": (
+                            c.task_transform.__class__.__name__
+                            if c.task_transform is not None
+                            else None
+                        ),
+                        "aspect": c.aspect,
+                        "label2id": c.label2id,
+                        "id2label": c.id2label,
+                    },
+                }
+            )
             return base
 
-        base.update({
-            "kind": "di",
-            "di": {
-                "protein_encoder": getattr(self.protein_encoder, "layers", None),
-                "pooling": {"kind": getattr(self.pooling, "kind", "mean")},
-                "head": {
-                    "type": "FunctionPredictionHead",
-                    "input_dim": getattr(self.heads, "input_dim", None),
-                    "output_dim": getattr(self.heads, "output_dim", None),
-                    "hidden_dims": getattr(self.heads, "hidden_dims", None),
-                    "dropout": getattr(self.heads, "dropout", None),
+        # Fallback: use DI-style snapshot from _init_kwargs
+        base.update(
+            {
+                "kind": "di",
+                "di": {
+                    # these are plain dicts from __init__ normalization
+                    "protein_encoder": self._init_kwargs.get("protein_encoder"),
+                    "pooling": self._init_kwargs.get("pooling"),
+                    "head": self._init_kwargs.get("head"),
+                    "layer_merge": self._init_kwargs.get("layer_merge", "concat"),
+                    "aspect": self._init_kwargs.get("aspect"),
+                    "label2id": self._init_kwargs.get("label2id"),
+                    "id2label": self._init_kwargs.get("id2label"),
+                    # we could include featuriser/task_transform names if needed
                 },
-                "layer_merge": self._layer_merge,
-                "aspect": self.aspect,
-                "label_map": self.label_map,
-            },
-        })
+            }
+        )
         return base
 
     @classmethod
     def from_config_dict(cls, cfg: Dict[str, Any]) -> "ESMMLP":
         kind = cfg.get("kind")
+
+        # ----- Generic (round-trip from ESMMLPConfig) -----
         if kind == "generic":
             em = cfg["esm_mlp_config"]
             return cls.from_config(
@@ -246,20 +312,22 @@ class ESMMLP(BaseModel, ProfuseHubMixin):
                     head=FunctionHeadConfig(**em["head"]),
                     layer_merge=em.get("layer_merge", "concat"),
                     aspect=em.get("aspect"),
-                    label_map=em.get("label_map"),
+                    label2id=em.get("label2id"),
+                    id2label=em.get("id2label"),
                 )
             )
 
+        # ----- DI-style minimal reconstruction -----
         if kind == "di":
             em = cfg["di"]
-            # this DI branch is minimal; prefer generic
             return cls(
-                encoder=em.get("protein_encoder", {}),
-                pooling=ReducePoolingConfig(**em.get("pooling", {})),
-                head=FunctionHeadConfig(**em.get("head", {})),
+                protein_encoder=em.get("protein_encoder", {}),
+                pooling=em.get("pooling", {}),
+                head=em.get("head", {}),
                 layer_merge=em.get("layer_merge", "concat"),
                 aspect=em.get("aspect"),
-                label_map=em.get("label_map"),
+                label2id=em.get("label2id"),
+                id2label=em.get("id2label"),
             )
 
         raise ValueError(f"Unsupported config kind: {kind}")
@@ -269,7 +337,7 @@ if __name__ == "__main__":
     # 2 classes, concat last 3 layers, mean pool over residues
     preset = ESMMLPPresetConfig(
         esm_model="ESM-2-8M",
-        layers=None,               # None → last layer only; e.g. [3,4,5] to pick layers
+        layers=None,  # None → last layer only; e.g. [3,4,5] to pick layers
         layer_merge="concat",
         pooling="mean",
         head_hidden=[512, 256],
@@ -279,11 +347,15 @@ if __name__ == "__main__":
     )
     model = build_esm_mlp(preset)
 
-    batch = BatchProteinInput(sequences=["MALWMRLLPLLALLALWGPDPAAA", "MALWMRLLPLLALLALWGPDPAAA"])
+    batch = BatchProteinInput(
+        sequences=["MALWMRLLPLLALLALWGPDPAAA", "MALWMRLLPLLALLALWGPDPAAA"]
+    )
     out = model(batch)
     print("scores:", out)  # → (2, 2)
 
-    model = ESMMLP.from_config_dict(model.to_config_dict())
-    out = model(batch)
-    print("scores:", out)  # → (2, 2)
+    # round-trip through config dict
+    model2 = ESMMLP.from_config_dict(model.to_config_dict())
+    out2 = model2(batch)
+    print("scores2:", out2)  # → (2, 2)
+
     model.push_to_hub("gokceuludogan/test-esm-mlp", private=True)

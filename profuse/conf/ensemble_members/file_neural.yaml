@@ -1,0 +1,15 @@
+members:
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: foldseek
+    filepath: /path/to/foldseek_predictions.tsv
+    weight: 0.5
+
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: esm
+    weight: 1.0
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: checkpoint_dir
+      filename: model.ckpt

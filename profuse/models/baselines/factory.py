@@ -73,7 +73,6 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
 
     if cfg.baseline_type == "blast":
         return BlastBaseline(
-            max_predictions=cfg.max_predictions,
             scoring_scheme=cfg.scoring_scheme,
             k=cfg.k,
             coverage_threshold=cfg.coverage_threshold,
@@ -98,7 +97,6 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
 
     if cfg.baseline_type == "mmseqs2":
         return MMSeqs2Baseline(
-            max_predictions=cfg.max_predictions,
             scoring_scheme=cfg.scoring_scheme,
             k=cfg.k,
             coverage_threshold=cfg.coverage_threshold,
