@@ -72,7 +72,8 @@ def main(cfg: DictConfig):
         logger.info("Loading sequences from FASTA: %s", fasta_path)
 
         
-        test_dataset = ProteinDataset.load_sequences(str(fasta_path))
+        # Fix this return dict, rather than dataset
+        test_dataset = ProteinDataset.load_sequences(str(fasta_path), return_type="dataset")
         logger.info("Loaded %d query proteins from FASTA", len(test_dataset.records))
 
         logger.info(

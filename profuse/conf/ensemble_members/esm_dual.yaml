@@ -3,8 +3,8 @@ members:
     name: new_esm1b
     weight: 1.0
     use_probabilities: true
-    id2label: ${dataset.label_map_path}
-    model:
+    id2label: ${dataset.label_map_path}  
+    model: 
       _target_: profuse.models.base_model.BaseModel.load_from_dir
       load_dir: models/profuse-cafa5/MFO/esm1b-emb/checkpoints
       filename: epoch=6-step=34216.ckpt
@@ -16,5 +16,5 @@ members:
     id2label: ${dataset.label_map_path}
     model:
       _target_: profuse.models.base_model.BaseModel.load_from_dir
-      load_dir: models/profuse-cafa5/MFO/esm_precomputed_profuse_cafa5_interlabelgo/checkpoints
-      filename: epoch=0-step=611.ckpt
+      load_dir: models/profuse-cafa5/MFO/profuse_model/checkpoints/
+      filename: epoch=9-step=48880.ckpt

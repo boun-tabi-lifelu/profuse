@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Dict, Optional, Any, Sequence, Union, Tuple
 
+from dataclasses import is_dataclass
+from typing import Any, Dict, List, Optional
+
+from hydra.utils import instantiate
+from omegaconf import DictConfig
+
 import torch
 import torch.nn as nn
 import pandas as pd
@@ -348,8 +354,40 @@ class BaselineEnsembleMember(EnsembleMember):
         id_to_record: Optional[Dict[str, ProteinRecord]] = None,
     ):
         super().__init__(name=name, weight=weight)
-        self._baseline: Baseline = baseline
+        self._baseline: Baseline = self._normalize_baseline(baseline)
         self.id_to_record: Dict[str, ProteinRecord] = id_to_record or {}
+
+    # --------------------------
+    # Baseline normalization
+    # --------------------------
+    # TODO: revise to remove hydra and make it consistent with other profuse baseline handling
+    @staticmethod
+    def _normalize_baseline(baseline: Any) -> Baseline:
+        """
+        Accept:
+          - already-instantiated Baseline
+          - Hydra DictConfig
+          - dataclass / dict with _target_ pointing to a Baseline impl
+
+        and return a Baseline instance with .predict / .predict_with_scores.
+        """
+
+        # 1) Already a runtime Baseline instance
+        if hasattr(baseline, "predict") or hasattr(baseline, "predict_with_scores"):
+            return baseline  # type: ignore[return-value]
+
+        # 2) Hydra DictConfig
+        if isinstance(baseline, DictConfig):
+            return instantiate(baseline)
+
+        # 3) Dataclass or plain dict with _target_
+        if is_dataclass(baseline) or isinstance(baseline, dict):
+            return instantiate(baseline)  # type: ignore[arg-type]
+
+        raise TypeError(
+            f"Unsupported baseline type {type(baseline)!r}; "
+            "expected a Baseline instance or a Hydra config (DictConfig/dataclass/dict)."
+        )
 
     @property
     def baseline(self) -> Baseline:
