@@ -687,6 +687,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             elif go_strategy == "keep":
                 click.echo(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
 
+            click.echo(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
+
             if propagate_go:
                 click.echo("  - Propagating GO annotations using the GO ontology...")
                 dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)

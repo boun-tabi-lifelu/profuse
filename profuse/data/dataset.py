@@ -1202,41 +1202,70 @@ class ProteinDataset:
                 - "obsolete_kept": number of obsolete terms kept
         """
         import copy
-        
+        from collections import defaultdict
+    
         ds = self if inplace else copy.deepcopy(self)
-        
+    
         stats = {
             "obsolete_found": 0,
             "obsolete_removed": 0,
             "obsolete_replaced": 0,
-            "obsolete_kept": 0
+            "obsolete_kept": 0,
+            "duplicates_merged": 0
         }
-        
+    
         for uid, rec in ds.records.items():
-            new_annotations = []
-            
+            # Track term_id -> evidence codes for merging
+            term_to_evidence: Dict[str, set] = defaultdict(set)
+            term_to_aspect: Dict[str, Optional[str]] = {}
+        
+            # First pass: handle obsolete terms and collect evidence
+            temp_annotations = []
             for ann in rec.go_annotations:
+                # Get current evidence as set
+                current_evidence = set(ann.evidence_code) if isinstance(ann.evidence_code, list) else {ann.evidence_code} if ann.evidence_code else set()
+            
                 if go_ontology.is_obsolete(ann.term_id):
                     stats["obsolete_found"] += 1
-                    
+                
                     new_term = go_ontology.handle_obsolete_term(ann.term_id, strategy)
-                    
+                
                     if new_term is None:
-                        # Term should be removed
+                        # Remove
                         stats["obsolete_removed"] += 1
                         continue
                     elif new_term != ann.term_id:
-                        # Term was replaced
+                        # Replaced
                         stats["obsolete_replaced"] += 1
                         ann.term_id = new_term
                         # Aspect will be set in fix_go_aspects
                     else:
                         # Term kept as-is (will have None aspect)
                         stats["obsolete_kept"] += 1
-                
-                new_annotations.append(ann)
             
-            rec.go_annotations = new_annotations
+                # Collect evidence for this term
+                term_to_evidence[ann.term_id].update(current_evidence)
+                term_to_aspect[ann.term_id] = ann.aspect
+                temp_annotations.append(ann)
         
+            # Second pass: merge duplicates
+            final_annotations = []
+            seen_terms = set()
+        
+            for ann in temp_annotations:
+                if ann.term_id in seen_terms:
+                    # Duplicate - skip it (evidence already merged)
+                    stats["duplicates_merged"] += 1
+                    continue
+            
+                seen_terms.add(ann.term_id)
+            
+                # Set merged evidence codes
+                ann.evidence_code = sorted(list(term_to_evidence[ann.term_id]))
+                ann.aspect = term_to_aspect[ann.term_id]
+                final_annotations.append(ann)
+        
+            rec.go_annotations = final_annotations
+    
         return ds, stats
 
