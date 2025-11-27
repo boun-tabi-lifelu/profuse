@@ -433,7 +433,7 @@ class BaselineEnsembleMember(EnsembleMember):
         go_input: Optional[BatchGOInput],
     ) -> List[MemberPrediction]:
         triples: List[MemberPrediction] = []
-        for pid, seq in zip(protein_input.protein_ids, protein_input.protein_sequences):
+        for pid, seq in zip(protein_input.protein_ids, protein_input.sequences):
             triples.extend(self._predict_single(pid, seq))
         return triples
 
