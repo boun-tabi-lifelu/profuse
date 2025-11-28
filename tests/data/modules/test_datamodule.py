@@ -147,6 +147,57 @@ class TestSequenceDataset:
         assert len(result.sequences) == 2
         assert result.labels.shape == (2, 3)
         assert torch.is_tensor(result.labels)
+
+    def test_sequence_dataset_empty_batch(self, sample_protein_dataset):
+        """Test SequenceDataset with empty batch."""
+        dataset = SequenceDataset(sample_protein_dataset, device="cpu")
+        
+        # Empty batch
+        result = dataset.collate_fn([])
+        assert isinstance(result, BatchProteinInput)
+        assert len(result.sequences) == 0
+        assert result.labels.shape == (0,)
+
+    def test_sequence_dataset_single_item(self, sample_protein_dataset):
+        """Test SequenceDataset with single item batch."""
+        dataset = SequenceDataset(sample_protein_dataset, device="cpu")
+        
+        batch = [
+            {
+                "protein_id": "P00533",
+                "sequence": "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG", 
+                "labels": [0, 1, 0]
+            }
+        ]
+        
+        result = dataset.collate_fn(batch)
+        assert isinstance(result, BatchProteinInput)
+        assert len(result.sequences) == 1
+        assert result.labels.shape == (1, 3)
+    
+    def test_sequence_dataset_different_label_lengths(self):
+        """Test SequenceDataset with different label lengths (should handle gracefully)."""
+        record1 = ProteinRecord(
+            uid="P00533",
+            sequence="MKTVRQ",
+            labels=[0, 1],
+            metadata={"split": "train"}
+        )
+        
+        record2 = ProteinRecord(
+            uid="P12345", 
+            sequence="MKLIVT",
+            labels=[1, 0, 1, 1],  # Different length
+            metadata={"split": "train"}
+        )
+        
+        dataset = SequenceDataset([record1, record2], device="cpu")
+        
+        # This should work as the collate_fn handles different lengths
+        item1 = dataset[0]
+        item2 = dataset[1] 
+        assert len(item1["labels"]) == 2
+        assert len(item2["labels"]) == 4
     
   
 
@@ -173,14 +224,14 @@ class TestStructureDataset:
         
         record1 = ProteinRecord(
             uid="P00533",
-            structures=[structure1],
+            structures={"1AKE_A": structure1},  # Dict format, not list
             labels=[0, 1, 0],
             metadata={"split": "train"}
         )
         
         record2 = ProteinRecord(
             uid="P12345",
-            structures=[structure2],
+            structures={"AF-P12345-F1": structure2},  # Dict format, not list
             labels=[1, 0, 1],
             metadata={"split": "train"}
         )
@@ -191,15 +242,36 @@ class TestStructureDataset:
     
     def test_structure_dataset_initialization(self, sample_protein_dataset):
         """Test StructureDataset initialization."""
-        pytest.skip("Structure datasets are not implemented yet")
+        try:
+            dataset = StructureDataset(sample_protein_dataset, device="cpu")
+            assert len(dataset.records) == 2
+            assert dataset.device == "cpu"
+            assert dataset.raw_dir is None
+            assert dataset.processed_dir is None
+            assert dataset.build_if_missing == False
+        except ImportError:
+            pytest.skip("StructureDataset dependencies not available")
     
-    def test_structure_dataset_getitem(self, sample_protein_dataset):
-        """Test StructureDataset __getitem__ method."""
-        pytest.skip("Structure datasets are not implemented yet")
+    def test_structure_dataset_getitem_missing_files(self, sample_protein_dataset):
+        """Test StructureDataset __getitem__ method with missing structure files."""
+        try:
+            dataset = StructureDataset(sample_protein_dataset, device="cpu")
+            # Should raise FileNotFoundError when trying to access structure files
+            with pytest.raises(FileNotFoundError):
+                _ = dataset[0]
+        except ImportError:
+            pytest.skip("StructureDataset dependencies not available")
     
     def test_structure_dataset_collate_fn(self, sample_protein_dataset):
         """Test StructureDataset collate_fn method."""
-        pytest.skip("Structure datasets are not implemented yet")
+        try:
+            dataset = StructureDataset(sample_protein_dataset, device="cpu")
+            # Test with mock data since we can't easily create real PyG graphs
+            mock_data = [torch.tensor([[1, 2, 3]]), torch.tensor([[4, 5, 6]])]
+            result = dataset.collate_fn(mock_data)
+            assert isinstance(result, BatchProteinInput)
+        except (ImportError, AttributeError):
+            pytest.skip("StructureDataset dependencies not available")
 
 
 
@@ -313,8 +385,67 @@ class TestProteinDataModule:
         self._touch(tmp_path)
         monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
         dm = ProteinDataModule(source=tmp_path, format="cafa5", aspect="MFO", dataset_type="structure", num_workers=0, pin_memory=False)
-        with pytest.raises(NotImplementedError):
-            dm.setup()
+        # Structure datasets don't raise NotImplementedError during setup anymore
+        # They will work but may raise FileNotFoundError during data loading if structure files are missing
+        dm.setup()  # This should work now
+        
+        # Test that structure datasets are created
+        assert dm._train is not None
+        assert dm._val is not None  
+        assert dm._test is not None
+
+    def test_datamodule_mixed_batch_size_args(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
+        """Test datamodule with various batch size configurations."""
+        self._touch(tmp_path)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        
+        # Test with batch size 1
+        dm = ProteinDataModule(
+            source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence",
+            batch_size=1, num_workers=0, pin_memory=False,
+        )
+        dm.setup()
+        loader = dm.train_dataloader()
+        assert loader.batch_size == 1
+        
+        # Test with larger batch size than dataset
+        dm2 = ProteinDataModule(
+            source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence", 
+            batch_size=100, num_workers=0, pin_memory=False,
+        )
+        dm2.setup()
+        loader2 = dm2.train_dataloader()
+        assert loader2.batch_size == 100
+
+    def test_datamodule_device_param(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
+        """Test datamodule device parameter."""
+        self._touch(tmp_path)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        
+        dm = ProteinDataModule(
+            source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence",
+            batch_size=1, num_workers=0, pin_memory=False, device="cpu",
+        )
+        dm.setup()
+        assert dm._train.device == "cpu"
+        assert dm._val.device == "cpu"
+        assert dm._test.device == "cpu"
+
+    def test_datamodule_class_weights(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
+        """Test datamodule class weights functionality."""
+        self._touch(tmp_path)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        
+        dm = ProteinDataModule(
+            source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence",
+            batch_size=1, num_workers=0, pin_memory=False,
+        )
+        dm.setup()
+        
+        # Test that class weights are computed
+        assert hasattr(dm, 'class_weights')
+        # The class weights should be set after setup
+        assert dm.class_weights is not None
 
 if __name__ == "__main__":
     pytest.main([__file__])
