@@ -445,7 +445,7 @@ class TestProteinDataset:
         
         # Load dataset
         loaded_dataset = ProteinDataset()
-        loaded_dataset.load(json_path)
+        loaded_dataset.load(json_path, format="json")
         
         # Verify data integrity
         assert len(loaded_dataset.records) == len(sample_dataset.records)
@@ -649,7 +649,7 @@ class TestEdgeCases:
         
         # Load and verify
         loaded_dataset = ProteinDataset()
-        loaded_dataset.load(json_path)
+        loaded_dataset.load(json_path, format="json")
         assert len(loaded_dataset.records) == 0
     
     def test_save_sequences_empty_dataset(self, tmp_path):

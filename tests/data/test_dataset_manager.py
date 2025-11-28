@@ -280,7 +280,7 @@ def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert mgr_pdbch.num_classes == 2
 
     # Test JSON format
-    def fake_load_json(self, path_str):
+    def fake_load_json(self, path_str, format=None):
         # Load the sample dataset into this instance
         for uid, record in sample_dataset.records.items():
             self.records[uid] = record

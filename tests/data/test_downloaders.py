@@ -189,11 +189,15 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
+    @patch('profuse.data.downloaders.get_data_root')
     @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, mock_get_data_root, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test complete UniProt download workflow."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
+        
         # Mock download
         mock_response = Mock()
         mock_response.headers = {'Content-Length': '1000'}
@@ -219,14 +223,17 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(output_path, Path)
         assert isinstance(dataset, ProteinDataset)
         
-        # The path should have .csv extension
-        expected_file = uniprot_downloader.output_dir / "uniprot_annotations-filtered-by-EXP,IDA.csv"
+        # The path should have .csv extension - now using get_data_root path structure
+        expected_file = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-EXP,IDA.csv"
         assert output_path == expected_file
 
+    @patch('profuse.data.downloaders.get_data_root')
     @patch.object(UniProtDownloader, '_download_swissprot')
     @patch.object(UniProtDownloader, '_parse_swissprot')
-    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, tmp_path):
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, mock_get_data_root, tmp_path):
         """Test UniProtDownloader with an empty evidence codes list."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
 
         # Mock the downloaded file path
         mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
@@ -245,8 +252,8 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         mock_download_swissprot.assert_called_once()
         mock_parse_swissprot.assert_called_once()
 
-        # 2. The returned value should be the output path and dataset (with .csv extension)
-        expected_path = downloader.output_dir / "uniprot_annotations-filtered-by-NONE.csv"
+        # 2. The returned value should be the output path and dataset (with .csv extension) - now using get_data_root path structure
+        expected_path = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-NONE.csv"
         assert returned_path == expected_path
         assert isinstance(returned_dataset, ProteinDataset)
 
@@ -911,11 +918,15 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
+    @patch('profuse.data.downloaders.get_data_root')
     @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, mock_get_data_root, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test complete UniProt download workflow."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
+        
         # Mock download
         mock_response = Mock()
         mock_response.headers = {'Content-Length': '1000'}
@@ -948,13 +959,17 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         content = csv_path.read_text()
         assert "P00533" in content
 
-        expected_file = uniprot_downloader.output_dir / "uniprot_annotations-filtered-by-EXP,IDA.csv"
-        assert csv_path == expected_file
+        expected_file = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-EXP,IDA.csv"
+        # Use resolve() to handle symlinks and relative/absolute path differences
+        assert csv_path.resolve() == expected_file.resolve()
 
+    @patch('profuse.data.downloaders.get_data_root')
     @patch.object(UniProtDownloader, '_download_swissprot')
     @patch.object(UniProtDownloader, '_parse_swissprot')
-    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, tmp_path):
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, mock_get_data_root, tmp_path):
         """Test UniProtDownloader with an empty evidence codes list."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
 
         # Mock the downloaded file path
         mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
@@ -974,8 +989,9 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         mock_parse_swissprot.assert_called_once()
 
         # 2. The returned value should be the output path and dataset
-        expected_path = downloader.output_dir / "uniprot_annotations-filtered-by-NONE"
-        assert returned_path == expected_path
+        expected_path = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-NONE"
+        # Use resolve() to handle symlinks and relative/absolute path differences
+        assert returned_path.resolve() == expected_path.resolve()
         assert isinstance(returned_dataset, ProteinDataset)
         
         # The CSV file should exist
