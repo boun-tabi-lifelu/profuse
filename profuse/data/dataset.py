@@ -588,7 +588,7 @@ class ProteinDataset:
             ProteinDataset: Filtered dataset.
         """
         def filter_func(record: ProteinRecord) -> bool:
-            return any(s.source == structure_source for s in record.structures)
+            return any(s.source == structure_source for s in record.structures.values())
         return self._filter_by_func(filter_func, inplace)
        
     def filter_by_taxon_id(self, taxon_id: str, inplace: bool = True) -> "ProteinDataset":
