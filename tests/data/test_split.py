@@ -41,13 +41,13 @@ class TestBaseSplit:
             uid="P00533",
             sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
             go_annotations=[
-                GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code="EXP"),
-                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code="IDA")
+                GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"]),
+                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code=["IDA"])
             ],
-            structures=[
-                StructureInfo(source="pdb", structure_id="1AKE_A", chain="A"),
-                StructureInfo(source="afdb", structure_id="AF-P00533-F1")
-            ],
+            structures={
+                "pdb:1AKE_A:A": StructureInfo(source="pdb", structure_id="1AKE_A", chain="A"),
+                "afdb:AF-P00533-F1": StructureInfo(source="afdb", structure_id="AF-P00533-F1")
+            },
             taxon_id="9606"
         )
         
@@ -55,12 +55,12 @@ class TestBaseSplit:
             uid="P12345",
             sequence="MKLIVTALAGALAGVLA",
             go_annotations=[
-                GOAnnotation(term_id="GO:0008150", aspect="BPO", evidence_code="EXP"),
-                GOAnnotation(term_id="GO:0005622", aspect="CCO", evidence_code="IDA")
+                GOAnnotation(term_id="GO:0008150", aspect="BPO", evidence_code=["EXP"]),
+                GOAnnotation(term_id="GO:0005622", aspect="CCO", evidence_code=["IDA"])
             ],
-            structures=[
-                StructureInfo(source="pdb", structure_id="2XYZ_B", chain="B")
-            ],
+            structures={
+                "pdb:2XYZ_B:B": StructureInfo(source="pdb", structure_id="2XYZ_B", chain="B")
+            },
             taxon_id="9606"
         )
         
@@ -68,7 +68,7 @@ class TestBaseSplit:
             uid="Q98765",
             sequence="MKRANDOMSEQUENCE",
             go_annotations=[
-                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code="IEA")
+                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code=["IEA"])
             ],
             taxon_id="10090"
         )
@@ -100,7 +100,6 @@ class TestBaseSplit:
 
         
         split = TestSplit(SplitType.RANDOM, sample_dataset)
-        print(split.test_datasets)
         assert split.split_type == SplitType.RANDOM
         assert split.dataset_path == sample_dataset
         assert split.test_ratio == 0.1
@@ -108,7 +107,7 @@ class TestBaseSplit:
         assert split.seed == 42
         assert split.dataset is not None
         assert split.train_dataset is None
-        assert split.test_datasets == {}
+        assert split.test_dataset is None
         assert split.val_dataset is None
     
     def test_base_split_custom_parameters(self, sample_dataset):
@@ -151,14 +150,13 @@ class TestBaseSplit:
             def split(self):
                 # Create dummy splits
                 self.train_dataset = ProteinDataset()
-                self.test_datasets = {}
+                self.test_dataset = ProteinDataset()
                 self.val_dataset = ProteinDataset()
                 
                 # Add some records
                 self.train_dataset.add_record(ProteinRecord(uid="P00533"))
                 self.val_dataset.add_record(ProteinRecord(uid="Q98765"))
-                self.test_datasets["test"] = ProteinDataset()
-                self.test_datasets["test"].add_record(ProteinRecord(uid="P12345"))
+                self.test_dataset.add_record(ProteinRecord(uid="P12345"))
         
         split = TestSplit(SplitType.RANDOM, sample_dataset, output_path=tmp_path)
         split.split()
@@ -184,12 +182,12 @@ class TestBaseSplit:
             def split(self):
                 self.train_dataset = ProteinDataset()
                 self.val_dataset = ProteinDataset()
-                self.test_datasets = {"test": ProteinDataset()}
+                self.test_dataset = ProteinDataset()
 
                 # Add records with annotations
                 record = ProteinRecord(
                     uid="P00533",
-                    go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
+                    go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
                 )
                 self.train_dataset.add_record(record)
         
@@ -198,7 +196,7 @@ class TestBaseSplit:
         split.save(protein_ids=False, annotations=True, annotation_format="json", sequences=False)
         
         # Check JSON file was created
-        train_json = tmp_path / "train.json"
+        train_json = tmp_path / "train_annotations.json"
         assert train_json.exists()
         
         # Check content
@@ -227,7 +225,7 @@ class TestBaseSplit:
         split.save(protein_ids=False, annotations=False, sequences=True)
         
         # Check FASTA file was created
-        train_fasta = tmp_path / "train.fasta"
+        train_fasta = tmp_path / "train_sequences.fasta"
         assert train_fasta.exists()
         
         # Check content
@@ -263,7 +261,7 @@ class TestRandomSplit:
             record = ProteinRecord(
                 uid=f"P{i:05d}",
                 sequence=f"SEQUENCE{i}",
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
             )
             dataset.add_record(record)
         
@@ -312,7 +310,7 @@ class TestTemporalSplit:
             uid         = pid,
             sequence    = f"SEQ_{pid}",
             go_annotations=[
-                GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT, evidence_code="EXP")
+                GOAnnotation(term_id=t, aspect=TestTemporalSplit.ASPECT, evidence_code=["EXP"])
                 for t in terms
             ],
         )
@@ -329,7 +327,7 @@ class TestTemporalSplit:
             go_annotations=[
                 GOAnnotation(term_id=tid,
                              aspect=cast(OntologyAspect, asp),
-                             evidence_code="EXP")
+                             evidence_code=["EXP"])
                 for tid, asp in anns
             ],
         )
@@ -478,7 +476,7 @@ class TestSpeciesSplit:
                 uid=f"P{i:05d}",
                 sequence=f"SEQUENCE{i}",
                 taxon_id="9606",  # Human
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
             )
             dataset.add_record(record)
         
@@ -488,7 +486,7 @@ class TestSpeciesSplit:
                 uid=f"P{i:05d}",
                 sequence=f"SEQUENCE{i}",
                 taxon_id="10090",  # Mouse
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
             )
             dataset.add_record(record)
         
@@ -498,7 +496,7 @@ class TestSpeciesSplit:
                 uid=f"P{i:05d}",
                 sequence=f"SEQUENCE{i}",
                 taxon_id="10116",  # Rat
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
             )
             dataset.add_record(record)
         
@@ -579,7 +577,7 @@ class TestSequenceSimilaritySplit:
             record = ProteinRecord(
                 uid=f"P{i:05d}",
                 sequence=seq,
-                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO")]
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
             )
             dataset.add_record(record)
         
@@ -632,11 +630,7 @@ class TestSequenceSimilaritySplit:
         
         assert split.train_dataset is not None
         assert split.val_dataset is not None
-        assert split.test_datasets is not None
-        assert len(split.test_datasets) == 2
-        
-        assert "test_<0.3" in split.test_datasets
-        assert "test_<0.5" in split.test_datasets
+        assert split.test_dataset is not None
         
         mock_cdhit.assert_called_once()
         assert mock_filter.call_count == 2
@@ -667,7 +661,7 @@ class TestSequenceSimilaritySplit:
         
         # Check files were created
         train_file = tmp_path / "train.txt"
-        test_file = tmp_path / "test_<0.3.txt"
+        test_file = tmp_path / "test.txt"
         val_file = tmp_path / "val.txt"
         
         assert train_file.exists()
@@ -688,7 +682,7 @@ class TestStructuralSimilaritySplit:
             record = ProteinRecord(
                 uid=f"P{i:05d}",
                 sequence=f"SEQUENCE{i}",
-                structures=[StructureInfo(source="pdb", structure_id=f"1ABC_{chr(65+i)}")]
+                structures={f"pdb:1ABC_{chr(65+i)}": StructureInfo(source="pdb", structure_id=f"1ABC_{chr(65+i)}")}
             )
             dataset.add_record(record)
         
