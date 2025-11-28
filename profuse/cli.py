@@ -477,6 +477,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
         else:
             pdb_go_mapping = None
+        
         # Download UniProt data with structure filtering
         dataset = uniprot_downloader.download(
             version=uniprot_version,
