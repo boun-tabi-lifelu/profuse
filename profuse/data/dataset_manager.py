@@ -171,7 +171,7 @@ class ProteinDatasetManager:
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="parquet")
             elif self.format == "json":
                 logger.info("Loading dataset from JSON format")
-                self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
+                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="json")
             else:
                 raise ValueError(f"Unsupported format: {self.format}")
             logger.info("Dataset loaded with %d records", len(self.dataset.records))
