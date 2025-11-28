@@ -34,3 +34,39 @@ services:
       - PIP_NO_CACHE_DIR=1
       - DOCKER_DEFAULT_PLATFORM=linux/amd64 
       - PATH=/usr/local/foldseek/bin:${PATH}
+
+    # 🔍 CPU test service
+  profuse-tests-cpu:
+    image: profuse:cpu          # reuse the built CPU image
+    platform: linux/amd64
+    working_dir: /app           # assuming your code & tests are in /app
+    command: >
+      pytest -q --cov=profuse
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - .:/app                  # mount source so you can run latest tests
+      - ./data:/data
+    profiles: ["test"]
+
+  # 🔍 GPU test service (optional)
+  profuse-tests-gpu:
+    image: profuse:gpu
+    platform: linux/amd64
+    working_dir: /app
+    command: >
+      pytest -q --cov=profuse -m "not integration"  # e.g. skip heavy tests
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - .:/app
+      - ./data:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles: ["test"]
