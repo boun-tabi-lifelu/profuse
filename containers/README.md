@@ -24,13 +24,13 @@ If you ever want to rebuild locally:
 ### Build CPU image
 
 ```bash
-docker build -f Dockerfile.cpu -t profuse:cpu .
+docker build -f containers/Dockerfile.cpu -t profuse:cpu .
 ```
 
 ### Build GPU image
 
 ```bash
-docker build -f Dockerfile.gpu -t profuse:gpu .
+docker build -f containers/Dockerfile.gpu -t profuse:gpu .
 ```
 
 
