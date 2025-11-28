@@ -24,6 +24,7 @@ class BaseLightningModule(pl.LightningModule):
         logger.info("Initializing LightningModule")
         logger.info(f"Config: {cfg}")
         self.cfg = cfg
+
         self.model = BaseModel.from_config(cfg.model)
         self.objective = BaseObjective.from_config(cfg.objective)
         self.save_hyperparameters(cfg)

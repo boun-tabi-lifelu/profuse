@@ -132,7 +132,7 @@ class SparseAutoencoder(nn.Module):
         dead_mask = self.stats_last_nonzero > self.dead_steps_threshold
         return dead_mask
 
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward(self, x: torch.Tensor, **kwargs) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """
         Forward pass of the Sparse Autoencoder. If there are dead neurons, compute the
         reconstruction using the AUXK auxiliary hidden dims as well.

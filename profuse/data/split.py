@@ -206,7 +206,7 @@ class TemporalSplit(BaseSplit):
                 # Skip annotations with None aspect or aspect not in our expected aspects
                 if ann.aspect is None or ann.aspect not in self.ASPECTS:
                     continue
-                if ann.evidence_code in self.EXP_CODES:
+                if ann.evidence_code and any(code in self.EXP_CODES for code in ann.evidence_code):
                     per_aspect[ann.aspect].add(ann.term_id)
             out[uid] = per_aspect
         return out
@@ -281,14 +281,16 @@ class TemporalSplit(BaseSplit):
 
                     new_term_ids = exp_new[uid][aspect] - exp_prev[uid][aspect]
                     existing = {
-                        (ann.aspect, ann.term_id, ann.evidence_code)
+                        (ann.aspect, ann.term_id, tuple(ann.evidence_code) if ann.evidence_code else ())
                         for ann in rec.go_annotations
                     }
                     for ann in rec_full.go_annotations:
-                        key = (ann.aspect, ann.term_id, ann.evidence_code)
+                        # Convert evidence_code list to tuple for hashable key
+                        evidence_tuple = tuple(ann.evidence_code) if ann.evidence_code else ()
+                        key = (ann.aspect, ann.term_id, evidence_tuple)
                         if (
                             ann.aspect == aspect
-                            and ann.evidence_code in self.EXP_CODES
+                            and ann.evidence_code and any(code in self.EXP_CODES for code in ann.evidence_code)
                             and ann.term_id in new_term_ids
                             and key not in existing
                         ):

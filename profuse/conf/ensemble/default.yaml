@@ -1,0 +1,19 @@
+model:
+  _target_: profuse.models.ensemble.EnsembleModel
+  label_map_path: path/to/label_map.json
+  members:
+    - name: seq_model
+      kind: neural
+      source: boun-tabi-lifelu/profuse-seq-mfo
+      weight: 0.6
+    - name: struct_model
+      kind: neural
+      source: boun-tabi-lifelu/profuse-struct-mfo
+      weight: 0.4
+    - name: blast_s1
+      kind: baseline
+      source: boun-tabi-lifelu/profuse-blast-s1-mfo
+      weight: 0.8
+  combiner:
+    _target_: profuse.models.ensemble.WeightedSumCombiner
+    normalize_weights: true

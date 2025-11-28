@@ -1,6 +1,7 @@
 import hydra
 import logging
 import copy
+from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
@@ -11,27 +12,49 @@ from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
+from omegaconf import OmegaConf
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# @hydra.main(config_path="conf/model", config_name="default_model.yaml")
-@hydra.main(config_path="conf", config_name="config", version_base="1.1")
+@hydra.main(config_path="conf", config_name="train", version_base="1.1")
 def main(cfg: DictConfig):
-    logger.info("Hydra config:\n", cfg)
 
-    lightning_module = BaseLightningModule(cfg) # model, objective)
-    logger.info("Lightning module initialized", lightning_module)
-    # Relative path not working
-    # path = "/Users/curiousspeck/profuse/data/cafa5" # "data/cafa5"
-    # loader = ProteinDataModule( 
-    #     path=path, format="cafa5", aspect="MFO", dataset_type="sequence", batch_size=16, num_workers=4, report_stats=True, device=cfg.trainer.accelerator)
-    logger.info("Loading dataset", cfg.dataset)
+    # Hydra run dir ---
+    run_dir = Path(HydraConfig.get().run.dir)
+    logger.info(f"Hydra run dir: {run_dir}")
+
+    # Ensure trainer.default_root_dir points to Hydrating run dir ---
+    if "default_root_dir" not in cfg.trainer or cfg.trainer.default_root_dir is None:
+        cfg.trainer.default_root_dir = str(run_dir)
+
+    logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
+
+
+    logger.info("Loading dataset with config: %s", cfg.dataset)
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
-    # is setup needed? 
-    # loader.setup()
-    callbacks = [BaseCallback.from_config(callback) for callback in cfg.callbacks]
+    loader.setup()
+    logger.info("Dataset loaded: %s", loader)
+
+    # TODO: revise the following logic for label2id/id2label injection
+    if hasattr(cfg.model, "id2label"):
+        logger.warning("Overriding cfg.model.label2id from dataset manager")
+        cfg.model.id2label = copy.deepcopy(loader.mgr.id_mapping())
+        cfg.model.label2id = {v: k for k, v in cfg.model.id2label.items()}
+
+   
+
+    lightning_module = BaseLightningModule(cfg) # model, objective)
+    logger.info("Lightning module initialized %s", lightning_module)
+
+    
+    callbacks = [
+        BaseCallback.from_config(cb_cfg)
+        for name, cb_cfg in cfg.callbacks.items()
+        if name != "_self_"
+    ]
     trainer_logger = BaseLogger.from_config(cfg.logger)
 
     trainer = Trainer(**cfg.trainer,
@@ -57,11 +80,33 @@ def main(cfg: DictConfig):
         loader.setup(stage="test")
 
         dataloader = loader.test_dataloader() if hasattr(loader, "test_dataloader") else loader.get_test_loader()
+        if dataloader is None:
+            logger.warning("No test dataloader available; skipping testing.")
+            return
         predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
 
         output_dir = Path(trainer.checkpoint_callback.dirpath or ".")
         csv_path = save_predictions_to_csv(predictions, output_dir, loader.mgr.go_terms_to_ids)
         logger.info(f"Predictions saved to {csv_path}")
+    
+    if cfg.get("save_model"):
+        # Available only for Hub-capable models
+        logger.info("Saving model to disk")
+        save_dir = run_dir / "saved_model"
+        # check if model has save_pretrained
+        if lightning_module.model is None or not hasattr(lightning_module.model, "save_pretrained"):
+            logger.error("Model does not support save_pretrained method; cannot save.")
+            return
+         
+        lightning_module.model.save_pretrained(save_dir)
+        logger.info(f"Model saved to {save_dir}")
+        lightning_module.model.push_to_hub(
+            repo_id=cfg.save_model.repo_name,
+            organization=cfg.save_model.get("organization", None),
+            private=cfg.save_model.get("private", False),
+            commit_message=cfg.save_model.get("commit_message", "Initial commit"),
+        )
+        logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
 
 if __name__ == "__main__":
     main()

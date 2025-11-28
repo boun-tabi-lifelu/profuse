@@ -7,8 +7,8 @@ e_value: 1e-3
 coverage_threshold: null
 sensitivity: sensitive
 mmseqs_exe: mmseqs
-work_dir: ./models/baselines/mmseqs2
+work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ 
 db_basename: database
-hub_repo_prefix: gokceuludogan
-num_workers: 1
+hub_repo_prefix: ${env.HF_HUB_REPO_PREFIX}
+num_workers: 20
 

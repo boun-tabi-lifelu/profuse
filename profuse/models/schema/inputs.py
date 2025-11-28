@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Dict, Union
 
 @dataclass
 class ProteinInput:
@@ -50,8 +50,18 @@ class BatchProteinInput:
     labels: Optional[List[List[int]]] = None
     """List of one-hot encoded labels for each protein"""
 
-    features: Optional[List[Any]] = None
-    """List of precomputed features for each protein"""
+    features: Optional[Union[List[Any], Dict[str, Any]]] = None
+    """
+    Multimodal feature container.
+
+    Convention (recommended, but not enforced):
+      - "seq": sequence-derived features (e.g. one-hot, positional encodings)
+      - "struct": structure-derived features (e.g. PyG Batch, node/edge features)
+      - arbitrary keys for precomputed embeddings, e.g.:
+          - "esm2"       -> (B, d_esm)
+          - "prot_t5"    -> (B, d_t5)
+          - "fused_gnn"  -> (B, d_fused)
+    """
 
     @classmethod
     def from_list(cls, inputs: List[ProteinInput]) -> "BatchProteinInput":
@@ -63,8 +73,14 @@ class BatchProteinInput:
             interactions=[inp.interactions for inp in inputs if inp.interactions is not None],
             texts=[inp.text for inp in inputs if inp.text is not None],
             labels=[inp.labels for inp in inputs if inp.labels is not None],
-            features=[inp.features for inp in inputs if inp.features is not None],
-        )
+            features=(  
+                {key: [inp.features[key] for inp in inputs if inp.features is not None and key in inp.features]
+                 for key in inputs[0].features.keys()}
+                if isinstance(inputs[0].features, dict) else
+                [inp.features for inp in inputs if inp.features is not None]
+                ),
+            )
+           
 
 @dataclass
 class BatchGOInput:

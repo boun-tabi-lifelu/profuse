@@ -1,98 +1,230 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import List, Tuple, Dict, Any
 
 import hydra
-import logging
-from omegaconf import DictConfig
-from profuse.models.base_model import BaseModel
-from profuse.models.lightning_module import BaseLightningModule
-from profuse.data.dataloader import ProteinDataLoader
-from pytorch_lightning import Trainer
-from profuse.models.schema.inputs import BatchProteinInput 
-from profuse.models.schema.outputs import BatchAnnotationOutput
+import torch
+from hydra.core.hydra_config import HydraConfig
+from omegaconf import DictConfig, OmegaConf
+from torch.utils.data import DataLoader
+from tqdm import tqdm
 import pandas as pd
-import json
-from typing import Dict
+
+from profuse.data.dataset import ProteinDataset, ProteinRecord
+from profuse.data.modules.datamodule import ProteinDataModule
+from profuse.models.base_model import BaseModel
+from profuse.models.schema.inputs import BatchProteinInput
+
+from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def save_results(outputs: BatchAnnotationOutput, cfg: DictConfig, go_terms_to_ids: Dict[str, int], format: str = "csv", confidence_threshold: float = None):
-    """"
-    Save the results to a file.
-    Args:
-        outputs: BatchAnnotationOutput
-        cfg: DictConfig
-        go_terms_to_ids: Dict[str, int]
-        format: str
-        confidence_threshold: float
-    """
-    outputs.logits = outputs.logits.cpu().numpy()
-    if confidence_threshold is not None:
-        outputs.logits = outputs.logits > confidence_threshold
-
-    # check shape of outputs.logits
-    if outputs.logits.shape[-1] != len(go_terms_to_ids):
-        raise ValueError(f"Number of logits {outputs.logits.shape[1]} does not match number of GO terms {len(go_terms_to_ids)}")
-
-    
-    # [protein_id, GO-term, logit]
-    # [protein_id, GO-term, logit]
-    # ...
-    # [protein_id, GO-term, logit]
-    # [protein_id, GO-term, logit]
-
-    output_list = []
-    for i in range(outputs.logits.shape[0]):
-        for j in range(outputs.logits.shape[1]):
-            output_list.append([outputs.protein_ids[i], go_terms_to_ids[j], outputs.logits[i, j]])
-    
-    sep = "\t" if format == "tsv" else ","
-    pd.DataFrame(output_list, columns=["protein_id", "go_term", "logit"]).to_csv(cfg.output.path, index=False, sep=sep)
-  
-
-def predict_dataset(cfg):
-    """
-    Predict the dataset.
-    """
-    lightning_module = BaseLightningModule.load_from_dir(cfg.model.path)
-    logger.info("Lightning module initialized", lightning_module)
-    logger.info("Loading dataset", cfg.dataset)
-    loader = ProteinDataLoader(**cfg.dataset)
-    if loader.device is None:
-        loader.device = cfg.trainer.accelerator
-    trainer = Trainer(**cfg.trainer)
-    logger.info("Starting training")
-    trainer.predict(lightning_module, loader)
-
-def predict_protein(input, cfg):
-    """
-    Predict the protein.
-    """
-    model = BaseModel.load_from_dir(cfg.model.path)
-    logger.info("Model initialized", model)
-    logger.info("Starting inference")
-    outputs = model.predict(input)
-    save_results(outputs, cfg)
-
 @hydra.main(config_path="conf", config_name="inference", version_base="1.1")
-def main(cfg: DictConfig):
-    logger.info("Hydra config:\n", cfg)
-    if cfg.go_terms is not None:
-        with open(cfg.go_terms, "r") as f:
-            go_terms = json.load(f)
-    logger.info("GO terms loaded", go_terms)
+def main(cfg: DictConfig) -> None:
+    """
+    Inference script that can use either:
 
-    if cfg.dataset is not None:
-        predict_dataset(cfg)
-    elif cfg.sequence is not None:
-        protein_input = BatchProteinInput(sequences=cfg.sequence)
-        predict_protein(protein_input, cfg)
-    elif cfg.structure is not None:
-        protein_input = BatchProteinInput(structure=cfg.structure)
-        predict_protein(protein_input, cfg)
-        raise NotImplementedError("Structure inference not implemented")
+      - source: "fasta"
+        -> load query sequences from a FASTA file with ProteinDataset.load_sequences
+      - source: "dataset"
+        -> use a dataset via ProteinDataModule:
+             * if cfg.inference.dataset is provided, use that
+             * otherwise, fall back to the dataset config from the training run
+
+    Expected conf/infer.yaml example:
+
+        inference:
+          model_dir: runs/profuse_cafa5_MFO/2025-11-20_12-00-00
+          model_filename: model.pt        # or Lightning ckpt name
+          map_location: cuda:0
+          source: fasta                   # "fasta" or "dataset"
+          fasta_path: data/queries.fasta  # used only if source="fasta"
+          batch_size: 16
+          num_workers: 4
+          device: cuda
+          threshold: 0.0
+          output_csv: predictions.csv
+
+          # OPTIONAL: override dataset used at inference:
+          # dataset:
+          #   _target_: profuse.data.modules.datamodule.ProteinDataModule
+          #   ... your dataset kwargs ...
+    """
+    run_dir = Path(cfg.inference.model_dir)
+    model_filename = cfg.inference.get("model_filename", "model.pt")
+    map_location = cfg.inference.get("map_location", "cpu")
+    source = cfg.inference.get("source", "fasta")
+    fasta_path = Path(cfg.inference.get("fasta_path", "")) if source == "fasta" else None
+    batch_size = int(cfg.inference.get("batch_size", 16))
+    num_workers = int(cfg.inference.get("num_workers", 4))
+    device = cfg.inference.get("device", "cpu")
+    threshold = float(cfg.inference.get("threshold", 0.0))
+    output_csv = cfg.inference.get("output_csv", "predictions.csv")
+
+    logger.info("Hydra run dir: %s", HydraConfig.get().run.dir)
+    logger.info("Loading trained run from: %s", run_dir)
+
+    # ------------------------------------------------------------------ #
+    # Load training config (for GO mapping; dataset only as fallback)
+    # ------------------------------------------------------------------ #
+    config_path = run_dir / "config.yaml"
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Training config not found at {config_path}")
+
+    train_cfg = OmegaConf.load(config_path)
+
+    # Dataset config from training run (fallback)
+    if isinstance(train_cfg, DictConfig) and "dataset" in train_cfg:
+        train_dataset_cfg = train_cfg.dataset
     else:
-        raise ValueError("No dataset, sequence, or structure provided")
+        train_dataset_cfg = None
+
+    # Inference-time dataset override (highest priority)
+    inference_dataset_cfg = cfg.inference.get("dataset", None)
+
+    if inference_dataset_cfg is not None:
+        dataset_cfg = inference_dataset_cfg
+        logger.info("Using dataset configuration from cfg.inference.dataset for inference.")
+    else:
+        dataset_cfg = train_dataset_cfg
+        if dataset_cfg is not None:
+            logger.info("Using dataset configuration from training config for inference.")
+        else:
+            logger.warning(
+                "No dataset configuration found in either cfg.inference.dataset "
+                "or training config. 'dataset' source will not be available."
+            )
+
+    # ------------------------------------------------------------------ #
+    # Load GO mapping from training config (model.id2label / model.label2id)
+    # ------------------------------------------------------------------ #
+    id_to_go: Dict[int, str] | None = None
+
+    if isinstance(train_cfg, DictConfig) and "model" in train_cfg:
+        model_cfg = train_cfg.model
+
+        # Prefer explicit id2label if present
+        if "id2label" in model_cfg and model_cfg.id2label is not None:
+            raw = OmegaConf.to_container(model_cfg.id2label, resolve=True)
+            # keys might be str; ensure int
+            id_to_go = {int(k): str(v) for k, v in raw.items()}
+            logger.info("Recovered %d GO terms from model.id2label.", len(id_to_go))
+
+        # Otherwise build from label2id if available
+        elif "label2id" in model_cfg and model_cfg.label2id is not None:
+            raw = OmegaConf.to_container(model_cfg.label2id, resolve=True)
+            # raw: {go_term: id}; invert
+            id_to_go = {int(v): str(k) for k, v in raw.items()}
+            logger.info(
+                "Recovered %d GO terms from model.label2id (inverted to id2label).",
+                len(id_to_go),
+            )
+        else:
+            logger.warning(
+                "No model.id2label or model.label2id found in training config. "
+                "Predictions will be exported with label index only."
+            )
+    else:
+        logger.warning(
+            "No top-level 'model' found in training config. "
+            "Predictions will be exported with label index only."
+        )
+
+    # ------------------------------------------------------------------ #
+    # Load model
+    # ------------------------------------------------------------------ #
+    logger.info("Loading trained model from %s", run_dir)
+    model: BaseModel = BaseModel.load_from_dir(
+        load_dir=str(run_dir),
+        filename=model_filename,
+        map_location=map_location,
+        strict=True,
+        config_override=None,
+    )
+    model.to(device)
+    model.eval()
+    logger.info("Model loaded and moved to %s", device)
+
+    # ------------------------------------------------------------------ #
+    # Build dataloader from inference source
+    # ------------------------------------------------------------------ #
+    if source == "dataset":
+        if dataset_cfg is None:
+            raise ValueError(
+                "inference.source='dataset' requires either:\n"
+                "  - cfg.inference.dataset to be set, or\n"
+                "  - a top-level 'dataset' section in the training config."
+            )
+
+        logger.info("Using dataset test split for inference.")
+        # dataset_cfg is already a DictConfig with kwargs for ProteinDataModule
+        dm = ProteinDataModule(**dataset_cfg)
+        dm.setup(stage="test")
+
+        if hasattr(dm, "test_dataloader"):
+            loader = dm.test_dataloader()
+        else:
+            loader = dm.get_test_loader()
+
+        if loader is None:
+            raise RuntimeError("No test dataloader available from ProteinDataModule.")
+
+    elif source == "fasta":
+        if fasta_path is None or not fasta_path.is_file():
+            raise FileNotFoundError(
+                f"inference.source='fasta' but fasta_path is invalid: {fasta_path}"
+            )
+        logger.info("Using FASTA queries from: %s", fasta_path)
+
+        proto_ds: ProteinDataset = ProteinDataset.load_sequences(str(fasta_path))
+        records: List[ProteinRecord] = list(proto_ds.records.values())
+        logger.info("Loaded %d query proteins from FASTA.", len(records))
+
+        seq_ds = SequenceDataset(records=records, device=device, external_sequences=None)
+        loader = DataLoader(
+            seq_ds,
+            batch_size=batch_size,
+            shuffle=False,
+            num_workers=num_workers,
+            collate_fn=seq_ds.collate_fn,
+        )
+    else:
+        raise ValueError(f"Unknown inference.source='{source}', expected 'fasta' or 'dataset'.")
+
+    logger.info("Inference source='%s', number of batches ~ %d", source, len(loader))
+
+    # ------------------------------------------------------------------ #
+    # Run predictions
+    # ------------------------------------------------------------------ #
+    logger.info("Running inference...")
+    all_rows = model.predict_loader(
+        loader,
+        device=device,
+        threshold=threshold,
+        id_to_go=id_to_go,
+        apply_sigmoid=True,
+    )
+
+    logger.info(
+        "Collected %d (protein, GO, score) rows after thresholding at %.3f",
+        len(all_rows),
+        threshold,
+    )
+
+    out_path = Path(output_csv)
+    if not out_path.is_absolute():
+        out_path = run_dir / out_path
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    df = pd.DataFrame(all_rows, columns=["protein_id", "go_term", "score"])
+    df.to_csv(out_path, index=False)
+
+    logger.info("Predictions saved to %s", out_path)
+
 
 if __name__ == "__main__":
     main()

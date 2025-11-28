@@ -311,6 +311,11 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--output-format', 
+              type=click.Choice(['json', 'parquet']), 
+              default='json',
+              show_default=True,
+              help='Output format for the dataset file (json or parquet)')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
@@ -320,7 +325,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool):
+                   download_structures: bool, output_format: str):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -378,20 +383,28 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --afdb-version INTEGER
             AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
 
+        --output-format [json|parquet]
+            Output format for the dataset file. Default: 'json'.
+            - json: Human-readable nested JSON format
+            - parquet: Efficient columnar format for large datasets
+
     Examples:
-        - Sequence-only dataset with experimental evidence codes
+        - Sequence-only dataset with experimental evidence codes (JSON format)
         profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI
 
-        - PDB-only structure dataset (downloads structures)
+        - Sequence-only dataset saved as Parquet
+        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --output-format parquet
+
+        - PDB-only structure dataset (downloads structures, JSON format)
         profuse create-dataset --name pdb_only --uniprot-version 2024_04 --structure-source pdb --download-structures
 
-        - AlphaFold-only structure dataset (downloads structures)
-        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures
+        - AlphaFold-only structure dataset (downloads structures, Parquet format)
+        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures --output-format parquet
 
-        - Full dataset with GO mapping, structure download, chain extraction
-        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+        - Full dataset with GO mapping, structure download, chain extraction (Parquet format)
+        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains --output-format parquet
 
-        - Create a dataset from current SwissProt with specific evidence codes
+        - Create a dataset from current SwissProt with specific evidence codes (JSON format)
         profuse create-dataset --name swissprot_exp --goa-version 2016-06-08 --evidence-codes EXP,IDA --seq-sources current-swissprot
     """
 
@@ -416,7 +429,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         structure_source=structure_source,
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
-        download_structures=download_structures
+        download_structures=download_structures,
+        output_format=output_format
     )
 
     if existing_dataset_path:
@@ -689,9 +703,15 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     click.echo("Step 5: Saving dataset...")
     import json
 
-    # Save as JSON for human readability
-    dataset_json_path = output_path / "dataset.json"
-    dataset.save(dataset_json_path)
+    # Save dataset in the requested format
+    if output_format == 'parquet':
+        dataset_path = output_path / "dataset.parquet"
+        dataset.save_parquet(dataset_path)
+        click.echo(f"  - Dataset file (Parquet): {dataset_path}")
+    else:  # json
+        dataset_path = output_path / "dataset.json"
+        dataset.save(dataset_path, fmt="json")
+        click.echo(f"  - Dataset file (JSON): {dataset_path}")
 
     metadata_path = output_path / "metadata.json"
 
@@ -724,7 +744,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         # Dataset characteristics
         "sequence_only": sequence_only,
-
+        "output_format": output_format,  # Added output format to metadata
     }
 
     with open(metadata_path, "w") as f:
@@ -766,7 +786,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         f.write(f"Cellular Component annotations: {aspects['CCO']}\n")
 
     click.echo(f"Dataset created successfully!")
-    click.echo(f"  - Dataset file: {dataset_json_path}")
+    click.echo(f"  - Dataset file: {dataset_path}")
+    click.echo(f"  - Format: {output_format.upper()}")
     click.echo(f"  - Metadata: {metadata_path}")
     click.echo(f"  - Statistics: {stats_path}")
     click.echo(f"  - Total proteins: {len(dataset.records)}")
@@ -1191,8 +1212,9 @@ def evaluate():
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1265,7 +1287,8 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         propagate_mode=propagate_mode,
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
-        exclude_generic=exclude_generic)
+        exclude_generic=exclude_generic,
+        filter_by_predictions=filter_by_predictions)
     results = eval.evaluate(save_dir=save_dir)
     print(results)
 
@@ -1290,8 +1313,9 @@ def benchmark():
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, save_dir: Optional[str]):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1436,6 +1460,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
+        filter_by_predictions=filter_by_predictions,
         split=split)
 
     results = eval.evaluate(save_dir=save_dir)

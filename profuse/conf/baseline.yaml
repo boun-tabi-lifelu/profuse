@@ -3,7 +3,23 @@ defaults:
    - baseline: default
 
 dataset:
-   format: json
-   aspect: MFO
-   dataset_name: blast_knn
-   download_if_missing: true
+  format: parquet
+  aspect: MFO
+  dataset_name: profuse-cafa5
+  download_if_missing: true
+  # Used in inference mode (if not null → inference on this FASTA)
+  fasta_path: null
+
+
+exp_name: mmseqs2_baseline
+mode: inference # train_eval | inference
+
+hydra:
+  run:
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ # ${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ #${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: False
+
