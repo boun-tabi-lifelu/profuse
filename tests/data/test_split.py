@@ -408,27 +408,26 @@ class TestTemporalSplit:
         ts = TemporalSplit(p_old, p_new, val_ratio=0.50, seed=0)
         ts.split()
 
-        # sizes   (A1,A2) → training, (I1,I2) → validation, (N1,N2) → test
+        # Test basic sizes and splits exist
         assert len(ts.train_dataset.records) == 2        # A1, A2
-        assert len(ts.val_dataset.records)   == 2        # I1, I2
-        nk_lk = ts.test_datasets["nk_lk"]
-        assert len(nk_lk.records) == 2        # N1, N2 only
+        assert len(ts.val_dataset.records) == 2          # I1, I2
+        assert len(ts.test_dataset.records) == 2         # N1, N2
 
-        # ontology-specific buckets
-        nk_bp = ts.test_datasets["nk"]["BPO"]
-        lk_bp = ts.test_datasets["lk"]["BPO"]
-        assert set(nk_bp.get_protein_ids()) == {"N1", "N2"}
-        assert len(lk_bp.records) == 0                    # no LK in this toy example
+        # Test disjointness
+        train_ids = set(ts.train_dataset.get_protein_ids())
+        val_ids = set(ts.val_dataset.get_protein_ids())
+        test_ids = set(ts.test_dataset.get_protein_ids())
+        assert train_ids.isdisjoint(val_ids | test_ids)
+        assert val_ids.isdisjoint(test_ids)
 
-        # disjointness
-        tri  = set(ts.train_dataset.get_protein_ids())
-        vali = set(ts.val_dataset.get_protein_ids())
-        testi= set(ts.test_datasets["nk_lk"].get_protein_ids())
-        assert tri.isdisjoint(vali | testi)
-        assert vali.isdisjoint(testi)
-
-        # incremental proteins are **not** in test set
-        assert "I1" not in ts.test_datasets["nk_lk"].records
+        # Test that test proteins are the new ones (N1, N2)
+        assert test_ids == {"N1", "N2"}
+        
+        # Test that incremental proteins (I1, I2) are in validation, not test
+        assert "I1" in val_ids
+        assert "I2" in val_ids
+        assert "I1" not in test_ids
+        assert "I2" not in test_ids
 
     def test_repeatability(self, two_releases):
         """Test that TemporalSplit produces deterministic splits given the same seed and validation ratio."""
@@ -444,23 +443,26 @@ class TestTemporalSplit:
 
     def test_lk_assignment(self, lk_releases):
         """
-        Ensure LK protein is routed to the correct ontology-specific LK bucket
-        and trimmed to *only* the new BPO term.
+        Ensure LK protein is classified correctly in the test dataset
+        and has the correct metadata.
         """
         p_old, p_new = lk_releases
         ts = TemporalSplit(p_old, p_new, val_ratio=0.0, seed=1)  # no val split needed
         ts.split()
 
-        # Must be absent from NK bucket and present in LK[BPO]
-        assert "L1" not in ts.test_datasets["nk"]["BPO"].get_protein_ids()
-        assert "L1"     in ts.test_datasets["lk"]["BPO"].get_protein_ids()
-
-        # The LK record should contain only the newly gained BPO term
-        lk_rec = ts.test_datasets["lk"]["BPO"].records["L1"]
-        assert {ann.term_id for ann in lk_rec.go_annotations} == {self.TERM_BPO_NEW}
-
-        # Still only one global test protein
-        assert set(ts.test_datasets["nk_lk"].get_protein_ids()) == {"L1"}
+        # Test that L1 is in the test dataset
+        assert "L1" in ts.test_dataset.get_protein_ids()
+        
+        # Test that L1 has the correct metadata
+        l1_rec = ts.test_dataset.records["L1"]
+        split_meta = l1_rec.metadata.get("splits", {}).get("temporal", {})
+        
+        # Check that it's marked as LK for BPO aspect
+        assert split_meta.get("is_lk") is True
+        assert "BPO" in split_meta.get("lk_aspects", [])
+        
+        # Test that only one protein is in test
+        assert len(ts.test_dataset.records) == 1
 
 class TestSpeciesSplit:
     """Test the SpeciesSplit class."""
@@ -758,4 +760,422 @@ class TestEdgeCases:
         
         # Should not raise error during initialization
         assert split.test_ratio == 0.6
-        assert split.val_ratio == 0.5 
+        assert split.val_ratio == 0.5
+
+
+class TestThreeWayTemporalSplit:
+    """Test the ThreeWayTemporalSplit class."""
+    
+    @pytest.fixture
+    def three_releases(self, tmp_path):
+        """Create three miniature releases for testing."""
+        # Create three datasets representing t0, t1, t2
+        ds_t0 = ProteinDataset()
+        ds_t1 = ProteinDataset()
+        ds_t2 = ProteinDataset()
+        
+        # t0: base proteins with old annotations
+        record_t0 = ProteinRecord(
+            uid="P00001",
+            sequence="SEQUENCE1",
+            go_annotations=[GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+        )
+        ds_t0.add_record(record_t0)
+        
+        # t1: same protein with additional annotation
+        record_t1 = ProteinRecord(
+            uid="P00001",
+            sequence="SEQUENCE1",
+            go_annotations=[
+                GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"]),
+                GOAnnotation(term_id="GO:0000002", aspect="BPO", evidence_code=["EXP"])
+            ]
+        )
+        ds_t1.add_record(record_t1)
+        
+        # t2: new protein appears
+        ds_t2.add_record(record_t1)
+        record_t2 = ProteinRecord(
+            uid="P00002",
+            sequence="SEQUENCE2",
+            go_annotations=[GOAnnotation(term_id="GO:0000003", aspect="BPO", evidence_code=["EXP"])]
+        )
+        ds_t2.add_record(record_t2)
+        
+        # Save datasets
+        path_t0 = tmp_path / "t0.json"
+        path_t1 = tmp_path / "t1.json"
+        path_t2 = tmp_path / "t2.json"
+        
+        ds_t0.save(path_t0)
+        ds_t1.save(path_t1)
+        ds_t2.save(path_t2)
+        
+        return path_t0, path_t1, path_t2
+    
+    def test_three_way_split_initialization(self, three_releases):
+        """Test ThreeWayTemporalSplit initialization."""
+        from profuse.data.split import ThreeWayTemporalSplit
+        
+        path_t0, path_t1, path_t2 = three_releases
+        split = ThreeWayTemporalSplit(str(path_t0), str(path_t1), str(path_t2))
+        
+        assert split.split_type == SplitType.TEMPORAL
+        assert len(split.dataset.records) == 1  # t0
+        assert len(split.dataset_2.records) == 1  # t1
+        assert len(split.dataset_3.records) == 2  # t2
+        
+    def test_three_way_split_execution(self, three_releases):
+        """Test that ThreeWayTemporalSplit.split() executes successfully."""
+        from profuse.data.split import ThreeWayTemporalSplit
+        
+        path_t0, path_t1, path_t2 = three_releases
+        split = ThreeWayTemporalSplit(str(path_t0), str(path_t1), str(path_t2))
+        
+        # Should execute without error
+        split.split()
+        
+        # Should have populated datasets
+        assert split.train_dataset is not None
+        assert split.val_dataset is not None
+        assert split.test_dataset is not None
+
+
+class TestBaseSplitHelperMethods:
+    """Test BaseSplit helper methods directly."""
+    
+    @pytest.fixture
+    def sample_dataset(self, tmp_path):
+        """Create a simple dataset for testing helper methods."""
+        dataset = ProteinDataset()
+        record = ProteinRecord(uid="P00001", sequence="TEST")
+        dataset.add_record(record)
+        
+        dataset_path = tmp_path / "test_dataset.json"
+        dataset.save(dataset_path)
+        return dataset_path
+    
+    def test_ensure_metadata(self, sample_dataset):
+        """Test _ensure_metadata method."""
+        class TestSplit(BaseSplit):
+            def split(self):
+                pass
+        
+        split = TestSplit(SplitType.RANDOM, sample_dataset)
+        record = ProteinRecord(uid="test")
+        
+        # Test with empty metadata
+        metadata = split._ensure_metadata(record)
+        assert isinstance(metadata, dict)
+        assert record.metadata == metadata
+        
+        # Test with existing metadata
+        record.metadata = {"existing": "data"}
+        metadata = split._ensure_metadata(record)
+        assert metadata["existing"] == "data"
+    
+    def test_get_split_meta(self, sample_dataset):
+        """Test _get_split_meta method."""
+        class TestSplit(BaseSplit):
+            def split(self):
+                pass
+        
+        split = TestSplit(SplitType.RANDOM, sample_dataset)
+        record = ProteinRecord(uid="test")
+        
+        # Get split metadata (should create structure)
+        split_meta = split._get_split_meta(record)
+        assert isinstance(split_meta, dict)
+        assert "splits" in record.metadata
+        assert "random" in record.metadata["splits"]
+        assert record.metadata["splits"]["random"] == split_meta
+    
+    def test_mark_split(self, sample_dataset):
+        """Test _mark_split method."""
+        class TestSplit(BaseSplit):
+            def split(self):
+                pass
+        
+        split = TestSplit(SplitType.RANDOM, sample_dataset)
+        dataset = ProteinDataset()
+        record = ProteinRecord(uid="test")
+        dataset.add_record(record)
+        
+        # Mark as train
+        split._mark_split(dataset, "train")
+        
+        assert "splits" in record.metadata
+        assert "random" in record.metadata["splits"]
+        assert record.metadata["splits"]["random"]["split"] == "train"
+
+
+class TestSaveFormatVariations:
+    """Test different save formats beyond JSON."""
+    
+    @pytest.fixture
+    def sample_split(self, tmp_path):
+        """Create a split with test data."""
+        # Create sample dataset
+        dataset = ProteinDataset()
+        record = ProteinRecord(
+            uid="P00001",
+            sequence="MKTVRQERLK",
+            go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
+        )
+        dataset.add_record(record)
+        
+        dataset_path = tmp_path / "test_dataset.json"
+        dataset.save(dataset_path)
+        
+        # Create split
+        class TestSplit(BaseSplit):
+            def split(self):
+                self.train_dataset = ProteinDataset()
+                self.val_dataset = ProteinDataset() 
+                self.test_dataset = ProteinDataset()
+                
+                self.train_dataset.add_record(ProteinRecord(
+                    uid="P00001",
+                    sequence="MKTVRQERLK",
+                    go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
+                ))
+        
+        split = TestSplit(SplitType.RANDOM, dataset_path, output_path=tmp_path)
+        split.split()
+        return split
+    
+    @patch('profuse.data.split.write_cafa5')
+    def test_save_cafa5_format(self, mock_write_cafa5, sample_split, tmp_path):
+        """Test saving annotations in CAFA5 format."""
+        sample_split.save(protein_ids=False, annotations=True, annotation_format="cafa5", sequences=False)
+        
+        # Check that CAFA5 writer was called
+        mock_write_cafa5.assert_called()
+    
+    @patch('profuse.data.split.write_pdbch') 
+    def test_save_pdbch_format(self, mock_write_pdbch, sample_split, tmp_path):
+        """Test saving annotations in PDBCH format."""
+        sample_split.save(protein_ids=False, annotations=True, annotation_format="pdbch", sequences=False)
+        
+        # Check that PDBCH writer was called
+        mock_write_pdbch.assert_called()
+
+
+class TestTemporalSplitInternalMethods:
+    """Test TemporalSplit internal methods directly."""
+    
+    def test_exp_terms_by_aspect(self):
+        """Test _exp_terms_by_aspect method."""
+        # Create test dataset with mixed evidence codes
+        dataset = ProteinDataset()
+        record = ProteinRecord(
+            uid="P00001",
+            go_annotations=[
+                GOAnnotation(term_id="GO:0001", aspect="BPO", evidence_code=["EXP"]),  # Should be included
+                GOAnnotation(term_id="GO:0002", aspect="MFO", evidence_code=["IEA"]),  # Should be excluded
+                GOAnnotation(term_id="GO:0003", aspect="BPO", evidence_code=["TAS"]),  # Should be included
+                GOAnnotation(term_id="GO:0004", aspect="CCO", evidence_code=["EXP"]),  # Should be included
+            ]
+        )
+        dataset.add_record(record)
+        
+        # Create TemporalSplit to test method
+        ts = TemporalSplit.__new__(TemporalSplit)  # Create without calling __init__
+        
+        result = ts._exp_terms_by_aspect(dataset.records)
+        
+        assert "P00001" in result
+        assert "BPO" in result["P00001"]
+        assert "MFO" in result["P00001"]
+        assert "CCO" in result["P00001"]
+        
+        # Check that only EXP evidence codes are included
+        assert "GO:0001" in result["P00001"]["BPO"]
+        assert "GO:0002" not in result["P00001"]["MFO"]  # IEA excluded
+        assert "GO:0003" in result["P00001"]["BPO"]
+        assert "GO:0004" in result["P00001"]["CCO"]
+
+
+class TestSequenceSimilarityEdgeCases:
+    """Test edge cases for SequenceSimilaritySplit."""
+    
+    @pytest.fixture
+    def small_dataset(self, tmp_path):
+        """Create a very small dataset to test edge cases."""
+        dataset = ProteinDataset()
+        
+        # Create 5 proteins - enough for splits but small enough to trigger edge cases
+        for i in range(5):
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQUENCE{i}",
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
+            )
+            dataset.add_record(record)
+        
+        dataset_path = tmp_path / "small_dataset.json"
+        dataset.save(dataset_path)
+        return dataset_path
+    
+    @patch('profuse.data.split.cdhit_wrapper')
+    def test_insufficient_clusters_error(self, mock_cdhit, small_dataset, tmp_path):
+        """Test error when not enough clusters for split."""
+        # Mock cdhit to return insufficient clusters (all in same cluster)
+        mock_cdhit.return_value = (
+            {"P00000": 0, "P00001": 0, "P00002": 0, "P00003": 0, "P00004": 0},  # All in same cluster
+            {0: ["P00000", "P00001", "P00002", "P00003", "P00004"]}
+        )
+        
+        split = SequenceSimilaritySplit([0.5], small_dataset, output_path=tmp_path)
+        
+        with pytest.raises(ValueError, match="Not enough clusters to perform a train/val/test split"):
+            split.split()
+    
+    @patch('profuse.data.split.cdhit_wrapper')
+    @patch('profuse.data.split.filter_by_similarity')
+    def test_empty_threshold_results(self, mock_filter, mock_cdhit, small_dataset, tmp_path):
+        """Test when threshold filtering returns no results.""" 
+        # Create a larger dataset for this specific test
+        dataset = ProteinDataset()
+        for i in range(6):
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQUENCE{i}",
+                go_annotations=[GOAnnotation(term_id="GO:0008152", aspect="BPO", evidence_code=["EXP"])]
+            )
+            dataset.add_record(record)
+        
+        dataset_path = small_dataset.parent / "larger_dataset.json"
+        dataset.save(dataset_path)
+        
+        # Mock sufficient clusters for initial split (3 clusters with 2 proteins each)
+        mock_cdhit.return_value = (
+            {"P00000": 0, "P00001": 0, "P00002": 1, "P00003": 1, "P00004": 2, "P00005": 2},
+            {0: ["P00000", "P00001"], 1: ["P00002", "P00003"], 2: ["P00004", "P00005"]}
+        )
+        
+        # Mock filter to return empty results
+        mock_filter.return_value = []
+        
+        split = SequenceSimilaritySplit([0.9], str(dataset_path), output_path=tmp_path, test_ratio=0.3, val_ratio=0.3)
+        split.split()
+        
+        # Should handle empty filter results gracefully
+        assert len(split.test_dataset.records) == 0
+
+
+class TestAdvancedErrorConditions:
+    """Test advanced error conditions and edge cases."""
+    
+    def test_invalid_dataset_format(self, tmp_path):
+        """Test behavior with invalid dataset format."""
+        # Create invalid JSON file
+        invalid_file = tmp_path / "invalid.json"
+        invalid_file.write_text("invalid json content")
+        
+        with pytest.raises(json.JSONDecodeError):
+            RandomSplit(str(invalid_file))
+    
+    def test_missing_dataset_file(self, tmp_path):
+        """Test behavior with missing dataset file."""
+        missing_file = tmp_path / "missing.json"
+        
+        with pytest.raises(FileNotFoundError):
+            RandomSplit(str(missing_file))
+    
+    def test_temporal_split_missing_second_dataset(self, tmp_path):
+        """Test TemporalSplit with missing second dataset."""
+        # Create first dataset
+        dataset = ProteinDataset()
+        record = ProteinRecord(uid="P00001")
+        dataset.add_record(record)
+        
+        dataset_path = tmp_path / "dataset1.json"
+        dataset.save(dataset_path)
+        
+        missing_path = tmp_path / "missing.json"
+        
+        with pytest.raises(FileNotFoundError):
+            TemporalSplit(str(dataset_path), str(missing_path))
+
+
+class TestSplitMetadataFunctionality:
+    """Test split metadata functionality."""
+    
+    @pytest.fixture
+    def temporal_split_with_metadata(self, tmp_path):
+        """Create a temporal split and run it to generate metadata."""
+        # Create simple two-release scenario
+        old_ds = ProteinDataset()
+        new_ds = ProteinDataset()
+        
+        # Old release: protein with old annotation
+        old_record = ProteinRecord(
+            uid="P00001",
+            sequence="SEQUENCE1",
+            go_annotations=[GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+        )
+        old_ds.add_record(old_record)
+        
+        # New release: protein with new annotation (making it LK)
+        new_record = ProteinRecord(
+            uid="P00001",
+            sequence="SEQUENCE1",
+            go_annotations=[
+                GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"]),
+                GOAnnotation(term_id="GO:0000002", aspect="MFO", evidence_code=["EXP"])  # New in MFO
+            ]
+        )
+        new_ds.add_record(new_record)
+        
+        # Add NK protein (brand new)
+        nk_record = ProteinRecord(
+            uid="P00002",
+            sequence="SEQUENCE2",
+            go_annotations=[GOAnnotation(term_id="GO:0000003", aspect="BPO", evidence_code=["EXP"])]
+        )
+        new_ds.add_record(nk_record)
+        
+        old_path = tmp_path / "old.json"
+        new_path = tmp_path / "new.json"
+        old_ds.save(old_path)
+        new_ds.save(new_path)
+        
+        ts = TemporalSplit(str(old_path), str(new_path), val_ratio=0.0)
+        ts.split()
+        
+        return ts
+    
+    def test_metadata_structure(self, temporal_split_with_metadata):
+        """Test that metadata has correct structure."""
+        ts = temporal_split_with_metadata
+        
+        # Check that test proteins have metadata
+        for uid, record in ts.test_dataset.records.items():
+            assert "splits" in record.metadata
+            assert "temporal" in record.metadata["splits"]
+            
+            split_meta = record.metadata["splits"]["temporal"]
+            assert "split" in split_meta
+            assert "interval" in split_meta
+            assert split_meta["split"] == "test"
+            assert split_meta["interval"] == "t0_t1"
+            
+            # Check NK/LK classification
+            assert "is_nk" in split_meta or "is_lk" in split_meta
+    
+    def test_nk_lk_classification(self, temporal_split_with_metadata):
+        """Test that NK/LK classification is correct."""
+        ts = temporal_split_with_metadata
+        
+        # P00001 should be LK (had annotation in old, gained in new)
+        if "P00001" in ts.test_dataset.records:
+            p1_meta = ts.test_dataset.records["P00001"].metadata["splits"]["temporal"]
+            assert p1_meta.get("is_lk") is True
+            assert "MFO" in p1_meta.get("lk_aspects", [])
+        
+        # P00002 should be NK (brand new protein)
+        if "P00002" in ts.test_dataset.records:
+            p2_meta = ts.test_dataset.records["P00002"].metadata["splits"]["temporal"]  
+            assert p2_meta.get("is_nk") is True
+            assert "BPO" in p2_meta.get("nk_aspects", []) 
