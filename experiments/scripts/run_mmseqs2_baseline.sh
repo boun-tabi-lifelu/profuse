@@ -15,7 +15,7 @@ pip install -e .
 
 export PROFUSE_DATA_DIR=/stratch/lifelu/profuse_data/
 
-profuse/baseline.py \              
+python profuse/baseline.py \
     dataset.dataset_name=profuse-cafa5 \
     dataset.aspect=MFO \
     mode=train_eval \
