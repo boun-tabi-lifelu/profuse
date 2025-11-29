@@ -5,7 +5,7 @@ from typing import List, Dict, Any, Tuple
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.models.baselines.base import Baseline
 from profuse.models.hub import ProfuseHubArtifactMixin
-
+from tqdm import tqdm
 from profuse.models.baselines.scoring import (
     AlignmentHit,
     get_scoring_scheme,
