@@ -11,6 +11,7 @@ from profuse.data.goontology import GOOntology, OntologyAspect  # GOATOOLS-backe
 from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
+from profuse.evaluation.plotting import generate_all_plots
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -451,15 +452,17 @@ class Evaluator:
 
         return preds
 
-    def evaluate(self, save_dir: Optional[Path] = None):
+    def evaluate(self, save_dir: Optional[Path] = None, plot: bool = False):
         self.results = {}
         
-        # Check if we have multiple prediction files
+        # Check if we have multiple prediction files or if plotting is requested
+        # Plotting requires the structured output format (all/ and best/ folders)
         multi_file = len(self.predictions) > 1
+        use_structured_output = multi_file or plot
         
         for pred_file, preds in self.predictions.items():
-            # For multi-file mode, create subdirectories for organization
-            if multi_file and save_dir is not None:
+            # For multi-file mode or plotting, create subdirectories for organization
+            if use_structured_output and save_dir is not None:
                 base_save_dir = Path(save_dir)
                 # Create all/ and best/ subdirectories
                 all_dir = base_save_dir / "all"
@@ -500,4 +503,7 @@ class Evaluator:
             
             self.results[pred_file] = results_struct
         
+        if plot and save_dir is not None:
+            generate_all_plots(save_dir)
+
         return self.results

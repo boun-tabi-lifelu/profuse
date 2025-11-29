@@ -377,6 +377,17 @@ def plot_pr_curves(
     colors = plt.cm.tab20(np.linspace(0, 1, len(model_data)))
     linestyles = ['-', '--', '-.', ':'] * 3
     for ont in ontologies:
+        # Check if there is any data for this ontology before creating figure
+        has_data = False
+        for model_name, df in model_data.items():
+             if len(df[df['ns'] == ont]) > 0:
+                 has_data = True
+                 break
+        
+        if not has_data:
+            print(f"Skipping PR curve for {ont}: No data found.")
+            continue
+
         fig, ax = plt.subplots(figsize=figsize)
         # Force square axes so x and y scales are equal
         ax.set_aspect('equal', adjustable='box')
@@ -725,7 +736,8 @@ def generate_all_plots(
     for ont in ["MFO", "BPO", "CCO"]:
         output_path = output_dir / f"pr_curves_{ont}.png"
         plot_pr_curves(results_dir, ontologies=[ont], output_path=output_path)
-        saved_files[f'pr_curves_{ont}'] = output_path
+        if output_path.exists():
+            saved_files[f'pr_curves_{ont}'] = output_path
     
     # 2. F-max comparison
     output_path = output_dir / "fmax_comparison.png"
@@ -741,6 +753,24 @@ def generate_all_plots(
     output_path = output_dir / "fmax_aupr_bar_plot.png"
     plot_fmax_aupr_bar(results_dir, output_path=output_path)
     saved_files['fmax_aupr_bar_plot'] = output_path
+
+    # 5. Overall F-max
+    output_path = output_dir / "overall_fmax.png"
+    plot_overall_fmax(results_dir, output_path=output_path)
+    saved_files['overall_fmax'] = output_path
+
+    # 6. Combined PR Curve
+    output_path = output_dir / "pr_curves_combined.png"
+    plot_combined_pr_curves_with_isolines(results_dir, output_path=output_path)
+    saved_files['pr_curves_combined'] = output_path
+    
+    # 7. PDF Report
+    pdf_path = output_dir.parent / "report.pdf"
+    try:
+        create_pdf_report(results_dir, output_pdf=pdf_path)
+        saved_files['report_pdf'] = pdf_path
+    except Exception as e:
+        print(f"Warning: Could not create PDF report: {e}")
     
     print(f"\n{'='*60}")
     print(f"✓ All plots saved to: {output_dir}")
