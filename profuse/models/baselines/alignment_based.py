@@ -110,7 +110,7 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         Build database and store training records (for GO term lookup).
         """
         self.train_records = train_dataset.records
-        self._build_database(train_data)
+        self._build_database(train_dataset)
 
     # ----------------------------------------------------------------------
     # Hit conversion
