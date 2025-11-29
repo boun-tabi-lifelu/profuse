@@ -107,7 +107,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
     # ------------------------------------------------------------------ #
 
     def _run_alignment_search(self, query_seq: str, query_id: str) -> List[Dict[str, Any]]:
-        tmp = tempfile.mkdtemp(prefix=f"mmseqs_{query_id}_", dir=self.work_dir)
+        # Use system temp directory instead of work_dir to avoid noexec mount issues
+        tmp = tempfile.mkdtemp(prefix=f"mmseqs_{query_id}_")
 
         query_fasta = os.path.join(tmp, "query.fasta")
         with open(query_fasta, "w") as f:
