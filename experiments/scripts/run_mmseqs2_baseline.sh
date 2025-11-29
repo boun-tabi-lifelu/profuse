@@ -20,6 +20,10 @@ export TMPDIR=/stratch/lifelu/profuse_data/tmp
 export TEMP=/stratch/lifelu/profuse_data/tmp
 export TMP=/stratch/lifelu/profuse_data/tmp
 mkdir -p $TMPDIR
+chmod 755 $TMPDIR
+
+# Clean up temp on exit
+trap "rm -rf $TMPDIR" EXIT
 
 python profuse/baseline.py \
     dataset.dataset_name=profuse-cafa5 \
