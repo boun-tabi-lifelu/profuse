@@ -665,7 +665,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             from profuse.data.goontology import GOOntology
 
             # Determine if we need obsolete term tracking based on strategy
-            load_obsolete = (go_strategy != "remove") if go_strategy else False
+            load_obsolete = go_strategy is not None
 
             # Load ontology with appropriate obsolete tracking setting
             go_ontology = GOOntology()
