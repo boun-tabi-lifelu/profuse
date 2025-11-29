@@ -15,6 +15,12 @@ pip install -e .
 
 export PROFUSE_DATA_DIR=/stratch/lifelu/profuse_data/
 
+# Set temporary directory to a location with execute permissions
+export TMPDIR=/stratch/lifelu/profuse_data/tmp
+export TEMP=/stratch/lifelu/profuse_data/tmp
+export TMP=/stratch/lifelu/profuse_data/tmp
+mkdir -p $TMPDIR
+
 python profuse/baseline.py \
     dataset.dataset_name=profuse-cafa5 \
     dataset.aspect=MFO \
