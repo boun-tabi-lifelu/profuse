@@ -664,30 +664,38 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if go_obo_path and go_obo_path.exists():
             from profuse.data.goontology import GOOntology
 
+            # Determine if we need obsolete term tracking based on strategy
+            load_obsolete = (go_strategy != "remove") if go_strategy else False
+
+            # Load ontology with appropriate obsolete tracking setting
             go_ontology = GOOntology()
-            go_ontology.load(obo_file=go_obo_path)
+            go_ontology.load(obo_file=go_obo_path, load_obsolete=load_obsolete)
 
             # Track unique GO terms before and after
             unique_before = len(dataset.get_go_terms())
-            click.echo(f"  - Unique GO terms before obsolete handling: {unique_before}")
+            click.echo(f"  - Unique GO terms before: {unique_before}")
 
-            # Handle obsolete terms first
-            click.echo(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
-            dataset, obsolete_stats = dataset.handle_obsolete_terms(
-                go_ontology=go_ontology,
-                strategy=go_strategy,
-                inplace=True
-            )
-            click.echo(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
-            if go_strategy == "remove":
-                click.echo(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
-            elif go_strategy == "replace":
-                click.echo(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
-                click.echo(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
-            elif go_strategy == "keep":
-                click.echo(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
+            # Handle obsolete terms if strategy is provided
+            if go_strategy and load_obsolete:
+                
+                # Handle obsolete terms first
+                click.echo(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
+                dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                    go_ontology=go_ontology,
+                    strategy=go_strategy,
+                    inplace=True
+                )
+                click.echo(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
+                
+                if go_strategy == "remove":
+                    click.echo(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
+                elif go_strategy == "replace":
+                    click.echo(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
+                    click.echo(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
+                elif go_strategy == "keep":
+                    click.echo(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
 
-            click.echo(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
+                click.echo(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
 
             if propagate_go:
                 click.echo("  - Propagating GO annotations using the GO ontology...")
@@ -777,7 +785,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         # Dataset characteristics
         "sequence_only": sequence_only,
-        "go_strategy": go_strategy,  # Add GO strategy to metadata
 
     }
 

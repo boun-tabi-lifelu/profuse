@@ -1973,7 +1973,6 @@ class SIFTSDownloader(BaseDownloader):
                     # Minimum valid line: PDB, CHAIN, SP_PRIMARY, WITH_STRING, EVIDENCE, GO_ID
                     # = at least 6 columns (but WITH_STRING may contain commas)
                     if len(parts) < 6:
-                        print(f"Line {line_num}: Too few columns ({len(parts)}), skipped")
                         skipped += 1
                         if total % 10000 == 0:
                             logger.debug(f"Line {line_num}: Too few columns ({len(parts)}), skipped")
@@ -1990,7 +1989,6 @@ class SIFTSDownloader(BaseDownloader):
                     
                     # Validate GO_ID format
                     if not go_id.startswith('GO:') or not go_id[3:].replace(':', '').isdigit():
-                        print(f"Line {line_num}: Invalid GO_ID '{go_id}', skipped")
                         skipped += 1
                         if total % 10000 == 0:
                             logger.debug(f"Line {line_num}: Invalid GO_ID '{go_id}', skipped")
@@ -1998,7 +1996,7 @@ class SIFTSDownloader(BaseDownloader):
                     
                     # Validate required fields
                     if not pdb or not chain or not evidence:
-                        print(f"Line {line_num}: Missing required fields, skipped")
+                        logger.warning(f"Line {line_num}: Missing required fields, skipped")
                         skipped += 1
                         continue
                     
