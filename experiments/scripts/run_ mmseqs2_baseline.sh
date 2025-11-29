@@ -1,0 +1,25 @@
+#!/bin/bash
+#SBATCH --job-name=esm
+#SBATCH --mail-type=ALL
+#SBATCH --output=experiments/logs/%j.log
+#SBATCH --time=7-00:00:00
+#SBATCH --container-image gokceuludogan/profuse:latest-gpu-amd64
+#SBATCH --gpus=1
+#SBATCH --cpus-per-gpu=8
+#SBATCH --mem-per-gpu=40G
+
+
+cd ~/profuse
+python -m pip install -U pip
+pip install -e .
+
+export PROFUSE_DATA_DIR=/stratch/lifelu/profuse_data/
+
+profuse/baseline.py \              
+    dataset.dataset_name=profuse-cafa5 \
+    dataset.aspect=MFO \
+    mode=train_eval \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity
