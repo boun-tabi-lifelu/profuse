@@ -94,6 +94,7 @@ def _build_ontologies_from_goatools(
     ia_map: Optional[Mapping[str, float]] = None,
     include_orphans: bool = True,
     optional_attrs: Optional[set[str]] = None,
+    godag: Optional[GODag] = None,  # Keep for backward compatibility
 ) -> Dict[OntologyAspect, _OntologyNS]:
     """
     Parse OBO with GOATOOLS and construct per-aspect adapters.
@@ -113,13 +114,20 @@ def _build_ontologies_from_goatools(
         include_orphans: Whether to include orphan terms
         optional_attrs: Set of optional attributes to load from OBO file.
                        Defaults to {"relationship"} if None.
+                       Ignored if godag is provided.
+        godag: Pre-loaded GODag instance (optional, for backward compatibility).
+               If provided, optional_attrs is ignored and this GODag is used directly.
     """
-    # Use default optional_attrs if not provided
-    if optional_attrs is None:
-        optional_attrs = {"relationship"}
-    
-    # Load GODag with specified optional attributes
-    godag = GODag(str(obo_file), optional_attrs=optional_attrs)
+    # Backward compatibility: use pre-loaded godag if provided
+    if godag is not None:
+        # User provided a pre-loaded GODag - use it directly
+        pass
+    else:
+        # Standard path: load GODag with optional_attrs
+        if optional_attrs is None:
+            optional_attrs = {"relationship"}
+        
+        godag = GODag(str(obo_file), optional_attrs=optional_attrs)
 
     per_ns_ids: Dict[str, List[str]] = {
         "biological_process": [],
