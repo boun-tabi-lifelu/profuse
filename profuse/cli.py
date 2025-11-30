@@ -1131,8 +1131,10 @@ def train_baseline(
             "and applying random_split for a new test split."
         )
         # TODO: consider integrating splitting strategies.
+        # Extract records list from the dataset
+        all_records = list(train_dataset.records.values())
         train_records, test_records = train_test_split(
-            train_dataset,
+            all_records,
             test_size=0.1,
             random_state=random_seed,
         )

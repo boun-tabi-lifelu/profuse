@@ -138,8 +138,9 @@ def main(cfg: DictConfig):
             "No validation dataset available; using train dataset for evaluation "
             "and applying random_split for a new test split."
         )
+        all_records = list(train_dataset.records.values())
         train_records, test_records = train_test_split(
-            train_dataset,
+            all_records,
             test_size=0.1,
             random_state=42,
         )
