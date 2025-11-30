@@ -312,6 +312,11 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--output-format', 
+              type=click.Choice(['json', 'parquet']), 
+              default='json',
+              show_default=True,
+              help='Output format for the dataset file (json or parquet)')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.option('--go-strategy', 
               type=click.Choice(['remove', 'replace', 'keep']), 
@@ -325,7 +330,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool, go_strategy: str):
+                   download_structures: bool, go_strategy: str, output_format: str):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -394,21 +399,28 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             - remove: Remove obsolete terms from annotations (default)
             - replace: Replace with replaced_by term if available, else remove
             - keep: Keep obsolete terms as-is (aspect will be None)
+        --output-format [json|parquet]
+            Output format for the dataset file. Default: 'json'.
+            - json: Human-readable nested JSON format
+            - parquet: Efficient columnar format for large datasets
 
     Examples:
-        - Sequence-only dataset with experimental evidence codes
+        - Sequence-only dataset with experimental evidence codes (JSON format)
         profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI
 
-        - PDB-only structure dataset (downloads structures)
+        - Sequence-only dataset saved as Parquet
+        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --output-format parquet
+
+        - PDB-only structure dataset (downloads structures, JSON format)
         profuse create-dataset --name pdb_only --uniprot-version 2024_04 --structure-source pdb --download-structures
 
-        - AlphaFold-only structure dataset (downloads structures)
-        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures
+        - AlphaFold-only structure dataset (downloads structures, Parquet format)
+        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures --output-format parquet
 
-        - Full dataset with GO mapping, structure download, chain extraction
-        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+        - Full dataset with GO mapping, structure download, chain extraction (Parquet format)
+        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains --output-format parquet
 
-        - Create a dataset from current SwissProt with specific evidence codes
+        - Create a dataset from current SwissProt with specific evidence codes (JSON format)
         profuse create-dataset --name swissprot_exp --goa-version 2016-06-08 --evidence-codes EXP,IDA --seq-sources current-swissprot
     """
 
@@ -436,6 +448,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         download_structures=download_structures,
         propagate_go=propagate_go,
         go_strategy=go_strategy    
+        output_format=output_format
     )
 
     if existing_dataset_path:
@@ -746,9 +759,15 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     click.echo("Step 5: Saving dataset...")
     import json
 
-    # Save as JSON for human readability
-    dataset_json_path = output_path / "dataset.json"
-    dataset.save(dataset_json_path)
+    # Save dataset in the requested format
+    if output_format == 'parquet':
+        dataset_path = output_path / "dataset.parquet"
+        dataset.save_parquet(dataset_path)
+        click.echo(f"  - Dataset file (Parquet): {dataset_path}")
+    else:  # json
+        dataset_path = output_path / "dataset.json"
+        dataset.save(dataset_path, fmt="json")
+        click.echo(f"  - Dataset file (JSON): {dataset_path}")
 
     metadata_path = output_path / "metadata.json"
 
@@ -785,7 +804,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         # Dataset characteristics
         "sequence_only": sequence_only,
-
+        "output_format": output_format,  # Added output format to metadata
     }
 
     with open(metadata_path, "w") as f:
@@ -827,7 +846,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         f.write(f"Cellular Component annotations: {aspects['CCO']}\n")
 
     click.echo(f"Dataset created successfully!")
-    click.echo(f"  - Dataset file: {dataset_json_path}")
+    click.echo(f"  - Dataset file: {dataset_path}")
+    click.echo(f"  - Format: {output_format.upper()}")
     click.echo(f"  - Metadata: {metadata_path}")
     click.echo(f"  - Statistics: {stats_path}")
     click.echo(f"  - Total proteins: {len(dataset.records)}")

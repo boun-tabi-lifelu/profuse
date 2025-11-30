@@ -181,6 +181,7 @@ def _check_existing_filtered_dataset(
         afdb_version: Optional[int] = None,
         propagate_go: Optional[bool] = False,
         go_strategy: str = 'remove'
+        output_format: Optional[str] = "json",
     ) -> Optional[Path]:
         """
         Check if a compatible filtered dataset already exists by comparing metadata.
@@ -199,6 +200,7 @@ def _check_existing_filtered_dataset(
             download_structures: Whether structures were downloaded
             structure_format: Format of downloaded structures
             afdb_version: AlphaFold DB version used
+            output_format: Output format (json or parquet)
             
         Returns:
             Path to existing dataset if found and compatible, None otherwise
@@ -239,6 +241,9 @@ def _check_existing_filtered_dataset(
 
             # SIFTS usage
             "sifts_used": use_sifts,
+
+            # Output format
+            "output_format": output_format,
         }
         
         # Iterate through all dataset directories
@@ -247,9 +252,13 @@ def _check_existing_filtered_dataset(
                 continue
                 
             metadata_path = dataset_dir / "metadata.json"
-            dataset_json_path = dataset_dir / "dataset.json"
             
-            if not metadata_path.exists() or not dataset_json_path.exists():
+            # Check for both JSON and Parquet formats
+            dataset_json_path = dataset_dir / "dataset.json"
+            dataset_parquet_path = dataset_dir / "dataset.parquet"
+            
+            # Skip if neither format exists
+            if not metadata_path.exists() or (not dataset_json_path.exists() and not dataset_parquet_path.exists()):
                 continue
             
             try:
@@ -259,7 +268,7 @@ def _check_existing_filtered_dataset(
                 # Compare ALL key parameters
                 is_compatible = True
                 
-                 # Keys that must match between metadata and current params
+                # Keys that must match between metadata and current params
                 compatibility_keys = [
                     # Data sources
                     "uniprot_version",
@@ -284,6 +293,9 @@ def _check_existing_filtered_dataset(
                 
                     # SIFTS usage
                     "sifts_used",
+                    
+                    # Output format
+                    "output_format",
                 ]
                 
                 # Check all compatibility keys
@@ -297,7 +309,16 @@ def _check_existing_filtered_dataset(
                     is_compatible = False
                 
                 if is_compatible:
+                    # Determine which file to return based on format
+                    dataset_path = dataset_parquet_path if output_format == "parquet" else dataset_json_path
+                    
+                    # Verify the requested format exists
+                    if not dataset_path.exists():
+                        logger.debug(f"Dataset {dataset_dir.name} found but wrong format (has {metadata.get('output_format')}, need {output_format})")
+                        continue
+                    
                     logger.info(f"Found compatible existing dataset: {dataset_dir.name}")
+                    logger.info(f"  - Format: {metadata.get('output_format', 'unknown')}")
                     logger.info(f"  - Created: {metadata.get('creation_timestamp', 'unknown')}")
                     logger.info(f"  - Proteins: {metadata.get('total_proteins', 0)}")
                     logger.info(f"  - Annotations: {metadata.get('total_annotations', 0)}")
@@ -313,13 +334,16 @@ def _check_existing_filtered_dataset(
                     # Verify dataset is not corrupted
                     try:
                         test_dataset = ProteinDataset()
-                        test_dataset.load(input_path=dataset_json_path)
+                        if output_format == "parquet":
+                            test_dataset = ProteinDataset.load_parquet(dataset_path)
+                        else:
+                            test_dataset.load(input_path=dataset_path, format="json")
                         
                         if len(test_dataset.records) == 0:
                             logger.warning(f"Dataset {dataset_dir.name} is empty, skipping")
                             continue
                         
-                        return dataset_json_path
+                        return dataset_path
                         
                     except Exception as e:
                         logger.warning(f"Could not load dataset {dataset_dir.name}: {e}")
