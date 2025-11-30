@@ -44,7 +44,7 @@ python profuse/baseline.py \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/profuse-cafa5/BPO/mmseqs2_bitscore_identity
 
 # ProFuSE-CAFA5 — Build DB (train_eval) - CCO
 python profuse/baseline.py \
@@ -54,4 +54,4 @@ python profuse/baseline.py \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/profuse-cafa5/CCO/mmseqs2_bitscore_identity
