@@ -447,7 +447,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         extract_pdb_chains=extract_pdb_chains,
         download_structures=download_structures,
         propagate_go=propagate_go,
-        go_strategy=go_strategy    
+        go_strategy=go_strategy,    
         output_format=output_format
     )
 
