@@ -25,9 +25,31 @@ chmod 755 $TMPDIR
 # Clean up temp on exit
 trap "rm -rf $TMPDIR" EXIT
 
+
+# ProFuSE-CAFA5 — Build DB (train_eval) - MFO
 python profuse/baseline.py \
     dataset.dataset_name=profuse-cafa5 \
     dataset.aspect=MFO \
+    mode=train_eval \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity
+
+# ProFuSE-CAFA5 — Build DB (train_eval) - BPO
+python profuse/baseline.py \
+    dataset.dataset_name=profuse-cafa5 \
+    dataset.aspect=BPO \
+    mode=train_eval \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity
+
+# ProFuSE-CAFA5 — Build DB (train_eval) - CCO
+python profuse/baseline.py \
+    dataset.dataset_name=profuse-cafa5 \
+    dataset.aspect=CCO \
     mode=train_eval \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
