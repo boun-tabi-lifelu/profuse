@@ -1639,120 +1639,98 @@ class ProteinDataset:
         proteins_with_structures = sum(1 for record in self.records.values() if record.structures)
         logger.info(f"Proteins with structures: {proteins_with_structures}")
 
-
-
-if __name__ == '__main__':
-    # root = Path("data/benchmarks/profuse-cafa5")  # directory with train/val/test files
-
-    # val_ds   = ProteinDataset.load_proteins(root, "val")
-    # test_ds  = ProteinDataset.load_proteins(root, "test")
-    # train_ds = ProteinDataset.load_proteins(root, "train")
-
-    # merged_ds = train_ds + val_ds + test_ds  # merge datasets
-    # # Save a fast Parquet table:
-    # merged_ds.save_parquet(root / "dataset.parquet")
-
-    # test_ds.save_parquet(root / "test_table.parquet")
-    # val_ds.save_parquet(root / "val_table.parquet")
-    # train_ds.save_parquet(root / "train_table.parquet")
-
-    # # Load it back later:
-    # train_ds_fast = ProteinDataset.load_parquet(root / "train_table.parquet")
-    # test_ds_fast = ProteinDataset.load_parquet(root / "test_table.parquet")
-    # val_ds_fast = ProteinDataset.load_parquet(root / "val_table.parquet")
-
-    # assert len(train_ds.records) == len(train_ds_fast.records)
-    # assert len(test_ds.records) == len(test_ds_fast.records)
-
-    # assert len(merged_ds.records) == len(ProteinDataset.load_parquet(root / "dataset.parquet").records)
-    # merged_ds._log_statistics()
-
-    # Test 2: JSON to Parquet conversion
-    logger.info("\n=== Testing JSON to Parquet Conversion ===")
-    
-    # Create sample dataset with JSON format
-    sample_dataset = ProteinDataset()
-    
-    # Add sample protein records
-    sample_records = [
-        ProteinRecord(
-            uid="P12345",
-            sequence="MKTIIALSYIFCLVFA",
-            go_annotations=[
-                GOAnnotation(term_id="GO:0005515", aspect="MFO", evidence_code=["IDA", "IPI"]),
-                GOAnnotation(term_id="GO:0008150", aspect="BPO", evidence_code=["IEA"])
-            ],
-            structures={
-                "pdb:1ABC:A": StructureInfo(
-                    source="pdb",
-                    structure_id="1ABC",
-                    chain="A",
-                    resolution=2.5,
-                    method="X-ray"
-                )
-            },
-            taxon_id="9606",
-            taxon_name="Homo sapiens",
-            metadata={"split": "train"}
-        ),
-        ProteinRecord(
-            uid="Q67890",
-            sequence="ALIVEKTYR",
-            go_annotations=[
-                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code=["EXP"])
-            ],
-            structures={
-                "afdb:Q67890": StructureInfo(
-                    source="afdb",
-                    structure_id="AF-Q67890-F1"
-                )
-            },
-            taxon_id="10090",
-            taxon_name="Mus musculus",
-            metadata={"split": "test"}
-        )
-    ]
-    
-    for record in sample_records:
-        sample_dataset.add_record(record)
-    
-    # Test saving and loading as JSON
-    json_path = Path("test_dataset.json")
-    sample_dataset.save(json_path, fmt="json")
-    logger.info(f"Saved sample dataset to {json_path}")
-    
-    # Test saving and loading as Parquet
-    parquet_path = Path("test_dataset.parquet")
-    sample_dataset.save_parquet(parquet_path)
-    logger.info(f"Saved sample dataset to {parquet_path}")
-    
-    # Load back from Parquet
-    loaded_dataset = ProteinDataset.load_parquet(parquet_path)
-    logger.info(f"Loaded {len(loaded_dataset.records)} proteins from Parquet")
-    
-    # Verify data integrity
-    assert len(loaded_dataset.records) == len(sample_dataset.records)
-    
-    for uid in sample_dataset.records:
-        original = sample_dataset.records[uid]
-        loaded = loaded_dataset.records[uid]
+    def handle_obsolete_terms(
+        self,
+        go_ontology: 'GOOntology',
+        strategy: Literal["remove", "replace", "keep"] = "remove",
+        inplace: bool = True
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Handle obsolete GO terms in the dataset based on strategy.
         
-        assert original.uid == loaded.uid
-        assert original.sequence == loaded.sequence
-        assert len(original.go_annotations) == len(loaded.go_annotations)
-        assert original.taxon_id == loaded.taxon_id
+        This method uses the obsolete term information collected during GOOntology.load()
+        to clean dataset annotations BEFORE aspect mapping.
         
-        logger.info(f"✓ Record {uid} verified successfully")
+        Args:
+            go_ontology: A preloaded GOOntology instance (with obsolete terms collected)
+            strategy: How to handle obsolete terms:
+                - "remove": Remove obsolete terms from annotations
+                - "replace": Replace with replaced_by term if available, else remove
+                - "keep": Keep obsolete terms as-is (aspect will remain None)
+            inplace: If False, returns a deep-copied dataset with updates
+        
+        Returns:
+            Tuple of (dataset, stats) where stats contains:
+                - "obsolete_found": number of obsolete terms found
+                - "obsolete_removed": number of terms removed
+                - "obsolete_replaced": number of terms replaced
+                - "obsolete_kept": number of obsolete terms kept
+        """
+        import copy
+        from collections import defaultdict
     
-    # Load from JSON and compare
-    json_loaded = ProteinDataset()
-    json_loaded.load(json_path, format="json")
-    logger.info(f"Loaded {len(json_loaded.records)} proteins from JSON")
+        ds = self if inplace else copy.deepcopy(self)
     
-    assert len(json_loaded.records) == len(sample_dataset.records)
-    logger.info("✓ All tests passed!")
+        stats = {
+            "obsolete_found": 0,
+            "obsolete_removed": 0,
+            "obsolete_replaced": 0,
+            "obsolete_kept": 0,
+            "duplicates_merged": 0
+        }
     
-    # Cleanup test files
-    json_path.unlink()
-    parquet_path.unlink()
-    logger.info("Test files cleaned up")
+        for uid, rec in ds.records.items():
+            # Track term_id -> evidence codes for merging
+            term_to_evidence: Dict[str, set] = defaultdict(set)
+            term_to_aspect: Dict[str, Optional[str]] = {}
+        
+            # First pass: handle obsolete terms and collect evidence
+            temp_annotations = []
+            for ann in rec.go_annotations:
+                # Get current evidence as set
+                current_evidence = set(ann.evidence_code) if isinstance(ann.evidence_code, list) else {ann.evidence_code} if ann.evidence_code else set()
+            
+                if go_ontology.is_obsolete(ann.term_id):
+                    stats["obsolete_found"] += 1
+                
+                    new_term = go_ontology.handle_obsolete_term(ann.term_id, strategy)
+                
+                    if new_term is None:
+                        # Remove
+                        stats["obsolete_removed"] += 1
+                        continue
+                    elif new_term != ann.term_id:
+                        # Replaced
+                        stats["obsolete_replaced"] += 1
+                        ann.term_id = new_term
+                        # Aspect will be set in fix_go_aspects
+                    else:
+                        # Term kept as-is (will have None aspect)
+                        stats["obsolete_kept"] += 1
+            
+                # Collect evidence for this term
+                term_to_evidence[ann.term_id].update(current_evidence)
+                term_to_aspect[ann.term_id] = ann.aspect
+                temp_annotations.append(ann)
+        
+            # Second pass: merge duplicates
+            final_annotations = []
+            seen_terms = set()
+        
+            for ann in temp_annotations:
+                if ann.term_id in seen_terms:
+                    # Duplicate - skip it (evidence already merged)
+                    stats["duplicates_merged"] += 1
+                    continue
+            
+                seen_terms.add(ann.term_id)
+            
+                # Set merged evidence codes
+                ann.evidence_code = sorted(list(term_to_evidence[ann.term_id]))
+                ann.aspect = term_to_aspect[ann.term_id]
+                final_annotations.append(ann)
+        
+            rec.go_annotations = final_annotations
+    
+        return ds, stats
+
