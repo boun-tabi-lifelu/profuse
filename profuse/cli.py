@@ -282,7 +282,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
-@click.option('--propagate-go', is_flag=True, help='Propagate GO annotations using the GO ontology')
+@click.option('--disable-propagation', is_flag=True, help='Disable GO annotation propagation (propagation is enabled by default)')
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
@@ -324,7 +324,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
               help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   goa_version: Optional[str], propagate_go: Optional[bool], sifts: Optional[bool], 
+                   goa_version: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
                    seq_sources: Optional[str], support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
@@ -354,8 +354,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
         
-        --propagate-go
-            If set, propagates GO annotations using the GO ontology after downloading GO data.
+        --disable-propagation
+            If set, disables GO annotation propagation. By default, GO annotations are propagated using the GO ontology.
         
         --sifts
             If set, downloads SIFTS mappings for UniProt to PDB structures.
@@ -432,6 +432,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     output_path = root_path / "benchmarks" / name
 
     output_path.mkdir(parents=True, exist_ok=True)
+
+    # Propagation is enabled by default unless --disable-propagation is set
+    propagate_go = not disable_propagation
 
     from profuse.data.utils import _check_existing_filtered_dataset
     existing_dataset_path = _check_existing_filtered_dataset(

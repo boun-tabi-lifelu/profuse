@@ -179,7 +179,7 @@ def _check_existing_filtered_dataset(
         download_structures: bool = False,
         structure_format: Optional[str] = None,
         afdb_version: Optional[int] = None,
-        propagate_go: Optional[bool] = False,
+        propagate_go: Optional[bool] = True,
         go_strategy: str = 'remove',
         output_format: Optional[str] = "json",
     ) -> Optional[Path]:
