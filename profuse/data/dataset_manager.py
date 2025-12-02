@@ -21,7 +21,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-DatasetFormat = Literal["cafa5", "cafa6", "pdbch", "json"]
+DatasetFormat = Literal["cafa3", "cafa5", "cafa6", "pdbch", "json"]
 
 # =============================
 # Manager: owns data lifecycle
@@ -175,7 +175,6 @@ class ProteinDatasetManager:
             else:
                 raise ValueError(f"Unsupported format: {self.format}")
             logger.info("Dataset loaded with %d records", len(self.dataset.records))
-        self.dataset._log_statistics()
 
         if self.go_obo_path and self.go_obo_path.exists():
             go_ontology = GOOntology()

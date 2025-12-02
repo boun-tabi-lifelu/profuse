@@ -90,6 +90,7 @@ class Evaluator:
             filter_by_predictions: If True (default), only load ground truth for proteins that appear in predictions.
                 This dramatically reduces memory usage for sparse predictions but requires pre-scanning prediction files.
         """
+        self.obo_file = obo_file
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
             obo_file=Path(obo_file),
             ia_file=Path(ia_file) if ia_file else None,
@@ -242,7 +243,7 @@ class Evaluator:
         pid2gos = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced = {"MFO": 0, "BPO": 0, "CCO": 0}
         # TODO: add support for local loaders as well, with filepath, and other parameters. 
-        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False)
+        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False, go_obo_path=self.obo_file)
         split_records = mgr.get_split_records(split)
         
         # Free memory immediately after loading records
