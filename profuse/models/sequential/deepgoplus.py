@@ -1,5 +1,4 @@
-from profuse.models.base_model import BaseModel
-from profuse.models.hub import register_model, ProfuseHubMixin
+from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
 from typing import Any, Dict, List, Optional, Union
 from dataclasses import dataclass, field, asdict
@@ -22,8 +21,9 @@ class DeepGOPlusConfig:
     head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1)
     featuriser: ProteinFeaturizerConfig = ProteinFeaturizerConfig(mode="sequence", seq_cfg=SequenceConfig()) # aa one-hot encoding
     task_transform: Optional[Dict[str, Any]] = None
-    label_map: Optional[Dict[str, int]] = None
     aspect: Optional[str] = None  # e.g. "MF", "BP", "CC"
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
 
     def to_kwargs(self) -> Dict[str, Any]:
         return {
@@ -31,8 +31,9 @@ class DeepGOPlusConfig:
             "head": self.head,
             "featurizer": self.featurizer,
             "task_transform": self.task_transform,
-            "label_map": self.label_map,
             "aspect": self.aspect,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
         }
 
 
@@ -50,8 +51,9 @@ class DeepGOPlusPresetConfig:
     head_hidden: List[int] = field(default_factory=lambda: [100, 100])
     dropout: float = 0.0
     num_classes: int = 1
-    label_map: Optional[Dict[str, int]] = None
     aspect: Optional[str] = None
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
     device: Optional[str] = None
 
     @property
@@ -88,7 +90,9 @@ def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
                 use_positional_encoding=False,
             ),
         ),
-        label_map=cfg.label_map,
+        label2id=cfg.label2id,
+        id2label=cfg.id2label,
+        task_transform=None,
         aspect=cfg.aspect,
     )
     return DeepGOPlus.from_config(full)
@@ -98,7 +102,7 @@ def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
 # Model Definition
 # ==============================
 @register_model("deepgoplus")
-class DeepGOPlus(BaseModel, ProfuseHubMixin):
+class DeepGOPlus(HubBaseModel):
     """
     DeepGOPlus: Multi-kernel 1D CNN protein encoder + classification head.
     """
@@ -110,7 +114,8 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,
-        label_map: Optional[Dict[str, int]] = None,
+        label2id: Optional[Dict[str, int]] = None,
+        id2label: Optional[Dict[int, str]] = None,
     ):
         if protein_encoder is None:
             protein_encoder = ProteinCNNEncoderConfig()
@@ -160,11 +165,16 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
 
         self.aspect = aspect
 
-        # if label_map is file, load json, else use it
-        if label_map is not None and isinstance(label_map, str) and label_map.endswith(".json"):
-            self.label_map = json.load(open(label_map))
+        # set label2id / id2label if provided or load from json
+        if label2id is not None and isinstance(label2id, str) and label2id.endswith(".json"):
+            self.label2id = json.load(open(label2id))
         else:
-            self.label_map = label_map
+            self.label2id = label2id
+        if id2label is not None and isinstance(id2label, str) and id2label.endswith(".json"):
+            self.id2label = json.load(open(id2label))
+        else:
+            self.id2label = id2label
+
         self._config_cache: Optional[DeepGOPlusConfig] = None
 
     # --------------------------
@@ -172,18 +182,24 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
     # --------------------------
     @classmethod
     def from_config(cls, cfg: DeepGOPlusConfig) -> "DeepGOPlus":
-        # if label_map is a path to JSON, load it
-        if cfg.label_map is not None:
-            if isinstance(cfg.label_map, str):
-                with open(cfg.label_map, "r") as f:
-                    cfg.label_map = json.load(f)
+
+        if cfg.label2id is not None:
+            if isinstance(cfg.label2id, str):
+                with open(cfg.label2id, "r") as f:
+                    cfg.label2id = json.load(f)
+        if cfg.id2label is not None:
+            if isinstance(cfg.id2label, str):
+                with open(cfg.id2label, "r") as f:
+                    cfg.id2label = json.load(f)
+
         model = cls(
             protein_encoder=cfg.protein_encoder,
             head=cfg.head,
             featuriser=None if cfg.featuriser is None else cfg.featuriser,
             task_transform=None if cfg.task_transform is None else cfg.task_transform,
             aspect=cfg.aspect,
-            label_map=cfg.label_map,
+            label2id=cfg.label2id,
+            id2label=cfg.id2label,
         )
         model._config_cache = cfg
         return model
@@ -202,7 +218,8 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
                     "head": asdict(cfg.head),
                     "task_transform": cfg.task_transform,
                     "aspect": cfg.aspect,
-                    "label_map": cfg.label_map,
+                   "label2id": cfg.label2id,
+                   "id2label": cfg.id2label,
                 },
             })
             return base
@@ -220,7 +237,8 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
                     "dropout": getattr(self.heads, "dropout", None),
                 },
                 "aspect": self.aspect,
-                "label_map": self.label_map,
+                "label2id": self.label2id,
+                "id2label": self.id2label,
             },
         })
         return base
@@ -237,7 +255,8 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
                     featuriser=ProteinFeaturizerConfig(**dgp["featuriser"]) if "featuriser" in dgp else None,
                     task_transform=dgp.get("task_transform"),
                     aspect=dgp.get("aspect"),
-                    label_map=dgp.get("label_map"),
+                    label2id=dgp.get("label2id"),
+                    id2label=dgp.get("id2label"),
                 )
             )
             return model
@@ -254,7 +273,8 @@ class DeepGOPlus(BaseModel, ProfuseHubMixin):
                 featuriser=featuriser,
                 task_transform=dgp.get("task_transform"),
                 aspect=dgp.get("aspect"),
-                label_map=dgp.get("label_map"),
+                label2id=dgp.get("label2id"),
+                id2label=dgp.get("id2label"),
             )
             return model
 
@@ -267,7 +287,7 @@ if __name__ == "__main__":
         protein_encoder=ProteinCNNEncoderConfig(),
         head=FunctionHeadConfig(output_dim=2, hidden_dims=[100, 100], dropout=0.1),
         aspect="BP",
-        label_map={"GO:0008150": 0, "GO:0003674": 1},
+        label2id={"GO:0008150": 0, "GO:0003674": 1},
     )
     print(model.to_config_dict())
     protein_input = BatchProteinInput(

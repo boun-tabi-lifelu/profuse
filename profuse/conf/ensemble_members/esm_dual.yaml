@@ -1,0 +1,20 @@
+members:
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: new_esm1b
+    weight: 1.0
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}  
+    model: 
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: models/profuse-cafa5/MFO/esm1b-emb/checkpoints
+      filename: epoch=6-step=34216.ckpt
+
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: old_esm1b
+    weight: 1.0
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: models/profuse-cafa5/MFO/profuse_model/checkpoints/
+      filename: epoch=9-step=48880.ckpt

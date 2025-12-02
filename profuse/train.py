@@ -35,12 +35,21 @@ def main(cfg: DictConfig):
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
+    loader.setup()
+    logger.info("Dataset loaded: %s", loader)
+
+    # TODO: revise the following logic for label2id/id2label injection
+    if hasattr(cfg.model, "id2label"):
+        logger.warning("Overriding cfg.model.label2id from dataset manager")
+        cfg.model.id2label = copy.deepcopy(loader.mgr.id_mapping())
+        cfg.model.label2id = {v: k for k, v in cfg.model.id2label.items()}
+
+   
 
     lightning_module = BaseLightningModule(cfg) # model, objective)
     logger.info("Lightning module initialized %s", lightning_module)
 
-    # is setup needed? 
-    # loader.setup()
+    
     callbacks = [
         BaseCallback.from_config(cb_cfg)
         for name, cb_cfg in cfg.callbacks.items()
@@ -71,11 +80,33 @@ def main(cfg: DictConfig):
         loader.setup(stage="test")
 
         dataloader = loader.test_dataloader() if hasattr(loader, "test_dataloader") else loader.get_test_loader()
+        if dataloader is None:
+            logger.warning("No test dataloader available; skipping testing.")
+            return
         predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
 
         output_dir = Path(trainer.checkpoint_callback.dirpath or ".")
         csv_path = save_predictions_to_csv(predictions, output_dir, loader.mgr.go_terms_to_ids)
         logger.info(f"Predictions saved to {csv_path}")
+    
+    if cfg.get("save_model"):
+        # Available only for Hub-capable models
+        logger.info("Saving model to disk")
+        save_dir = run_dir / "saved_model"
+        # check if model has save_pretrained
+        if lightning_module.model is None or not hasattr(lightning_module.model, "save_pretrained"):
+            logger.error("Model does not support save_pretrained method; cannot save.")
+            return
+         
+        lightning_module.model.save_pretrained(save_dir)
+        logger.info(f"Model saved to {save_dir}")
+        lightning_module.model.push_to_hub(
+            repo_id=cfg.save_model.repo_name,
+            organization=cfg.save_model.get("organization", None),
+            private=cfg.save_model.get("private", False),
+            commit_message=cfg.save_model.get("commit_message", "Initial commit"),
+        )
+        logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
 
 if __name__ == "__main__":
     main()

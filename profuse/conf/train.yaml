@@ -1,7 +1,7 @@
 defaults:
   - model: default_model
   - trainer: gpu 
-  - dataset: cafa5
+  - dataset: profuse-cafa5
   - objective: bce
   - logger: default
   - callbacks: default
@@ -27,3 +27,8 @@ hydra:
     subdir: ${hydra.job.num}
   job:
     chdir: False
+
+save_model:
+  repo_name: ${dataset.dataset_name}-${dataset.aspect}-${exp_name}
+  organization: ${env.HF_HUB_REPO_PREFIX}
+  private: True
