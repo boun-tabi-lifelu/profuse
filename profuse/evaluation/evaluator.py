@@ -446,7 +446,7 @@ class Evaluator:
                     )
                     continue
 
-                logger.info("Max terms: %d, Non-zero: %d", self.max_terms, np.count_nonzero(matrices[aspect][i]))
+                logger.info(f"Max terms: {self.max_terms} Non-zero: {np.count_nonzero(matrices[aspect][i])}")
                 if (self.max_terms is None) or (np.count_nonzero(matrices[aspect][i]) <= self.max_terms):
                     matrices[aspect][i, j] = max(matrices[aspect][i, j], prob)
                     if primary != term_in:
