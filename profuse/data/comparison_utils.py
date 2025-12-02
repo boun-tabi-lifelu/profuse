@@ -1,10 +1,13 @@
 from dataclasses import dataclass, field
-from typing import Dict, List, Set, Optional, Literal, Any, Tuple
+from typing import Dict, List, Set, Optional, Literal, Any, Tuple, TYPE_CHECKING
 
 import logging
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, OntologyAspect
 from profuse.data.dataset_manager import ProteinDatasetManager
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,11 @@ class PerProteinComparison:
     preferred_structure_a: Optional[str] = None
     preferred_structure_b: Optional[str] = None
 
+    # Taxon
+    taxon_equal: bool = True
+    taxon_a: Optional[str] = None
+    taxon_b: Optional[str] = None
+
     # Split metadata
     splits_equal: bool = True
     splits_diff: Dict[str, Tuple[Any, Any]] = field(default_factory=dict)
@@ -60,9 +68,16 @@ class DatasetComparisonResult:
     n_structure_mismatches: int = 0
     n_preferred_structure_mismatches: int = 0
     n_split_meta_mismatches: int = 0
+    n_taxon_mismatches: int = 0
 
     # per-aspect GO mismatches (just counts)
     go_mismatch_counts_by_aspect: Dict[str, int] = field(default_factory=dict)
+
+    # annotation counts
+    total_annotations_a: int = 0
+    total_annotations_b: int = 0
+    annotations_by_aspect_a: Dict[str, int] = field(default_factory=dict)
+    annotations_by_aspect_b: Dict[str, int] = field(default_factory=dict)
 
     # optional detailed info
     per_protein: Dict[str, PerProteinComparison] = field(default_factory=dict)
@@ -283,8 +298,44 @@ def compare_datasets(
                 if detailed and pcmp is not None:
                     pcmp.splits_equal = True
 
+        # ---- Taxon ----
+        taxon_a = getattr(rec_a, "taxon_id", None)
+        taxon_b = getattr(rec_b, "taxon_id", None)
+        taxon_equal = (taxon_a == taxon_b)
+
+        if not taxon_equal:
+            result.n_taxon_mismatches += 1
+
+        if detailed and pcmp is not None:
+            pcmp.taxon_equal = taxon_equal
+            pcmp.taxon_a = taxon_a
+            pcmp.taxon_b = taxon_b
+
         if detailed and pcmp is not None:
             result.per_protein[uid] = pcmp
+
+    # Compute annotation counts
+    annotations_by_aspect_a: Dict[str, int] = {}
+    annotations_by_aspect_b: Dict[str, int] = {}
+    total_annotations_a = 0
+    total_annotations_b = 0
+
+    for rec in ds_a.records.values():
+        for ann in rec.go_annotations:
+            total_annotations_a += 1
+            asp = ann.aspect or "UNKNOWN"
+            annotations_by_aspect_a[asp] = annotations_by_aspect_a.get(asp, 0) + 1
+
+    for rec in ds_b.records.values():
+        for ann in rec.go_annotations:
+            total_annotations_b += 1
+            asp = ann.aspect or "UNKNOWN"
+            annotations_by_aspect_b[asp] = annotations_by_aspect_b.get(asp, 0) + 1
+
+    result.total_annotations_a = total_annotations_a
+    result.total_annotations_b = total_annotations_b
+    result.annotations_by_aspect_a = annotations_by_aspect_a
+    result.annotations_by_aspect_b = annotations_by_aspect_b
 
     result.go_mismatch_counts_by_aspect = aspect_mismatch_counts
     return result
@@ -308,15 +359,28 @@ def pretty_print_comparison(res: DatasetComparisonResult, max_examples: int = 10
         ex = list(sorted(res.only_in_b))[:max_examples]
         logger.info("Examples only in %s: %s%s", res.name_b, ex, " ..." if len(res.only_in_b) > max_examples else "")
 
-    logger.info("Sequence mismatches (shared proteins): %d", res.n_sequence_mismatches)
-    logger.info("GO annotation mismatches (shared proteins): %d", res.n_go_mismatches)
+    # Annotation counts
+    logger.info("--- Annotation Counts ---")
+    logger.info("Total annotations in %s: %d", res.name_a, res.total_annotations_a)
+    logger.info("Total annotations in %s: %d", res.name_b, res.total_annotations_b)
+    if res.annotations_by_aspect_a:
+        for asp in sorted(set(res.annotations_by_aspect_a.keys()) | set(res.annotations_by_aspect_b.keys())):
+            cnt_a = res.annotations_by_aspect_a.get(asp, 0)
+            cnt_b = res.annotations_by_aspect_b.get(asp, 0)
+            logger.info("  %s: %s=%d, %s=%d", asp, res.name_a, cnt_a, res.name_b, cnt_b)
+
+    # Mismatches
+    logger.info("--- Mismatches (shared proteins) ---")
+    logger.info("Sequence mismatches: %d", res.n_sequence_mismatches)
+    logger.info("GO annotation mismatches: %d", res.n_go_mismatches)
     if res.go_mismatch_counts_by_aspect:
         for asp, cnt in sorted(res.go_mismatch_counts_by_aspect.items()):
             logger.info("  GO mismatches in aspect %s: %d proteins", asp, cnt)
 
-    logger.info("Structure ID mismatches (shared proteins): %d", res.n_structure_mismatches)
-    logger.info("Preferred structure mismatches (shared proteins): %d", res.n_preferred_structure_mismatches)
-    logger.info("Split metadata mismatches (shared proteins): %d", res.n_split_meta_mismatches)
+    logger.info("Structure ID mismatches: %d", res.n_structure_mismatches)
+    logger.info("Preferred structure mismatches: %d", res.n_preferred_structure_mismatches)
+    logger.info("Taxon mismatches: %d", res.n_taxon_mismatches)
+    logger.info("Split metadata mismatches: %d", res.n_split_meta_mismatches)
 
     # a few detailed examples if available
     if res.per_protein:
@@ -326,6 +390,7 @@ def pretty_print_comparison(res: DatasetComparisonResult, max_examples: int = 10
                 or not p.go_terms_equal
                 or not p.structures_equal
                 or not p.preferred_structure_equal
+                or not p.taxon_equal
                 or not p.splits_equal)
         ]
         if mismatched_uids:
@@ -355,8 +420,150 @@ def pretty_print_comparison(res: DatasetComparisonResult, max_examples: int = 10
                         p.preferred_structure_a,
                         p.preferred_structure_b,
                     )
+                if not p.taxon_equal:
+                    logger.info("      taxon: %s=%s, %s=%s", res.name_a, p.taxon_a, res.name_b, p.taxon_b)
                 if not p.splits_equal and p.splits_diff:
                     logger.info("      split metadata diff: %s", p.splits_diff)
+
+
+def comparison_to_dict(res: DatasetComparisonResult) -> Dict[str, Any]:
+    """
+    Convert DatasetComparisonResult to a JSON-serializable dictionary.
+    
+    Useful for saving comparison results or logging.
+    """
+    return {
+        "datasets": {
+            "name_a": res.name_a,
+            "name_b": res.name_b,
+        },
+        "proteins": {
+            "count_a": res.n_proteins_a,
+            "count_b": res.n_proteins_b,
+            "shared": res.shared_proteins,
+            "only_in_a": len(res.only_in_a),
+            "only_in_b": len(res.only_in_b),
+        },
+        "mismatches": {
+            "sequence": res.n_sequence_mismatches,
+            "go_annotations": res.n_go_mismatches,
+            "structures": res.n_structure_mismatches,
+            "preferred_structure": res.n_preferred_structure_mismatches,
+            "splits": res.n_split_meta_mismatches,
+            "taxon": res.n_taxon_mismatches,
+        },
+        "go_mismatches_by_aspect": res.go_mismatch_counts_by_aspect,
+        "annotations": {
+            "total_a": res.total_annotations_a,
+            "total_b": res.total_annotations_b,
+            "by_aspect_a": res.annotations_by_aspect_a,
+            "by_aspect_b": res.annotations_by_aspect_b,
+        },
+    }
+
+
+def comparison_to_dataframe(res: DatasetComparisonResult) -> "pd.DataFrame":
+    """
+    Export per-protein comparison to a pandas DataFrame.
+    
+    Columns include:
+        - uid
+        - in_a, in_b
+        - sequence_equal, seq_len_a, seq_len_b
+        - go_terms_equal
+        - structures_equal
+        - preferred_structure_equal
+        - taxon_equal, taxon_a, taxon_b
+        - splits_equal
+    
+    Returns:
+        pd.DataFrame with one row per shared protein.
+    """
+    try:
+        import pandas as pd
+    except ImportError:
+        raise ImportError("pandas is required for comparison_to_dataframe()")
+    
+    rows = []
+    for uid, p in res.per_protein.items():
+        row = {
+            "uid": uid,
+            "in_a": p.in_a,
+            "in_b": p.in_b,
+            "sequence_equal": p.sequence_equal,
+            "has_seq_a": p.has_seq_a,
+            "has_seq_b": p.has_seq_b,
+            "seq_len_a": p.seq_len_a,
+            "seq_len_b": p.seq_len_b,
+            "go_terms_equal": p.go_terms_equal,
+            "structures_equal": p.structures_equal,
+            "n_struct_only_a": len(p.struct_ids_only_a),
+            "n_struct_only_b": len(p.struct_ids_only_b),
+            "preferred_structure_equal": p.preferred_structure_equal,
+            "preferred_structure_a": p.preferred_structure_a,
+            "preferred_structure_b": p.preferred_structure_b,
+            "taxon_equal": p.taxon_equal,
+            "taxon_a": p.taxon_a,
+            "taxon_b": p.taxon_b,
+            "splits_equal": p.splits_equal,
+        }
+        
+        # Add per-aspect GO diffs
+        for asp in ["MFO", "BPO", "CCO"]:
+            diff = p.go_terms_diff_by_aspect.get(asp, {})
+            row[f"go_{asp}_only_in_a"] = len(diff.get("only_in_a", set()))
+            row[f"go_{asp}_only_in_b"] = len(diff.get("only_in_b", set()))
+        
+        rows.append(row)
+    
+    # Also add proteins only in A or B
+    for uid in res.only_in_a:
+        rows.append({
+            "uid": uid,
+            "in_a": True,
+            "in_b": False,
+        })
+    for uid in res.only_in_b:
+        rows.append({
+            "uid": uid,
+            "in_a": False,
+            "in_b": True,
+        })
+    
+    return pd.DataFrame(rows)
+
+
+def save_comparison(
+    res: DatasetComparisonResult,
+    output_path: str,
+    format: Literal["json", "csv"] = "json",
+) -> None:
+    """
+    Save comparison results to a file.
+    
+    Args:
+        res: DatasetComparisonResult to save.
+        output_path: Path to output file.
+        format: Output format - 'json' for summary dict, 'csv' for per-protein DataFrame.
+    """
+    import json
+    from pathlib import Path
+    
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    
+    if format == "json":
+        summary = comparison_to_dict(res)
+        with open(output_path, "w") as f:
+            json.dump(summary, f, indent=2)
+        logger.info("Saved comparison summary to %s", output_path)
+    elif format == "csv":
+        df = comparison_to_dataframe(res)
+        df.to_csv(output_path, index=False)
+        logger.info("Saved per-protein comparison to %s", output_path)
+    else:
+        raise ValueError(f"Unknown format: {format}")
+
 
 if __name__ == "__main__":
 
