@@ -66,6 +66,9 @@ def main(cfg: DictConfig):
                 "mode='inference' requires cfg.dataset.fasta_path to be set."
             )
         fasta_path = Path(fasta_path)
+        logger.info(f"Path exists: {fasta_path.exists()}")
+        logger.info(f"Path is file: {fasta_path.is_file()}")
+
         if not fasta_path.is_file():
             raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
 
