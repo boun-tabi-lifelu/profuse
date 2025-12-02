@@ -33,6 +33,7 @@ def main(cfg: DictConfig):
 
     mode = cfg.get("mode", "train_eval")
     fasta_path = cfg.dataset.get("fasta_path", None)
+    logger.info("Starting baseline script in %s mode", mode)
 
     # ------------------------------------------------------------------ #
     # Build baseline config 
