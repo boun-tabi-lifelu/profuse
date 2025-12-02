@@ -7,6 +7,7 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-gpu=20
 #SBATCH --mem-per-gpu=40G
+#SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
 
 
 cd ~/profuse
