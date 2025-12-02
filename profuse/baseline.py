@@ -173,7 +173,7 @@ def main(cfg: DictConfig):
         "Generating predictions for %d test proteins...",
         len(test_dataset.records),
     )
-
+    logger.info(f"{cfg.baseline.get('num_workers', 0)} workers specified.")
     predictions = model.evaluate_dataset(
             dataset=test_dataset,
             with_scores=True,
