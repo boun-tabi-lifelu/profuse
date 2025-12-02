@@ -5,7 +5,7 @@
 #SBATCH --time=7-00:00:00
 #SBATCH --container-image gokceuludogan/profuse:latest-gpu-amd64
 #SBATCH --gpus=1
-#SBATCH --cpus-per-gpu=20
+#SBATCH --cpus-per-gpu=8
 #SBATCH --mem-per-gpu=40G
 #SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
 
