@@ -1653,7 +1653,8 @@ class ProteinDataset:
         
         for record in self.records.values():
             for annotation in record.go_annotations:
-                aspect_counts[annotation.aspect] += 1
+                if annotation.aspect is not None:
+                    aspect_counts[annotation.aspect] += 1
                 total_annotations += 1
         
         logger.info(f"Total GO annotations: {total_annotations}")
