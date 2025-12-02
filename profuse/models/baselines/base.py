@@ -40,10 +40,20 @@ class Baseline(ABC):
         dataset: ProteinDataset,
         with_scores: bool = True,
         num_workers: int = 0,
+        batch_size: int = 1000,
+        use_batch: bool = True,
         desc: str = "Evaluating baseline",
     ):
         """
         Evaluate the baseline on all records in a ProteinDataset.
+
+        Args:
+            dataset: Dataset to evaluate
+            with_scores: Whether to return scores with predictions
+            num_workers: Number of parallel workers (ignored if batch mode is used)
+            batch_size: Number of proteins per batch for batch prediction
+            use_batch: Whether to use batch prediction if available (default: True)
+            desc: Description for progress bar
 
         Returns:
             If with_scores=True:
@@ -52,6 +62,10 @@ class Baseline(ABC):
                 List[(protein_uid, GO_term)]
         """
         items = list(dataset.records.items())
+
+        # Use batch prediction if available (much faster for alignment-based methods)
+        if use_batch and with_scores and hasattr(self, 'predict_batch_with_scores'):
+            return self._evaluate_batched(items, batch_size, desc)
 
         # Sequential
         if not num_workers or num_workers <= 1:
@@ -68,7 +82,7 @@ class Baseline(ABC):
                         results.append((rec.uid, term))
                 return results
 
-        # Parallel (threads)
+        # Parallel (threads) - fallback for methods without batch support
         results = []
         with ThreadPoolExecutor(max_workers=num_workers) as ex:
             if with_scores:
@@ -90,6 +104,32 @@ class Baseline(ABC):
                     for term in fut.result():
                         results.append((rec.uid, term))
 
+        return results
+
+    def _evaluate_batched(
+        self,
+        items: List[Tuple[str, ProteinRecord]],
+        batch_size: int,
+        desc: str,
+    ) -> List[Tuple[str, str, float]]:
+        """
+        Evaluate using batch prediction for better performance.
+        
+        Args:
+            items: List of (protein_id, ProteinRecord) tuples
+            batch_size: Number of proteins per batch
+            desc: Description for progress bar
+            
+        Returns:
+            List of (protein_uid, GO_term, score) tuples
+        """
+        results = []
+        batches = [items[i:i + batch_size] for i in range(0, len(items), batch_size)]
+        
+        for batch in tqdm(batches, desc=f"{desc} (batch)"):
+            batch_results = self.predict_batch_with_scores(batch)
+            results.extend(batch_results)
+        
         return results
 
     # ---------------------------------------------------------------------

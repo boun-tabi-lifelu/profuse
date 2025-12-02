@@ -2,9 +2,9 @@ import os
 import shutil
 import tempfile
 import logging
-from typing import List, Dict, Any, Union, Optional
+from typing import List, Dict, Any, Union, Optional, Tuple
 
-from profuse.data.dataset import ProteinDataset
+from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
 from profuse.models.baselines.utils import (
     write_fasta_from_dataset,
@@ -182,3 +182,165 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
 
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    # ------------------------------------------------------------------ #
+    # Batch alignment search (much faster for many queries)
+    # ------------------------------------------------------------------ #
+
+    def _run_batch_alignment_search(
+        self, records: List[Dict[str, Any]]
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Run MMseqs2 search for all query sequences at once.
+        
+        Args:
+            records: List of dicts with 'protein_id' and 'sequence' keys
+            
+        Returns:
+            Dict mapping protein_id -> list of hits
+        """
+        if not records:
+            return {}
+
+        tmp = tempfile.mkdtemp(prefix="mmseqs_batch_")
+        query_fasta = os.path.join(tmp, "queries.fasta")
+        query_db = os.path.join(tmp, "query_db")
+        result_db = os.path.join(tmp, "result_db")
+        result_tsv = os.path.join(tmp, "result.tsv")
+
+        try:
+            # Write all queries to a single FASTA file
+            with open(query_fasta, "w") as f:
+                for rec in records:
+                    f.write(f">{rec['protein_id']}\n{rec['sequence']}\n")
+
+            # Create query database
+            run_command_with_error_handling(
+                [self.mmseqs_exe, "createdb", query_fasta, query_db],
+                "create batch query DB",
+                None,
+            )
+
+            tmp_search_dir = os.path.join(tmp, "tmp")
+            os.makedirs(tmp_search_dir, exist_ok=True)
+
+            # Run single search for all queries
+            run_command_with_error_handling(
+                [
+                    self.mmseqs_exe,
+                    "search",
+                    query_db,
+                    self.db_path,
+                    result_db,
+                    tmp_search_dir,
+                    "-e", str(self.evalue_threshold),
+                    "-s", str(self.sensitivity),
+                    "--max-seqs", str(self.k),
+                    "--threads", str(os.cpu_count() or 4),
+                ],
+                "MMSeqs2 batch search",
+                None,
+            )
+
+            # Convert results
+            run_command_with_error_handling(
+                [
+                    self.mmseqs_exe,
+                    "convertalis",
+                    query_db,
+                    self.db_path,
+                    result_db,
+                    result_tsv,
+                    "--format-output", self.outfmt,
+                ],
+                "convertalis",
+                None,
+            )
+
+            # Parse results grouped by query
+            hits_by_query: Dict[str, List[Dict[str, Any]]] = {rec['protein_id']: [] for rec in records}
+            
+            with open(result_tsv) as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+
+                    parts = line.split("\t")
+                    if len(parts) < 9:
+                        continue
+
+                    qseqid, sseqid, evalue, bits, qcov, pident, qlen, tlen, alnlen = parts[:9]
+                    
+                    # Skip self-hits
+                    if sseqid == qseqid:
+                        continue
+
+                    hit = {
+                        "qseqid": qseqid,
+                        "sseqid": sseqid,
+                        "bitscore": float(bits),
+                        "evalue": float(evalue),
+                        "pident": float(pident) * 100,
+                        "qcovs": float(qcov) * 100,
+                        "qlen": int(qlen),
+                        "slen": int(tlen),
+                        "length": int(alnlen),
+                    }
+
+                    # Apply coverage threshold if set
+                    if self.coverage_threshold is None or hit["qcovs"] >= self.coverage_threshold * 100:
+                        if qseqid in hits_by_query:
+                            hits_by_query[qseqid].append(hit)
+
+            return hits_by_query
+
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def predict_batch_with_scores(
+        self, items: List[Tuple[str, Any]]
+    ) -> List[Tuple[str, str, float]]:
+        """
+        Predict GO terms + scores for a batch of proteins efficiently.
+        
+        Args:
+            items: List of (protein_id, ProteinRecord) tuples
+            
+        Returns:
+            List of (protein_uid, GO_term, score) tuples
+        """
+        if not items:
+            return []
+
+        if self.train_records is None:
+            raise ValueError("Model not trained yet. Call train().")
+
+        # Prepare records for batch search
+        records = [
+            {"protein_id": pid, "sequence": rec.sequence, "uid": rec.uid}
+            for pid, rec in items
+        ]
+
+        # Run batch alignment search
+        hits_by_query = self._run_batch_alignment_search(records)
+
+        # Process results
+        results = []
+        for pid, rec in items:
+            raw_hits = hits_by_query.get(pid, [])
+            if not raw_hits:
+                continue
+
+            hits = self._convert_hits(raw_hits)
+
+            if self.scoring_scheme_name == "best_hit":
+                if hits:
+                    top = hits[0]
+                    for go in self.train_records[top.sseqid].get_go_terms()[:self.max_predictions]:
+                        results.append((rec.uid, go, 1.0))
+            else:
+                term_scores = self._score(hits)
+                for ts in term_scores:
+                    results.append((rec.uid, ts.term, ts.score))
+
+        return results
