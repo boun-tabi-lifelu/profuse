@@ -1,5 +1,5 @@
 from profuse.data.io.loader_registry import register_loader
-from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa, load_cafa_auto
+from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa, load_cafa_auto, load_cafa_files
 from profuse.data.io.pdbch import load_pdbch
 from profuse.data.io.blastknn import load_blastknn
 from profuse.data.dataset import ProteinDataset

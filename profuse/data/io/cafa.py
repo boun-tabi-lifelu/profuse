@@ -145,6 +145,109 @@ def load_cafa6(path: Union[str, Path]) -> ProteinDataset:
     return load_cafa(path, version="6")
 
 
+def load_cafa_files(
+    fasta_file: Union[str, Path],
+    go_term_file: Union[str, Path],
+    taxonomy_file: Optional[Union[str, Path]] = None,
+    version: Optional[Literal["5", "6"]] = None,
+    split: str = "train",
+) -> ProteinDataset:
+    """
+    Load CAFA dataset from individual file paths.
+    
+    This is a more flexible alternative to load_cafa() that allows you to
+    specify individual file paths instead of a directory structure.
+    
+    Args:
+        fasta_file: Path to sequences FASTA file
+        go_term_file: Path to GO terms TSV file (with columns: EntryID, term, aspect)
+        taxonomy_file: Path to taxonomy TSV file (optional). If not provided,
+                      taxon_id will be None for all records.
+        version: CAFA version ("5" or "6"). If None, auto-detected from aspect format.
+        split: Split name to assign to all records (default: "train")
+        
+    Returns:
+        ProteinDataset: The loaded dataset
+        
+    Example:
+        >>> dataset = load_cafa_files(
+        ...     fasta_file="train_sequences.fasta",
+        ...     go_term_file="train_terms.tsv",
+        ...     taxonomy_file="train_taxonomy.tsv",  # optional
+        ...     version="5"
+        ... )
+    """
+    fasta_file = Path(fasta_file)
+    go_term_file = Path(go_term_file)
+    
+    if not fasta_file.exists():
+        raise FileNotFoundError(f"FASTA file not found: {fasta_file}")
+    if not go_term_file.exists():
+        raise FileNotFoundError(f"GO term file not found: {go_term_file}")
+    
+    has_taxonomy = taxonomy_file is not None and Path(taxonomy_file).exists()
+    
+    # Detect version if not provided
+    if version is None:
+        if has_taxonomy:
+            version = _detect_cafa_version(go_term_file, Path(taxonomy_file))
+        else:
+            version = _detect_cafa_version_from_terms(go_term_file)
+        logger.info("Auto-detected CAFA version: %s", version)
+    
+    # Load sequences
+    seq_records = load_cafa_fasta(fasta_file)
+    
+    # Load taxonomy if available
+    uid_to_tax: Dict[str, str] = {}
+    if has_taxonomy:
+        taxonomy_file = Path(taxonomy_file)
+        if version == "5":
+            taxonomy_df = pd.read_csv(taxonomy_file, sep="\t", dtype=str)
+            uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
+        else:  # "6"
+            taxonomy_df = pd.read_csv(
+                taxonomy_file,
+                sep="\t",
+                header=None,
+                names=["EntryID", "taxonomyID"],
+                dtype=str,
+            )
+            uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
+    else:
+        logger.info("No taxonomy file provided - taxon_id will be None for all records")
+    
+    # Load GO annotations with version-specific aspect mapping
+    terms_df = pd.read_csv(go_term_file, sep="\t", dtype=str)
+    aspect_mapping = _get_aspect_mapping(version)
+    
+    uid_to_go: Dict[str, List[GOAnnotation]] = defaultdict(list)
+    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations"):
+        uid = row["EntryID"]
+        term = row["term"]
+        aspect_raw = row.get("aspect")
+        
+        if not isinstance(term, str) or not term.startswith("GO:"):
+            continue
+        
+        standard_aspect = aspect_mapping.get(str(aspect_raw))
+        if standard_aspect is None:
+            logger.warning("Unknown aspect '%s' for %s – skipping", aspect_raw, term)
+            continue
+        
+        uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=standard_aspect))
+    
+    # Build dataset
+    dataset = _build_dataset_from_cafa(
+        sequences=seq_records.get_sequences(),
+        uid_to_go=uid_to_go,
+        uid_to_taxon=uid_to_tax if uid_to_tax else None,
+        split=split,
+        cafa_version=version,
+    )
+    return dataset
+
+
 # ---------------------------------------------------------------------------
 # CAFA3 (different layout)
 # ---------------------------------------------------------------------------
@@ -263,6 +366,31 @@ def _extract_uniprot_id(fasta_id: str) -> str:
     
     # Already in UniProt format or other format
     return fasta_id
+
+
+def _detect_cafa_version_from_terms(go_term_file: Path) -> str:
+    """
+    Auto-detect CAFA version by examining the aspect format in terms file.
+    
+    CAFA5 uses: BPO, MFO, CCO
+    CAFA6 uses: P, F, C
+    
+    Args:
+        go_term_file: Path to train_terms.tsv
+        
+    Returns:
+        str: "5" or "6"
+    """
+    terms_df = pd.read_csv(go_term_file, sep="\t", nrows=10)
+    sample_aspects = terms_df["aspect"].unique()
+    
+    if any(aspect in ["BPO", "MFO", "CCO"] for aspect in sample_aspects):
+        return "5"
+    elif any(aspect in ["P", "F", "C"] for aspect in sample_aspects):
+        return "6"
+    else:
+        logger.warning("Could not determine CAFA version from aspects %s, defaulting to 5", sample_aspects)
+        return "5"
 
 
 def _detect_cafa_version(go_term_file: Path, taxonomy_file: Path) -> str:
@@ -604,3 +732,16 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
         ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
     """
     return load_cafa_auto(path, version="6")
+
+
+if __name__ == "__main__":
+    print("Testing CAFA loader...")
+    dataset_cafa = load_cafa("/Users/omerozanmart/Desktop/profuse/data/benchmarks/cafa5")
+    dataset_profuse_cafa5 = load_cafa_files(
+        fasta_file="/Users/omerozanmart/Desktop/profuse/data/benchmarks/profuse-cafa5/train_sequences.fasta",
+        go_term_file="/Users/omerozanmart/Desktop/profuse/data/benchmarks/profuse-cafa5/train_terms.tsv",
+        taxonomy_file=None)
+
+    print(len(dataset_profuse_cafa5.records), len(dataset_cafa.records))
+    
+    
