@@ -312,8 +312,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
         if not items:
             return []
 
-        if self.train_records is None:
-            raise ValueError("Model not trained yet. Call train().")
+        # Ensure train_records is loaded (for inference mode)
+        self.ensure_train_records_loaded()
 
         # Prepare records for batch search
         records = [
@@ -324,6 +324,11 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
         # Run batch alignment search
         hits_by_query = self._run_batch_alignment_search(records)
 
+        # Log some stats for debugging
+        total_hits = sum(len(hits) for hits in hits_by_query.values())
+        queries_with_hits = sum(1 for hits in hits_by_query.values() if hits)
+        logger.info(f"Batch search: {len(records)} queries, {queries_with_hits} with hits, {total_hits} total hits")
+
         # Process results
         results = []
         for pid, rec in items:
@@ -332,6 +337,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                 continue
 
             hits = self._convert_hits(raw_hits)
+            if not hits:
+                continue
 
             if self.scoring_scheme_name == "best_hit":
                 if hits:
@@ -343,4 +350,5 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                 for ts in term_scores:
                     results.append((rec.uid, ts.term, ts.score))
 
+        logger.info(f"Generated {len(results)} predictions from batch")
         return results
