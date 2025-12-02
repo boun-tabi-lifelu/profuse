@@ -152,7 +152,8 @@ class ProteinDatasetManager:
                 logger.info("Using custom loader_fn for dataset '%s'", spec.name)
                 loader = spec.loader_fn
                 self.dataset = loader(self.root)
-                self.go_obo_path = self.root  / "go-basic.obo"
+                if self.go_obo_path is None and spec.go_obo_file is not None:
+                    self.go_obo_path = self.root / spec.go_obo_file
             else: 
                 # TODO: handle format-based loading in registry?
                 logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
@@ -176,11 +177,14 @@ class ProteinDatasetManager:
                 raise ValueError(f"Unsupported format: {self.format}")
             logger.info("Dataset loaded with %d records", len(self.dataset.records))
 
-        if self.go_obo_path and self.go_obo_path.exists():
-            go_ontology = GOOntology()
-            go_ontology.load(obo_file=self.go_obo_path)
+        if self.go_obo_path is not None and self.go_obo_path.exists():
+            logger.info(f"GO OBO file provided at {self.go_obo_path}, performing annotation aspect fixing and propagation.")
             # Load GO ontology for propagation
             logger.info("Loading GO ontology for annotation propagation...")
+            go_ontology = GOOntology()
+            go_ontology.load(obo_file=self.go_obo_path)
+            self.dataset, stats = self.dataset.fix_go_aspects(go_ontology)
+            logger.info(f" Fixed {stats['aspect_updates']} annotation aspects")
             # Propagate (in place)
             self.dataset, stats_prop = self.dataset.propagate_go_annotations(go_ontology, inplace=True)
             logger.info(f" Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
