@@ -7,6 +7,7 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-gpu=20
 #SBATCH --mem-per-gpu=40G
+#SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
 
 
 cd ~/profuse
@@ -26,13 +27,6 @@ chmod 755 $TMPDIR
 trap "rm -rf $TMPDIR" EXIT
 
 # Profuse-CAFA5 — train on ProFuse-CAFA5, inference on CAFA5
-
-echo "=== DEBUG: Checking file access inside container ==="
-ls -la /stratch/lifelu/profuse_data/
-ls -la /stratch/lifelu/profuse_data/testsuperset.fasta
-python -c "from pathlib import Path; p = Path('/stratch/lifelu/profuse_data/testsuperset.fasta'); print(f'exists: {p.exists()}, is_file: {p.is_file()}')"
-echo "=== END DEBUG ==="
-
 
 # ProFuSE-CAFA5 — inference on CAFA5 - MFO
 python profuse/baseline.py \
