@@ -21,7 +21,7 @@ from omegaconf import DictConfig, OmegaConf
 from pathlib import Path
 import logging
 
-from profuse.data.split import TemporalSplit, ThreeWayTemporalSplit
+from profuse.data.split import TemporalSplit, ThreeWayTemporalSplit, RandomSplit
 
 logger = logging.getLogger(__name__)
 
@@ -117,8 +117,45 @@ class SplitCreator:
         )
     
     def _create_random_split(self):
-        """Create random split - TODO: Implement."""
-        logger.warning("Random split not yet implemented")
+        """Create random split."""
+        
+        dataset_paths = [Path(p) for p in self.cfg.datasets.paths]
+        
+        # Random split only needs one dataset
+        if len(dataset_paths) != 1:
+            raise ValueError(f"Random split requires exactly 1 dataset, got {len(dataset_paths)}")
+        
+        dataset_path = dataset_paths[0]
+        
+        # Validate path exists
+        if not dataset_path.exists():
+            raise FileNotFoundError(f"Dataset not found: {dataset_path}")
+        
+        logger.info(f"Dataset path: {dataset_path}")
+        
+        # Get split parameters from config
+        test_ratio = self.cfg.split.get('test_ratio', 0.1)
+        val_ratio = self.cfg.split.get('val_ratio', 0.1)
+        seed = self.cfg.split.get('seed', 42)
+        
+        logger.info(f"Creating random split (test_ratio={test_ratio}, val_ratio={val_ratio}, seed={seed})...")
+        
+        split = RandomSplit(
+            dataset_path=str(dataset_path),
+            output_path=str(self.output_dir),
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed
+        )
+        
+        # Perform split and save
+        logger.info("Performing split and saving outputs...")
+        split.split_and_save(
+            protein_ids=self.cfg.split.protein_ids,
+            annotations=self.cfg.split.annotations,
+            annotation_format=self.cfg.split.annotation_format,
+            sequences=self.cfg.split.sequences
+        )
     
     def _create_sequence_similarity_split(self):
         """Create sequence similarity split - TODO: Implement."""
