@@ -417,6 +417,7 @@ class BaselineEnsembleMember(EnsembleMember):
             # Convert ranking into scores
             preds = [(go, 1.0 / (i + 1)) for i, go in enumerate(terms)]
 
+
         triples: List[MemberPrediction] = []
         for go_id, s in preds:
             triples.append(
@@ -494,7 +495,7 @@ class FilePredictionEnsembleMember(EnsembleMember):
                 f"Failed to read prediction file '{filepath}' with pandas: {e}"
             )
 
-        required_cols = {"protein_id", "go_term_id", "score"}
+        required_cols = {"protein_id", "go_term", "score"}
         missing = required_cols - set(df.columns)
         if missing:
             raise ValueError(
@@ -523,13 +524,13 @@ class FilePredictionEnsembleMember(EnsembleMember):
 
         # Filter dataframe by batch protein_ids
         batch_ids = set(str(pid) for pid in protein_input.protein_ids)
-        df_subset = self._df[self._df["protein_id"].isin(batch_ids)]
+        df_subset = self._preds[self._preds["protein_id"].isin(batch_ids)]
 
         # Convert rows → MemberPrediction objects
         return [
             MemberPrediction(
                 protein_id=row.protein_id,
-                go_term_id=row.go_term_id,
+                go_term_id=row.go_term,
                 score=float(row.score),
             )
             for row in df_subset.itertuples(index=False)
