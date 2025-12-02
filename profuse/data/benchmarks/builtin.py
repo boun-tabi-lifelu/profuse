@@ -49,7 +49,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="cafa3",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-3-protein-function-prediction.zip",
-    expected_size=50 * 1024 * 1024,
+    expected_size=85 * 1024 * 1024,
     extracted_dir="cafa-3-protein-function-prediction",
     description="CAFA3 benchmark dataset",
     format="cafa3",
