@@ -59,8 +59,13 @@ quality_control:
   remove_duplicates: true
   validate_go_terms: true
 
+# Processing settings
+processing:
+  max_workers: 8
+
 # Output settings
 output:
   data_dir: ${env.paths.data_dir}
+  format: json  # json or parquet
   save_statistics: true
   save_metadata: true

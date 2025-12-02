@@ -1,4 +1,4 @@
-# CAFA5 dataset creation configuration
+# CAFA6 dataset creation configuration
 
 # Dataset metadata
 name: cafa6
@@ -45,7 +45,12 @@ datasets:
   - name: cafa6_t1
     uniprot_version: "2025_03"
     description: "Validation reference (Uniprot 2025_03)"
-    
+
+# GO processing options
+go_processing:
+  propagate: true  # Enable GO annotation propagation (default: true)
+  go_strategy: remove  # Strategy for obsolete GO terms: remove, replace, keep
+
 # Quality control
 quality_control:
   check_sequence_completeness: true
@@ -53,8 +58,13 @@ quality_control:
   remove_duplicates: true
   validate_go_terms: true
 
+# Processing settings
+processing:
+  max_workers: 8
+
 # Output settings
 output:
   data_dir: ${env.paths.data_dir}
+  format: json  # json or parquet
   save_statistics: true
   save_metadata: true

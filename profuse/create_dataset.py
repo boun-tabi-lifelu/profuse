@@ -209,10 +209,12 @@ class DatasetCreator:
                     logger.info(f"Fetching {len(missing_sequences)} missing sequences from UniProt REST API...")
                     uniprot_rest_downloader = UniProtRestAPIDownloader()
 
+                    # Get max_workers from processing config, default to 8
+                    max_workers = self.cfg.get("processing", {}).get("max_workers", 8)
                     updated_records = uniprot_rest_downloader.get_sequences_with_records(
                         protein_ids=missing_sequences,
                         goa_dataset=goa_dataset,
-                        max_workers=8
+                        max_workers=max_workers
                     )
                     
                     for record in updated_records:
@@ -240,16 +242,56 @@ class DatasetCreator:
             logger.info(f"Downloaded GO data to {go_obo_path}")
             
             if go_obo_path and go_obo_path.exists():
-                logger.info("Mapping GO terms to aspects and propagating annotations...")
-                
                 from profuse.data.goontology import GOOntology
                 
-                go_ontology = GOOntology()
-                go_ontology.load(obo_file=go_obo_path)
+                # Get GO processing options
+                go_processing = self.cfg.get('go_processing', {})
+                propagate_go = go_processing.get('propagate', True)
+                go_strategy = go_processing.get('go_strategy', 'remove')
                 
-                # Propagate annotations (in place)
-                dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
-                logger.info(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+                # Determine if we need obsolete term tracking based on strategy
+                load_obsolete = go_strategy is not None
+                
+                go_ontology = GOOntology()
+                go_ontology.load(obo_file=go_obo_path, load_obsolete=load_obsolete)
+                
+                # Track unique GO terms before processing
+                unique_before = len(dataset.get_go_terms())
+                logger.info(f"  - Unique GO terms before: {unique_before}")
+                
+                # Handle obsolete terms if strategy is provided
+                if go_strategy and load_obsolete:
+                    logger.info(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
+                    dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                        go_ontology=go_ontology,
+                        strategy=go_strategy,
+                        inplace=True
+                    )
+                    logger.info(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
+                    
+                    if go_strategy == "remove":
+                        logger.info(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
+                    elif go_strategy == "replace":
+                        logger.info(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
+                        logger.info(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
+                    elif go_strategy == "keep":
+                        logger.info(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
+                    
+                    logger.info(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
+                
+                # Propagate or just map aspects
+                if propagate_go:
+                    logger.info("  - Propagating GO annotations using the GO ontology...")
+                    dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+                    logger.info(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+                else:
+                    logger.info("  - Mapping GO annotations to aspects without propagation...")
+                    dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                    logger.info(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
+                
+                unique_final = len(dataset.get_go_terms())
+                logger.info(f"  - Unique GO terms after processing: {unique_final}")
+                logger.info(f"  - Net change in unique terms: {unique_final - unique_before}")
                 
                 # Prune low-support GO terms if threshold is specified
                 support_threshold = self.cfg.get('filtering', {}).get('support_threshold')
@@ -282,10 +324,18 @@ class DatasetCreator:
         output_path = self.output_dir / "benchmarks" / dataset_cfg.name
         output_path.mkdir(parents=True, exist_ok=True)
         
-        dataset_file = output_path / "dataset.json"
-        dataset.save(dataset_file)
+        # Get output format from config (default: json)
+        output_format = self.cfg.get('output', {}).get('format', 'json')
         
-        logger.info(f"Saved to: {dataset_file}")
+        if output_format == 'parquet':
+            dataset_file = output_path / "dataset.parquet"
+            dataset.save_parquet(dataset_file)
+            logger.info(f"Saved to: {dataset_file} (Parquet format)")
+        else:
+            dataset_file = output_path / "dataset.json"
+            dataset.save(dataset_file, fmt="json")
+            logger.info(f"Saved to: {dataset_file} (JSON format)")
+        
         logger.info(f"Final dataset: {len(dataset.records)} proteins")
         
         # Save metadata if enabled
@@ -493,10 +543,30 @@ class DatasetCreator:
         metadata_file = output_path / "metadata.json"
         
         import json
+        
+        # Get GO processing options
+        go_processing = self.cfg.get('go_processing', {})
+        
         metadata = {
             "name": dataset_cfg.name,
-            "description": dataset_cfg.description,
+            "description": dataset_cfg.get('description', ''),
+            
+            # Filtering options
             "filtering": OmegaConf.to_container(self.cfg.filtering),
+            "evidence_codes": list(self.cfg.filtering.get('evidence_codes', [])),
+            "support_threshold": self.cfg.get('filtering', {}).get('support_threshold'),
+            
+            # GO processing options
+            "propagate_go": go_processing.get('propagate', True),
+            "go_strategy": go_processing.get('go_strategy', 'remove'),
+            
+            # Output options
+            "output_format": self.cfg.get('output', {}).get('format', 'json'),
+            
+            # Quality control options
+            "quality_control": OmegaConf.to_container(self.cfg.get('quality_control', {})),
+            
+            # Metadata
             "created_with": "profuse.create_dataset (Hydra)",
         }
         
@@ -506,6 +576,16 @@ class DatasetCreator:
         
         if hasattr(dataset_cfg, 'uniprot_version') and dataset_cfg.uniprot_version:
             metadata["uniprot_version"] = dataset_cfg.uniprot_version
+        
+        # Add GO version if available
+        go_versions = self.cfg.sources.get('go', {}).get('versions', [])
+        if go_versions:
+            metadata["go_version"] = go_versions[0]
+        
+        # Add sequence sources if available
+        seq_sources = self.cfg.sources.get('seq_sources', [])
+        if seq_sources:
+            metadata["seq_sources"] = list(seq_sources)
         
         with open(metadata_file, 'w') as f:
             json.dump(metadata, f, indent=2)
