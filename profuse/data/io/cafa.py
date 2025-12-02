@@ -203,6 +203,9 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
     test_dir = path / "Test (Targets)"
     test_fasta = test_dir / "testsuperset.fasta"
     test_terms = test_dir / "test_terms.tsv"
+    go_path = path / "go.obo"
+    from profuse.data.goontology import GOOntology
+    go_ontology = GOOntology().load(obo_file=go_path)
 
     if not test_fasta.exists() or not test_terms.exists():
         raise FileNotFoundError(
@@ -213,13 +216,12 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
     test_seqs = load_cafa_fasta(test_fasta)
     test_df = pd.read_csv(test_terms, sep="\t", header=None, dtype=str)
     test_df.columns = ["EntryID", "term"]
-    print(test_df.head())
     uid_to_go_test: Dict[str, List[GOAnnotation]] = defaultdict(list)
     for _, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Building GO annotations (test)"):
         uid = row["EntryID"]
         term = row["term"]
         if isinstance(term, str) and term.startswith("GO:"):
-            uid_to_go_test[uid].append(GOAnnotation(term_id=term, aspect=None))
+            uid_to_go_test[uid].append(GOAnnotation(term_id=term, aspect=go_ontology.aspect_of(term)))
 
     test_ds = _build_dataset_from_cafa(
         sequences=test_seqs.get_sequences(),
@@ -229,7 +231,6 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
         cafa_version="3",
         name_suffix="_test",
     )
-
     # Concatenate using ProteinDataset.__add__
     dataset = train_ds + test_ds
     dataset.metadata["name"] = "cafa3"
