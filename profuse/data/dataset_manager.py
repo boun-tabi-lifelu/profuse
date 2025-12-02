@@ -152,8 +152,8 @@ class ProteinDatasetManager:
                 logger.info("Using custom loader_fn for dataset '%s'", spec.name)
                 loader = spec.loader_fn
                 self.dataset = loader(self.root)
-                if self.go_obo_path is None and spec.go_obo_file is not None:
-                    self.go_obo_path = self.root / spec.go_obo_file
+                if self.go_obo_path is None:
+                    self.go_obo_path = self.root / "go-basic.obo"
             else: 
                 # TODO: handle format-based loading in registry?
                 logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
