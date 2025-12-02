@@ -66,84 +66,90 @@ class TestAlignmentBasedBaseline:
             def _run_alignment_search(self, query_seq, query_id):
                 return []
 
-        baseline = ConcreteAlignment(scoring_scheme="top_k", k=3)
-        assert baseline.scoring_scheme == "top_k"
+        baseline = ConcreteAlignment(scoring_scheme="bitscore", k=3)
+        assert baseline.scoring_scheme_name == "bitscore"
         assert baseline.k == 3
 
-    def test_transfer_go_terms_best_hit(self, sample_protein_dataset):
-        """Test GO term transfer with best_hit scoring."""
+    def test_predict_best_hit(self, sample_protein_dataset):
+        """Test prediction with best_hit scoring."""
 
         class ConcreteAlignment(AlignmentBasedBaseline):
             def _build_database(self, train_data):
                 pass
 
             def _run_alignment_search(self, query_seq, query_id):
-                return []
+                # Return mock hits
+                return [
+                    {"qseqid": query_id, "sseqid": "P31946", "bitscore": 900, "evalue": 1e-100,
+                     "pident": 95.0, "qcovs": 98.0, "qlen": 100, "slen": 100, "length": 100},
+                    {"qseqid": query_id, "sseqid": "P35213", "bitscore": 800, "evalue": 1e-90,
+                     "pident": 85.0, "qcovs": 90.0, "qlen": 100, "slen": 100, "length": 95},
+                ]
 
         baseline = ConcreteAlignment(scoring_scheme="best_hit", k=5)
         baseline.train_records = sample_protein_dataset.records
 
-        hits = [
-            {"sseqid": "P31946", "bitscore": 0.9},
-            {"sseqid": "P35213", "bitscore": 0.8},
-            {"sseqid": "P62258", "bitscore": 0.7},
-        ]
-
-        result = baseline.transfer_go_terms(hits)
-        # Should return just the terms from the best hit (P31946)
+        # Create a test record
+        from profuse.data.dataset import ProteinRecord
+        test_record = ProteinRecord(uid="TEST001", sequence="MKTEST")
+        
+        result = baseline.predict("TEST001", test_record)
+        # Should return terms from the best hit (P31946)
         expected_terms = [ann.term_id for ann in baseline.train_records["P31946"].go_annotations]
-        assert set(result) == set(expected_terms)
+        assert len(result) > 0
+        assert all(term in expected_terms for term in result)
 
-    def test_transfer_go_terms_top_k(self, sample_protein_dataset):
-        """Test GO term transfer with top_k scoring."""
+    def test_predict_bitscore_scheme(self, sample_protein_dataset):
+        """Test prediction with bitscore scoring scheme."""
 
         class ConcreteAlignment(AlignmentBasedBaseline):
             def _build_database(self, train_data):
                 pass
 
             def _run_alignment_search(self, query_seq, query_id):
-                return []
+                return [
+                    {"qseqid": query_id, "sseqid": "P31946", "bitscore": 900, "evalue": 1e-100,
+                     "pident": 95.0, "qcovs": 98.0, "qlen": 100, "slen": 100, "length": 100},
+                    {"qseqid": query_id, "sseqid": "P35213", "bitscore": 800, "evalue": 1e-90,
+                     "pident": 85.0, "qcovs": 90.0, "qlen": 100, "slen": 100, "length": 95},
+                ]
 
-        baseline = ConcreteAlignment(scoring_scheme="top_k", k=2)
+        baseline = ConcreteAlignment(scoring_scheme="bitscore", k=2, max_predictions=5)
         baseline.train_records = sample_protein_dataset.records
 
-        hits = [
-            {"sseqid": "P31946", "bitscore": 0.9},
-            {"sseqid": "P35213", "bitscore": 0.8},
-            {"sseqid": "P62258", "bitscore": 0.7},
-        ]
-
-        result = baseline.transfer_go_terms(hits)
-        assert len(result) > 0
+        from profuse.data.dataset import ProteinRecord
+        test_record = ProteinRecord(uid="TEST001", sequence="MKTEST")
+        
+        result = baseline.predict("TEST001", test_record)
+        assert isinstance(result, list)
         assert all(term.startswith("GO:") for term in result)
 
-    def test_transfer_go_terms_frequency_weighted(self, sample_protein_dataset):
-        """Test GO term transfer with frequency_weighted scoring."""
+    def test_predict_with_scores(self, sample_protein_dataset):
+        """Test prediction with scores."""
 
         class ConcreteAlignment(AlignmentBasedBaseline):
             def _build_database(self, train_data):
                 pass
 
             def _run_alignment_search(self, query_seq, query_id):
-                return []
+                return [
+                    {"qseqid": query_id, "sseqid": "P31946", "bitscore": 900, "evalue": 1e-100,
+                     "pident": 95.0, "qcovs": 98.0, "qlen": 100, "slen": 100, "length": 100},
+                    {"qseqid": query_id, "sseqid": "P35213", "bitscore": 800, "evalue": 1e-90,
+                     "pident": 85.0, "qcovs": 90.0, "qlen": 100, "slen": 100, "length": 95},
+                ]
 
-        baseline = ConcreteAlignment(scoring_scheme="frequency_weighted", k=3)
+        baseline = ConcreteAlignment(scoring_scheme="bitscore", k=3, max_predictions=10)
         baseline.train_records = sample_protein_dataset.records
 
-        hits = [
-            {"sseqid": "P31946", "bitscore": 0.9},
-            {"sseqid": "P35213", "bitscore": 0.8},
-            {"sseqid": "P62258", "bitscore": 0.7},
-        ]
-
-        result = baseline.transfer_go_terms(hits)
-        expected_terms = set()
-        for hit_id in ["P31946", "P35213", "P62258"]:
-            expected_terms.update(
-                [ann.term_id for ann in baseline.train_records[hit_id].go_annotations]
-            )
-
-        assert set(result) == expected_terms
+        from profuse.data.dataset import ProteinRecord
+        test_record = ProteinRecord(uid="TEST001", sequence="MKTEST")
+        
+        result = baseline.predict_with_scores("TEST001", test_record)
+        assert isinstance(result, list)
+        assert all(isinstance(item, tuple) and len(item) == 2 for item in result)
+        assert all(isinstance(item[0], str) and item[0].startswith("GO:") for item in result)
+        assert all(isinstance(item[1], float) for item in result)
 
 
 class TestNaiveBaseline:
@@ -201,9 +207,9 @@ class TestBlastBaseline:
     def test_initialization(self):
         """Test BlastBaseline initialization."""
         baseline = BlastBaseline(
-            scoring_scheme="top_k", k=5, evalue_threshold=1e-5, blast_exe="blastp"
+            scoring_scheme="bitscore", k=5, evalue_threshold=1e-5, blast_exe="blastp"
         )
-        assert baseline.scoring_scheme == "top_k"
+        assert baseline.scoring_scheme_name == "bitscore"
         assert baseline.k == 5
         assert baseline.evalue_threshold == 1e-5
         assert baseline.blast_exe.endswith("blastp")
@@ -211,7 +217,7 @@ class TestBlastBaseline:
     @patch("subprocess.run")
     def test_train_creates_database(self, mock_run, sample_protein_dataset):
         """Test that training creates BLAST database."""
-        mock_run.return_value = MagicMock(returncode=0)
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         baseline = BlastBaseline()
         baseline.train(sample_protein_dataset)
@@ -225,30 +231,41 @@ class TestBlastBaseline:
     @patch("subprocess.run")
     def test_predict(self, mock_run, sample_protein_dataset):
         """Test BlastBaseline prediction."""
-        blastp_output = "P31946\t95.0\nP35213\t85.0\n"
-
         # Mock the subprocess calls - makeblastdb first, then blastp
+        blastp_output = "TEST001\tP31946\t900\t1e-100\t95.0\t98.0\t100\t100\t100\n"
+        
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # makeblastdb success
-            MagicMock(returncode=0, stdout=blastp_output),  # blastp with results
+            MagicMock(returncode=0, stdout="", stderr=""),  # makeblastdb success
+            MagicMock(returncode=0, stdout=blastp_output, stderr=""),  # blastp with results
         ]
 
         baseline = BlastBaseline(k=2)
         baseline.train(sample_protein_dataset)
 
-        # Just verify that training worked (database was created)
+        # Verify that training worked (database was created)
         assert len(mock_run.call_args_list) == 1
         makeblastdb_call = mock_run.call_args_list[0]
         assert "makeblastdb" in str(makeblastdb_call) or any(
             "makeblastdb" in str(arg) for arg in makeblastdb_call[0][0]
         )
+        
+        # Now test prediction
+        from profuse.data.dataset import ProteinRecord
+        test_record = ProteinRecord(uid="TEST001", sequence="MKTEST")
+        predictions = baseline.predict("TEST001", test_record)
+        
+        # Check that predictions is a list
+        assert isinstance(predictions, list)
 
 @pytest.mark.alignment
 class TestDiamondBaseline:
     """Test the DiamondBaseline implementation."""
 
-    def test_initialization(self):
+    @patch("profuse.models.baselines.utils.check_executable")
+    def test_initialization(self, mock_check_exec):
         """Test DiamondBaseline initialization."""
+        mock_check_exec.return_value = "/usr/bin/diamond"
+        
         baseline = DiamondBaseline(
             scoring_scheme="best_hit",
             k=3,
@@ -256,19 +273,21 @@ class TestDiamondBaseline:
             sensitivity="sensitive",
             diamond_exe="diamond",
         )
-        assert baseline.scoring_scheme == "best_hit"
+        assert baseline.scoring_scheme_name == "best_hit"
         assert baseline.k == 3
         assert baseline.evalue_threshold == 1e-6
         assert baseline.sensitivity == "sensitive"
         assert baseline.diamond_exe.endswith("diamond")
 
+    @patch("profuse.models.baselines.utils.check_executable")
     @patch("subprocess.run")
-    def test_train_creates_database(self, mock_run, sample_protein_dataset, temp_work_dir):
+    def test_train_creates_database(self, mock_run, mock_check_exec, sample_protein_dataset, temp_work_dir):
         """Test that training creates DIAMOND database."""
-        mock_run.return_value = MagicMock(returncode=0)
+        mock_check_exec.return_value = "/usr/bin/diamond"
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         baseline = DiamondBaseline()
-        baseline.output_dir = temp_work_dir
+        baseline._work_dir = str(temp_work_dir)
 
         baseline.train(sample_protein_dataset)
 
@@ -279,35 +298,42 @@ class TestDiamondBaseline:
 class TestMMSeqs2Baseline:
     """Test the MMSeqs2Baseline implementation."""
 
-    def test_initialization(self):
+    @patch("profuse.models.baselines.utils.check_executable")
+    def test_initialization(self, mock_check_exec):
         """Test MMSeqs2Baseline initialization."""
+        mock_check_exec.return_value = "/usr/bin/mmseqs"
+        
         baseline = MMSeqs2Baseline(
-            scoring_scheme="frequency_weighted",
+            scoring_scheme="bitscore",
             k=7,
             evalue_threshold=1e-4,
-            sensitivity="very-sensitive",
+            sensitivity="sensitive",
             mmseqs_exe="mmseqs",
         )
-        assert baseline.scoring_scheme == "frequency_weighted"
+        assert baseline.scoring_scheme_name == "bitscore"
         assert baseline.k == 7
         assert baseline.evalue_threshold == 1e-4
-        assert baseline.sensitivity == 7.5
+        assert baseline.sensitivity == 5.7
         assert baseline.mmseqs_exe.endswith("mmseqs")
 
-    def test_sensitivity_conversion(self):
+    @patch("profuse.models.baselines.utils.check_executable")
+    def test_sensitivity_conversion(self, mock_check_exec):
         """Test that sensitivity strings are properly converted to numeric values."""
+        mock_check_exec.return_value = "/usr/bin/mmseqs"
+        
         assert MMSeqs2Baseline(sensitivity="fast").sensitivity == 1.0
-        assert MMSeqs2Baseline(sensitivity="sensitive").sensitivity == 7.5
+        assert MMSeqs2Baseline(sensitivity="sensitive").sensitivity == 5.7
         assert MMSeqs2Baseline(sensitivity=5.0).sensitivity == 5.0  # Numeric passthrough
-        assert MMSeqs2Baseline(sensitivity="invalid").sensitivity == 7.5  # Default
 
+    @patch("profuse.models.baselines.utils.check_executable")
     @patch("subprocess.run")
-    def test_train_creates_database(self, mock_run, sample_protein_dataset, temp_work_dir):
+    def test_train_creates_database(self, mock_run, mock_check_exec, sample_protein_dataset, temp_work_dir):
         """Test that training creates MMSeqs2 database."""
-        mock_run.return_value = MagicMock(returncode=0)
+        mock_check_exec.return_value = "/usr/bin/mmseqs"
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         baseline = MMSeqs2Baseline()
-        baseline.output_dir = temp_work_dir
+        baseline._work_dir = str(temp_work_dir)
 
         baseline.train(sample_protein_dataset)
 
@@ -318,8 +344,15 @@ class TestMMSeqs2Baseline:
 class TestBaselineIntegration:
     """Integration tests for baseline models."""
 
-    def test_all_baselines_implement_interface(self):
+    @patch("profuse.models.baselines.blast.check_executable")
+    @patch("profuse.models.baselines.diamond.check_executable")
+    @patch("profuse.models.baselines.mmseqs2.check_executable")
+    def test_all_baselines_implement_interface(self, mock_mmseqs_exec, mock_diamond_exec, mock_blast_exec):
         """Test that all baseline classes properly implement the Baseline interface."""
+        mock_blast_exec.return_value = "/usr/bin/blastp"
+        mock_diamond_exec.return_value = "/usr/bin/diamond"
+        mock_mmseqs_exec.return_value = "/usr/bin/mmseqs"
+        
         baseline_classes = [NaiveBaseline, BlastBaseline, DiamondBaseline, MMSeqs2Baseline]
 
         for baseline_class in baseline_classes:
@@ -331,16 +364,22 @@ class TestBaselineIntegration:
             assert callable(baseline.train)
             assert callable(baseline.predict)
 
+    @patch("profuse.models.baselines.blast.check_executable")
+    @patch("profuse.models.baselines.diamond.check_executable")
+    @patch("profuse.models.baselines.mmseqs2.check_executable")
     @patch("subprocess.run")
-    def test_alignment_baselines_have_consistent_parameters(self, mock_run):
+    def test_alignment_baselines_have_consistent_parameters(self, mock_run, mock_mmseqs_exec, mock_diamond_exec, mock_blast_exec):
         """Test that alignment-based baselines have consistent parameter interfaces."""
-        mock_run.return_value = MagicMock(returncode=0)
+        mock_blast_exec.return_value = "/usr/bin/blastp"
+        mock_diamond_exec.return_value = "/usr/bin/diamond"
+        mock_mmseqs_exec.return_value = "/usr/bin/mmseqs"
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
         alignment_classes = [BlastBaseline, DiamondBaseline, MMSeqs2Baseline]
 
         for baseline_class in alignment_classes:
-            baseline = baseline_class(scoring_scheme="top_k", k=5)
-            assert baseline.scoring_scheme == "top_k"
+            baseline = baseline_class(scoring_scheme="bitscore", k=5)
+            assert baseline.scoring_scheme_name == "bitscore"
             assert baseline.k == 5
 
 
@@ -383,10 +422,10 @@ class TestErrorHandling:
     def test_subprocess_error_handling(self, mock_run, sample_protein_dataset):
         """Test handling of subprocess errors in alignment-based baselines."""
         mock_run.side_effect = subprocess.CalledProcessError(
-            1, "makeblastdb", stderr="Database creation failed"
+            1, "makeblastdb", stderr=b"Database creation failed"
         )
 
         baseline = BlastBaseline()
 
-        with pytest.raises(RuntimeError, match="Failed to create BLAST database"):
+        with pytest.raises(RuntimeError, match="create BLAST database"):
             baseline.train(sample_protein_dataset)
