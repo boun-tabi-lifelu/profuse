@@ -731,20 +731,73 @@ class TestTrainBaselineCommand(TestCLIBase):
         assert result.exit_code == 0
         assert "Train and evaluate baseline protein function prediction models" in result.output
     
-    @pytest.mark.skip(reason="train-baseline command requires missing evaluate_baseline function")
-    def test_train_baseline_naive(self, runner, tmp_output_dir):
+    @patch('profuse.models.baselines.factory.create_baseline')
+    @patch('profuse.data.dataset_manager.ProteinDatasetManager')
+    @patch('profuse.data.dataset.ProteinDataset.from_records')
+    def test_train_baseline_naive(self, mock_from_records, mock_manager, mock_create_baseline, runner, tmp_output_dir):
         """Test train-baseline with naive baseline."""
-        # This test is skipped because the evaluate_baseline function is not implemented
-        # in the current codebase
+        # Mock the dataset manager
+        mock_mgr_instance = Mock()
+        mock_train_record = Mock()
+        mock_train_record.uid = "P00001"
+        mock_val_record = Mock()
+        mock_val_record.uid = "P00003"
+        mock_test_record = Mock()
+        mock_test_record.uid = "P00002"
+        
+        mock_mgr_instance.get_split_records.side_effect = lambda split: (
+            [mock_train_record] if split == "train" else 
+            [mock_val_record] if split == "val" else
+            [mock_test_record] if split == "test" else []
+        )
+        mock_manager.return_value = mock_mgr_instance
+        
+        # Mock ProteinDataset.from_records to return mock datasets
+        mock_train_dataset = Mock()
+        mock_train_dataset.get_total_proteins.return_value = 1
+        mock_train_dataset.records = {"P00001": mock_train_record}
+        
+        mock_val_dataset = Mock()
+        mock_val_dataset.get_total_proteins.return_value = 1
+        mock_val_dataset.records = {"P00003": mock_val_record}
+        
+        mock_test_dataset = Mock()
+        mock_test_dataset.get_total_proteins.return_value = 1
+        mock_test_dataset.records = {"P00002": mock_test_record}
+        
+        def from_records_side_effect(records):
+            if not records:
+                empty_ds = Mock()
+                empty_ds.get_total_proteins.return_value = 0
+                empty_ds.records = {}
+                return empty_ds
+            elif records[0].uid == "P00001":
+                return mock_train_dataset
+            elif records[0].uid == "P00003":
+                return mock_val_dataset
+            else:
+                return mock_test_dataset
+        
+        mock_from_records.side_effect = from_records_side_effect
+        
+        # Mock the baseline model
+        mock_baseline = Mock()
+        mock_baseline.evaluate_dataset.return_value = [
+            ("P00002", "GO:0003674", 0.9)
+        ]
+        mock_create_baseline.return_value = mock_baseline
+        
         result = runner.invoke(cli, [
             'train-baseline', 'naive',
-            '--dataset', 'test_dataset',
-            '--output', str(tmp_output_dir),
+            '--dataset', str(tmp_output_dir),
+            '--output', str(tmp_output_dir / 'output'),
             '--aspect', 'MFO'
         ])
         
-        # Allow either success or expected failure due to missing dependencies
-        assert result.exit_code in [0, 1, 2]
+        # Check that the command executed successfully
+        assert result.exit_code == 0
+        mock_baseline.train.assert_called_once()
+        mock_baseline.evaluate_dataset.assert_called_once()
 
 
 class TestEvaluateRealCommand(TestCLIBase):
