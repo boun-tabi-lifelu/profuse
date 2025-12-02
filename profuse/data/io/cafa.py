@@ -89,6 +89,7 @@ def load_cafa(path: Union[str, Path], version: Optional[Literal["5", "6"]] = Non
     # Load sequences (UniProt IDs as keys)
     seq_records = load_cafa_fasta(fasta_file)
 
+
     # Taxonomy differs slightly: CAFA5 has header, CAFA6 doesn't
     if version == "5":
         taxonomy_df = pd.read_csv(taxonomy_file, sep="\t", dtype=str)
@@ -125,7 +126,7 @@ def load_cafa(path: Union[str, Path], version: Optional[Literal["5", "6"]] = Non
 
     # Build dataset
     dataset = _build_dataset_from_cafa(
-        sequences=seq_records,
+        sequences=seq_records.get_sequences(),
         uid_to_go=uid_to_go,
         uid_to_taxon=uid_to_tax,
         split="train",
@@ -174,18 +175,23 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
 
     train_seqs = load_cafa_fasta(train_fasta)
 
+    aspect_mapping = _get_aspect_mapping(3)
+
     train_df = pd.read_csv(train_terms, sep="\t", header=None, dtype=str)
-    train_df.columns = ["EntryID", "term"]
+    train_df.columns = ["EntryID", "term", "aspect"]
+
 
     uid_to_go_train: Dict[str, List[GOAnnotation]] = defaultdict(list)
     for _, row in tqdm(train_df.iterrows(), total=len(train_df), desc="Building GO annotations (train)"):
         uid = row["EntryID"]
         term = row["term"]
+        aspect = aspect_mapping.get(row["aspect"], None)
+
         if isinstance(term, str) and term.startswith("GO:"):
-            uid_to_go_train[uid].append(GOAnnotation(term_id=term, aspect=None))
+            uid_to_go_train[uid].append(GOAnnotation(term_id=term, aspect=aspect))
 
     train_ds = _build_dataset_from_cafa(
-        sequences=train_seqs,
+        sequences=train_seqs.get_sequences(),
         uid_to_go=uid_to_go_train,
         uid_to_taxon=None,
         split="train",
@@ -205,8 +211,9 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
         )
 
     test_seqs = load_cafa_fasta(test_fasta)
-    test_df = pd.read_csv(test_terms, sep="\t", dtype=str)
-
+    test_df = pd.read_csv(test_terms, sep="\t", header=None, dtype=str)
+    test_df.columns = ["EntryID", "term"]
+    print(test_df.head())
     uid_to_go_test: Dict[str, List[GOAnnotation]] = defaultdict(list)
     for _, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Building GO annotations (test)"):
         uid = row["EntryID"]
@@ -215,7 +222,7 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
             uid_to_go_test[uid].append(GOAnnotation(term_id=term, aspect=None))
 
     test_ds = _build_dataset_from_cafa(
-        sequences=test_seqs,
+        sequences=test_seqs.get_sequences(),
         uid_to_go=uid_to_go_test,
         uid_to_taxon=None,
         split="test",
