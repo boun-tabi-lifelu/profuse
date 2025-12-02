@@ -98,7 +98,14 @@ def main(cfg: DictConfig):
 
         output_dir = Path(output_root)
         output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = output_dir / "predictions.csv"
+
+        # Generate unique filename if predictions.csv already exists
+        base_filename = "predictions"
+        output_path = output_dir / f"{base_filename}.csv"
+        counter = 1
+        while output_path.exists():
+            output_path = output_dir / f"{base_filename}{counter}.csv"
+            counter += 1
 
         df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
         df.to_csv(output_path, index=False)

@@ -25,6 +25,7 @@ chmod 755 $TMPDIR
 # Clean up temp on exit
 trap "rm -rf $TMPDIR" EXIT
 
+# Profuse-CAFA5 — train on ProFuse-CAFA5, inference on ProFuse-CAFA5
 
 # ProFuSE-CAFA5 — Build DB (train_eval) - MFO
 python profuse/baseline.py \
