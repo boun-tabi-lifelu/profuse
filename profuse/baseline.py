@@ -139,7 +139,7 @@ def main(cfg: DictConfig):
             "and applying random_split for a new test split."
         )
         train_records, test_records = train_test_split(
-            train_dataset,
+            list(train_dataset.records.values()),
             test_size=0.1,
             random_state=42,
         )
