@@ -47,7 +47,11 @@ class BaseSplit(ABC):
         self.val_ratio = val_ratio
         self.seed = seed
         self.dataset = ProteinDataset()
-        self.dataset.load(self.dataset_path)
+        
+        # Auto-detect format from file extension
+        dataset_format = "parquet" if str(self.dataset_path).endswith(".parquet") else "json"
+        self.dataset.load(self.dataset_path, format=dataset_format)
+        
         self.train_dataset: Optional[ProteinDataset] = None
         self.val_dataset: Optional[ProteinDataset] = None
         self.test_dataset: Optional[ProteinDataset] = None
@@ -128,12 +132,63 @@ class BaseSplit(ABC):
      
 
 class RandomSplit(BaseSplit):
+    """
+    Random split of the dataset into train, validation, and test sets.
+    
+    Uses sklearn's train_test_split with a fixed random seed for reproducibility.
+    """
     def __init__(self, dataset_path: str, output_path: Optional[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
         super().__init__(SplitType.RANDOM, dataset_path, output_path, test_ratio, val_ratio, seed)
 
-
     def split(self):
-        raise NotImplementedError("Random split is not implemented yet.")
+        """
+        Split the dataset randomly into train, validation, and test sets.
+        """
+        all_ids = self.dataset.get_protein_ids()
+        
+        if len(all_ids) < 3:
+            raise ValueError(f"Dataset too small to split: {len(all_ids)} proteins")
+        
+        # First split: separate test set
+        if self.test_ratio > 0:
+            train_val_ids, test_ids = train_test_split(
+                all_ids,
+                test_size=self.test_ratio,
+                random_state=self.seed,
+            )
+        else:
+            train_val_ids = all_ids
+            test_ids = []
+        
+        # Second split: separate validation set from remaining
+        if self.val_ratio > 0 and len(train_val_ids) > 1:
+            # Adjust val_ratio relative to remaining data
+            adjusted_val_ratio = self.val_ratio / (1 - self.test_ratio)
+            train_ids, val_ids = train_test_split(
+                train_val_ids,
+                test_size=adjusted_val_ratio,
+                random_state=self.seed,
+            )
+        else:
+            train_ids = train_val_ids
+            val_ids = []
+        
+        # Create filtered datasets
+        self.train_dataset = self.dataset.filter_by_protein_ids(train_ids, inplace=False)
+        self.val_dataset = self.dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
+        self.test_dataset = self.dataset.filter_by_protein_ids(test_ids, inplace=False) if test_ids else ProteinDataset()
+        
+        # Mark split metadata
+        self._mark_split(self.train_dataset, "train")
+        self._mark_split(self.val_dataset, "val")
+        self._mark_split(self.test_dataset, "test")
+        
+        logger.info(
+            "[RandomSplit]\n"
+            f"train: {len(self.train_dataset.records)}\n"
+            f"val: {len(self.val_dataset.records)}\n"
+            f"test: {len(self.test_dataset.records)}"
+        )
     
 class TemporalSplit(BaseSplit):
     """
@@ -187,7 +242,9 @@ class TemporalSplit(BaseSplit):
 
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
-        self.dataset_2.load(Path(dataset_path_2)) # new release
+        # Auto-detect format from file extension
+        dataset_2_format = "parquet" if str(dataset_path_2).endswith(".parquet") else "json"
+        self.dataset_2.load(Path(dataset_path_2), format=dataset_2_format)  # new release
         
         self.train_dataset = ProteinDataset()
         self.val_dataset = ProteinDataset()
@@ -428,7 +485,9 @@ class ThreeWayTemporalSplit(TemporalSplit):
 
         # t2: new release
         self.dataset_3 = ProteinDataset()
-        self.dataset_3.load(Path(dataset_path_3))
+        # Auto-detect format from file extension
+        dataset_3_format = "parquet" if str(dataset_path_3).endswith(".parquet") else "json"
+        self.dataset_3.load(Path(dataset_path_3), format=dataset_3_format)
 
         # Explicitly reset outputs
         self.train_dataset = ProteinDataset()

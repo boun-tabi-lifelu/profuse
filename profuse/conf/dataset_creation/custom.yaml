@@ -1,0 +1,75 @@
+# Custom dataset creation configuration template
+
+# Dataset metadata
+name: custom_dataset
+description: "Custom protein function prediction dataset"
+dataset_type: custom
+
+# Data sources
+sources:
+  uniprot:
+    enabled: false
+    version: 2024_04
+    databases:
+      - swissprot
+      - trembl
+  goa:
+    enabled: true
+    versions:
+      - 2024-01-01
+  go:
+    enabled: true
+    versions:
+      - 2024-11-03
+  cafa5:
+    enabled: true
+  current_swissprot:
+    enabled: false
+  seq_sources: []
+
+# Filtering criteria
+filtering:
+  evidence_codes:
+    - EXP
+    - IDA
+    - IPI
+  support_threshold: null  # Minimum protein-level support for GO terms (null = no filtering)
+  
+# Datasets to create
+datasets:
+  - name: custom_dataset
+    goa_version: 2024-01-01
+    description: "Custom dataset"
+
+# GO processing options
+go_processing:
+  propagate: true  # Enable GO annotation propagation (default: true)
+  go_strategy: remove  # Strategy for obsolete GO terms: remove, replace, keep
+
+# Quality control
+quality_control:
+  check_sequence_completeness: true
+  check_annotation_consistency: false
+  remove_duplicates: true
+  validate_go_terms: false
+
+# Processing settings
+processing:
+  max_workers: 8
+
+# Split configuration
+split:
+  enabled: false
+  type: random
+  strategy: simple
+  test_ratio: 0.1
+  val_ratio: 0.1
+  seed: 42
+
+# Output settings
+output:
+  data_dir: ${env.paths.data_dir}
+  format: json  # json or parquet
+  save_statistics: true
+  save_metadata: true
+
