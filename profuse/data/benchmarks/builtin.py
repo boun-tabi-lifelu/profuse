@@ -1,5 +1,5 @@
 from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
-from profuse.data.io.cafa5 import load_cafa5, load_cafa6
+from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa3
 from profuse.data.io.blastknn import load_blastknn
 from profuse.data.io.pdbch import load_pdbch    
 
@@ -53,7 +53,7 @@ benchmark_registry.register(BenchmarkSpec(
     extracted_dir="cafa-3-protein-function-prediction",
     description="CAFA3 benchmark dataset",
     format="cafa3",
-    loader_fn=None,  # We should implement new loaders since structure is quite different
+    loader_fn=load_cafa3, 
 ))
 
 benchmark_registry.register(BenchmarkSpec(

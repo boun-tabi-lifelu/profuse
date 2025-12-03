@@ -1476,12 +1476,16 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 go_ontology = GOOntology(valid_rel=valid_rel, allow_orphans=allow_orphans).load(
                     obo_file=resolved_go_obo
                 )
+                # Fix GO aspects in dataset
                 
                 # Load training data (without transforming labels to save memory)
-                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False)
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False, go_obo_path=resolved_go_obo)
                 train_records = mgr.get_split_records("train")
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
-                
+                train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
+
+                logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
+
                 # Compute IA
                 calculator = IACalculator(ontology=go_ontology)
                 computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)

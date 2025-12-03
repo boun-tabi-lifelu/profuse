@@ -5,89 +5,344 @@ from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 from tqdm import tqdm
 from collections import defaultdict
-from typing import Optional, Union, Literal
+from typing import Optional, Union, Literal, Dict, List
 import re
+import logging
 
-def load_cafa(path: str, version: Optional[Literal["5", "6"]] = None) -> ProteinDataset:
+logger = logging.getLogger(__name__)
+
+
+CafaVersion = Literal["3", "5", "6"]
+OntologyAspect = Literal["MFO", "BPO", "CCO"]
+
+def _build_dataset_from_cafa(
+    sequences: Dict[str, str],
+    uid_to_go: Dict[str, List[GOAnnotation]],
+    uid_to_taxon: Optional[Dict[str, str]] = None,
+    *,
+    split: str,
+    cafa_version: CafaVersion,
+    name_suffix: str = "",
+) -> ProteinDataset:
     """
-    Load CAFA dataset from a tab-separated file.
-    Handles both CAFA5 and CAFA6 formats automatically or with explicit version.
-    
-    Key differences between versions:
-    - CAFA5: aspect column uses "BPO", "MFO", "CCO"; taxonomy file has header
-    - CAFA6: aspect column uses "P", "F", "C"; taxonomy file has no header
-    
-    Args:
-        path (str): Path to the CAFA dataset directory.
-        version (Optional[Literal["5", "6"]]): CAFA version. If None, auto-detects.
-        
-    Returns:
-        ProteinDataset: ProteinDataset object containing the CAFA dataset.
+    Common utility: build a ProteinDataset from CAFA-style dicts.
     """
-    path = Path(path)
-    fasta_file = path / "Train" / "train_sequences.fasta"
-    go_term_file = path / "Train" / "train_terms.tsv"
-    taxonomy_file = path / "Train" / "train_taxonomy.tsv"
-    
-    # Auto-detect version if not specified
-    if version is None:
-        version = _detect_cafa_version(go_term_file, taxonomy_file)
-        print(f"Auto-detected CAFA version: {version}")
-    
-    # Load sequences
-    seq_records = {}
-    for rec in SeqIO.parse(fasta_file, "fasta"):
-        # Extract UniProt ID from FASTA header
-        # Headers can be like: "sp|A0A0C5B5G6|MOTSC_HUMAN" or just "P20536"
-        uniprot_id = _extract_uniprot_id(rec.id)
-        seq_records[uniprot_id] = str(rec.seq)
+    records: Dict[str, ProteinRecord] = {}
 
-    # Load annotations
-    terms_df = pd.read_csv(go_term_file, sep="\t")
-    
-    # Load taxonomy with version-specific handling
-    if version == "5":
-        taxonomy_df = pd.read_csv(taxonomy_file, sep="\t")
-        uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
-    else:  # version == "6"
-        # CAFA6 has no header
-        taxonomy_df = pd.read_csv(taxonomy_file, sep="\t", header=None, names=["EntryID", "taxonomyID"])
-        uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
-
-    # Convert aspect names based on version
-    aspect_mapping = _get_aspect_mapping(version)
-    
-    uid_to_go = defaultdict(list)
-    for uid, term, aspect in tqdm(zip(terms_df["EntryID"], terms_df["term"], terms_df["aspect"]), desc="Building GO annotations"):
-        if isinstance(term, str) and term.startswith("GO:"):
-            # Convert aspect to standard format
-            standard_aspect = aspect_mapping.get(aspect)
-            if standard_aspect:
-                uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=standard_aspect))
-            else:
-                print(f"Unknown aspect '{aspect}' for term {term}, skipping")
-        else: 
-            print(f"Skipping row: {uid}, {term}, {aspect}")
-
-    records = {}
-    for uid, sequence in tqdm(seq_records.items(), desc="Building records"):
+    for uid, seq in tqdm(sequences.items(), desc=f"Building {split} records"):
         go_annots = uid_to_go.get(uid, [])
-        taxon_id = uid_to_tax.get(uid, None)
+        taxon_id = uid_to_taxon.get(uid) if uid_to_taxon is not None else None
+
         records[uid] = ProteinRecord(
             uid=uid,
-            sequence=sequence,
+            sequence=seq,
             go_annotations=go_annots,
             taxon_id=taxon_id,
-            metadata={"split": "train", "cafa_version": version}
+            metadata={
+                "split": split,
+                "cafa_version": cafa_version,
+            },
         )
 
-    dataset = ProteinDataset(records)
-    dataset.metadata['name'] = f'cafa{version}'
-    dataset.metadata['type'] = 'sequence'
-    dataset.metadata['cafa_version'] = version
+    dataset = ProteinDataset(records=records)
+    dataset.metadata["name"] = f"cafa{cafa_version}{name_suffix}"
+    dataset.metadata["type"] = "sequence"
+    dataset.metadata["cafa_version"] = cafa_version
     return dataset
 
 
+# ---------------------------------------------------------------------------
+# CAFA 5 & 6 (full directory format)
+# ---------------------------------------------------------------------------
+
+def load_cafa(path: Union[str, Path], version: Optional[Literal["5", "6"]] = None) -> ProteinDataset:
+    """
+    Load CAFA5/6 dataset from a directory containing:
+
+        Train/train_sequences.fasta
+        Train/train_terms.tsv
+        Train/train_taxonomy.tsv
+
+    Version handling:
+    - If `version` is None, auto-detect between "5" and "6".
+    - Aspects are normalized to:
+        * "BPO", "MFO", "CCO"
+    """
+    path = Path(path)
+    train_dir = path / "Train"
+    fasta_file = train_dir / "train_sequences.fasta"
+    go_term_file = train_dir / "train_terms.tsv"
+    taxonomy_file = train_dir / "train_taxonomy.tsv"
+
+    if not fasta_file.exists():
+        raise FileNotFoundError(f"train_sequences.fasta not found under {train_dir}")
+    if not go_term_file.exists():
+        raise FileNotFoundError(f"train_terms.tsv not found under {train_dir}")
+    if not taxonomy_file.exists():
+        raise FileNotFoundError(f"train_taxonomy.tsv not found under {train_dir}")
+
+    # Detect version if needed
+    if version is None:
+        version = _detect_cafa_version(go_term_file, taxonomy_file)
+        logger.info("Auto-detected CAFA version: %s", version)
+
+    # Load sequences (UniProt IDs as keys)
+    seq_records = load_cafa_fasta(fasta_file)
+
+
+    # Taxonomy differs slightly: CAFA5 has header, CAFA6 doesn't
+    if version == "5":
+        taxonomy_df = pd.read_csv(taxonomy_file, sep="\t", dtype=str)
+        uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
+    else:  # "6"
+        taxonomy_df = pd.read_csv(
+            taxonomy_file,
+            sep="\t",
+            header=None,
+            names=["EntryID", "taxonomyID"],
+            dtype=str,
+        )
+        uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
+
+    # Load GO annotations with version-specific aspect mapping
+    terms_df = pd.read_csv(go_term_file, sep="\t", dtype=str)
+    aspect_mapping = _get_aspect_mapping(version)
+
+    uid_to_go: Dict[str, List[GOAnnotation]] = defaultdict(list)
+    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations"):
+        uid = row["EntryID"]
+        term = row["term"]
+        aspect_raw = row.get("aspect")
+
+        if not isinstance(term, str) or not term.startswith("GO:"):
+            continue
+
+        standard_aspect = aspect_mapping.get(str(aspect_raw))
+        if standard_aspect is None:
+            logger.warning("Unknown aspect '%s' for %s – skipping", aspect_raw, term)
+            continue
+
+        uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=standard_aspect))
+
+    # Build dataset
+    dataset = _build_dataset_from_cafa(
+        sequences=seq_records.get_sequences(),
+        uid_to_go=uid_to_go,
+        uid_to_taxon=uid_to_tax,
+        split="train",
+        cafa_version=version,
+    )
+    return dataset
+
+
+def load_cafa5(path: Union[str, Path]) -> ProteinDataset:
+    """Backward-compatible convenience wrapper for CAFA5."""
+    return load_cafa(path, version="5")
+
+
+def load_cafa6(path: Union[str, Path]) -> ProteinDataset:
+    """Convenience wrapper for CAFA6."""
+    return load_cafa(path, version="6")
+
+
+def load_cafa_files(
+    fasta_file: Union[str, Path],
+    go_term_file: Union[str, Path],
+    taxonomy_file: Optional[Union[str, Path]] = None,
+    version: Optional[Literal["5", "6"]] = None,
+    split: str = "train",
+) -> ProteinDataset:
+    """
+    Load CAFA dataset from individual file paths.
+    
+    This is a more flexible alternative to load_cafa() that allows you to
+    specify individual file paths instead of a directory structure.
+    
+    Args:
+        fasta_file: Path to sequences FASTA file
+        go_term_file: Path to GO terms TSV file (with columns: EntryID, term, aspect)
+        taxonomy_file: Path to taxonomy TSV file (optional). If not provided,
+                      taxon_id will be None for all records.
+        version: CAFA version ("5" or "6"). If None, auto-detected from aspect format.
+        split: Split name to assign to all records (default: "train")
+        
+    Returns:
+        ProteinDataset: The loaded dataset
+        
+    Example:
+        >>> dataset = load_cafa_files(
+        ...     fasta_file="train_sequences.fasta",
+        ...     go_term_file="train_terms.tsv",
+        ...     taxonomy_file="train_taxonomy.tsv",  # optional
+        ...     version="5"
+        ... )
+    """
+    fasta_file = Path(fasta_file)
+    go_term_file = Path(go_term_file)
+    
+    if not fasta_file.exists():
+        raise FileNotFoundError(f"FASTA file not found: {fasta_file}")
+    if not go_term_file.exists():
+        raise FileNotFoundError(f"GO term file not found: {go_term_file}")
+    
+    has_taxonomy = taxonomy_file is not None and Path(taxonomy_file).exists()
+    
+    # Detect version if not provided
+    if version is None:
+        if has_taxonomy:
+            version = _detect_cafa_version(go_term_file, Path(taxonomy_file))
+        else:
+            version = _detect_cafa_version_from_terms(go_term_file)
+        logger.info("Auto-detected CAFA version: %s", version)
+    
+    # Load sequences
+    seq_records = load_cafa_fasta(fasta_file)
+    
+    # Load taxonomy if available
+    uid_to_tax: Dict[str, str] = {}
+    if has_taxonomy:
+        taxonomy_file = Path(taxonomy_file)
+        if version == "5":
+            taxonomy_df = pd.read_csv(taxonomy_file, sep="\t", dtype=str)
+            uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
+        else:  # "6"
+            taxonomy_df = pd.read_csv(
+                taxonomy_file,
+                sep="\t",
+                header=None,
+                names=["EntryID", "taxonomyID"],
+                dtype=str,
+            )
+            uid_to_tax = dict(zip(taxonomy_df["EntryID"], taxonomy_df["taxonomyID"]))
+    else:
+        logger.info("No taxonomy file provided - taxon_id will be None for all records")
+    
+    # Load GO annotations with version-specific aspect mapping
+    terms_df = pd.read_csv(go_term_file, sep="\t", dtype=str)
+    aspect_mapping = _get_aspect_mapping(version)
+    
+    uid_to_go: Dict[str, List[GOAnnotation]] = defaultdict(list)
+    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations"):
+        uid = row["EntryID"]
+        term = row["term"]
+        aspect_raw = row.get("aspect")
+        
+        if not isinstance(term, str) or not term.startswith("GO:"):
+            continue
+        
+        standard_aspect = aspect_mapping.get(str(aspect_raw))
+        if standard_aspect is None:
+            logger.warning("Unknown aspect '%s' for %s – skipping", aspect_raw, term)
+            continue
+        
+        uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=standard_aspect))
+    
+    # Build dataset
+    dataset = _build_dataset_from_cafa(
+        sequences=seq_records.get_sequences(),
+        uid_to_go=uid_to_go,
+        uid_to_taxon=uid_to_tax if uid_to_tax else None,
+        split=split,
+        cafa_version=version,
+    )
+    return dataset
+
+
+# ---------------------------------------------------------------------------
+# CAFA3 (different layout)
+# ---------------------------------------------------------------------------
+
+def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
+    """
+    Load CAFA3 dataset.
+
+    Expected structure:
+        Train/uniprot_sprot_exp.fasta
+        Train/uniprot_sprot_exp.txt
+        Test (Targets)/testsuperset.fasta
+        Test (Targets)/test_terms.tsv
+
+    Aspect is not provided for CAFA3; we store aspect=None.
+    """
+    path = Path(path)
+
+    # --- Train ---
+    train_fasta = path / "Train" / "uniprot_sprot_exp.fasta"
+    train_terms = path / "Train" / "uniprot_sprot_exp.txt"
+
+    if not train_fasta.exists() or not train_terms.exists():
+        raise FileNotFoundError(
+            f"CAFA3 train files not found under {path / 'Train'} "
+            f"(expected uniprot_sprot_exp.fasta / uniprot_sprot_exp.txt)"
+        )
+
+    train_seqs = load_cafa_fasta(train_fasta)
+
+    aspect_mapping = _get_aspect_mapping(3)
+
+    train_df = pd.read_csv(train_terms, sep="\t", header=None, dtype=str)
+    train_df.columns = ["EntryID", "term", "aspect"]
+
+
+    uid_to_go_train: Dict[str, List[GOAnnotation]] = defaultdict(list)
+    for _, row in tqdm(train_df.iterrows(), total=len(train_df), desc="Building GO annotations (train)"):
+        uid = row["EntryID"]
+        term = row["term"]
+        aspect = aspect_mapping.get(row["aspect"], None)
+
+        if isinstance(term, str) and term.startswith("GO:"):
+            uid_to_go_train[uid].append(GOAnnotation(term_id=term, aspect=aspect))
+
+    train_ds = _build_dataset_from_cafa(
+        sequences=train_seqs.get_sequences(),
+        uid_to_go=uid_to_go_train,
+        uid_to_taxon=None,
+        split="train",
+        cafa_version="3",
+        name_suffix="_train",
+    )
+
+    # --- Test ---
+    test_dir = path / "Test (Targets)"
+    test_fasta = test_dir / "testsuperset.fasta"
+    test_terms = test_dir / "test_terms.tsv"
+    go_path = path / "go.obo"
+    from profuse.data.goontology import GOOntology
+    go_ontology = GOOntology().load(obo_file=go_path)
+
+    if not test_fasta.exists() or not test_terms.exists():
+        raise FileNotFoundError(
+            f"CAFA3 test files not found under {test_dir} "
+            f"(expected testsuperset.fasta / test_terms.tsv)"
+        )
+
+    test_seqs = load_cafa_fasta(test_fasta)
+    test_df = pd.read_csv(test_terms, sep="\t", header=None, dtype=str)
+    test_df.columns = ["EntryID", "term"]
+    uid_to_go_test: Dict[str, List[GOAnnotation]] = defaultdict(list)
+    for _, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Building GO annotations (test)"):
+        uid = row["EntryID"]
+        term = row["term"]
+        if isinstance(term, str) and term.startswith("GO:"):
+            uid_to_go_test[uid].append(GOAnnotation(term_id=term, aspect=go_ontology.aspect_of(term)))
+
+    test_ds = _build_dataset_from_cafa(
+        sequences=test_seqs.get_sequences(),
+        uid_to_go=uid_to_go_test,
+        uid_to_taxon=None,
+        split="test",
+        cafa_version="3",
+        name_suffix="_test",
+    )
+    # Concatenate using ProteinDataset.__add__
+    dataset = train_ds + test_ds
+    dataset.metadata["name"] = "cafa3"
+    dataset.metadata["type"] = "sequence"
+    dataset.metadata["cafa_version"] = "3"
+    return dataset
+
+
+    
 def _extract_uniprot_id(fasta_id: str) -> str:
     """
     Extract UniProt accession from FASTA ID.
@@ -111,6 +366,31 @@ def _extract_uniprot_id(fasta_id: str) -> str:
     
     # Already in UniProt format or other format
     return fasta_id
+
+
+def _detect_cafa_version_from_terms(go_term_file: Path) -> str:
+    """
+    Auto-detect CAFA version by examining the aspect format in terms file.
+    
+    CAFA5 uses: BPO, MFO, CCO
+    CAFA6 uses: P, F, C
+    
+    Args:
+        go_term_file: Path to train_terms.tsv
+        
+    Returns:
+        str: "5" or "6"
+    """
+    terms_df = pd.read_csv(go_term_file, sep="\t", nrows=10)
+    sample_aspects = terms_df["aspect"].unique()
+    
+    if any(aspect in ["BPO", "MFO", "CCO"] for aspect in sample_aspects):
+        return "5"
+    elif any(aspect in ["P", "F", "C"] for aspect in sample_aspects):
+        return "6"
+    else:
+        logger.warning("Could not determine CAFA version from aspects %s, defaulting to 5", sample_aspects)
+        return "5"
 
 
 def _detect_cafa_version(go_term_file: Path, taxonomy_file: Path) -> str:
@@ -452,3 +732,16 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
         ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
     """
     return load_cafa_auto(path, version="6")
+
+
+if __name__ == "__main__":
+    print("Testing CAFA loader...")
+    dataset_cafa = load_cafa("/Users/omerozanmart/Desktop/profuse/data/benchmarks/cafa5")
+    dataset_profuse_cafa5 = load_cafa_files(
+        fasta_file="/Users/omerozanmart/Desktop/profuse/data/benchmarks/profuse-cafa5/train_sequences.fasta",
+        go_term_file="/Users/omerozanmart/Desktop/profuse/data/benchmarks/profuse-cafa5/train_terms.tsv",
+        taxonomy_file=None)
+
+    print(len(dataset_profuse_cafa5.records), len(dataset_cafa.records))
+    
+    

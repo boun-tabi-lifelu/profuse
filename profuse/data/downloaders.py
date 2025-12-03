@@ -1542,7 +1542,7 @@ class GOADownloader(BaseDownloader):
         logger.info(f"Parsing CAFA5 FASTA: {cafa5_fasta_path}")
         
         # Read CAFA5 FASTA file to get protein IDs and sequences
-        from profuse.data.io.cafa5 import load_cafa5_fasta
+        from profuse.data.io.cafa import load_cafa5_fasta
         cafa5_dataset = load_cafa5_fasta(cafa5_fasta_path)
         cafa5_proteins = {record.uid: record.sequence for record in cafa5_dataset.records.values()}
 
