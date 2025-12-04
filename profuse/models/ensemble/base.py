@@ -1322,13 +1322,9 @@ class EnsembleModel(nn.Module):
             t = member.predict_triples(protein_input, go_input=go_input)
             all_triples_per_member.append(t)
             flat_triples.extend(t)   # for label-space update
-        for triplet in flat_triples:
-            if triplet.go_term_id == "GO:0016645":
-                print(triplet)   # for debugging
+
         # Update global or batch-local label space
         self.label_space.build_label_space(flat_triples)
-
-        self.ix = self.label_space.label_map["GO:0016645"]  # for debugging
   
         # Map each member's triples to aligned tensor
         tensors = []
@@ -1339,15 +1335,6 @@ class EnsembleModel(nn.Module):
 
             scores_ = self._apply_member_effects(scores, idx)
             tensors.append(scores_)
-            for triplet in triples:
-                if triplet.go_term_id == "GO:0016645":
-                    print(f"Member {idx}")
-                    print("triples:")
-                    print(triplet)
-            
-                    print(f"raw scores:\n{scores[0][self.ix]}")  # for debugging
-                    print(f"modified scores:\n{scores_[0][self.ix]}")  # for debugging
-
 
         return tensors
 
@@ -1355,7 +1342,6 @@ class EnsembleModel(nn.Module):
         member_scores = self._collect_member_scores(protein_input, go_input)
         combined = self.combiner(member_scores, self.member_weights)
            
-        print(f"Combined scores:\n{combined[0][self.ix]}")  # for debugging
         if self.apply_sigmoid:
             combined = torch.logit(torch.clamp(combined, 1e-6, 1 - 1e-6))
 
@@ -1518,51 +1504,51 @@ class EnsembleModel(nn.Module):
 
 if __name__ == "__main__":
     # smoke test
-    # from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
-    # baseline = MMSeqs2Baseline(
-    #     db_basename="database",
-    #     work_dir="./models/profuse-cafa5/MFO/mmseqs2_baseline/",
-    # )
-    # from profuse.data.dataset_manager import ProteinDatasetManager
-    # from profuse.data.dataset import ProteinDataset
-    # logger.info("Running in TRAIN_EVAL mode.")
-    # mgr = ProteinDatasetManager(
-    #     format="parquet",
-    #     aspect="MFO",
-    #     dataset_name="profuse-cafa5",
-    #     download_if_missing =True,
-    # )
-    # mgr.ensure_ready()
-    # logger.info("Dataset loaded and ready.")
+    from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
+    baseline = MMSeqs2Baseline(
+        db_basename="database",
+        work_dir="./models/profuse-cafa5/MFO/mmseqs2_baseline/",
+    )
+    from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.data.dataset import ProteinDataset
+    logger.info("Running in TRAIN_EVAL mode.")
+    mgr = ProteinDatasetManager(
+        format="parquet",
+        aspect="MFO",
+        dataset_name="profuse-cafa5",
+        download_if_missing =True,
+    )
+    mgr.ensure_ready()
+    logger.info("Dataset loaded and ready.")
 
-    # train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
+    train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
 
-    # baseline.train(train_dataset)
-    # member = BaselineEnsembleMember(
-    #     name="mmseqs2",
-    #     baseline=baseline,
-    # )
+    baseline.train(train_dataset)
+    member = BaselineEnsembleMember(
+        name="mmseqs2",
+        baseline=baseline,
+    )
 
-    # ensemble = EnsembleModel(
-    #     members=[member, member],
-    #     combiner=WeightedSumCombiner(),
-    # )
+    ensemble = EnsembleModel(
+        members=[member, member],
+        combiner=WeightedSumCombiner(),
+    )
 
     
-    # seq = """MSGGGVIRGPAGNNDCRIYVGNLPPDIRTKDIEDVFYKYGAIRDIDLKNRRGGPPFAFVE
-    # FEDPRDAEDAVYGRDGYDYDGYRLRVEFPRSGRGTGRGGGGGGGGGAPRGRYGPPSRRSE
-    # NRVVVSGLPPSGSWQDLKDHMREAGDVCYADVYRDGTGVVEFVRKEDMTYAVRKLDNTKF
-    # RSHEGETAYIRVKVDGPRSPSYGRSRSRSRSRSRSRSRSNSRSRSYSPRRSRGSPRYSPR
-    # HSRSRSRT""".split()
+    seq = """MSGGGVIRGPAGNNDCRIYVGNLPPDIRTKDIEDVFYKYGAIRDIDLKNRRGGPPFAFVE
+    FEDPRDAEDAVYGRDGYDYDGYRLRVEFPRSGRGTGRGGGGGGGGGAPRGRYGPPSRRSE
+    NRVVVSGLPPSGSWQDLKDHMREAGDVCYADVYRDGTGVVEFVRKEDMTYAVRKLDNTKF
+    RSHEGETAYIRVKVDGPRSPSYGRSRSRSRSRSRSRSRSNSRSRSYSPRRSRGSPRYSPR
+    HSRSRSRT""".split()
 
-    # seq= ''.join(seq)
+    seq= ''.join(seq)
 
-    # ensemble(protein_input=BatchProteinInput(
-    #     protein_ids=["A6HHW7", "Q67890"],
-    #     sequences=[seq, "GAVLILLLAVAVAFVSG"],
-    # ))
+    ensemble(protein_input=BatchProteinInput(
+        protein_ids=["A6HHW7", "Q67890"],
+        sequences=[seq, "GAVLILLLAVAVAFVSG"],
+    ))
 
-    # print("Smoke test passed.")
+    print("Smoke test passed.")
 
     # Two members, 2 proteins, 1 label
     # m0 confident, m1 "missing or low" for first protein
