@@ -1,0 +1,4 @@
+combiner: 
+  _target_: profuse.models.ensemble.base.NoisyORCombiner
+  ignore_missing: false
+  presence_eps: 1e-8
