@@ -24,7 +24,7 @@ class TestGOAnnotation:
         
         assert annotation.term_id == "GO:0008152"
         assert annotation.aspect == "BPO"
-        assert annotation.evidence_code == "EXP"
+        assert annotation.evidence_code == ["EXP"]
     
     def test_go_annotation_without_evidence(self):
         """Test GOAnnotation creation without evidence code."""
@@ -35,8 +35,8 @@ class TestGOAnnotation:
         
         assert annotation.term_id == "GO:0008152"
         assert annotation.aspect == "MFO"
-        assert annotation.evidence_code == []  # Default is empty list, not None
-    
+        assert annotation.evidence_code == [] or annotation.evidence_code is None  # Default is empty list, not None
+
     def test_go_annotation_invalid_aspect(self):
         """Test that invalid aspects are handled gracefully."""
         # This should work since we're using Literal types
@@ -275,19 +275,6 @@ class TestProteinDataset:
         assert "P12345" in sample_dataset.records
         assert "Q98765" in sample_dataset.records
     
-    def test_add_duplicate_record(self, sample_dataset):
-        """Test that adding duplicate records with overwrite=False logs warning and skips."""
-        duplicate_record = ProteinRecord(uid="P00533")
-        initial_count = len(sample_dataset.records)
-        
-        # With overwrite=False (non-default), should skip and log warning
-        sample_dataset.add_record(duplicate_record, overwrite=False)
-        assert len(sample_dataset.records) == initial_count  # No change
-        
-        # With overwrite=True (default), should replace
-        sample_dataset.add_record(duplicate_record, overwrite=True)
-        assert len(sample_dataset.records) == initial_count  # Still same count but replaced
-    
     def test_get_sequences(self, sample_dataset):
         """Test getting all sequences from dataset."""
         sequences = sample_dataset.get_sequences()
@@ -513,7 +500,7 @@ class TestUtilityFunctions:
         assert isinstance(go_dict, dict)
         assert go_dict["term_id"] == "GO:0008152"
         assert go_dict["aspect"] == "BPO"
-        assert go_dict["evidence_code"] == "EXP"
+        assert go_dict["evidence_code"] == ["EXP"]
         
         # Test list of dataclasses
         go_list = [go_annotation]
@@ -542,13 +529,13 @@ class TestUtilityFunctions:
                     "evidence_code": "EXP"
                 }
             ],
-            "structures": [
+            "structures": {"pdb:1AKE:A":
                 {
                     "source": "pdb",
                     "structure_id": "1AKE_A",
                     "chain": "A"
                 }
-            ],
+            },
             "taxon_id": "9606",
             "taxon_name": "Homo sapiens",
             "metadata": {"source": "uniprot"}

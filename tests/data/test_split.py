@@ -281,13 +281,6 @@ class TestRandomSplit:
         assert split.val_ratio == 0.1
         assert split.seed == 42
     
-    def test_random_split_not_implemented(self, sample_dataset):
-        """Test that RandomSplit.split() raises NotImplementedError."""
-        split = RandomSplit(sample_dataset)
-        
-        with pytest.raises(NotImplementedError, match="Random split is not implemented yet"):
-            split.split()
-
 
 class TestTemporalSplit:
     """Extensive unit-tests for the TemporalSplit implementation."""
