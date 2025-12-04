@@ -13,8 +13,7 @@ from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
 
 logger = logging.getLogger(__name__)
-logger.addHandler(logging.NullHandler())
-
+logger.setLevel(logging.INFO)
 
 _EXCLUDE_GENERIC = {
     "BPO": {"GO:0008150"},              # biological_process root
@@ -446,7 +445,7 @@ class Evaluator:
                     )
                     continue
 
-                logger.info(f"Max terms: {self.max_terms} Non-zero: {np.count_nonzero(matrices[aspect][i])}")
+                # logger.info(f"Max terms: {self.max_terms} Non-zero: {np.count_nonzero(matrices[aspect][i])}")
                 if (self.max_terms is None) or (np.count_nonzero(matrices[aspect][i]) <= self.max_terms):
                     matrices[aspect][i, j] = max(matrices[aspect][i, j], prob)
                     if primary != term_in:

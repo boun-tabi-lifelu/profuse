@@ -677,7 +677,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     if go_version and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
-        if go_obo_path and go_obo_path.exists():
+        if go_obo_path:
+            if not go_obo_path.exists():
+                raise click.UsageError(f"GO OBO file not found at {go_obo_path}")
             from profuse.data.goontology import GOOntology
 
             # Determine if we need obsolete term tracking based on strategy
