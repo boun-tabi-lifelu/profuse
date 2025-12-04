@@ -12,11 +12,12 @@ from typing import Any, Dict, List, Optional, Literal
 from hydra.utils import instantiate
 from omegaconf import DictConfig
 
+
+import pandas as pd
 import torch
 import torch.nn as nn
-import pandas as pd
 
-
+logger = logging.getLogger(__name__)
 
 from profuse.models.base_model import BaseModel
 from profuse.models.baselines.base import Baseline
@@ -327,11 +328,6 @@ class GlobalDynamicLabelSpace(_BaseLabelSpaceCore):
                 self.label_map[t.go_term_id] = idx
                 self.idx_to_go.append(t.go_term_id)
 
-    # def map_triples_to_tensor(self, triples, batch_ids, device):
-    #     return self._tensor_common(triples, batch_ids, device)
-
-    # def tensor_to_triples(self, tensor, batch_ids):
-    #     return self._triples_common(tensor, batch_ids)
 
 
 class BatchLocalLabelSpace(_BaseLabelSpaceCore):    
@@ -366,11 +362,6 @@ class BatchLocalLabelSpace(_BaseLabelSpaceCore):
                 self.label_map[t.go_term_id] = idx
                 self.idx_to_go.append(t.go_term_id)
 
-    # def map_triples_to_tensor(self, triples, batch_ids, device):
-    #     return self._tensor_common(triples, batch_ids, device)
-
-    # def tensor_to_triples(self, tensor, batch_ids):
-    #     return self._triples_common(tensor, batch_ids)
 
 # ============================================================
 # Base Ensemble Member
@@ -387,7 +378,6 @@ class EnsembleMember(nn.Module, abc.ABC):
 
     def __init__(self, name: str, weight: float = 1.0):
         super().__init__()
-        self.name = name
         self.weight = float(weight)
 
     @abc.abstractmethod
@@ -713,23 +703,6 @@ class FilePredictionEnsembleMember(EnsembleMember):
 # ============================================================
 # Combiners 
 # ============================================================
-
-class EnsembleCombiner(abc.ABC, nn.Module):
-    @abc.abstractmethod
-    def forward(
-        self,
-        member_scores: List[torch.Tensor],
-        member_weights: List[float],
-    ) -> torch.Tensor:
-        raise NotImplementedError
-
-import abc
-from typing import List
-import torch
-import torch.nn as nn
-import logging
-
-logger = logging.getLogger(__name__)
 
 
 class EnsembleCombiner(abc.ABC, nn.Module):
