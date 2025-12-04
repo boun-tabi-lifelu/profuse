@@ -35,6 +35,7 @@ class StructureInfo:
     structure_id: str                 # e.g., "1AKE_A" or "AF-P00533-F1"
     chain: Optional[str] = None
     resolution: Optional[float] = None
+    method: Optional[str] = None
     coverage: Optional[float] = None
     length: Optional[int] = None
     path: Optional[str] = None
@@ -96,11 +97,26 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
+    # Handle structures - only support dict format (from JSON)
+    structures_raw = d.get("structures", {})
+    
+    if isinstance(structures_raw, dict):
+        # Proper dict format from JSON
+        structures = {
+            k: StructureInfo(**v) if isinstance(v, dict) else v 
+            for k, v in structures_raw.items()
+        }
+    else:
+        # CSV/Parquet format - structures not preserved
+        structures = {}
+        logger.debug(f"Structures field is not in dict format, skipping reconstruction")
+    
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
+        labels=d.get("labels"),
         go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures=[StructureInfo(**s) for s in d.get("structures", [])],
+        structures=structures,
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
