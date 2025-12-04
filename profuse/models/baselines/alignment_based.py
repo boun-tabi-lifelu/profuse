@@ -1,7 +1,7 @@
 import os
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Tuple
-
+from tqdm import tqdm
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.models.baselines.base import Baseline
 from profuse.models.hub import ProfuseHubArtifactMixin
@@ -40,13 +40,21 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         self.coverage_threshold = coverage_threshold
         self.evalue_threshold = evalue_threshold
 
-        self.train_records: Dict[str, ProteinRecord] = {}
+         
 
         # artifact directory for hub storage
         self._work_dir = os.path.abspath(work_dir)
         os.makedirs(self._work_dir, exist_ok=True)
         self.db_basename = db_basename
         self.db_path = os.path.join(self._work_dir, db_basename)
+
+        self.train_records: Dict[str, ProteinRecord] = {}
+        train_annotations_path = os.path.join(self._work_dir, "annotations.tsv")
+        if os.path.exists(train_annotations_path):
+            # load existing annotations if available
+            ds = ProteinDataset.load_annotations(str(train_annotations_path))
+            self.train_records = {uid: ProteinRecord(uid=uid, go_annotations=ann) for uid, ann in ds.items()}
+
         
     # ----------------------------------------------------------------------
     # Artifact interface
@@ -107,10 +115,11 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
 
     def train(self, train_dataset: ProteinDataset) -> None:
         """
-        Build database and store training records (for GO term lookup).
+        Build database and store training records (for GO term lookup). 
         """
         self.train_records = train_dataset.records
-        self._build_database(train_data)
+        self._build_database(train_dataset)
+        train_dataset.save_annotations(os.path.join(self._work_dir, "annotations.tsv"))
 
     # ----------------------------------------------------------------------
     # Hit conversion
@@ -190,7 +199,6 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
             return []
 
         hits = self._convert_hits(raw_hits)
-
         if self.scoring_scheme_name == "best_hit":
             if not hits:
                 return []
@@ -203,6 +211,48 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         term_scores = self._score(hits)
         return [(ts.term, ts.score) for ts in term_scores]
 
+    def predict_data(self, test_dataset: ProteinDataset, with_scores: bool = True, num_workers: int = 1):
+        items = list(test_dataset.records.items())
+        if not num_workers or num_workers <= 1:
+            # Sequential
+            if with_scores:
+                results = []
+                for pid, rec in tqdm(items, desc="Evaluating baseline"):
+                    for term, score in self.predict_with_scores(pid, rec):
+                        results.append((rec.uid, term, score))
+                return results
+            else:
+                results = []
+                for pid, rec in tqdm(items, desc="Evaluating baseline"):
+                    for term in self.predict(pid, rec):
+                        results.append((rec.uid, term))
+                return results
+        
+        # Parallel
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        results = []
+        with ThreadPoolExecutor(max_workers=num_workers) as ex:
+
+            if with_scores:
+                futures = {
+                    ex.submit(self.predict_with_scores, pid, rec): rec
+                    for pid, rec in items
+                }
+                for fut in tqdm(as_completed(futures), total=len(futures), desc="Evaluating baseline"):
+                    rec = futures[fut]
+                    for term, score in fut.result():
+                        results.append((rec.uid, term, score))
+            else:
+                futures = {
+                    ex.submit(self.predict, pid, rec): rec
+                    for pid, rec in items
+                }
+                for fut in tqdm(as_completed(futures), total=len(futures), desc="Evaluating baseline"):
+                    rec = futures[fut]
+                    for term in fut.result():
+                        results.append((rec.uid, term))
+
+        return results
     def predict_data(self, test_dataset: ProteinDataset, with_scores: bool = True, num_workers: int = 1):
         items = list(test_dataset.records.items())
         if not num_workers or num_workers <= 1:

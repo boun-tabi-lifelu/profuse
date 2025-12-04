@@ -1542,7 +1542,7 @@ class GOADownloader(BaseDownloader):
         logger.info(f"Parsing CAFA5 FASTA: {cafa5_fasta_path}")
         
         # Read CAFA5 FASTA file to get protein IDs and sequences
-        from profuse.data.io.cafa5 import load_cafa5_fasta
+        from profuse.data.io.cafa import load_cafa5_fasta
         cafa5_dataset = load_cafa5_fasta(cafa5_fasta_path)
         cafa5_proteins = {record.uid: record.sequence for record in cafa5_dataset.records.values()}
 
@@ -1944,28 +1944,88 @@ class SIFTSDownloader(BaseDownloader):
 
     def _read_go_csv_tolerant(self, path: Path) -> pd.DataFrame:
         """
-        Read GO CSV, only keeping the columns we need.
-        Ignores WITH_STRING which can contain commas causing parsing issues.
+        Robust manual CSV parser that handles WITH_STRING column with arbitrary commas.
+        
+        Expected format (last 3 columns are fixed):
+        PDB, CHAIN, SP_PRIMARY, WITH_STRING (can have commas!), EVIDENCE, GO_ID
+        
+        Strategy: Read from end of line backwards to extract GO_ID, EVIDENCE, 
+        then everything else before is WITH_STRING.
         """
         try:
-            logger.info(f"Reading SIFTS GO CSV from {path}")
-            # Only read the columns we actually use
-            df = pd.read_csv(
-                path,
-                dtype=str,
-                low_memory=False,
-                comment="#",
-                usecols=["PDB", "CHAIN", "SP_PRIMARY", "EVIDENCE", "GO_ID"]
-            )
+            logger.info(f"Reading SIFTS GO CSV with manual parser from {path}")
+            
+            records = []
+            skipped = 0
+            total = 0
+            
+            with open(path, 'r') as f:
+                # Skip header line
+                header = f.readline()
+                
+                for line_num, line in enumerate(f, start=2):
+                    if line.startswith('#') or not line.strip():
+                        continue
+                    
+                    total += 1
+                    parts = line.strip().split(',')
+                    
+                    # Minimum valid line: PDB, CHAIN, SP_PRIMARY, WITH_STRING, EVIDENCE, GO_ID
+                    # = at least 6 columns (but WITH_STRING may contain commas)
+                    if len(parts) < 6:
+                        skipped += 1
+                        if total % 10000 == 0:
+                            logger.debug(f"Line {line_num}: Too few columns ({len(parts)}), skipped")
+                        continue
+                    
+                    # Extract fixed columns from start
+                    pdb = parts[0].strip()
+                    chain = parts[1].strip()
+                    sp_primary = parts[2].strip()
+                    
+                    # Extract fixed columns from end (GO_ID and EVIDENCE are last 2)
+                    go_id = parts[-1].strip()
+                    evidence = parts[-2].strip()
+                    
+                    # Validate GO_ID format
+                    if not go_id.startswith('GO:') or not go_id[3:].replace(':', '').isdigit():
+                        skipped += 1
+                        if total % 10000 == 0:
+                            logger.debug(f"Line {line_num}: Invalid GO_ID '{go_id}', skipped")
+                        continue
+                    
+                    # Validate required fields
+                    if not pdb or not chain or not evidence:
+                        logger.warning(f"Line {line_num}: Missing required fields, skipped")
+                        skipped += 1
+                        continue
+                    
+                    # Everything between SP_PRIMARY and EVIDENCE is WITH_STRING (ignored)
+                    # parts[3:-2] = WITH_STRING columns (we don't use them)
+                    
+                    records.append({
+                        'PDB': pdb.lower(),
+                        'CHAIN': chain,
+                        'SP_PRIMARY': sp_primary,
+                        'EVIDENCE': evidence,
+                        'GO_ID': go_id
+                    })
+                                
+            # Convert to DataFrame
+            df = pd.DataFrame(records)
+            
+            logger.info(f"Manual parsing complete:")
+            logger.info(f"  Total lines: {total:,}")
+            logger.info(f"  Valid records: {len(df):,}")
+            logger.info(f"  Skipped: {skipped:,} ({skipped/total*100:.2f}%)")
             
             if df.empty:
                 raise ValueError(f"No valid data in {path}")
             
-            logger.info(f"Successfully read {len(df)} rows from {path}")
             return df
             
         except Exception as e:
-            logger.error(f"Failed reading {path}: {e}")
+            logger.error(f"Manual parsing failed: {e}")
             raise
 
     def build_pdb_chain_go_dataset(

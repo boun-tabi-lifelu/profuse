@@ -282,6 +282,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--disable-propagation', is_flag=True, help='Disable GO annotation propagation (propagation is enabled by default)')
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
@@ -311,16 +312,25 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--output-format', 
+              type=click.Choice(['json', 'parquet']), 
+              default='json',
+              show_default=True,
+              help='Output format for the dataset file (json or parquet)')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
+@click.option('--go-strategy', 
+              type=click.Choice(['remove', 'replace', 'keep']), 
+              default='remove',
+              help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   goa_version: Optional[str], sifts: Optional[bool], seq_sources: Optional[str],
-                   support_threshold: Optional[int],
+                   goa_version: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
+                   seq_sources: Optional[str], support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool):
+                   download_structures: bool, go_strategy: str, output_format: str):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -343,6 +353,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --goa-version TEXT
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
+        
+        --disable-propagation
+            If set, disables GO annotation propagation. By default, GO annotations are propagated using the GO ontology.
+        
+        --sifts
+            If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --seq-sources TEXT
             Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5').
@@ -378,20 +394,33 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --afdb-version INTEGER
             AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
 
+        --go-strategy [remove|replace|keep]
+            Strategy for handling obsolete GO terms (default: remove):
+            - remove: Remove obsolete terms from annotations (default)
+            - replace: Replace with replaced_by term if available, else remove
+            - keep: Keep obsolete terms as-is (aspect will be None)
+        --output-format [json|parquet]
+            Output format for the dataset file. Default: 'json'.
+            - json: Human-readable nested JSON format
+            - parquet: Efficient columnar format for large datasets
+
     Examples:
-        - Sequence-only dataset with experimental evidence codes
+        - Sequence-only dataset with experimental evidence codes (JSON format)
         profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI
 
-        - PDB-only structure dataset (downloads structures)
+        - Sequence-only dataset saved as Parquet
+        profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --output-format parquet
+
+        - PDB-only structure dataset (downloads structures, JSON format)
         profuse create-dataset --name pdb_only --uniprot-version 2024_04 --structure-source pdb --download-structures
 
-        - AlphaFold-only structure dataset (downloads structures)
-        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures
+        - AlphaFold-only structure dataset (downloads structures, Parquet format)
+        profuse create-dataset --name afdb_only --uniprot-version 2024_04 --structure-source afdb --download-structures --output-format parquet
 
-        - Full dataset with GO mapping, structure download, chain extraction
-        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains
+        - Full dataset with GO mapping, structure download, chain extraction (Parquet format)
+        profuse create-dataset --name full_set --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA,IPI --download-structures --extract-pdb-chains --output-format parquet
 
-        - Create a dataset from current SwissProt with specific evidence codes
+        - Create a dataset from current SwissProt with specific evidence codes (JSON format)
         profuse create-dataset --name swissprot_exp --goa-version 2016-06-08 --evidence-codes EXP,IDA --seq-sources current-swissprot
     """
 
@@ -403,6 +432,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     output_path = root_path / "benchmarks" / name
 
     output_path.mkdir(parents=True, exist_ok=True)
+
+    # Propagation is enabled by default unless --disable-propagation is set
+    propagate_go = not disable_propagation
 
     from profuse.data.utils import _check_existing_filtered_dataset
     existing_dataset_path = _check_existing_filtered_dataset(
@@ -416,7 +448,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         structure_source=structure_source,
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
-        download_structures=download_structures
+        download_structures=download_structures,
+        propagate_go=propagate_go,
+        go_strategy=go_strategy,    
+        output_format=output_format
     )
 
     if existing_dataset_path:
@@ -645,12 +680,51 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         if go_obo_path and go_obo_path.exists():
             from profuse.data.goontology import GOOntology
 
-            go_ontology = GOOntology()
-            go_ontology.load(obo_file=go_obo_path)
+            # Determine if we need obsolete term tracking based on strategy
+            load_obsolete = go_strategy is not None
 
-            # Propagate (in place)
-            dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
-            click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+            # Load ontology with appropriate obsolete tracking setting
+            go_ontology = GOOntology()
+            go_ontology.load(obo_file=go_obo_path, load_obsolete=load_obsolete)
+
+            # Track unique GO terms before and after
+            unique_before = len(dataset.get_go_terms())
+            click.echo(f"  - Unique GO terms before: {unique_before}")
+
+            # Handle obsolete terms if strategy is provided
+            if go_strategy and load_obsolete:
+                
+                # Handle obsolete terms first
+                click.echo(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
+                dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                    go_ontology=go_ontology,
+                    strategy=go_strategy,
+                    inplace=True
+                )
+                click.echo(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
+                
+                if go_strategy == "remove":
+                    click.echo(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
+                elif go_strategy == "replace":
+                    click.echo(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
+                    click.echo(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
+                elif go_strategy == "keep":
+                    click.echo(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
+
+                click.echo(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
+
+            if propagate_go:
+                click.echo("  - Propagating GO annotations using the GO ontology...")
+                dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+                click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+            else:
+                click.echo("  - Mapping GO annotations to aspects without propagation...")
+                dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                click.echo(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
+
+            unique_final = len(dataset.get_go_terms())
+            click.echo(f"  - Unique GO terms after aspect mapping: {unique_final}")
+            click.echo(f"  - Net change in unique terms: {unique_final - unique_before}")
 
             if support_threshold is not None:
                 click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
@@ -688,9 +762,15 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     click.echo("Step 5: Saving dataset...")
     import json
 
-    # Save as JSON for human readability
-    dataset_json_path = output_path / "dataset.json"
-    dataset.save(dataset_json_path)
+    # Save dataset in the requested format
+    if output_format == 'parquet':
+        dataset_path = output_path / "dataset.parquet"
+        dataset.save_parquet(dataset_path)
+        click.echo(f"  - Dataset file (Parquet): {dataset_path}")
+    else:  # json
+        dataset_path = output_path / "dataset.json"
+        dataset.save(dataset_path, fmt="json")
+        click.echo(f"  - Dataset file (JSON): {dataset_path}")
 
     metadata_path = output_path / "metadata.json"
 
@@ -717,13 +797,17 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "download_structures": download_structures,
         "structure_format": structure_format if download_structures else None,
         "afdb_version": afdb_version if download_structures else None,
+
+        # GO processing options
+        "propagate_go": propagate_go,
+        "go_strategy": go_strategy,
         
         # SIFTS usage
         "sifts_used": sifts,
         
         # Dataset characteristics
         "sequence_only": sequence_only,
-
+        "output_format": output_format,  # Added output format to metadata
     }
 
     with open(metadata_path, "w") as f:
@@ -765,7 +849,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         f.write(f"Cellular Component annotations: {aspects['CCO']}\n")
 
     click.echo(f"Dataset created successfully!")
-    click.echo(f"  - Dataset file: {dataset_json_path}")
+    click.echo(f"  - Dataset file: {dataset_path}")
+    click.echo(f"  - Format: {output_format.upper()}")
     click.echo(f"  - Metadata: {metadata_path}")
     click.echo(f"  - Statistics: {stats_path}")
     click.echo(f"  - Total proteins: {len(dataset.records)}")
@@ -1391,12 +1476,16 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 go_ontology = GOOntology(valid_rel=valid_rel, allow_orphans=allow_orphans).load(
                     obo_file=resolved_go_obo
                 )
+                # Fix GO aspects in dataset
                 
                 # Load training data (without transforming labels to save memory)
-                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False)
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False, go_obo_path=resolved_go_obo)
                 train_records = mgr.get_split_records("train")
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
-                
+                train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
+
+                logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
+
                 # Compute IA
                 calculator = IACalculator(ontology=go_ontology)
                 computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)

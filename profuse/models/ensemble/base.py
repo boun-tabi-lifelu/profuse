@@ -321,6 +321,7 @@ class NeuralEnsembleMember(EnsembleMember):
                         protein_id=pid,
                         go_term_id=go_id,
                         score=s,
+                        member_name=self.name,
                     )
                 )
         return triples
@@ -416,6 +417,7 @@ class BaselineEnsembleMember(EnsembleMember):
             # Convert ranking into scores
             preds = [(go, 1.0 / (i + 1)) for i, go in enumerate(terms)]
 
+
         triples: List[MemberPrediction] = []
         for go_id, s in preds:
             triples.append(
@@ -423,6 +425,7 @@ class BaselineEnsembleMember(EnsembleMember):
                     protein_id=protein_id,
                     go_term_id=str(go_id),
                     score=float(s),
+                    member_name=self.name,
                 )
             )
         return triples
@@ -492,7 +495,7 @@ class FilePredictionEnsembleMember(EnsembleMember):
                 f"Failed to read prediction file '{filepath}' with pandas: {e}"
             )
 
-        required_cols = {"protein_id", "go_term_id", "score"}
+        required_cols = {"protein_id", "go_term", "score"}
         missing = required_cols - set(df.columns)
         if missing:
             raise ValueError(
@@ -521,13 +524,13 @@ class FilePredictionEnsembleMember(EnsembleMember):
 
         # Filter dataframe by batch protein_ids
         batch_ids = set(str(pid) for pid in protein_input.protein_ids)
-        df_subset = self._df[self._df["protein_id"].isin(batch_ids)]
+        df_subset = self._preds[self._preds["protein_id"].isin(batch_ids)]
 
         # Convert rows → MemberPrediction objects
         return [
             MemberPrediction(
                 protein_id=row.protein_id,
-                go_term_id=row.go_term_id,
+                go_term_id=row.go_term,
                 score=float(row.score),
             )
             for row in df_subset.itertuples(index=False)
@@ -710,7 +713,7 @@ class EnsembleModel(nn.Module):
         device = self._get_device()
         batch_ids = list(protein_input.protein_ids)
 
-        # --- Step 1: Collect ALL triples from all members ---
+        # Collect ALL triples from all members
         all_triples_per_member = []
         flat_triples = []
 
@@ -719,10 +722,10 @@ class EnsembleModel(nn.Module):
             all_triples_per_member.append(t)
             flat_triples.extend(t)   # for label-space update
 
-        # --- Step 2: Update global or batch-local label space ---
+        # Update global or batch-local label space 
         self.label_space.build_label_space(flat_triples)
-
-        # --- Step 3: Map each member's triples to aligned tensor ---
+      
+        # Map each member's triples to aligned tensor
         tensors = []
         for idx, triples in enumerate(all_triples_per_member):
             scores = self.label_space.map_triples_to_tensor(
@@ -733,9 +736,6 @@ class EnsembleModel(nn.Module):
 
         return tensors
 
-    # --------------------------------------------------------
-    # Forward = combined score tensor
-    # --------------------------------------------------------
     def forward(self, protein_input, go_input=None):
         member_scores = self._collect_member_scores(protein_input, go_input)
         combined = self.combiner(member_scores, self.member_weights)
@@ -899,3 +899,51 @@ class EnsembleModel(nn.Module):
                 for m in self.members
             ],
         }
+
+if __name__ == "__main__":
+    # smoke test
+    from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
+    baseline = MMSeqs2Baseline(
+        db_basename="database",
+        work_dir="./models/profuse-cafa5/MFO/mmseqs2_baseline/",
+    )
+    from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.data.dataset import ProteinDataset
+    logger.info("Running in TRAIN_EVAL mode.")
+    mgr = ProteinDatasetManager(
+        format="parquet",
+        aspect="MFO",
+        dataset_name="profuse-cafa5",
+        download_if_missing =True,
+    )
+    mgr.ensure_ready()
+    logger.info("Dataset loaded and ready.")
+
+    train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
+
+    baseline.train(train_dataset)
+    member = BaselineEnsembleMember(
+        name="mmseqs2",
+        baseline=baseline,
+    )
+
+    ensemble = EnsembleModel(
+        members=[member, member],
+        combiner=WeightedSumCombiner(),
+    )
+
+    
+    seq = """MSGGGVIRGPAGNNDCRIYVGNLPPDIRTKDIEDVFYKYGAIRDIDLKNRRGGPPFAFVE
+    FEDPRDAEDAVYGRDGYDYDGYRLRVEFPRSGRGTGRGGGGGGGGGAPRGRYGPPSRRSE
+    NRVVVSGLPPSGSWQDLKDHMREAGDVCYADVYRDGTGVVEFVRKEDMTYAVRKLDNTKF
+    RSHEGETAYIRVKVDGPRSPSYGRSRSRSRSRSRSRSRSNSRSRSYSPRRSRGSPRYSPR
+    HSRSRSRT""".split()
+
+    seq= ''.join(seq)
+
+    ensemble(protein_input=BatchProteinInput(
+        protein_ids=["A6HHW7", "Q67890"],
+        sequences=[seq, "GAVLILLLAVAVAFVSG"],
+    ))
+
+    print("Smoke test passed.")

@@ -1,0 +1,20 @@
+# Main split creation configuration
+
+defaults:
+  - split_creation: cafa5_split
+  - env: default
+  - _self_
+
+# Output settings
+output:
+  data_dir: ${env.paths.data_dir}
+
+# Hydra settings
+hydra:
+  run:
+    dir: ${env.paths.output_dir}/data_pipeline/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: ${env.paths.output_dir}/data_pipeline/multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: false

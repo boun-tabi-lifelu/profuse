@@ -11,15 +11,16 @@ members:
 
   - _target_: profuse.models.ensemble.base.BaselineEnsembleMember
     name: mmseqs2
-    weight: 0.7
+    weight: 0.5
     baseline:
-      _target_: profuse.models.baselines.factory.BaselineConfig
-      baseline_type: mmseqs2
-      scoring_scheme: bitscore_identity
-      k: 300
-      e_value: 1e-3
-      coverage_threshold: null
-      sensitivity: sensitive
-      mmseqs_exe: mmseqs
-      work_dir: models/${dataset.dataset_name}/${dataset.aspect}/mmseqs2_baseline
-      db_basename: database
+      _target_: profuse.models.baselines.factory.create_baseline
+      cfg: 
+        baseline_type: mmseqs2
+        scoring_scheme: bitscore_identity
+        k: 300
+        e_value: 1e-3
+        coverage_threshold: null
+        sensitivity: sensitive
+        mmseqs_exe: mmseqs
+        work_dir: models/${dataset.dataset_name}/${dataset.aspect}/mmseqs2_baseline
+        db_basename: database
