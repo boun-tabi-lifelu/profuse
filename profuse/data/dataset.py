@@ -25,6 +25,20 @@ logger = logging.getLogger(__name__)
 OntologyAspect = Literal["MFO", "BPO", "CCO"]
 StructureSource = Literal["pdb", "afdb"]
 AnnotationLayout = Literal["long", "flat", "auto"]
+EvidenceType = Optional[Union[str, List[str]]]
+
+def _evidence_codes_to_list(evidence_code) -> List[str]:
+    """Normalize evidence_code field to a list of strings."""
+    if evidence_code is None:
+        return []
+    if isinstance(evidence_code, str):
+        if '|' in evidence_code:
+            return [x.strip() for x in evidence_code.split('|') if x.strip()]
+        return [evidence_code]
+    if isinstance(evidence_code, (list, tuple, set)):
+        return [str(x) for x in evidence_code]
+    # fallback
+    return [str(evidence_code)]
 
 @dataclass
 class StructureInfo:
@@ -36,6 +50,7 @@ class StructureInfo:
     chain: Optional[str] = None
     resolution: Optional[float] = None
     coverage: Optional[float] = None
+    method: Optional[str] = None
     length: Optional[int] = None
     path: Optional[str] = None
     metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
@@ -47,7 +62,11 @@ class GOAnnotation:
     """
     term_id: str
     aspect: Optional[OntologyAspect] = None
-    evidence_code: Optional[str] = None
+    evidence_code: EvidenceType = None
+
+    def __post_init__(self):
+        # Normalize evidence_code to a list
+        self.evidence_code = _evidence_codes_to_list(self.evidence_code)
 
 @dataclass
 class ProteinRecord:
@@ -100,7 +119,7 @@ def dict_to_protein_record(d):
         uid=d["uid"],
         sequence=d.get("sequence"),
         go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures=[StructureInfo(**s) for s in d.get("structures", [])],
+        structures={k: StructureInfo(**s) for k, s in d.get("structures", {}).items()},
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
@@ -430,8 +449,12 @@ class ProteinDataset:
         def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
             out = {}
             for uid, record in records.items():
-                kept = [a for a in record.go_annotations
-                        if (a.evidence_code or "").upper() in allowed_codes]
+                kept = []
+                for a in record.go_annotations or []:
+                    codes = _evidence_codes_to_list(a.evidence_code)
+                    if any(c.upper() in allowed_codes for c in codes):
+                        kept.append(a)
+
                 if not kept:
                     continue  # drop this protein
                 if inplace:
@@ -576,6 +599,101 @@ class ProteinDataset:
 
         # Convert Counters to plain dicts for a stable, JSON-serializable return
         return {a: dict(support[a]) for a in aspects}
+    
+    def handle_obsolete_terms(
+        self,
+        go_ontology: 'GOOntology',
+        strategy: Literal["remove", "replace", "keep"] = "remove",
+        inplace: bool = True
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Handle obsolete GO terms in the dataset based on strategy.
+        
+        This method uses the obsolete term information collected during GOOntology.load()
+        to clean dataset annotations BEFORE aspect mapping.
+        
+        Args:
+            go_ontology: A preloaded GOOntology instance (with obsolete terms collected)
+            strategy: How to handle obsolete terms:
+                - "remove": Remove obsolete terms from annotations
+                - "replace": Replace with replaced_by term if available, else remove
+                - "keep": Keep obsolete terms as-is (aspect will remain None)
+            inplace: If False, returns a deep-copied dataset with updates
+        
+        Returns:
+            Tuple of (dataset, stats) where stats contains:
+                - "obsolete_found": number of obsolete terms found
+                - "obsolete_removed": number of terms removed
+                - "obsolete_replaced": number of terms replaced
+                - "obsolete_kept": number of obsolete terms kept
+        """
+        import copy
+        from collections import defaultdict
+    
+        ds = self if inplace else copy.deepcopy(self)
+    
+        stats = {
+            "obsolete_found": 0,
+            "obsolete_removed": 0,
+            "obsolete_replaced": 0,
+            "obsolete_kept": 0,
+            "duplicates_merged": 0
+        }
+    
+        for uid, rec in ds.records.items():
+            # Track term_id -> evidence codes for merging
+            term_to_evidence: Dict[str, set] = defaultdict(set)
+            term_to_aspect: Dict[str, Optional[str]] = {}
+        
+            # First pass: handle obsolete terms and collect evidence
+            temp_annotations = []
+            for ann in rec.go_annotations:
+                # Get current evidence as set
+                current_evidence = set(ann.evidence_code) if isinstance(ann.evidence_code, list) else {ann.evidence_code} if ann.evidence_code else set()
+            
+                if go_ontology.is_obsolete(ann.term_id):
+                    stats["obsolete_found"] += 1
+                
+                    new_term = go_ontology.handle_obsolete_term(ann.term_id, strategy)
+                
+                    if new_term is None:
+                        # Remove
+                        stats["obsolete_removed"] += 1
+                        continue
+                    elif new_term != ann.term_id:
+                        # Replaced
+                        stats["obsolete_replaced"] += 1
+                        ann.term_id = new_term
+                        # Aspect will be set in fix_go_aspects
+                    else:
+                        # Term kept as-is (will have None aspect)
+                        stats["obsolete_kept"] += 1
+            
+                # Collect evidence for this term
+                term_to_evidence[ann.term_id].update(current_evidence)
+                term_to_aspect[ann.term_id] = ann.aspect
+                temp_annotations.append(ann)
+        
+            # Second pass: merge duplicates
+            final_annotations = []
+            seen_terms = set()
+        
+            for ann in temp_annotations:
+                if ann.term_id in seen_terms:
+                    # Duplicate - skip it (evidence already merged)
+                    stats["duplicates_merged"] += 1
+                    continue
+            
+                seen_terms.add(ann.term_id)
+            
+                # Set merged evidence codes
+                ann.evidence_code = sorted(list(term_to_evidence[ann.term_id]))
+                ann.aspect = term_to_aspect[ann.term_id]
+                final_annotations.append(ann)
+        
+            rec.go_annotations = final_annotations
+    
+        return ds, stats
     
     def fix_go_aspects(
         self,
@@ -784,8 +902,7 @@ class ProteinDataset:
 
             go_ids      = ";".join(a.term_id for a in anns)
             go_aspects  = ";".join((a.aspect or "") for a in anns)
-            go_codes    = ";".join((a.evidence_code or "") for a in anns)
-
+            go_codes = ";".join("|".join(_evidence_codes_to_list(a.evidence_code)) for a in anns)
             # structures: note .values() to iterate over StructureInfo, not keys
             structs = ";".join(
                 f"{s.source}:{s.structure_id}"
