@@ -195,7 +195,7 @@ def load_blastknn(data_dir: Union[str, Path], split: str = "both") -> ProteinDat
     
     Args:
         data_dir: Path to the BlastKNN data directory
-        split: Dataset split to load ("train", "validation", or "both")
+        split: Dataset split to load ("train", "val", or "both")
         
     Returns:
         ProteinDataset containing the requested split

@@ -68,29 +68,122 @@ class ReducePooling(BasePooling):
             sources=residue_embeddings.sources,
         )
 
+    # def _reduce(self, embeddings: torch.Tensor, batch_info: Optional[torch.Tensor]) -> torch.Tensor:
+    #     if batch_info is None:
+    #         if self.reduce_fn == "max":
+    #             return embeddings.max(dim=1)[0]
+    #         elif self.reduce_fn == "mean":
+    #             return embeddings.mean(dim=1)
+    #         elif self.reduce_fn == "sum":
+    #             return embeddings.sum(dim=1)
+    #         else:
+    #             raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
+    #     batch_size = batch_info.max().item() + 1
+    #     d = embeddings.shape[-1]
+    #     reduce_map = {"sum": "sum", "mean": "mean", "max": "amax"}  # naming in scatter_reduce
+    #     if _HAS_SCATTER:
+    #         op = reduce_map[self.reduce_fn]
+    #         out = scatter_reduce(src=embeddings, index=batch_info, dim=0, dim_size=batch_size, reduce=op)
+    #         return out
+      
+    #     pooled = torch.zeros(batch_size, d, device=embeddings.device)
+    #     for i in range(batch_size):
+    #         mask = batch_info == i
+    #         if mask.any():
+                  
+    #             x = embeddings[mask]
+    #             if self.reduce_fn == "max":
+    #                 pooled[i] = x.max(dim=0)[0]
+    #             elif self.reduce_fn == "mean":
+    #                 pooled[i] = x.mean(dim=0)
+    #             elif self.reduce_fn == "sum":
+    #                 pooled[i] = x.sum(dim=0)
+    #             else:
+    #                 raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
+
+    #     return pooled
     def _reduce(self, embeddings: torch.Tensor, batch_info: Optional[torch.Tensor]) -> torch.Tensor:
+        # embeddings can be:
+        # - (B, L, D): batch of sequences
+        # - (N, D) + batch_info as group indices (legacy / scatter case)
         if batch_info is None:
+            # No masking: reduce over sequence dimension (dim=1) for (B, L, D)
+            if embeddings.dim() == 3:
+                if self.reduce_fn == "max":
+                    return embeddings.max(dim=1)[0]
+                elif self.reduce_fn == "mean":
+                    return embeddings.mean(dim=1)
+                elif self.reduce_fn == "sum":
+                    return embeddings.sum(dim=1)
+                else:
+                    raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
+            # Fallback: if 2D assume already pooled or grouped
+            return embeddings
+
+        # ---- Case 1: attention mask of shape (B, L) or (B, L, 1) ----
+        if embeddings.dim() == 3 and batch_info.dim() in (2, 3):
+            B, L, D = embeddings.shape
+            # Normalize mask shape to (B, L, 1)
+            if batch_info.dim() == 2:
+                mask = batch_info.unsqueeze(-1)  # (B, L, 1)
+            else:
+                mask = batch_info  # (B, L, 1) already
+
+            # Convert to float for math
+            mask = mask.to(embeddings.dtype)
+
             if self.reduce_fn == "max":
-                return embeddings.max(dim=1)[0]
-            elif self.reduce_fn == "mean":
-                return embeddings.mean(dim=1)
-            elif self.reduce_fn == "sum":
-                return embeddings.sum(dim=1)
+                # Same logic as in the test: pad positions -> very negative
+                masked_embeddings = embeddings * mask + (1.0 - mask) * -1e9
+                # Max over sequence dimension
+                return masked_embeddings.max(dim=1)[0]  # (B, D)
+
+            elif self.reduce_fn in ("mean", "sum"):
+                masked_embeddings = embeddings * mask  # (B, L, D)
+                summed = masked_embeddings.sum(dim=1)   # (B, D)
+
+                if self.reduce_fn == "sum":
+                    return summed
+
+                # mean: divide by number of valid tokens per sequence
+                lengths = mask.sum(dim=1).clamp_min(1.0)  # (B, 1)
+                return summed / lengths
+
             else:
                 raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
-        batch_size = batch_info.max().item() + 1
+
+        # ---- Case 2: legacy group-index behavior (scatter-style) ----
+        # Expect embeddings (N, D) and batch_info (N,) of group indices [0..B-1]
+        if embeddings.dim() != 2:
+            raise ValueError(
+                f"Unsupported combination for grouped pooling: "
+                f"embeddings.shape={embeddings.shape}, batch_info.shape={batch_info.shape}"
+            )
+
+        # Flatten batch_info if needed
+        if batch_info.dim() != 1:
+            batch_info = batch_info.view(-1)
+
+        batch_size = int(batch_info.max().item()) + 1
         d = embeddings.shape[-1]
         reduce_map = {"sum": "sum", "mean": "mean", "max": "amax"}  # naming in scatter_reduce
+
         if _HAS_SCATTER:
             op = reduce_map[self.reduce_fn]
-            out = scatter_reduce(src=embeddings, index=batch_info, dim=0, dim_size=batch_size, reduce=op)
+            out = scatter_reduce(
+                src=embeddings,
+                index=batch_info,
+                dim=0,
+                dim_size=batch_size,
+                reduce=op,
+            )
             return out
-      
+
+        # Manual grouped reduction
         pooled = torch.zeros(batch_size, d, device=embeddings.device)
         for i in range(batch_size):
             mask = batch_info == i
             if mask.any():
-                  
                 x = embeddings[mask]
                 if self.reduce_fn == "max":
                     pooled[i] = x.max(dim=0)[0]
@@ -102,6 +195,7 @@ class ReducePooling(BasePooling):
                     raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
 
         return pooled
+
 
 class MeanPooling(ReducePooling):
     def __init__(self): super().__init__("mean")

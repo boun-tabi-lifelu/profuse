@@ -28,6 +28,7 @@ classifiers = [
 ]
 
 keywords = ["protein", "bioinformatics"]
+
 dependencies = [
     "tqdm",
     "hydra-core",
@@ -35,42 +36,49 @@ dependencies = [
     "pandas",
     "scikit-learn",
     "torch>=2.0",
-    "transformers>=4.35",
-    "datasets",
-    "tokenizers",
-    "cmake",
-    "sentencepiece",
-    "accelerate",
-    "safetensors",
-    "wandb",
-    "fair-esm", 
-    "huggingface-hub",
-    "pytorch-lightning",
     "torch-geometric",
-    "graphein",
     "click>=8.0.0",
     "goatools",
     "cafaeval",
-    "pytest>=6.0",
-    "pytest-cov>=2.0",
+    "biopython",
+]
+[project.optional-dependencies]
+hf = [
+    "transformers>=4.35",
+    "datasets",
+    "tokenizers",
+    "sentencepiece",
+    "accelerate",
+    "safetensors",
+    "fair-esm",
+    "huggingface-hub",
+]
+
+training = [
+    "pytorch-lightning",
+    "wandb",
+    "graphein",
+]
+
+docs = [
     "sphinx>=4.0",
     "sphinx-rtd-theme",
     "myst-parser",
     "sphinx-click",
     "sphinx_copybutton",
     "furo",
-    "biopython",
 ]
 
-[project.optional-dependencies]
 dev = [
     "pytest>=6.0",
     "pytest-cov>=2.0",
+    # optionally include docs/dev tools here too:
     "sphinx>=4.0",
     "sphinx-rtd-theme",
     "myst-parser",
     "sphinx-click",
-    "furo"
+    "sphinx_copybutton",
+    "furo",
 ]
 
 [project.urls]
