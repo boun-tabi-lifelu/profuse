@@ -989,7 +989,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         from profuse.data.split import SequenceSimilaritySplit
 
         SequenceSimilaritySplit(
-            thresholds=thresholds,
+            thresholds=processed_thresholds,
             dataset_path=dataset_file_path,
             output_path=output_path,
             test_ratio=test_ratio,
