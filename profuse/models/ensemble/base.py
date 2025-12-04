@@ -441,7 +441,6 @@ class NeuralEnsembleMember(EnsembleMember):
         use_probabilities: bool = True,
     ):
         super().__init__(name=name, weight=weight)
-        self.name = name 
         self.model = model
         self.use_probabilities = use_probabilities
         if id2label is None and hasattr(model, "id2label"):
