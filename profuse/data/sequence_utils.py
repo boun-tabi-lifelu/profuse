@@ -10,8 +10,7 @@ from typing import Dict, List, Tuple
 from collections import defaultdict
 from Bio import SeqIO
 from Bio.SeqRecord import SeqRecord
-from Bio import SeqIO
-from Bio.SeqRecord import SeqRecord
+from Bio.Seq import Seq
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -123,9 +122,9 @@ def filter_by_similarity(train_seqs: Dict[str, str], test_seqs: Dict[str, str], 
         tmpdir = Path(tmpdir)
         all_records = []
         for pid, seq in train_seqs.items():
-            all_records.append(SeqRecord(seq=seq, id=f"train|{pid}", description=""))
+            all_records.append(SeqRecord(seq=Seq(seq), id=f"train|{pid}", description=""))
         for pid, seq in test_seqs.items():
-            all_records.append(SeqRecord(seq=seq, id=f"test|{pid}", description=""))
+            all_records.append(SeqRecord(seq=Seq(seq), id=f"test|{pid}", description=""))
 
         fasta_file = tmpdir / "all.fasta"
         SeqIO.write(all_records, fasta_file, "fasta")

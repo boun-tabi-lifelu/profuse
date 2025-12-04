@@ -11,7 +11,7 @@ import subprocess
 from profuse.data.downloaders import (
     BaseDownloader, UniProtDownloader, PDBDownloader, 
     AFDBDownloader, GODownloader, GOADownloader, UniProtCurrentFastaDownloader,
-    UniProtRestAPIDownloader
+    UniProtRestAPIDownloader, SIFTSDownloader, _pdb_key, _afdb_key
 )
 from profuse.data.benchmarks.downloader import BenchmarkDownloader
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -189,11 +189,15 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
+    @patch('profuse.data.downloaders.get_data_root')
     @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, mock_get_data_root, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test complete UniProt download workflow."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
+        
         # Mock download
         mock_response = Mock()
         mock_response.headers = {'Content-Length': '1000'}
@@ -219,14 +223,17 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(output_path, Path)
         assert isinstance(dataset, ProteinDataset)
         
-        # The path should have .csv extension
-        expected_file = uniprot_downloader.output_dir / "uniprot_annotations-filtered-by-EXP,IDA.csv"
+        # The path should have .csv extension - now using get_data_root path structure
+        expected_file = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-EXP,IDA.csv"
         assert output_path == expected_file
 
+    @patch('profuse.data.downloaders.get_data_root')
     @patch.object(UniProtDownloader, '_download_swissprot')
     @patch.object(UniProtDownloader, '_parse_swissprot')
-    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, tmp_path):
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, mock_get_data_root, tmp_path):
         """Test UniProtDownloader with an empty evidence codes list."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
 
         # Mock the downloaded file path
         mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
@@ -245,8 +252,8 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         mock_download_swissprot.assert_called_once()
         mock_parse_swissprot.assert_called_once()
 
-        # 2. The returned value should be the output path and dataset (with .csv extension)
-        expected_path = downloader.output_dir / "uniprot_annotations-filtered-by-NONE.csv"
+        # 2. The returned value should be the output path and dataset (with .csv extension) - now using get_data_root path structure
+        expected_path = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-NONE.csv"
         assert returned_path == expected_path
         assert isinstance(returned_dataset, ProteinDataset)
 
@@ -911,11 +918,15 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
+    @patch('profuse.data.downloaders.get_data_root')
     @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, mock_get_data_root, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test complete UniProt download workflow."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
+        
         # Mock download
         mock_response = Mock()
         mock_response.headers = {'Content-Length': '1000'}
@@ -948,13 +959,17 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         content = csv_path.read_text()
         assert "P00533" in content
 
-        expected_file = uniprot_downloader.output_dir / "uniprot_annotations-filtered-by-EXP,IDA.csv"
-        assert csv_path == expected_file
+        expected_file = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-EXP,IDA.csv"
+        # Use resolve() to handle symlinks and relative/absolute path differences
+        assert csv_path.resolve() == expected_file.resolve()
 
+    @patch('profuse.data.downloaders.get_data_root')
     @patch.object(UniProtDownloader, '_download_swissprot')
     @patch.object(UniProtDownloader, '_parse_swissprot')
-    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, tmp_path):
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, mock_get_data_root, tmp_path):
         """Test UniProtDownloader with an empty evidence codes list."""
+        # Mock get_data_root to return tmp_path
+        mock_get_data_root.return_value = tmp_path
 
         # Mock the downloaded file path
         mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
@@ -974,8 +989,9 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         mock_parse_swissprot.assert_called_once()
 
         # 2. The returned value should be the output path and dataset
-        expected_path = downloader.output_dir / "uniprot_annotations-filtered-by-NONE"
-        assert returned_path == expected_path
+        expected_path = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-NONE"
+        # Use resolve() to handle symlinks and relative/absolute path differences
+        assert returned_path.resolve() == expected_path.resolve()
         assert isinstance(returned_dataset, ProteinDataset)
         
         # The CSV file should exist
@@ -1468,7 +1484,7 @@ class TestDownloaderEdgeCases:
         
         # Test getting specific dataset info
         cafa5_info = benchmark_registry.get("cafa5")
-        assert cafa5_info.url == "https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip"
+        assert cafa5_info.url == "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-5-protein-function-prediction.zip"
         assert cafa5_info.expected_size == 110 * 1024 * 1024
         assert cafa5_info.description == "CAFA5 benchmark dataset"
 
@@ -2011,3 +2027,350 @@ class TestUniProtRestAPIDownloader:
         sequence = downloader.get_sequence("A0A024RBE2")
         
         assert sequence == "MESAITLWQFLL"
+
+
+class TestUtilityFunctions:
+    """Test utility functions used in downloaders."""
+    
+    def test_pdb_key_with_chain(self):
+        """Test _pdb_key function with chain."""
+        key = _pdb_key("1AKE", "A")
+        assert key == "pdb:1ake:A"
+        
+    def test_pdb_key_without_chain(self):
+        """Test _pdb_key function without chain."""
+        key = _pdb_key("1AKE")
+        assert key == "pdb:1ake:"
+        
+    def test_pdb_key_none_chain(self):
+        """Test _pdb_key function with None chain."""
+        key = _pdb_key("1AKE", None)
+        assert key == "pdb:1ake:"
+        
+    def test_afdb_key(self):
+        """Test _afdb_key function."""
+        key = _afdb_key("P00533")
+        assert key == "afdb:P00533"
+
+
+class TestSIFTSDownloader:
+    """Test SIFTSDownloader functionality."""
+    
+    @pytest.fixture
+    def sifts_downloader(self, tmp_path):
+        """Create a SIFTSDownloader instance for testing."""
+        return SIFTSDownloader(tmp_path / "sifts")
+    
+    def test_sifts_downloader_creation(self, tmp_path):
+        """Test SIFTSDownloader initialization."""
+        downloader = SIFTSDownloader(tmp_path / "sifts")
+        assert downloader.output_dir == tmp_path / "sifts"
+        assert downloader.GO_CSV_URL == "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_go.csv"
+        assert downloader.CHAIN_UNIPROT_CSV_URL == "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/csv/pdb_chain_uniprot.csv"
+    
+    @patch('requests.head')
+    def test_is_file_complete(self, mock_head, sifts_downloader, tmp_path):
+        """Test file completeness checking."""
+        mock_response = Mock()
+        mock_response.headers = {'Content-Length': '1000'}
+        mock_head.return_value = mock_response
+        
+        test_file = tmp_path / "test.csv"
+        test_file.write_bytes(b'x' * 1000)
+        
+        result = sifts_downloader._is_file_complete(test_file, "http://test.url")
+        assert result is True
+        
+        # Test incomplete file
+        test_file.write_bytes(b'x' * 500)
+        result = sifts_downloader._is_file_complete(test_file, "http://test.url")
+        assert result is False
+    
+    @patch('requests.get')
+    def test_parse_remote_file_header(self, mock_get, sifts_downloader):
+        """Test parsing remote file header."""
+        mock_response = Mock()
+        mock_response.iter_lines.return_value = [
+            "# 2015/10/21 - 07:28 | Header description",
+            "PDB,CHAIN,SP_PRIMARY",
+            "1a0o,A,P12345"
+        ]
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+        
+        header = sifts_downloader._parse_remote_file_header("http://test.url")
+        # The method returns a datetime object
+        from datetime import datetime
+        expected_dt = datetime.strptime("2015/10/21 - 07:28", "%Y/%m/%d - %H:%M")
+        assert header == expected_dt
+    
+    def test_parse_local_file_header(self, sifts_downloader, tmp_path):
+        """Test parsing local file header."""
+        test_file = tmp_path / "test.csv"
+        test_file.write_text("#2023/11/28 - 10:30\n#PDB_ID,CHAIN_ID,GO_ID\n")
+        
+        header = sifts_downloader._parse_local_file_header(test_file)
+        assert header is not None
+    
+    @patch.object(SIFTSDownloader, '_parse_remote_file_header')
+    @patch.object(SIFTSDownloader, '_parse_local_file_header')
+    def test_is_file_outdated(self, mock_local_header, mock_remote_header, sifts_downloader, tmp_path):
+        """Test file outdated checking."""
+        mock_remote_header.return_value = "2023-11-28"
+        mock_local_header.return_value = "2023-11-27"
+        
+        test_file = tmp_path / "test.csv"
+        test_file.touch()
+        
+        result = sifts_downloader._is_file_outdated(test_file, "http://test.url")
+        assert result is True
+        
+        # Test same date
+        mock_local_header.return_value = "2023-11-28"
+        result = sifts_downloader._is_file_outdated(test_file, "http://test.url")
+        assert result is False
+    
+    @patch.object(SIFTSDownloader, '_download_file')
+    @patch.object(SIFTSDownloader, '_is_file_complete')
+    @patch.object(SIFTSDownloader, '_is_file_outdated')
+    def test_ensure_downloaded(self, mock_outdated, mock_complete, mock_download, sifts_downloader):
+        """Test ensuring files are downloaded."""
+        mock_outdated.return_value = False
+        mock_complete.return_value = True
+        
+        # Create mock files
+        go_file = sifts_downloader.output_dir / "pdb_chain_go.csv"
+        uniprot_file = sifts_downloader.output_dir / "pdb_chain_uniprot.csv"
+        go_file.parent.mkdir(parents=True, exist_ok=True)
+        go_file.touch()
+        uniprot_file.touch()
+        
+        result = sifts_downloader.ensure_downloaded()
+        
+        assert mock_download.call_count == 0  # Files are complete and not outdated
+        assert result.pdb_chain_go_csv == go_file
+        assert result.pdb_chain_uniprot_csv == uniprot_file
+    
+    @patch('pandas.read_csv')
+    @pytest.mark.skip(reason="Requires pandas for CSV reading.")
+    def test_read_go_csv_tolerant(self, mock_read_csv, sifts_downloader, tmp_path):
+        """Test tolerant GO CSV reading."""
+        import pandas as pd
+        
+        # Mock successful read
+        mock_df = pd.DataFrame({'PDB': ['1abc'], 'CHAIN': ['A'], 'GO_ID': ['GO:0008150']})
+        mock_read_csv.return_value = mock_df
+        
+        test_file = tmp_path / "test.csv"
+        test_file.touch()
+        
+        result = sifts_downloader._read_go_csv_tolerant(test_file)
+        assert len(result) == 1
+        assert result.iloc[0]['PDB'] == '1abc'
+
+
+class TestGOADownloaderAdditionalMethods:
+    """Test additional GOADownloader methods not covered in main tests."""
+    
+    @pytest.fixture
+    def goa_downloader(self, tmp_path):
+        """Create a GOADownloader instance for testing."""
+        return GOADownloader(tmp_path / "goa")
+    
+    @patch('Bio.SeqIO.parse')
+    def test_parse_goa(self, mock_seqio, goa_downloader, tmp_path):
+        """Test parsing GOA file into ProteinDataset."""
+        # Create mock GOA file content
+        goa_content = """!gaf-version: 2.2
+UniProtKB\tP00533\tEGFR\t\tGO:0004672\tGO_REF:0000002\tIEA\t\tF\tprotein kinase\t\tprotein\ttaxon:9606\t20231128\tUniprot
+UniProtKB\tP12345\tTEST\t\tGO:0008150\tGO_REF:0000001\tEXP\t\tP\ttest protein\t\tprotein\ttaxon:9606\t20231128\tUniprot
+"""
+        
+        # Create the expected GOA file path
+        goa_file = goa_downloader.output_dir / "goa_uniprot_all-2023-11-28.gaf.gz"
+        goa_file.parent.mkdir(parents=True, exist_ok=True)
+        
+        # Create mock compressed file content
+        import gzip
+        with gzip.open(goa_file, 'wt') as f:
+            f.write(goa_content)
+        
+        # Mock protein sequences (not really needed for parsing GOA)
+        mock_seqio.return_value = []
+        
+        dataset = goa_downloader.parse_goa("2023-11-28")
+        
+        # Should create ProteinDataset with GO annotations
+        assert isinstance(dataset, ProteinDataset)
+    
+    @patch('Bio.SeqIO.parse')
+    def test_filter_current_swissprot(self, mock_seqio, goa_downloader, tmp_path):
+        """Test filtering GOA dataset with current SwissProt sequences."""
+        from Bio.SeqRecord import SeqRecord
+        from Bio.Seq import Seq
+        
+        # Create mock GOA dataset
+        goa_dataset = ProteinDataset()
+        goa_dataset.add_record(ProteinRecord(
+            uid="P00533",
+            sequence="MKLIVTALAGALAGVLA",
+            go_annotations=[GOAnnotation("GO:0004672", "MFO", [])]
+        ))
+        goa_dataset.add_record(ProteinRecord(
+            uid="P12345", 
+            sequence="MKRANDOMSEQ",
+            go_annotations=[GOAnnotation("GO:0008150", "BPO", [])]
+        ))
+        
+        # Mock FASTA sequences - only P00533 is in SwissProt
+        mock_sequences = [
+            SeqRecord(Seq("MKLIVTALAGALAGVLA"), id="sp|P00533|EGFR_HUMAN", description="")
+        ]
+        mock_seqio.return_value = mock_sequences
+        
+        fasta_file = tmp_path / "uniprot_sprot.fasta"
+        fasta_file.touch()
+        
+        filtered_dataset = goa_downloader.filter_current_swissprot(
+            goa_dataset, fasta_file, "2023-11-28"
+        )
+        
+        # Only P00533 should remain (it's in SwissProt)
+        assert len(filtered_dataset.records) == 1
+        assert "P00533" in filtered_dataset.records
+        assert "P12345" not in filtered_dataset.records
+    
+    @patch('Bio.SeqIO.parse')
+    def test_filter_cafa5(self, mock_seqio, goa_downloader, tmp_path):
+        """Test filtering GOA dataset with CAFA5 sequences."""
+        from Bio.SeqRecord import SeqRecord
+        from Bio.Seq import Seq
+        
+        # Create mock GOA dataset
+        goa_dataset = ProteinDataset()
+        goa_dataset.add_record(ProteinRecord(
+            uid="T100900001-1",
+            sequence="MKLIVTALAGALAGVLA",
+            go_annotations=[GOAnnotation("GO:0004672", "MFO", [])]
+        ))
+        
+        # Mock CAFA5 sequences
+        mock_sequences = [
+            SeqRecord(Seq("MKLIVTALAGALAGVLA"), id="T100900001-1", description="")
+        ]
+        mock_seqio.return_value = mock_sequences
+        
+        cafa5_file = tmp_path / "cafa5.fasta"
+        cafa5_file.touch()
+        
+        filtered_dataset = goa_downloader.filter_cafa5(
+            goa_dataset, cafa5_file, "2023-11-28"
+        )
+        
+        assert len(filtered_dataset.records) == 1
+        assert "T100900001-1" in filtered_dataset.records
+
+
+class TestUniProtDownloaderAdditionalMethods:
+    """Test additional UniProtDownloader methods not covered in main tests."""
+    
+    @pytest.fixture
+    def uniprot_downloader(self, tmp_path):
+        """Create a UniProtDownloader instance for testing."""
+        return UniProtDownloader(tmp_path / "uniprot")
+    
+    def test_apply_pdb_go_mapping(self, uniprot_downloader):
+        """Test applying PDB-GO mapping to dataset."""
+        # Create test dataset
+        dataset = ProteinDataset()
+        dataset.add_record(ProteinRecord(
+            uid="P00533",
+            sequence="MKLIVTALAGALAGVLA",
+            go_annotations=[GOAnnotation("GO:0004672", "MFO", [])],
+            structures={"pdb:1abc:": StructureInfo(
+                structure_id="1abc",
+                method="X-ray",
+                resolution=2.0,
+                source="pdb"
+            )}
+        ))
+        
+        # Create PDB-GO mapping - key must match the structure key format
+        pdb_go_mapping = {
+            "pdb:1abc:": [("GO:0008150", "BPO"), ("GO:0005576", "CCO")]
+        }
+        
+        result = uniprot_downloader._apply_pdb_go_mapping(dataset, pdb_go_mapping)
+        
+        # Should have added new GO terms from PDB mapping
+        record = result.records["P00533"]
+        go_terms = [ann.term_id for ann in record.go_annotations]
+        assert "GO:0004672" in go_terms  # Original
+        assert "GO:0008150" in go_terms  # Added from PDB
+        assert "GO:0005576" in go_terms  # Added from PDB
+    
+    def test_filter_by_structure(self, uniprot_downloader):
+        """Test filtering dataset by structure source."""
+        # Create test dataset with mixed structures
+        dataset = ProteinDataset()
+        dataset.add_record(ProteinRecord(
+            uid="P00533",
+            sequence="MKLIVTALAGALAGVLA", 
+            structures={
+                "pdb:1abc:": StructureInfo("pdb", "1abc", "", 2.0, "X-ray"),
+                "afdb:P00533": StructureInfo("afdb", "P00533", None, None, "AlphaFold")
+            }
+        ))
+        dataset.add_record(ProteinRecord(
+            uid="P12345",
+            sequence="MKRANDOMSEQ",
+            structures={"afdb:P12345": StructureInfo("afdb", "P12345", None, None, "AlphaFold")}
+        ))
+        dataset.add_record(ProteinRecord(
+            uid="P99999",
+            sequence="MKNOSEQ",
+            structures={}  # No structures
+        ))
+        
+        # Test PDB-only filter (should only get records with PDB structures)
+        pdb_only = uniprot_downloader._filter_by_structure(dataset, "pdb", None)
+        assert len(pdb_only.records) == 1
+        assert "P00533" in pdb_only.records
+        
+        # Test AFDB-only filter (should get records with AlphaFold structures)
+        afdb_only = uniprot_downloader._filter_by_structure(dataset, "afdb", None)
+        assert len(afdb_only.records) == 2
+        assert "P00533" in afdb_only.records
+        assert "P12345" in afdb_only.records
+        
+        # Test both filter (should get all records with any structures)
+        both = uniprot_downloader._filter_by_structure(dataset, "both", None)
+        assert len(both.records) == 2
+    
+    def test_generate_pdb_chain_dataset(self, uniprot_downloader, tmp_path):
+        """Test generating PDB chain dataset."""
+        # Create mock PDB chain data
+        pdb_chain_data = {
+            "P00533": {
+                "sequence": "MKLIVTALAGALAGVLA",
+                "pdb_chains": [
+                    ("1abc", "A", 1, 10, "X-ray", 2.0),
+                    ("1def", "B", 5, 15, "NMR", None)
+                ]
+            }
+        }
+        
+        # Create original dataset
+        original_dataset = ProteinDataset()
+        original_dataset.add_record(ProteinRecord(
+            uid="P00533",
+            sequence="MKLIVTALAGALAGVLA",
+            go_annotations=[GOAnnotation("GO:0004672", "MFO", [])]
+        ))
+        
+        result_path = uniprot_downloader._generate_pdb_chain_dataset(
+            pdb_chain_data, tmp_path, original_dataset
+        )
+        
+        assert result_path.exists()
+        assert result_path.name == "pdb_chain_dataset.json"

@@ -136,10 +136,11 @@ class TestMeanPooling:
         
         residue_embeddings = BatchResidueEmbeddingOutput(
             embeddings=embeddings,
-            sources=["test_encoder"]
+            sources=["test_encoder"],
+            batch_info=attention_mask
         )
         
-        result = mean_pooling(residue_embeddings, batch_info=attention_mask)
+        result = mean_pooling(residue_embeddings)
         
         # Verify output structure
         assert isinstance(result, BatchProteinEmbeddingOutput)
@@ -201,10 +202,11 @@ class TestMaxPooling:
         
         residue_embeddings = BatchResidueEmbeddingOutput(
             embeddings=embeddings,
-            sources=["test_encoder"]
+            sources=["test_encoder"],
+            batch_info=attention_mask
         )
         
-        result = max_pooling(residue_embeddings, batch_info=attention_mask)
+        result = max_pooling(residue_embeddings)
         
         # Verify output structure
         assert isinstance(result, BatchProteinEmbeddingOutput)
