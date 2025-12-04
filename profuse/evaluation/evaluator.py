@@ -13,8 +13,7 @@ from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
 
 logger = logging.getLogger(__name__)
-logger.addHandler(logging.NullHandler())
-
+logger.setLevel(logging.INFO)
 
 _EXCLUDE_GENERIC = {
     "BPO": {"GO:0008150"},              # biological_process root
@@ -90,6 +89,7 @@ class Evaluator:
             filter_by_predictions: If True (default), only load ground truth for proteins that appear in predictions.
                 This dramatically reduces memory usage for sparse predictions but requires pre-scanning prediction files.
         """
+        self.obo_file = obo_file
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
             obo_file=Path(obo_file),
             ia_file=Path(ia_file) if ia_file else None,
@@ -242,7 +242,7 @@ class Evaluator:
         pid2gos = {"MFO": {}, "BPO": {}, "CCO": {}}
         replaced = {"MFO": 0, "BPO": 0, "CCO": 0}
         # TODO: add support for local loaders as well, with filepath, and other parameters. 
-        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False)
+        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False, go_obo_path=self.obo_file)
         split_records = mgr.get_split_records(split)
         
         # Free memory immediately after loading records
@@ -381,6 +381,7 @@ class Evaluator:
         Returns:
             A dictionary mapping OntologyAspect to Prediction objects.
         """
+        logger.info("Parsing predictions from %s", pred_file)
         ids_map: Dict[OntologyAspect, Dict[str, int]] = {}
         matrices: Dict[OntologyAspect, np.ndarray] = {}
         idx_topo: Dict[OntologyAspect, Dict[str, int]] = {}
@@ -391,9 +392,13 @@ class Evaluator:
             matrices[aspect] = np.zeros_like(gt.matrix, dtype=float)
             label_terms = self._label_space_terms.get(aspect, [])
             idx_topo[aspect] = {t: i for i, t in enumerate(label_terms)}
+            logger.info(
+                "Preparing Prediction[%s]: proteins=%d, labels=%d",
+                aspect, len(ids_map[aspect]), len(label_terms)
+            )
 
         replaced: Dict[OntologyAspect, int] = {"MFO": 0, "BPO": 0, "CCO": 0}
-
+        logger.info("Reading prediction file %s", pred_file)
         with pred_file.open("r", encoding="utf-8") as f:
             for raw in f:
                 # Support both comma and whitespace-separated formats
@@ -402,20 +407,32 @@ class Evaluator:
                 else:
                     parts = raw.strip().split()
                 if len(parts) < 3:
+                    logger.warning(
+                        "Skipping malformed prediction line (expected 3 columns): %s", raw.strip()
+                    )
                     continue
                 pid, term_in, prob_s = parts[0], parts[1], parts[2]
                 try:
                     prob = float(prob_s)
                 except ValueError:
+                    logger.warning(
+                        "Skipping prediction with invalid score (not a float): %s", raw.strip()
+                    )
                     continue
 
                 primary = self.go.primary_id(term_in)
                 aspect = self.go.aspect_of(primary)
                 if aspect is None or aspect not in gts:
+                    logger.warning(
+                        "Skipping prediction with unknown or unsupported aspect: %s", term_in
+                    )
                     continue
 
                 row_map = ids_map[aspect]
                 if pid not in row_map:
+                    logger.warning(
+                        "Skipping prediction for unknown protein ID in GT: %s", pid
+                    )
                     continue
                 i = row_map[pid]
 
@@ -423,19 +440,29 @@ class Evaluator:
                 if j is None:
                     if primary != term_in:
                         replaced[aspect] += 1
+                    logger.warning(
+                        "Skipping prediction for unknown GO term in GT: %s", term_in
+                    )
                     continue
 
+                # logger.info(f"Max terms: {self.max_terms} Non-zero: {np.count_nonzero(matrices[aspect][i])}")
                 if (self.max_terms is None) or (np.count_nonzero(matrices[aspect][i]) <= self.max_terms):
                     matrices[aspect][i, j] = max(matrices[aspect][i, j], prob)
                     if primary != term_in:
                         replaced[aspect] += 1
 
+
+        logger.info("Finished reading prediction file %s", pred_file)
+        logger.info("Replaced alternative GO IDs in predictions: %s", replaced)
+        
         preds: Dict[OntologyAspect, Prediction] = {}
         for aspect, mat in matrices.items():
             if not ids_map[aspect]:
+                logger.warning("No proteins with predictions for aspect %s in file %s", aspect, pred_file)
                 continue
             # Skip aspects with no predictions (empty matrix)
             if np.count_nonzero(mat) == 0:
+                logger.warning("No predictions for aspect %s in file %s", aspect, pred_file)
                 continue
             pred = Prediction(ids=ids_map[aspect], matrix=mat, namespace=aspect, idx_topo=idx_topo[aspect])
             pred.propagated_matrix = self.go.propagate_matrix(aspect, pred.matrix, idx_topo=idx_topo[aspect], mode=self.propagate_mode)

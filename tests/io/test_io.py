@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from io import StringIO
 
-from profuse.data.io import cafa5, pdbch, blastknn
+from profuse.data.io import cafa, pdbch, blastknn
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
 
 
@@ -55,7 +55,7 @@ class TestCAFA5IO:
     
     def test_load_cafa5_success(self, sample_cafa5_file):
         """Test successful CAFA5 loading."""
-        dataset = cafa5.load_cafa5(str(sample_cafa5_file))
+        dataset = cafa.load_cafa5(str(sample_cafa5_file))
         assert isinstance(dataset, ProteinDataset) 
         assert len(dataset.records) == 3  # 3 unique proteins
         
@@ -103,7 +103,7 @@ class TestCAFA5IO:
             f.write("EntryID\ttaxonomyID\n")
             f.write("P00533\t9606\n")
         
-        dataset = cafa5.load_cafa5(str(tmp_path))
+        dataset = cafa.load_cafa5(str(tmp_path))
         
         assert len(dataset.records) == 1
         assert "P00533" in dataset.records
@@ -130,7 +130,7 @@ class TestCAFA5IO:
         with open(taxonomy_file, 'w', newline='') as f:
             f.write("EntryID\ttaxonomyID\n")
         
-        dataset = cafa5.load_cafa5(str(tmp_path))
+        dataset = cafa.load_cafa5(str(tmp_path))
         
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
@@ -161,7 +161,7 @@ class TestCAFA5IO:
             f.write("EntryID\ttaxonomyID\n")
             f.write("P00533\t9606\n")
         
-        dataset = cafa5.load_cafa5(str(tmp_path))
+        dataset = cafa.load_cafa5(str(tmp_path))
         
         assert len(dataset.records) == 1
         assert "P00533" in dataset.records
@@ -193,7 +193,7 @@ class TestCAFA5IO:
         
         # Write to file
         output_path = tmp_path / "output_cafa5.tsv"
-        cafa5.write_cafa5(dataset, str(output_path))
+        cafa.write_cafa5(dataset, str(output_path))
         
         # Verify file was created
         assert output_path.exists()
@@ -215,7 +215,7 @@ class TestCAFA5IO:
         dataset = ProteinDataset()
         
         output_path = tmp_path / "empty_output_cafa5.tsv"
-        cafa5.write_cafa5(dataset, str(output_path))
+        cafa.write_cafa5(dataset, str(output_path))
         
         assert output_path.exists()
         
@@ -233,7 +233,7 @@ class TestCAFA5IO:
         dataset.add_record(record)
         
         output_path = tmp_path / "no_annotations_cafa5.tsv"
-        cafa5.write_cafa5(dataset, str(output_path))
+        cafa.write_cafa5(dataset, str(output_path))
         
         assert output_path.exists()
         
@@ -963,7 +963,7 @@ class TestIOEdgeCases:
     def test_load_cafa5_file_not_found(self):
         """Test CAFA5 loading with non-existent file."""
         with pytest.raises(FileNotFoundError):
-            cafa5.load_cafa5("nonexistent_path")
+            cafa.load_cafa5("nonexistent_path")
     
     def test_load_pdbch_file_not_found(self):
         """Test PDBCH loading with non-existent file."""
@@ -981,7 +981,7 @@ class TestIOEdgeCases:
         invalid_path.mkdir()
         
         with pytest.raises(IsADirectoryError):
-            cafa5.write_cafa5(dataset, str(invalid_path))
+            cafa.write_cafa5(dataset, str(invalid_path))
     
     def test_write_pdbch_invalid_path(self, tmp_path):
         """Test PDBCH writing with invalid path."""
@@ -1024,7 +1024,7 @@ class TestIOEdgeCases:
             f.write("A0A009IHW8\t9606\n")
         
         # Should handle malformed data gracefully
-        dataset = cafa5.load_cafa5(str(train_dir.parent))
+        dataset = cafa.load_cafa5(str(train_dir.parent))
         
         assert len(dataset.records) == 2  # Should still load valid entries
         assert "P00533" in dataset.records
@@ -1123,7 +1123,7 @@ class TestIOIntegration:
             f.write("A0A009IHW8\t9606\n")
         
         # Load CAFA5 dataset
-        cafa5_dataset = cafa5.load_cafa5(str(cafa5_dir))
+        cafa5_dataset = cafa.load_cafa5(str(cafa5_dir))
         
         # Create PDBCH directory structure
         pdbch_dir = tmp_path / "test_pdbch"
@@ -1207,7 +1207,7 @@ class TestIOIntegration:
                 f.write(f"PROT{i:04d}\t9606\n")
         
         # Load large dataset
-        large_dataset = cafa5.load_cafa5(str(large_dir))
+        large_dataset = cafa.load_cafa5(str(large_dir))
         
         assert len(large_dataset.records) == 1000
         assert "PROT0000" in large_dataset.records
@@ -1258,7 +1258,7 @@ class TestIOIntegration:
             f.write("X6RM59\t9606\n")
         
         # Load dataset
-        mixed_dataset = cafa5.load_cafa5(str(mixed_dir))
+        mixed_dataset = cafa.load_cafa5(str(mixed_dir))
         
         assert len(mixed_dataset.records) == 3
         

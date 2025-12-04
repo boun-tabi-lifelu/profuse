@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
     DOCKER_DEFAULT_PLATFORM=linux/amd64
 
-# Install Python and system dependencies
+# Install Python, system deps, and sequence tools
 RUN apt-get update && apt-get install -y \
     python3.10 \
     python3.10-dev \
@@ -15,27 +15,29 @@ RUN apt-get update && apt-get install -y \
     git \
     build-essential \
     zlib1g-dev \
+    mmseqs2 \
+    diamond-aligner \
+    ncbi-blast+ \
+    cd-hit \
     && rm -rf /var/lib/apt/lists/*
 
 # Create symlink for python
 RUN ln -s /usr/bin/python3.10 /usr/bin/python
 
 # Upgrade pip and setuptools
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir --upgrade "setuptools>=61"
+RUN python -m pip install --no-cache-dir --upgrade pip && \
+    python -m pip install --no-cache-dir --upgrade "setuptools>=61"
 
-# Install Foldseek
-RUN wget https://dev.mmseqs.com/foldseek/foldseek-linux-sse41.tar.gz \
-    && tar xvzf foldseek-linux-sse41.tar.gz \
+# Install Foldseek GPU build
+# (requires glibc >= 2.17 and NVIDIA driver >= 525.60.13)
+RUN wget https://mmseqs.com/foldseek/foldseek-linux-gpu.tar.gz \
+    && tar xvzf foldseek-linux-gpu.tar.gz \
     && mv foldseek /usr/local/ \
-    && rm -rf foldseek-linux-sse41.tar.gz \
+    && rm -f foldseek-linux-gpu.tar.gz \
     && chmod +x /usr/local/foldseek/bin/*
 
-# Install CD-HIT
-RUN git clone https://github.com/weizhongli/cdhit.git \
-    && cd cdhit && make \
-    && cp cd-hit /usr/local/bin/ \
-    && cd .. && rm -rf cdhit
+# Add Foldseek to PATH (others are already in /usr/bin)
+ENV PATH="/usr/local/foldseek/bin:${PATH}"
 
 # Install GPU-specific PyTorch first
 RUN pip install --no-cache-dir \
