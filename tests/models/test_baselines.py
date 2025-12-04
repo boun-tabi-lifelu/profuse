@@ -419,6 +419,7 @@ class TestErrorHandling:
         assert len(predictions) == 0  # Empty dataset should return empty list
 
     @patch("subprocess.run")
+    @pytest.mark.alignment
     def test_subprocess_error_handling(self, mock_run, sample_protein_dataset):
         """Test handling of subprocess errors in alignment-based baselines."""
         mock_run.side_effect = subprocess.CalledProcessError(
