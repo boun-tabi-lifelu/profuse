@@ -8,7 +8,7 @@ from typing import List, Literal
 from collections import defaultdict
 from sklearn.model_selection import train_test_split
 from profuse.data.dataset import ProteinDataset, ProteinRecord
-from profuse.data.io.cafa import write_cafa5
+from profuse.data.io.cafa import load_cafa, write_cafa5
 from profuse.data.io.pdbch import write_pdbch
 from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
 import copy
@@ -628,10 +628,18 @@ class SpeciesSplit(BaseSplit):
     
 class SequenceSimilaritySplit(BaseSplit):
     """
-    Split the dataset based on sequence similarity.
-    Takes a dataset and splits it based on the sequence similarity of the proteins.
-    The split is based on the sequence similarity of the proteins.
-    The sequence similarity is based on the sequence similarity of the proteins.
+    Split dataset by sequence similarity at multiple thresholds.
+    
+    Creates separate test sets for each threshold where test proteins have
+    < threshold similarity to all train proteins.
+    
+    Example:
+        thresholds = [0.4, 0.6, 0.9]
+        → train.txt: training proteins
+        → val.txt: validation proteins
+        → test_0.4.txt: proteins with <40% identity to train
+        → test_0.6.txt: proteins with <60% identity to train  
+        → test_0.9.txt: proteins with <90% identity to train
     """
 
     def __init__(self, thresholds: List[float], dataset_path: str, output_path: Optional[str] = None, test_ratio: float = 0.1, val_ratio: float = 0.1, seed: int = 42):
@@ -652,16 +660,25 @@ class SequenceSimilaritySplit(BaseSplit):
             ids, [sequences[i] for i in ids], threshold=max_thresh, n_jobs=8
         )
 
-        clusters = list(cluster2pdb.values())
-        clusters = [c for c in clusters if len(c) > 1]
-        if len(clusters) < 3:
+        # Include ALL clusters (multi-member AND singletons)
+        multi_member_clusters = [c for c in cluster2pdb.values() if len(c) > 1]
+        singleton_clusters = [[uid] for uid in ids if pdb2cluster.get(uid) is not None and len(cluster2pdb.get(pdb2cluster[uid], [])) == 1]
+        all_clusters = multi_member_clusters + singleton_clusters
+        
+        logger.info(
+            f"Clustering stats: {len(multi_member_clusters)} multi-member clusters, "
+            f"{len(singleton_clusters)} singletons, total {len(all_clusters)} clusters"
+        )
+
+        if len(all_clusters) < 3:
             raise ValueError(
                 "Not enough clusters to perform a train/val/test split. "
                 "Try with more data or adjust CD-HIT threshold."
             )
 
+        # Split ALL clusters
         train_clusters, valtest_clusters = train_test_split(
-            clusters,
+            all_clusters,
             test_size=self.test_ratio + self.val_ratio,
             random_state=self.seed,
         )
@@ -671,66 +688,118 @@ class SequenceSimilaritySplit(BaseSplit):
             random_state=self.seed,
         )
 
-        cluster_split: dict[str, str] = {}
-        for c in train_clusters:
-            for id_ in c:
-                cluster_split[id_] = "train"
-        for c in val_clusters:
-            for id_ in c:
-                cluster_split[id_] = "val"
-        for c in test_clusters:
-            for id_ in c:
-                cluster_split[id_] = "test"
-
-        train_ids = [id_ for id_, s in cluster_split.items() if s == "train"]
-        val_ids   = [id_ for id_, s in cluster_split.items() if s == "val"]
-        base_test_ids = [id_ for id_, s in cluster_split.items() if s == "test"]
+        # Flatten cluster lists to get protein IDs
+        train_ids = [id_ for cluster in train_clusters for id_ in cluster]
+        val_ids = [id_ for cluster in val_clusters for id_ in cluster]
+        base_test_ids = [id_ for cluster in test_clusters for id_ in cluster]
 
         self.train_dataset = self.dataset.filter_by_protein_ids(train_ids, inplace=False)
-        self.val_dataset   = self.dataset.filter_by_protein_ids(val_ids, inplace=False)
-
-        # For thresholds, we start with the "base" test subset, then filter per t
+        self.val_dataset = self.dataset.filter_by_protein_ids(val_ids, inplace=False)
         base_test_ds = self.dataset.filter_by_protein_ids(base_test_ids, inplace=False)
 
-        # For metadata: map uid -> set of thresholds where it's still sufficiently dissimilar
-        uid_to_thresholds: dict[str, set[float]] = {uid: set() for uid in base_test_ids}
-
+        # For each threshold, filter test proteins that are DISSIMILAR to train
         train_seqs = self.train_dataset.get_sequences()
-
-        for t in self.thresholds:
+        test_seqs = base_test_ds.get_sequences()
+        
+        # Map: uid -> lowest threshold at which it qualifies (i.e., < threshold similarity to train)
+        uid_to_min_threshold: dict[str, float] = {}
+        
+        # Process thresholds from LOWEST to HIGHEST
+        sorted_thresholds = sorted(self.thresholds)
+        
+        for t in sorted_thresholds:
             logger.info(f"Filtering test proteins with sequence similarity < {t} to train proteins")
-            test_subset = base_test_ds  # all base test proteins
+            
+            # Get proteins dissimilar to train at this threshold
             filtered_ids = filter_by_similarity(
                 train_seqs,
-                test_subset.get_sequences(),
+                test_seqs,
                 threshold=t,
                 n_jobs=8,
             )
+            
+            # Record the LOWEST threshold each protein qualifies for
             for uid in filtered_ids:
-                uid_to_thresholds.setdefault(uid, set()).add(t)
+                if uid not in uid_to_min_threshold:
+                    uid_to_min_threshold[uid] = t
 
-        # Build a SINGLE test dataset: union over all thresholds
-        final_test_ids = [uid for uid, ths in uid_to_thresholds.items() if ths]
-        self.test_dataset = self.dataset.filter_by_protein_ids(final_test_ids, inplace=False)
-
-        # --- annotate metadata for THIS split only ---
+        # Build test datasets per threshold
+        # A protein qualifies for threshold T if its min_threshold <= T
+        self.test_datasets_by_threshold = {}
+        
+        for t in sorted_thresholds:
+            ids_t = [uid for uid, min_t in uid_to_min_threshold.items() if min_t <= t]
+            self.test_datasets_by_threshold[t] = self.dataset.filter_by_protein_ids(ids_t, inplace=False)
+        
+        # Main test dataset uses the LOWEST threshold (most restrictive)
+        self.test_dataset = self.test_datasets_by_threshold[min(self.thresholds)]
+        
+        # --- Annotate metadata ---
         self._mark_split(self.train_dataset, "train")
         self._mark_split(self.val_dataset, "val")
-        self._mark_split(self.test_dataset, "test")
-
-        for uid, rec in self.test_dataset.records.items():
-            split_meta = self._get_split_meta(rec)   # "sequence_similarity"
-            # thresholds where this protein qualifies as test (similarity < t)
-            ths = sorted(uid_to_thresholds.get(uid, set()))
-            split_meta["thresholds"] = ths
+        
+        # Annotate all test proteins (those that qualified for at least one threshold)
+        for uid, min_t in uid_to_min_threshold.items():
+            rec = self.dataset.get_protein_record(uid)
+            if rec is None:
+                continue
+            split_meta = self._get_split_meta(rec)
+            split_meta["split"] = "test"
+            # Store all thresholds this protein qualifies for
+            split_meta["thresholds"] = [t for t in sorted_thresholds if min_t <= t]
+            split_meta["min_threshold"] = min_t
             split_meta["max_threshold"] = max_thresh
 
         logger.info(
             "[SequenceSimilaritySplit]\n"
             f"train: {len(self.train_dataset.records)}\n"
             f"val: {len(self.val_dataset.records)}\n"
-            f"test_total: {len(self.test_dataset.records)}"
+            f"test_total: {len(self.test_dataset.records)}\n"
+            f"Threshold breakdown: {', '.join(f'{t}: {len(self.test_datasets_by_threshold[t].records)}' for t in sorted_thresholds)}\n"
+            f"total proteins: {len(self.train_dataset.records) + len(self.val_dataset.records) + len(self.test_dataset.records)}"
         )
+
+    def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
+        """
+        Save the split to files. Creates separate test files for each threshold.
+        
+        Output files:
+            - train.txt, val.txt
+            - test_0.4.txt, test_0.6.txt, test_0.9.txt (one per threshold)
+            - Optionally: *_annotations.tsv, *_sequences.fasta
+        """
+        self.output_path = Path(self.output_path)
+        self.output_path.mkdir(parents=True, exist_ok=True)
+
+        def save_part(name: str, dataset: ProteinDataset):
+            if protein_ids:
+                dataset.save_protein_ids(self.output_path / f"{name}.txt")
+            if annotations:
+                if annotation_format == "json":
+                    dataset.save(self.output_path / f"{name}_annotations.json")
+                elif annotation_format == "cafa5":
+                    write_cafa5(dataset, str(self.output_path / f"{name}_annotations.tsv"))
+                elif annotation_format == "pdbch":
+                    write_pdbch(dataset, str(self.output_path / f"{name}_annotations.tsv"))
+                else:
+                    raise ValueError(f"Unsupported annotation format: {annotation_format}")
+            if sequences:
+                dataset.save_sequences_as_fasta(self.output_path / f"{name}_sequences.fasta")
+
+        # Save train and val
+        if self.train_dataset:
+            save_part("train", self.train_dataset)
+        if self.val_dataset:
+            save_part("val", self.val_dataset)
+        
+        # Save test datasets for each threshold
+        for threshold, test_ds in self.test_datasets_by_threshold.items():
+            # Format threshold to avoid decimal issues (0.4 -> "0.4", 0.95 -> "0.95")
+            threshold_str = f"{threshold:.2f}".rstrip('0').rstrip('.')
+            save_part(f"test_{threshold_str}", test_ds)
+        
+        logger.info(f"Saved split files to {self.output_path}")
+        logger.info(f"Created test files: {', '.join(f'test_{t:.2f}.txt'.rstrip('0').rstrip('.') + '.txt' for t in self.test_datasets_by_threshold.keys())}")
 
 class StructuralSimilaritySplit(BaseSplit):
     """
