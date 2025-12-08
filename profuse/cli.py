@@ -1004,7 +1004,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         from profuse.data.split import StructuralSimilaritySplit
 
         check_foldseek()
-        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
+        StructuralSimilaritySplit(thresholds=processed_thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
     elif split_type == 'temporal':
         three_way: bool = False
         if dataset2 is None:
