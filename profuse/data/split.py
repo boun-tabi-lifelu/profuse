@@ -4,7 +4,7 @@ import pandas as pd
 from typing import Optional, ClassVar
 from enum import Enum
 from abc import ABC, abstractmethod
-from typing import List, Literal, Dict, Set, Tuple
+from typing import List, Literal, Dict, Set, Tuple, Any
 from collections import defaultdict
 from sklearn.model_selection import train_test_split
 from profuse.data.dataset import ProteinDataset, ProteinRecord
@@ -944,52 +944,7 @@ class StructuralSimilaritySplit(BaseSplit):
         
         return train_ids, val_ids, test_ids
     
-    def _validate_thresholds_with_graph(
-        self,
-        train_ids: List[str],
-        base_test_ids: List[str],
-        path_dict: Dict[str, Path],
-        tmp_dir: Path
-    ) -> Dict[str, Set[float]]:
-        """
-        Validate which thresholds each test protein satisfies.
-        
-        Args:
-            train_ids: Training protein IDs
-            base_test_ids: Initial test protein IDs
-            path_dict: Mapping of protein ID to structure file path
-            tmp_dir: Temporary directory
-            
-        Returns:
-            Dict mapping protein_id to set of satisfied thresholds
-        """
-        uid_to_thresholds: Dict[str, Set[float]] = {uid: set() for uid in base_test_ids}
-        
-        train_set = set(train_ids)
-        
-        # For each threshold, compute similarity graph and check
-        for t in self.thresholds:
-            logger.info(f"Validating test proteins at threshold {t}")
-            
-            # Compute similarity graph at this threshold
-            similarity_graph = self._compute_similarity_matrix(
-                path_dict, t, tmp_dir
-            )
-            
-            # Check each test protein
-            for uid in base_test_ids:
-                if uid not in path_dict:
-                    continue
-                
-                # Get proteins similar to this test protein
-                similar = similarity_graph.get(uid, set())
-                
-                # If no similar proteins in train, this threshold is satisfied
-                if not (similar & train_set):
-                    uid_to_thresholds[uid].add(t)
-        
-        return uid_to_thresholds
-    
+
     def _compute_all_similarities_once(
         self,
         path_dict: Dict[str, Path],
@@ -1104,7 +1059,7 @@ class StructuralSimilaritySplit(BaseSplit):
                 similar = similarity_graph.get(uid, set())
                 
                 # If no similar proteins in train, this threshold is satisfied
-                if not (similar & train_set):
+                if not (similar & train_set): # set intersection
                     uid_to_thresholds[uid].add(t)
         
         return uid_to_thresholds
@@ -1183,3 +1138,205 @@ class StructuralSimilaritySplit(BaseSplit):
             import shutil
             if tmp_dir.exists():
                 shutil.rmtree(tmp_dir)
+
+def compare_protein_structures(
+    protein_id_1: str,
+    protein_id_2: str,
+    structures_dir: Path,
+    dataset_path: Optional[Path] = None,
+    tmp_dir: Optional[Path] = None,
+    cleanup: bool = True
+) -> Dict[str, Any]:
+    """
+    Compare structural similarity between two proteins using Foldseek.
+    
+    Supports both direct PDB IDs and UniProt IDs (when dataset_path is provided).
+    
+    Args:
+        protein_id_1: First protein ID (UniProt or PDB)
+        protein_id_2: Second protein ID (UniProt or PDB)
+        structures_dir: Directory containing structure files (.pdb, .cif, .mmcif)
+        dataset_path: Path to dataset JSON/parquet (required for UniProt ID lookup)
+        tmp_dir: Temporary directory for Foldseek output (auto-created if None)
+        cleanup: Whether to delete temporary files after comparison
+    
+    Returns:
+        Dict containing LDDT score and other metrics
+    """
+    import subprocess
+    import shutil
+    from pathlib import Path
+
+    structures_dir = Path(structures_dir)
+    
+    # Load dataset if UniProt IDs are used
+    uid_to_struct: Dict[str, Path] = {}
+    if dataset_path:
+        dataset = ProteinDataset()
+        dataset_format = "parquet" if str(dataset_path).endswith(".parquet") else "json"
+        dataset.load(Path(dataset_path), format=dataset_format)
+        
+        for uid, record in dataset.records.items():
+            if not record.structures:
+                continue
+            
+            for struct_info in record.structures.values():
+                struct_id = struct_info.structure_id.split('_')[0]
+                
+                for ext in ['.pdb', '.cif', '.mmcif']:
+                    struct_path = structures_dir / f"{struct_id}{ext}"
+                    if struct_path.exists():
+                        uid_to_struct[uid] = struct_path
+                        break
+                
+                if uid in uid_to_struct:
+                    break
+        
+        logger.info(f"Loaded {len(uid_to_struct)} protein-structure mappings from dataset")
+
+    def find_structure(protein_id: str) -> Optional[Path]:
+        if protein_id in uid_to_struct:
+            return uid_to_struct[protein_id]
+        
+        for ext in ['.pdb', '.cif', '.mmcif']:
+            base_id = protein_id.split('_')[0]
+            path = structures_dir / f"{base_id}{ext}"
+            if path.exists():
+                return path
+            path = structures_dir / f"{protein_id}{ext}"
+            if path.exists():
+                return path
+        return None
+
+    struct1 = find_structure(protein_id_1)
+    struct2 = find_structure(protein_id_2)
+
+    if not struct1:
+        raise FileNotFoundError(
+            f"Structure file not found for {protein_id_1} in {structures_dir}"
+        )
+    
+    if not struct2:
+        raise FileNotFoundError(
+            f"Structure file not found for {protein_id_2} in {structures_dir}"
+        )
+
+    logger.info(f"Comparing structures:")
+    logger.info(f"  {protein_id_1}: {struct1}")
+    logger.info(f"  {protein_id_2}: {struct2}")
+
+    if tmp_dir is None:
+        tmp_dir = Path(f"./foldseek_compare_{protein_id_1}_{protein_id_2}")
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        db1 = tmp_dir / "db1"
+        db2 = tmp_dir / "db2"
+        aln_path = tmp_dir / "aln"
+        result_path = tmp_dir / "result.m8"
+        
+        # Create databases
+        subprocess.run(
+            ['foldseek', 'createdb', str(struct1), str(db1)],
+            check=True, capture_output=True, text=True
+        )
+        
+        subprocess.run(
+            ['foldseek', 'createdb', str(struct2), str(db2)],
+            check=True, capture_output=True, text=True
+        )
+        
+        # Run alignment (NO --format-mode here!)
+        cmd = [
+            'foldseek', 'search',
+            str(db1), str(db2),
+            str(aln_path), str(tmp_dir),
+            '-a', 
+            '--exhaustive-search', '1',
+            '-e', 'inf',
+            '--max-seqs', '1'
+        ]
+        
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        
+        # Convert to readable format WITH --format-mode
+        # Format: query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,lddt
+        subprocess.run(
+            ['foldseek', 'convertalis',
+             str(db1), str(db2), str(aln_path), str(result_path),
+             '--format-output', 'query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,lddt'
+            ],
+            check=True, capture_output=True, text=True
+        )
+        
+        result = {
+            "protein_1": protein_id_1,
+            "protein_2": protein_id_2,
+            "structure_1": str(struct1),
+            "structure_2": str(struct2),
+            "lddt": None,
+            "tmscore": None,
+            "rmsd": None,
+            "seq_identity": None,
+            "alignment_length": None
+        }
+        
+        if result_path.exists():
+            with open(result_path, 'r') as f:
+                for line in f:
+                    parts = line.strip().split('\t')
+                    if len(parts) >= 13:
+                        result["seq_identity"] = float(parts[2])
+                        result["alignment_length"] = int(parts[3])
+                        result["lddt"] = float(parts[12])  # LDDT is column 13 (index 12)
+                        break
+        
+        # Log results
+        logger.info("=" * 60)
+        logger.info(f"Structural Similarity: {protein_id_1} vs {protein_id_2}")
+        logger.info("=" * 60)
+        logger.info(f"LDDT Score:       {result['lddt']:.3f}" if result['lddt'] else "LDDT Score:       N/A")
+        logger.info(f"Sequence Identity: {result['seq_identity']:.1f}%" if result['seq_identity'] else "Sequence Identity: N/A")
+        logger.info(f"Alignment Length:  {result['alignment_length']}" if result['alignment_length'] else "Alignment Length:  N/A")
+        logger.info("=" * 60)
+        
+        if result['lddt']:
+            lddt = result['lddt']
+            if lddt >= 0.9:
+                interpretation = "Very High (almost identical structures)"
+            elif lddt >= 0.7:
+                interpretation = "High (very similar structures)"
+            elif lddt >= 0.5:
+                interpretation = "Medium (similar fold)"
+            elif lddt >= 0.3:
+                interpretation = "Low (some similarity)"
+            else:
+                interpretation = "Very Low (different structures)"
+            
+            logger.info(f"Interpretation:   {interpretation}")
+            logger.info("=" * 60)
+        
+        return result
+        
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Foldseek comparison failed: {e.stderr}")
+        raise RuntimeError(f"Failed to compare structures: {e.stderr}")
+
+    finally:
+        if cleanup and tmp_dir.exists():
+            shutil.rmtree(tmp_dir)
+            logger.info(f"Cleaned up temporary directory: {tmp_dir}")
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+    
+    # UniProt ID comparison (dataset-based)
+    result = compare_protein_structures(
+        "P58340",  # UniProt ID 1
+        "P42575",  # UniProt ID 2
+        structures_dir=Path("p1"),
+        dataset_path=Path("p2")
+    )
+
+    print(f"\nLDDT: {result['lddt']:.3f}" if result['lddt'] else "\nNo LDDT score available")
