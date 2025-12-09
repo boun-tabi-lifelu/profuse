@@ -21,7 +21,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-DatasetFormat = Literal["cafa3", "cafa5", "cafa6", "pdbch", "json"]
+DatasetFormat = Literal["cafa3", "cafa5", "cafa6", "pdbch", "json", "parquet"]
 
 # =============================
 # Manager: owns data lifecycle
@@ -34,7 +34,7 @@ class ProteinDatasetManager:
     source : Path | str
         Either a local directory with the dataset, or a base directory where
         the dataset will be downloaded/extracted.
-    format : {"cafa5","pdbch","json"}
+    format : {"cafa5","cafa6","pdbch","json","parquet"}
         Dataset format loader to use.
     aspect : {"MFO","BPO","CCO"}
         GO aspect filter applied after loading.
@@ -172,7 +172,16 @@ class ProteinDatasetManager:
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="parquet")
             elif self.format == "json":
                 logger.info("Loading dataset from JSON format")
-                self.dataset = ProteinDataset(); self.dataset.load(str(self.root))
+                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="json")
+            elif self.format == "cafa5":
+                logger.info("Loading dataset from CAFA5 format")
+                self.dataset = load_cafa5(self.root)
+            elif self.format == "cafa6":
+                logger.info("Loading dataset from CAFA6 format") 
+                self.dataset = load_cafa6(self.root)
+            elif self.format == "pdbch":
+                logger.info("Loading dataset from PDBCH format")
+                self.dataset = load_pdbch(self.root)
             else:
                 raise ValueError(f"Unsupported format: {self.format}")
             logger.info("Dataset loaded with %d records", len(self.dataset.records))

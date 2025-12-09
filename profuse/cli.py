@@ -512,6 +512,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
         else:
             pdb_go_mapping = None
+        
         # Download UniProt data with structure filtering
         dataset = uniprot_downloader.download(
             version=uniprot_version,
@@ -677,7 +678,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     if go_version and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
-        if go_obo_path and go_obo_path.exists():
+        if go_obo_path:
+            if not go_obo_path.exists():
+                raise click.UsageError(f"GO OBO file not found at {go_obo_path}")
             from profuse.data.goontology import GOOntology
 
             # Determine if we need obsolete term tracking based on strategy
@@ -1046,6 +1049,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
 @click.option(
     "--dataset",
+    "dataset_path",
     required=True,
     help="Path to dataset (JSON/pickle/CAFA5 directory or benchmark root)",
 )
@@ -1077,6 +1081,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 @click.option(
     "--output",
     "-o",
+    "output_path",
     required=True,
     help="Output directory for trained model artifacts and predictions",
 )
@@ -1120,6 +1125,7 @@ def train_baseline(
     dataset_format: str,
     dataset_name: str,
     download_if_missing: bool,
+    report_stats: bool,
     output_path: str,
     aspect: str,
     scoring_scheme: str,
@@ -1162,6 +1168,9 @@ def train_baseline(
     from sklearn.model_selection import train_test_split
     import pandas as pd
     from tqdm import tqdm
+
+    # Convert output_path to Path object early
+    output_path = Path(output_path)
 
     mgr = ProteinDatasetManager(
             source=str(dataset_path),
@@ -1232,26 +1241,22 @@ def train_baseline(
         f"Generating predictions for {len(test_dataset.records)} test proteins..."
     )
 
-    from profuse.baseline import evaluate_baseline
-
-    predictions =  evaluate_baseline(
-        model,
-        test_dataset,
+    predictions = model.evaluate_dataset(
+        dataset=test_dataset,
         with_scores=True,
         num_workers=8,  # or 0/1 for sequential
     )
 
-    df = pd.DataFrame(predictions)
+    df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
 
 
-    output_dir = Path(output_path)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path.mkdir(parents=True, exist_ok=True)
 
-    output_path = output_dir / f"{baseline_cfg.baseline_type}_predictions.csv"
-    df.to_csv(output_path, index=False)
+    output_file = output_path / f"{baseline_cfg.baseline_type}_predictions.csv"
+    df.to_csv(output_file, index=False)
 
     click.echo(
-        f"Predictions saved to {output_path} (total {len(predictions)} rows for {len(test_dataset.records)} test proteins)"
+        f"Predictions saved to {output_file} (total {len(predictions)} rows for {len(test_dataset.records)} test proteins)"
     )
 
 @cli.group()

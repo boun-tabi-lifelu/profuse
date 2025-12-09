@@ -248,9 +248,13 @@ class UniProtDownloader(BaseDownloader):
             use_sifts: Whether SIFTS mappings were used
         """
         ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
-        source_suffix = 'sifts' if use_sifts else 'uniprot'
         
-        filename = f"{output_filename}-filtered-by-{ev_suffix}-{source_suffix}"
+        # Only add source suffix when SIFTS is used to distinguish from regular UniProt
+        if use_sifts:
+            filename = f"{output_filename}-filtered-by-{ev_suffix}-sifts"
+        else:
+            filename = f"{output_filename}-filtered-by-{ev_suffix}"
+            
         return get_data_root() / "raw" / "uniprot" / f"release_{version}" / filename
     
     def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
