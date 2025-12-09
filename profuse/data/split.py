@@ -732,242 +732,189 @@ class SequenceSimilaritySplit(BaseSplit):
             f"test_total: {len(self.test_dataset.records)}"
         )
 
+
 class StructuralSimilaritySplit(BaseSplit):
     """
     Split the dataset based on structural similarity using Foldseek.
-    Uses all-vs-all similarity matrix for efficient computation.
+    
+    NEW ALGORITHM:
+    1. Compute all-vs-all structural similarity (LDDT scores) using Foldseek.
+    2. Build clusters at max_threshold: proteins with similarity ≥ max_threshold go into the same cluster.
+    3. Split clusters (not individual proteins) into train/val/test, ensuring no cluster is split across sets.
+    4. For each lower threshold (e.g., 0.4, 0.5, 0.7), filter train proteins to keep only those
+       with max similarity < threshold to other train proteins.
+    5. Test proteins are NEVER similar ≥ max_threshold to any train protein.
     """
-    def __init__(self, thresholds: List[float], dataset_path: str, 
-                 output_path: Optional[str] = None, test_ratio: float = 0.1, 
-                 val_ratio: float = 0.1, seed: int = 42):
-        super().__init__(SplitType.STRUCTURAL_SIMILARITY, dataset_path, output_path, test_ratio, val_ratio, seed)
-        self.thresholds = thresholds
     
-    def _clean_structure_id(self, structure_id: str) -> str:
-        """Extract clean protein ID from structure filename."""
-        return structure_id.split('.pdb')[0].split('.cif')[0].split('.mmcif')[0].split('_')[0]
+    def __init__(
+        self,
+        thresholds: List[float],
+        dataset_path: str,
+        output_path: Optional[str] = None,
+        test_ratio: float = 0.1,
+        val_ratio: float = 0.1,
+        seed: int = 42
+    ):
+        super().__init__(
+            SplitType.STRUCTURAL_SIMILARITY,
+            dataset_path,
+            output_path,
+            test_ratio,
+            val_ratio,
+            seed
+        )
+        self.thresholds = sorted(thresholds)  # e.g., [0.4, 0.5, 0.7, 0.9]
+        self.max_threshold = max(self.thresholds)
     
-    def _foldseek_create_database(self, structures_dir: Path, db_path: Path):
-        """Create Foldseek database from structure files."""
-        import subprocess
+    def split(self):
+        """
+        Main split logic:
+        1. Check Foldseek installation.
+        2. Collect structure files.
+        3. Compute all-vs-all similarities (once).
+        4. Build clusters at max_threshold.
+        5. Split clusters into train/val/test.
+        6. For each threshold, filter train proteins.
+        7. Assign metadata and save.
+        """
+        from profuse.data.structural_utils import check_foldseek
+        import shutil
+
+        check_foldseek()
         
-        db_path.parent.mkdir(parents=True, exist_ok=True)
+        logger.info(f"[StructuralSimilaritySplit] Starting split with thresholds: {self.thresholds}")
+        logger.info(f"[StructuralSimilaritySplit] Max threshold for clustering: {self.max_threshold}")
         
-        cmd = ['foldseek', 'createdb', str(structures_dir), str(db_path)]
+        # Step 1: Locate structure files
+        dataset_root = self.dataset_path.parent
+        structures_dir = dataset_root / "structures"
+        if not structures_dir.exists():
+            raise ValueError(f"Structures directory not found: {structures_dir}")
+        
+        path_dict = self._collect_structure_paths(structures_dir)
+        if not path_dict:
+            raise ValueError("No structure files found in dataset")
+        
+        all_protein_ids = list(path_dict.keys())
+        logger.info(f"[StructuralSimilaritySplit] Found {len(all_protein_ids)} proteins with structures")
+        
+        # Step 2: Compute all-vs-all similarities
+        tmp_dir = self.output_path / "foldseek_tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        
         try:
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
-            logger.info(f"Created Foldseek database at {db_path}")
-        except subprocess.CalledProcessError as e:
-            raise RuntimeError(f"Failed to create Foldseek database: {e.stderr}")
+            raw_similarities = self._compute_all_similarities(path_dict, tmp_dir)
+            logger.info(f"[StructuralSimilaritySplit] Computed {len(raw_similarities)} pairwise similarities")
+            
+            # Step 3: Build clusters at max_threshold
+            clusters = self._build_clusters(all_protein_ids, raw_similarities, self.max_threshold)
+            logger.info(f"[StructuralSimilaritySplit] Created {len(clusters)} clusters at threshold {self.max_threshold}")
+            
+            # Step 4: Split clusters into train/val/test
+            train_clusters, val_clusters, test_clusters = self._split_clusters(
+                clusters, self.test_ratio, self.val_ratio
+            )
+            
+            train_ids_base = [uid for cluster in train_clusters for uid in cluster]
+            val_ids_base = [uid for cluster in val_clusters for uid in cluster]
+            test_ids_base = [uid for cluster in test_clusters for uid in cluster]
+            
+            logger.info(f"[StructuralSimilaritySplit] Base split: train={len(train_ids_base)}, "
+                       f"val={len(val_ids_base)}, test={len(test_ids_base)}")
+            
+            # Step 5: Verify train-test dissimilarity at max_threshold
+            self._verify_train_test_dissimilarity(train_ids_base, test_ids_base, raw_similarities, self.max_threshold)
+            
+            # Step 6: For each threshold, filter train proteins
+            # (test and val stay the same, only train gets stricter)
+            train_by_threshold: Dict[float, List[str]] = {}
+            for t in self.thresholds:
+                filtered_train = self._filter_train_by_threshold(train_ids_base, raw_similarities, t)
+                train_by_threshold[t] = filtered_train
+                logger.info(f"[StructuralSimilaritySplit] Threshold {t}: train={len(filtered_train)}, "
+                           f"val={len(val_ids_base)}, test={len(test_ids_base)}")
+            
+            # Step 7: Create datasets for max_threshold (most permissive train)
+            self.train_dataset = self.dataset.filter_by_protein_ids(train_ids_base, inplace=False)
+            self.val_dataset = self.dataset.filter_by_protein_ids(val_ids_base, inplace=False)
+            self.test_dataset = self.dataset.filter_by_protein_ids(test_ids_base, inplace=False)
+            
+            # Mark split metadata
+            self._mark_split(self.train_dataset, "train")
+            self._mark_split(self.val_dataset, "val")
+            self._mark_split(self.test_dataset, "test")
+            
+            # Add threshold metadata
+            for uid, rec in self.train_dataset.records.items():
+                split_meta = self._get_split_meta(rec)
+                # Which thresholds does this protein satisfy?
+                satisfied = [t for t, ids in train_by_threshold.items() if uid in ids]
+                split_meta["thresholds"] = satisfied
+                split_meta["max_threshold"] = self.max_threshold
+            
+            for uid, rec in self.val_dataset.records.items():
+                split_meta = self._get_split_meta(rec)
+                split_meta["thresholds"] = self.thresholds  # val is same for all thresholds
+                split_meta["max_threshold"] = self.max_threshold
+            
+            for uid, rec in self.test_dataset.records.items():
+                split_meta = self._get_split_meta(rec)
+                split_meta["thresholds"] = self.thresholds  # test is same for all thresholds
+                split_meta["max_threshold"] = self.max_threshold
+            
+            logger.info("[StructuralSimilaritySplit] Split completed successfully!")
+            
+        finally:
+            if tmp_dir.exists():
+                shutil.rmtree(tmp_dir)
+                logger.info(f"[StructuralSimilaritySplit] Cleaned up temporary directory: {tmp_dir}")
+    
+    # -------------------------------------------------------------------------
+    # Helper methods
+    # -------------------------------------------------------------------------
     
     def _collect_structure_paths(self, structures_dir: Path) -> Dict[str, Path]:
         """
-        Collect all structure file paths for proteins in the dataset.
+        Collect structure file paths for proteins in the dataset.
         
         Returns:
-            Dict mapping protein ID to structure file path
+            Dict[uid -> structure_file_path]
         """
         path_dict = {}
-        
         for uid, record in self.dataset.records.items():
             if not record.structures:
                 continue
-                
-            # Try to find structure file for this protein
             for struct_info in record.structures.values():
-                struct_id = struct_info.structure_id.split('_')[0]  # Remove chain if present
-                
-                # Try different file extensions
+                struct_id = struct_info.structure_id.split('_')[0]
                 for ext in ['.pdb', '.cif', '.mmcif']:
                     struct_path = structures_dir / f"{struct_id}{ext}"
                     if struct_path.exists():
                         path_dict[uid] = struct_path
                         break
-                
                 if uid in path_dict:
                     break
-        
-        logger.info(f"Found structure files for {len(path_dict)}/{len(self.dataset.records)} proteins")
         return path_dict
     
-    def _compute_similarity_matrix(
+    def _compute_all_similarities(
         self,
         path_dict: Dict[str, Path],
-        threshold: float,
         tmp_dir: Path
-    ) -> Dict[str, Set[str]]:
+    ) -> Dict[Tuple[str, str], float]:
         """
         Compute all-vs-all structural similarities using Foldseek.
         
-        Args:
-            path_dict: Mapping of protein ID to structure file path
-            threshold: LDDT threshold for similarity (0-1 range)
-            tmp_dir: Temporary directory for Foldseek output
-            
         Returns:
-            Dict mapping protein_id to set of similar protein_ids
+            Dict[(protein1, protein2) -> LDDT score]
         """
         import subprocess
-        from collections import defaultdict
-        
-        # Validate threshold
-        if not 0 <= threshold <= 1:
-            raise ValueError(f"LDDT threshold must be between 0 and 1, got {threshold}")
-        
-        logger.info(f"Computing all-vs-all structural similarities (LDDT >= {threshold})...")
-        
-        # Create database from all structures
-        structures_dir = self.dataset_path.parent / "structures"
-        db_path = tmp_dir / "all_structures_db"
-        self._foldseek_create_database(structures_dir, db_path)
-        
-        # All-vs-all search using easy-search
-        result_path = tmp_dir / f"similarity_matrix_{threshold}.m8"
-        
-        # Foldseek easy-search için doğru parametreler:
-        # --format-mode 0: BLAST-tab format (default, 12 columns)
-        # --format-mode 4: BLAST-tab + extra columns
-        cmd = [
-            'foldseek', 'easy-search',
-            str(structures_dir), str(structures_dir),
-            str(result_path), str(tmp_dir),
-            '--threads', '8',
-            '--format-mode', '4',  # Extended BLAST-tab format
-            '--lddt-threshold', str(threshold),
-            '-e', 'inf',  # No e-value filtering
-            '--min-seq-id', '0.0',  # No sequence identity filtering
-            '-c', '0.0',  # No coverage filtering
-            '--alignment-type', '1',  # 3Di+AA alignment
-        ]
-        
-        try:
-            result = subprocess.run(cmd, check=True, capture_output=True, text=True)
-            logger.info(f"Foldseek search completed, parsing results...")
-        except subprocess.CalledProcessError as e:
-            logger.error(f"Foldseek command: {' '.join(cmd)}")
-            logger.error(f"Foldseek stdout: {e.stdout}")
-            logger.error(f"Foldseek stderr: {e.stderr}")
-            raise RuntimeError(f"Foldseek search failed: {e.stderr}")
-        
-        # Parse results into similarity graph
-        similarity_graph: Dict[str, Set[str]] = defaultdict(set)
-        
-        if not result_path.exists():
-            logger.warning("No similarity results found")
-            return similarity_graph
-        
-        # Parse BLAST-tab format:
-        # Columns: query, target, fident, alnlen, mismatch, gapopen, qstart, qend, tstart, tend, evalue, bits
-        # With format-mode 4, additional columns include LDDT (column 12)
-        with open(result_path, 'r') as f:
-            for line in f:
-                parts = line.strip().split('\t')
-                if len(parts) < 2:
-                    continue
-                
-                query = self._clean_structure_id(parts[0])
-                target = self._clean_structure_id(parts[1])
-                
-                # Only keep proteins that are in our dataset
-                if query not in path_dict or target not in path_dict:
-                    continue
-                
-                # Skip self-hits
-                if query != target:
-                    similarity_graph[query].add(target)
-                    similarity_graph[target].add(query)
-    
-        logger.info(f"Computed similarities for {len(similarity_graph)} proteins at LDDT >= {threshold}")
-        return similarity_graph
-    
-    def _split_by_similarity_graph(
-        self,
-        all_ids: List[str],
-        similarity_graph: Dict[str, Set[str]],
-        test_ratio: float,
-        val_ratio: float
-    ) -> Tuple[List[str], List[str], List[str]]:
-        """
-        Split proteins using precomputed similarity graph.
-        Uses greedy algorithm to maximize dissimilarity.
-        
-        Args:
-            all_ids: All protein IDs to split
-            similarity_graph: Dict mapping protein_id to similar protein_ids
-            test_ratio: Fraction for test set
-            val_ratio: Fraction for validation set
-            
-        Returns:
-            Tuple of (train_ids, val_ids, test_ids)
-        """
-        import random
-        
-        random.seed(self.seed)
-        remaining = set(all_ids)
-        
-        test_size = int(len(all_ids) * test_ratio)
-        val_size = int(len(all_ids) * val_ratio)
-        
-        def select_dissimilar_set(pool: Set[str], target_size: int) -> List[str]:
-            """Greedily select dissimilar proteins."""
-            selected = []
-            candidates = list(pool)
-            random.shuffle(candidates)
-            
-            for uid in candidates:
-                if len(selected) >= target_size:
-                    break
-                
-                # Check if similar to any already selected
-                similar_to_selected = similarity_graph.get(uid, set()) & set(selected)
-                
-                if not similar_to_selected:
-                    selected.append(uid)
-            
-            return selected
-        
-        # Select test set (most restrictive)
-        logger.info(f"Selecting test set (target: {test_size} proteins)...")
-        test_ids = select_dissimilar_set(remaining, test_size)
-        remaining -= set(test_ids)
-        logger.info(f"Selected {len(test_ids)} test proteins")
-        
-        # Select val set
-        logger.info(f"Selecting validation set (target: {val_size} proteins)...")
-        val_ids = select_dissimilar_set(remaining, val_size)
-        remaining -= set(val_ids)
-        logger.info(f"Selected {len(val_ids)} validation proteins")
-        
-        # Rest is train
-        train_ids = list(remaining)
-        logger.info(f"Remaining {len(train_ids)} proteins assigned to training")
-        
-        return train_ids, val_ids, test_ids
-    
 
-    def _compute_all_similarities_once(
-        self,
-        path_dict: Dict[str, Path],
-        tmp_dir: Path
-    ) -> Dict[float, Dict[str, Set[str]]]:
-        """
-        Compute similarities ONCE and filter by thresholds in-memory.
-        
-        Returns:
-            Dict mapping threshold -> similarity_graph
-        """
-        import subprocess
-        from collections import defaultdict
-        
-        logger.info("Computing all-vs-all structural similarities (one-time)...")
-        
         structures_dir = self.dataset_path.parent / "structures"
         db_path = tmp_dir / "all_structures_db"
         
-        # Create database once
+        # Create database
         self._foldseek_create_database(structures_dir, db_path)
         
-        # Search with LOWEST threshold (most permissive)
+        # Run Foldseek search (use lowest threshold to get all pairs)
         min_thresh = min(self.thresholds)
         result_path = tmp_dir / "all_similarities.m8"
         
@@ -977,7 +924,7 @@ class StructuralSimilaritySplit(BaseSplit):
             str(result_path), str(tmp_dir),
             '--threads', '8',
             '--format-mode', '4',
-            '--lddt-threshold', str(min_thresh),  # Use minimum threshold
+            '--lddt-threshold', str(min_thresh),
             '-e', 'inf',
             '--min-seq-id', '0.0',
             '-c', '0.0',
@@ -986,357 +933,198 @@ class StructuralSimilaritySplit(BaseSplit):
         
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True)
-            logger.info("Foldseek search completed")
         except subprocess.CalledProcessError as e:
-            logger.error(f"Foldseek failed: {e.stderr}")
             raise RuntimeError(f"Foldseek search failed: {e.stderr}")
         
-        # Parse ALL similarities with LDDT scores
+        # Parse results
         raw_similarities: Dict[Tuple[str, str], float] = {}
-        
         if result_path.exists():
             with open(result_path, 'r') as f:
                 for line in f:
                     parts = line.strip().split('\t')
-                    if len(parts) < 13:  # format-mode 4 has 12+ columns
+                    if len(parts) < 13:
                         continue
-                    
                     query = self._clean_structure_id(parts[0])
                     target = self._clean_structure_id(parts[1])
-                    
-                    # LDDT is in column 12 (0-indexed: parts[11])
                     try:
-                        lddt = float(parts[11])
+                        lddt = float(parts[12])  # LDDT is column 13 (index 12)
                     except (ValueError, IndexError):
                         continue
-                    
                     if query not in path_dict or target not in path_dict:
                         continue
-                    
                     if query != target:
                         raw_similarities[(query, target)] = lddt
                         raw_similarities[(target, query)] = lddt
         
-        # Now filter by each threshold IN MEMORY
-        threshold_graphs: Dict[float, Dict[str, Set[str]]] = {}
-        
-        for t in self.thresholds:
-            graph: Dict[str, Set[str]] = defaultdict(set)
-            
-            for (q, t_id), lddt in raw_similarities.items():
-                if lddt >= t:
-                    graph[q].add(t_id)
-            
-            threshold_graphs[t] = graph
-            logger.info(f"Threshold {t}: {len(graph)} proteins have similar structures")
-        
-        return threshold_graphs
+        return raw_similarities
+    
+    def _foldseek_create_database(self, structures_dir: Path, db_path: Path):
+        """Create Foldseek database from structure files."""
+        import subprocess
 
-    def _validate_thresholds_optimized(
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        cmd = ['foldseek', 'createdb', str(structures_dir), str(db_path)]
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"Failed to create Foldseek database: {e.stderr}")
+    
+    def _clean_structure_id(self, structure_id: str) -> str:
+        """Extract clean protein ID from structure filename."""
+        return structure_id.split('.pdb')[0].split('.cif')[0].split('.mmcif')[0].split('_')[0]
+    
+    def _build_clusters(
+        self,
+        all_ids: List[str],
+        raw_similarities: Dict[Tuple[str, str], float],
+        threshold: float
+    ) -> List[List[str]]:
+        """
+        Build clusters using Union-Find (disjoint set).
+        Proteins with similarity ≥ threshold are in the same cluster.
+        
+        Returns:
+            List of clusters (each cluster is a list of protein IDs)
+        """
+        parent = {uid: uid for uid in all_ids}
+        
+        def find(x):
+            if parent[x] != x:
+                parent[x] = find(parent[x])
+            return parent[x]
+        
+        def union(x, y):
+            px, py = find(x), find(y)
+            if px != py:
+                parent[px] = py
+        
+        # Union proteins with similarity ≥ threshold
+        for (p1, p2), score in raw_similarities.items():
+            if score >= threshold:
+                union(p1, p2)
+        
+        # Group by root
+        clusters_dict: Dict[str, List[str]] = defaultdict(list)
+        for uid in all_ids:
+            root = find(uid)
+            clusters_dict[root].append(uid)
+        
+        clusters = list(clusters_dict.values())
+        return clusters
+    
+    def _split_clusters(
+        self,
+        clusters: List[List[str]],
+        test_ratio: float,
+        val_ratio: float
+    ) -> Tuple[List[List[str]], List[List[str]], List[List[str]]]:
+        """
+        Split clusters into train/val/test.
+        
+        Strategy:
+        - Sort clusters by size (smaller first) to balance class distribution.
+        - Greedily assign clusters to sets to meet target ratios.
+        
+        Returns:
+            (train_clusters, val_clusters, test_clusters)
+        """
+        import random
+        random.seed(self.seed)
+        
+        total_proteins = sum(len(c) for c in clusters)
+        target_test = int(total_proteins * test_ratio)
+        target_val = int(total_proteins * val_ratio)
+        target_train = total_proteins - target_test - target_val
+        
+        # Sort clusters by size (smaller first)
+        clusters_sorted = sorted(clusters, key=len)
+        
+        train_clusters = []
+        val_clusters = []
+        test_clusters = []
+        
+        train_count = 0
+        val_count = 0
+        test_count = 0
+        
+        for cluster in clusters_sorted:
+            cluster_size = len(cluster)
+            # Decide which set needs this cluster most
+            if test_count < target_test:
+                test_clusters.append(cluster)
+                test_count += cluster_size
+            elif val_count < target_val:
+                val_clusters.append(cluster)
+                val_count += cluster_size
+            else:
+                train_clusters.append(cluster)
+                train_count += cluster_size
+        
+        logger.info(f"[_split_clusters] Assigned {len(train_clusters)} clusters to train, "
+                   f"{len(val_clusters)} to val, {len(test_clusters)} to test")
+        
+        return train_clusters, val_clusters, test_clusters
+    
+    def _verify_train_test_dissimilarity(
         self,
         train_ids: List[str],
-        base_test_ids: List[str],
-        threshold_graphs: Dict[float, Dict[str, Set[str]]]
-    ) -> Dict[str, Set[float]]:
+        test_ids: List[str],
+        raw_similarities: Dict[Tuple[str, str], float],
+        max_threshold: float
+    ):
         """
-        Validate using precomputed similarity graphs.
-        
-        Args:
-            train_ids: Training protein IDs
-            base_test_ids: Test protein IDs
-            threshold_graphs: Precomputed graphs for each threshold
-            
-        Returns:
-            Dict mapping protein_id to satisfied thresholds
+        Verify that no test protein is similar ≥ max_threshold to any train protein.
+        Raises AssertionError if violation found.
         """
-        uid_to_thresholds: Dict[str, Set[float]] = {uid: set() for uid in base_test_ids}
         train_set = set(train_ids)
+        violations = []
+        for test_uid in test_ids:
+            for train_uid in train_set:
+                sim1 = raw_similarities.get((test_uid, train_uid), 0.0)
+                sim2 = raw_similarities.get((train_uid, test_uid), 0.0)
+                max_sim = max(sim1, sim2)
+                if max_sim >= max_threshold:
+                    violations.append((test_uid, train_uid, max_sim))
         
-        for t, similarity_graph in threshold_graphs.items():
-            logger.info(f"Validating test proteins at threshold {t}")
-            
-            for uid in base_test_ids:
-                similar = similarity_graph.get(uid, set())
-                
-                # If no similar proteins in train, this threshold is satisfied
-                if not (similar & train_set): # set intersection
-                    uid_to_thresholds[uid].add(t)
-        
-        return uid_to_thresholds
-
-    def split(self):
-        """Optimized split using single Foldseek search."""
-        from profuse.data.structural_utils import check_foldseek
-        
-        check_foldseek()
-        
-        logger.info(f"Splitting with thresholds {self.thresholds}")
-        
-        dataset_root = self.dataset_path.parent
-        structures_dir = dataset_root / "structures"
-        
-        if not structures_dir.exists():
-            raise ValueError(f"Structures directory not found: {structures_dir}")
-        
-        path_dict = self._collect_structure_paths(structures_dir)
-        
-        if not path_dict:
-            raise ValueError("No structure files found")
-        
-        tmp_dir = self.output_path / "foldseek_tmp"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        
-        try:
-            # SINGLE Foldseek search for all thresholds
-            max_thresh = max(self.thresholds)
-            
-            logger.info("Computing similarities once for all thresholds...")
-            threshold_graphs = self._compute_all_similarities_once(path_dict, tmp_dir)
-            
-            # Use max threshold for initial split
-            all_ids = list(path_dict.keys())
-            train_ids, val_ids, base_test_ids = self._split_by_similarity_graph(
-                all_ids, threshold_graphs[max_thresh], self.test_ratio, self.val_ratio
-            )
-            
-            logger.info(f"Initial split: train={len(train_ids)}, val={len(val_ids)}, test={len(base_test_ids)}")
-            
-            # Create datasets
-            self.train_dataset = self.dataset.filter_by_protein_ids(train_ids, inplace=False)
-            self.val_dataset = self.dataset.filter_by_protein_ids(val_ids, inplace=False)
-            
-            # Validate thresholds using precomputed graphs
-            logger.info("Validating test proteins against all thresholds...")
-            uid_to_thresholds = self._validate_thresholds_optimized(
-                train_ids, base_test_ids, threshold_graphs
-            )
-            
-            # Build final test dataset
-            final_test_ids = [uid for uid, ths in uid_to_thresholds.items() if ths]
-            self.test_dataset = self.dataset.filter_by_protein_ids(final_test_ids, inplace=False)
-            
-            # Mark splits
-            self._mark_split(self.train_dataset, "train")
-            self._mark_split(self.val_dataset, "val")
-            self._mark_split(self.test_dataset, "test")
-            
-            # Add threshold metadata
-            for uid, rec in self.test_dataset.records.items():
-                split_meta = self._get_split_meta(rec)
-                ths = sorted(uid_to_thresholds.get(uid, set()))
-                split_meta["thresholds"] = ths
-                split_meta["max_threshold"] = max_thresh
-            
-            logger.info(
-                "[StructuralSimilaritySplit]\n"
-                f"train: {len(self.train_dataset.records)}\n"
-                f"val: {len(self.val_dataset.records)}\n"
-                f"test_total: {len(self.test_dataset.records)}"
-            )
-            
-        finally:
-            import shutil
-            if tmp_dir.exists():
-                shutil.rmtree(tmp_dir)
-
-def compare_protein_structures(
-    protein_id_1: str,
-    protein_id_2: str,
-    structures_dir: Path,
-    dataset_path: Optional[Path] = None,
-    tmp_dir: Optional[Path] = None,
-    cleanup: bool = True
-) -> Dict[str, Any]:
-    """
-    Compare structural similarity between two proteins using Foldseek.
+        if violations:
+            logger.error(f"❌ CRITICAL: {len(violations)} test proteins are similar ≥ {max_threshold} to train!")
+            for test_uid, train_uid, sim in violations[:5]:
+                logger.error(f"  Test {test_uid} ~ Train {train_uid}: {sim:.3f}")
+            raise AssertionError(f"Train-test similarity violation at threshold {max_threshold}")
+        else:
+            logger.info(f"✅ Verified: All test proteins have similarity < {max_threshold} to all train proteins")
     
-    Supports both direct PDB IDs and UniProt IDs (when dataset_path is provided).
-    
-    Args:
-        protein_id_1: First protein ID (UniProt or PDB)
-        protein_id_2: Second protein ID (UniProt or PDB)
-        structures_dir: Directory containing structure files (.pdb, .cif, .mmcif)
-        dataset_path: Path to dataset JSON/parquet (required for UniProt ID lookup)
-        tmp_dir: Temporary directory for Foldseek output (auto-created if None)
-        cleanup: Whether to delete temporary files after comparison
-    
-    Returns:
-        Dict containing LDDT score and other metrics
-    """
-    import subprocess
-    import shutil
-    from pathlib import Path
-
-    structures_dir = Path(structures_dir)
-    
-    # Load dataset if UniProt IDs are used
-    uid_to_struct: Dict[str, Path] = {}
-    if dataset_path:
-        dataset = ProteinDataset()
-        dataset_format = "parquet" if str(dataset_path).endswith(".parquet") else "json"
-        dataset.load(Path(dataset_path), format=dataset_format)
+    def _filter_train_by_threshold(
+        self,
+        train_ids_base: List[str],
+        raw_similarities: Dict[Tuple[str, str], float],
+        threshold: float
+    ) -> List[str]:
+        """
+        Filter train proteins to keep only those with max intra-train similarity < threshold.
         
-        for uid, record in dataset.records.items():
-            if not record.structures:
-                continue
+        This makes the train set "stricter" for lower thresholds.
+        For example, if threshold=0.4, only keep proteins whose max similarity to other train proteins <0.4.
+        
+        Returns:
+            List of protein IDs that satisfy the threshold constraint.
+        """
+        filtered_train = []
+        train_set = set(train_ids_base)
+        
+        for uid in train_ids_base:
+            max_sim_to_train = 0.0
+            for other_uid in train_set:
+                if uid == other_uid:
+                    continue
+                sim1 = raw_similarities.get((uid, other_uid), 0.0)
+                sim2 = raw_similarities.get((other_uid, uid), 0.0)
+                max_sim = max(sim1, sim2)
+                if max_sim > max_sim_to_train:
+                    max_sim_to_train = max_sim
             
-            for struct_info in record.structures.values():
-                struct_id = struct_info.structure_id.split('_')[0]
-                
-                for ext in ['.pdb', '.cif', '.mmcif']:
-                    struct_path = structures_dir / f"{struct_id}{ext}"
-                    if struct_path.exists():
-                        uid_to_struct[uid] = struct_path
-                        break
-                
-                if uid in uid_to_struct:
-                    break
+            # Keep if max similarity < threshold
+            if max_sim_to_train < threshold:
+                filtered_train.append(uid)
         
-        logger.info(f"Loaded {len(uid_to_struct)} protein-structure mappings from dataset")
-
-    def find_structure(protein_id: str) -> Optional[Path]:
-        if protein_id in uid_to_struct:
-            return uid_to_struct[protein_id]
-        
-        for ext in ['.pdb', '.cif', '.mmcif']:
-            base_id = protein_id.split('_')[0]
-            path = structures_dir / f"{base_id}{ext}"
-            if path.exists():
-                return path
-            path = structures_dir / f"{protein_id}{ext}"
-            if path.exists():
-                return path
-        return None
-
-    struct1 = find_structure(protein_id_1)
-    struct2 = find_structure(protein_id_2)
-
-    if not struct1:
-        raise FileNotFoundError(
-            f"Structure file not found for {protein_id_1} in {structures_dir}"
-        )
-    
-    if not struct2:
-        raise FileNotFoundError(
-            f"Structure file not found for {protein_id_2} in {structures_dir}"
-        )
-
-    logger.info(f"Comparing structures:")
-    logger.info(f"  {protein_id_1}: {struct1}")
-    logger.info(f"  {protein_id_2}: {struct2}")
-
-    if tmp_dir is None:
-        tmp_dir = Path(f"./foldseek_compare_{protein_id_1}_{protein_id_2}")
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-
-    try:
-        db1 = tmp_dir / "db1"
-        db2 = tmp_dir / "db2"
-        aln_path = tmp_dir / "aln"
-        result_path = tmp_dir / "result.m8"
-        
-        # Create databases
-        subprocess.run(
-            ['foldseek', 'createdb', str(struct1), str(db1)],
-            check=True, capture_output=True, text=True
-        )
-        
-        subprocess.run(
-            ['foldseek', 'createdb', str(struct2), str(db2)],
-            check=True, capture_output=True, text=True
-        )
-        
-        # Run alignment (NO --format-mode here!)
-        cmd = [
-            'foldseek', 'search',
-            str(db1), str(db2),
-            str(aln_path), str(tmp_dir),
-            '-a', 
-            '--exhaustive-search', '1',
-            '-e', 'inf',
-            '--max-seqs', '1'
-        ]
-        
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
-        
-        # Convert to readable format WITH --format-mode
-        # Format: query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,lddt
-        subprocess.run(
-            ['foldseek', 'convertalis',
-             str(db1), str(db2), str(aln_path), str(result_path),
-             '--format-output', 'query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,lddt'
-            ],
-            check=True, capture_output=True, text=True
-        )
-        
-        result = {
-            "protein_1": protein_id_1,
-            "protein_2": protein_id_2,
-            "structure_1": str(struct1),
-            "structure_2": str(struct2),
-            "lddt": None,
-            "tmscore": None,
-            "rmsd": None,
-            "seq_identity": None,
-            "alignment_length": None
-        }
-        
-        if result_path.exists():
-            with open(result_path, 'r') as f:
-                for line in f:
-                    parts = line.strip().split('\t')
-                    if len(parts) >= 13:
-                        result["seq_identity"] = float(parts[2])
-                        result["alignment_length"] = int(parts[3])
-                        result["lddt"] = float(parts[12])  # LDDT is column 13 (index 12)
-                        break
-        
-        # Log results
-        logger.info("=" * 60)
-        logger.info(f"Structural Similarity: {protein_id_1} vs {protein_id_2}")
-        logger.info("=" * 60)
-        logger.info(f"LDDT Score:       {result['lddt']:.3f}" if result['lddt'] else "LDDT Score:       N/A")
-        logger.info(f"Sequence Identity: {result['seq_identity']:.1f}%" if result['seq_identity'] else "Sequence Identity: N/A")
-        logger.info(f"Alignment Length:  {result['alignment_length']}" if result['alignment_length'] else "Alignment Length:  N/A")
-        logger.info("=" * 60)
-        
-        if result['lddt']:
-            lddt = result['lddt']
-            if lddt >= 0.9:
-                interpretation = "Very High (almost identical structures)"
-            elif lddt >= 0.7:
-                interpretation = "High (very similar structures)"
-            elif lddt >= 0.5:
-                interpretation = "Medium (similar fold)"
-            elif lddt >= 0.3:
-                interpretation = "Low (some similarity)"
-            else:
-                interpretation = "Very Low (different structures)"
-            
-            logger.info(f"Interpretation:   {interpretation}")
-            logger.info("=" * 60)
-        
-        return result
-        
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Foldseek comparison failed: {e.stderr}")
-        raise RuntimeError(f"Failed to compare structures: {e.stderr}")
-
-    finally:
-        if cleanup and tmp_dir.exists():
-            shutil.rmtree(tmp_dir)
-            logger.info(f"Cleaned up temporary directory: {tmp_dir}")
-
-
-if __name__ == "__main__":
-    from pathlib import Path
-    
-    # UniProt ID comparison (dataset-based)
-    result = compare_protein_structures(
-        "P58340",  # UniProt ID 1
-        "P42575",  # UniProt ID 2
-        structures_dir=Path("p1"),
-        dataset_path=Path("p2")
-    )
-
-    print(f"\nLDDT: {result['lddt']:.3f}" if result['lddt'] else "\nNo LDDT score available")
+        return filtered_train
