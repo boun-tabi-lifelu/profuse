@@ -825,16 +825,26 @@ class StructuralSimilaritySplit(BaseSplit):
             # Step 5: Verify train-test dissimilarity at max_threshold
             self._verify_train_test_dissimilarity(train_ids_base, test_ids_base, raw_similarities, self.max_threshold)
             
-            # Step 6: For each threshold, filter train proteins
-            # (test and val stay the same, only train gets stricter)
-            train_by_threshold: Dict[float, List[str]] = {}
-            for t in self.thresholds:
-                filtered_train = self._filter_train_by_threshold(train_ids_base, raw_similarities, t)
-                train_by_threshold[t] = filtered_train
-                logger.info(f"[StructuralSimilaritySplit] Threshold {t}: train={len(filtered_train)}, "
-                           f"val={len(val_ids_base)}, test={len(test_ids_base)}")
+            # Step 6: For each threshold, filter TEST proteins
+            # Test proteins must have similarity < threshold to ALL train proteins
+            test_by_threshold: Dict[float, Set[str]] = {t: set() for t in self.thresholds}
+
+            train_set = set(train_ids_base)
+            for test_uid in test_ids_base:
+                for t in self.thresholds:
+                    max_sim_to_train = 0.0
+                    for train_uid in train_set:
+                        sim1 = raw_similarities.get((test_uid, train_uid), 0.0)
+                        sim2 = raw_similarities.get((train_uid, test_uid), 0.0)
+                        max_sim = max(sim1, sim2)
+                        if max_sim > max_sim_to_train:
+                            max_sim_to_train = max_sim
+                    
+                    # Add the test protein if max similarity < threshold
+                    if max_sim_to_train < t:
+                        test_by_threshold[t].add(test_uid)
             
-            # Step 7: Create datasets for max_threshold (most permissive train)
+            # Step 7: Create datasets (train is always base, test varies by threshold)
             self.train_dataset = self.dataset.filter_by_protein_ids(train_ids_base, inplace=False)
             self.val_dataset = self.dataset.filter_by_protein_ids(val_ids_base, inplace=False)
             self.test_dataset = self.dataset.filter_by_protein_ids(test_ids_base, inplace=False)
@@ -843,25 +853,16 @@ class StructuralSimilaritySplit(BaseSplit):
             self._mark_split(self.train_dataset, "train")
             self._mark_split(self.val_dataset, "val")
             self._mark_split(self.test_dataset, "test")
-            
-            # Add threshold metadata
-            for uid, rec in self.train_dataset.records.items():
-                split_meta = self._get_split_meta(rec)
-                # Which thresholds does this protein satisfy?
-                satisfied = [t for t, ids in train_by_threshold.items() if uid in ids]
-                split_meta["thresholds"] = satisfied
-                split_meta["max_threshold"] = self.max_threshold
-            
-            for uid, rec in self.val_dataset.records.items():
-                split_meta = self._get_split_meta(rec)
-                split_meta["thresholds"] = self.thresholds  # val is same for all thresholds
-                split_meta["max_threshold"] = self.max_threshold
-            
+
+            # Test proteins: mark which thresholds they satisfy
             for uid, rec in self.test_dataset.records.items():
                 split_meta = self._get_split_meta(rec)
-                split_meta["thresholds"] = self.thresholds  # test is same for all thresholds
+                # Which thresholds does this test protein satisfy?
+                satisfied = [t for t in self.thresholds if uid in test_by_threshold[t]]
+                split_meta["thresholds"] = satisfied
                 split_meta["max_threshold"] = self.max_threshold
-            
+                split_meta["min_threshold"] = min(satisfied) if satisfied else None
+
             logger.info("[StructuralSimilaritySplit] Split completed successfully!")
             
         finally:
