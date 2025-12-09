@@ -730,21 +730,22 @@ class SequenceSimilaritySplit(BaseSplit):
         for t in sorted_thresholds:
             ids_t = [uid for uid, min_t in uid_to_min_threshold.items() if min_t <= t]
             self.test_datasets_by_threshold[t] = self.dataset.filter_by_protein_ids(ids_t, inplace=False)
-        
-        # Main test dataset uses the LOWEST threshold (most restrictive)
-        self.test_dataset = self.test_datasets_by_threshold[min(self.thresholds)]
-        
+
+        # Main test dataset uses ALL test proteins (union of all thresholds)
+        all_test_ids = list(uid_to_min_threshold.keys()) 
+        self.test_dataset = self.dataset.filter_by_protein_ids(all_test_ids, inplace=False)
+
         # --- Annotate metadata ---
         self._mark_split(self.train_dataset, "train")
         self._mark_split(self.val_dataset, "val")
+        self._mark_split(self.test_dataset, "test")
         
         # Annotate all test proteins (those that qualified for at least one threshold)
         for uid, min_t in uid_to_min_threshold.items():
-            rec = self.dataset.get_protein_record(uid)
+            rec = self.test_dataset.get_protein_record(uid)
             if rec is None:
                 continue
             split_meta = self._get_split_meta(rec)
-            split_meta["split"] = "test"
             # Store all thresholds this protein qualifies for
             split_meta["thresholds"] = [t for t in sorted_thresholds if min_t <= t]
             split_meta["min_threshold"] = min_t
