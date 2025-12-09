@@ -759,48 +759,6 @@ class SequenceSimilaritySplit(BaseSplit):
             f"total proteins: {len(self.train_dataset.records) + len(self.val_dataset.records) + len(self.test_dataset.records)}"
         )
 
-    def save(self, protein_ids: bool = True, annotations: bool = False, annotation_format: Literal["json", "cafa5", "pdbch"] = "json", sequences: bool = False):
-        """
-        Save the split to files. Creates separate test files for each threshold.
-        
-        Output files:
-            - train.txt, val.txt
-            - test_0.4.txt, test_0.6.txt, test_0.9.txt (one per threshold)
-            - Optionally: *_annotations.tsv, *_sequences.fasta
-        """
-        self.output_path = Path(self.output_path)
-        self.output_path.mkdir(parents=True, exist_ok=True)
-
-        def save_part(name: str, dataset: ProteinDataset):
-            if protein_ids:
-                dataset.save_protein_ids(self.output_path / f"{name}.txt")
-            if annotations:
-                if annotation_format == "json":
-                    dataset.save(self.output_path / f"{name}_annotations.json")
-                elif annotation_format == "cafa5":
-                    write_cafa5(dataset, str(self.output_path / f"{name}_annotations.tsv"))
-                elif annotation_format == "pdbch":
-                    write_pdbch(dataset, str(self.output_path / f"{name}_annotations.tsv"))
-                else:
-                    raise ValueError(f"Unsupported annotation format: {annotation_format}")
-            if sequences:
-                dataset.save_sequences_as_fasta(self.output_path / f"{name}_sequences.fasta")
-
-        # Save train and val
-        if self.train_dataset:
-            save_part("train", self.train_dataset)
-        if self.val_dataset:
-            save_part("val", self.val_dataset)
-        
-        # Save test datasets for each threshold
-        for threshold, test_ds in self.test_datasets_by_threshold.items():
-            # Format threshold to avoid decimal issues (0.4 -> "0.4", 0.95 -> "0.95")
-            threshold_str = f"{threshold:.2f}".rstrip('0').rstrip('.')
-            save_part(f"test_{threshold_str}", test_ds)
-        
-        logger.info(f"Saved split files to {self.output_path}")
-        logger.info(f"Created test files: {', '.join(f'test_{t:.2f}.txt'.rstrip('0').rstrip('.') + '.txt' for t in self.test_datasets_by_threshold.keys())}")
-
 class StructuralSimilaritySplit(BaseSplit):
     """
     Split the dataset based on structural similarity.
