@@ -371,7 +371,7 @@ class MetricsCalculator:
                     continue
                 try:
                     # For S-score, lower is better (min); for F-scores, higher is better (max)
-                    if metric == "s":
+                    if metric in ["s", "s_w"]:
                         best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmin()].reset_index(drop=True)
                     else:
                         best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmax()].reset_index(drop=True)
