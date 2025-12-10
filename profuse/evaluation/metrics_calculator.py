@@ -10,6 +10,9 @@ from profuse.data.goontology import OntologyAspect
 from profuse.data.goontology import _OntologyNS
 from profuse.evaluation.schema import Prediction, GroundTruth, ThresholdMetrics, NamespaceEvaluation, EvaluationResults
 
+
+BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w"]
+
 class MetricsCalculator:
     """
     Computes evaluation metrics (Fmax, Smin, coverage, etc.)
@@ -243,7 +246,7 @@ class MetricsCalculator:
         results = {}
         for ns, group in metrics_df.groupby("ns"):
             results[ns] = {}
-            for metric in ["f", "f_w", "s", "f_micro", "f_micro_w"]:
+            for metric in BEST_METRICS:
                 if metric not in group.columns:
                     continue
                 if metric == "s":
@@ -363,7 +366,7 @@ class MetricsCalculator:
             
             # Save best rows for all metrics in a single file
             all_best_rows = []
-            for metric in ["f", "f_w", "s", "f_micro", "f_micro_w"]:
+            for metric in BEST_METRICS:
                 if metric not in dfs.columns:
                     continue
                 try:
@@ -389,5 +392,86 @@ class MetricsCalculator:
                 cols.remove('best_metric')
                 combined_best = combined_best[['best_metric'] + cols]
                 combined_best.to_csv(save_dir / "metrics_best.csv", index=False)
+
+            # ------------------------------------------------------------------
+            # per-GO-term metrics at the best thresholds (per namespace).
+            # This gives term-level performance: tp, fp, fn, precision, recall, f1.
+            # ------------------------------------------------------------------
+            per_term_rows = []
+
+            for namespace, ns_best in best_per_ns.items():
+                ont = go_ontology.get_ontology(namespace)
+                gt_ns = ground_truth[namespace]
+                pred_ns = predictions[namespace]
+
+                # Align matrices to ontology.ids
+                term_ids = ont.ids
+                gt_idx = [gt_ns.idx_topo[tid] for tid in term_ids]
+                pred_idx = [pred_ns.idx_topo[tid] for tid in term_ids]
+                assert gt_idx == pred_idx, "Per-term: GT and pred indices must match"
+
+                gt_matrix = gt_ns.propagated_matrix[:, gt_idx] > 0  # bool
+                pred_matrix = pred_ns.propagated_matrix[:, pred_idx]
+
+                # For each metric, use its best tau and compute per-term metrics
+                for metric_name, data in ns_best.items():
+                    tau = data["best_tau"]
+
+                    p = pred_matrix >= tau  # binary predictions
+
+                    # term-wise counts along protein axis
+                    tp = np.logical_and(p, gt_matrix).sum(axis=0).astype(int)
+                    fp = np.logical_and(p, np.logical_not(gt_matrix)).sum(axis=0).astype(int)
+                    fn = np.logical_and(np.logical_not(p), gt_matrix).sum(axis=0).astype(int)
+                    support = gt_matrix.sum(axis=0).astype(int)      # positives in GT
+                    predicted = p.sum(axis=0).astype(int)            # positives predicted
+
+                    # precision / recall / F1 per term
+                    denom_pr = tp + fp
+                    denom_rc = tp + fn
+
+                    precision = np.divide(
+                        tp, denom_pr,
+                        out=np.zeros_like(tp, dtype=float),
+                        where=denom_pr > 0
+                    )
+                    recall = np.divide(
+                        tp, denom_rc,
+                        out=np.zeros_like(tp, dtype=float),
+                        where=denom_rc > 0
+                    )
+                    f1 = np.divide(
+                        2 * precision * recall,
+                        precision + recall,
+                        out=np.zeros_like(precision, dtype=float),
+                        where=(precision + recall) > 0
+                    )
+
+                    for i, tid in enumerate(term_ids):
+                        row = {
+                            "ns": namespace,
+                            "term_id": tid,
+                            "best_metric": metric_name,
+                            "tau": tau,
+                            "tp": int(tp[i]),
+                            "fp": int(fp[i]),
+                            "fn": int(fn[i]),
+                            "support": int(support[i]),
+                            "predicted": int(predicted[i]),
+                            "precision": float(precision[i]),
+                            "recall": float(recall[i]),
+                            "f1": float(f1[i]),
+                        }
+                        # Add IC if available
+                        if ont.ic_arr is not None:
+                            try:
+                                row["ic"] = float(ont.get_ic(tid))
+                            except Exception:
+                                row["ic"] = np.nan
+                        per_term_rows.append(row)
+
+            if per_term_rows:
+                df_terms = pd.DataFrame(per_term_rows)
+                df_terms.to_csv(save_dir / "metrics_terms_best.csv", index=False)
 
         return results_struct
