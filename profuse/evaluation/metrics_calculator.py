@@ -93,7 +93,256 @@ class MetricsCalculator:
         auc = np.trapz(tpr_sorted, fpr_sorted)
         
         return float(auc)
-    
+
+    @staticmethod
+    def _compute_brier(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
+        ic_arr: Optional[np.ndarray] = None
+    ) -> float:
+        """
+        Compute (possibly weighted) Brier score for multi-label predictions.
+
+        Args:
+            ground_truth: shape (n_proteins, n_terms), binary {0,1}
+            predictions: shape (n_proteins, n_terms), probs in [0,1]
+            ic_arr: optional per-term weights (len = n_terms). If provided,
+                    Brier is weighted by IC across terms.
+
+        Returns:
+            Scalar Brier score (lower is better, 0 is perfect).
+        """
+        gt = ground_truth.astype(float)
+        pred = predictions.astype(float)
+        diff2 = (pred - gt) ** 2  # shape (N, T)
+
+        if ic_arr is not None:
+            # Broadcast weights to match (N, T)
+            w = ic_arr.astype(float).reshape(1, -1)
+            w_mat = np.broadcast_to(w, diff2.shape)
+            num = np.sum(diff2 * w_mat)
+            den = np.sum(w_mat)
+            if den == 0:
+                return 0.0
+            return float(num / den)
+        else:
+            return float(diff2.mean())
+
+    @staticmethod
+    def _compute_ece(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
+        n_bins: int = 15,
+        ic_arr: Optional[np.ndarray] = None
+    ) -> float:
+        """
+        Expected Calibration Error (ECE) for multi-label predictions.
+
+        Args:
+            ground_truth: shape (n_proteins, n_terms), binary {0,1}
+            predictions: shape (n_proteins, n_terms), probs in [0,1]
+            n_bins: number of confidence bins
+            ic_arr: optional per-term weights (len = n_terms). If provided,
+                    ECE is weighted by IC across terms.
+
+        Returns:
+            Scalar ECE (0 = perfectly calibrated).
+        """
+        gt = ground_truth.astype(float).ravel()
+        pred = predictions.astype(float).ravel()
+
+        if ic_arr is not None:
+            # Broadcast per-term weights across proteins, then flatten
+            w = ic_arr.astype(float).reshape(1, -1)
+            w_mat = np.broadcast_to(w, ground_truth.shape)
+            w_flat = w_mat.ravel()
+        else:
+            w_flat = None
+
+        # Remove NaNs if present
+        valid = ~np.isnan(pred) & ~np.isnan(gt)
+        pred = pred[valid]
+        gt = gt[valid]
+        if w_flat is not None:
+            w_flat = w_flat[valid]
+
+        if pred.size == 0:
+            return 0.0
+
+        bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+        ece = 0.0
+
+        if w_flat is not None:
+            total_weight = float(w_flat.sum())
+        else:
+            total_weight = float(len(pred))
+
+        for i in range(n_bins):
+            lo = bin_edges[i]
+            hi = bin_edges[i + 1]
+            if i < n_bins - 1:
+                mask = (pred >= lo) & (pred < hi)
+            else:
+                # last bin is inclusive of hi
+                mask = (pred >= lo) & (pred <= hi)
+
+            if not np.any(mask):
+                continue
+
+            if w_flat is not None:
+                w_bin = w_flat[mask]
+                p_bin = pred[mask]
+                g_bin = gt[mask]
+                w_sum = float(w_bin.sum())
+                if w_sum == 0:
+                    continue
+                conf = float((p_bin * w_bin).sum() / w_sum)
+                acc = float((g_bin * w_bin).sum() / w_sum)
+                bin_weight = w_sum / total_weight
+            else:
+                p_bin = pred[mask]
+                g_bin = gt[mask]
+                conf = float(p_bin.mean())
+                acc = float(g_bin.mean())
+                bin_weight = float(len(p_bin)) / total_weight
+
+            ece += bin_weight * abs(acc - conf)
+
+        return float(ece)
+
+    @staticmethod
+    def _compute_go_coherence_for_matrix(
+        bin_matrix: np.ndarray,
+        term_ids: List[str],
+        ontology: _OntologyNS
+    ) -> float:
+        """
+        Compute GO coherence for a binary protein × term matrix.
+
+        Coherence per protein = mean pairwise Jaccard similarity
+        between ancestor sets of its predicted terms.
+        Global coherence = mean of per-protein coherences.
+
+        Args:
+            bin_matrix: (n_proteins, n_terms) boolean, True if protein has term.
+            term_ids: ordered list of GO term IDs matching columns of bin_matrix.
+            ontology: ontology namespace, must support get_ancestors(term_id)
+                     or equivalent; adapt that call as needed.
+
+        Returns:
+            Scalar coherence in [0, 1]. Higher = more coherent (terms closer in GO).
+        """
+        n_proteins, n_terms = bin_matrix.shape
+        if n_terms == 0:
+            return 0.0
+
+        # Precompute ancestor sets per term (including the term itself)
+        # Replace `ontology.get_ancestors(tid)` with your actual API if needed.
+        ancestors: Dict[str, set] = {}
+        for tid in term_ids:
+            try:
+                anc = set(ontology.get_ancestors(tid))  # <-- adapt this method name if different
+            except AttributeError:
+                # Fallback: if you have ontology.parents or ancestors dict, adjust here.
+                raise RuntimeError(
+                    "Ontology must provide a way to get ancestors for GO coherence metric."
+                )
+            anc.add(tid)
+            ancestors[tid] = anc
+
+        per_protein_coh: List[float] = []
+
+        for i in range(n_proteins):
+            cols = np.flatnonzero(bin_matrix[i])
+            n = len(cols)
+            if n <= 1:
+                # With 0 or 1 term, there is no pairwise structure; we skip.
+                # You could also treat as coherence=1.0 if you prefer.
+                continue
+
+            sims: List[float] = []
+            for a in range(n):
+                tid_a = term_ids[cols[a]]
+                A = ancestors[tid_a]
+                for b in range(a + 1, n):
+                    tid_b = term_ids[cols[b]]
+                    B = ancestors[tid_b]
+                    inter = len(A & B)
+                    if inter == 0:
+                        sims.append(0.0)
+                    else:
+                        union = len(A) + len(B) - inter
+                        sims.append(inter / union)
+
+            if sims:
+                per_protein_coh.append(float(np.mean(sims)))
+
+        if not per_protein_coh:
+            return 0.0
+
+        return float(np.mean(per_protein_coh))
+
+    @staticmethod
+    def _hierarchy_violation_rate(
+        prob_matrix: np.ndarray,
+        term_ids: List[str],
+        ontology: _OntologyNS,
+        eps: float = 1e-6
+    ) -> float:
+        """
+        Compute probabilistic hierarchy violation rate.
+
+        A violation occurs when p(child) > p(parent) + eps for an is_a edge.
+
+        Args:
+            prob_matrix: (n_proteins, n_terms) probabilities for each GO term.
+            term_ids: ordered list of GO term IDs matching columns of prob_matrix.
+            ontology: ontology namespace, must expose parent/child relationships.
+                      Adapt parent retrieval logic as needed.
+            eps: small tolerance for numerical noise.
+
+        Returns:
+            Scalar violation rate in [0, 1]; 0 = fully consistent, 1 = maximal violations.
+        """
+        n_proteins, n_terms = prob_matrix.shape
+        if n_terms == 0:
+            return 0.0
+
+        idx_map = {tid: i for i, tid in enumerate(term_ids)}
+        parent_child_pairs: List[tuple] = []
+
+        # ---- ADAPT THIS PART TO YOUR ONTOLOGY API ----
+        # We assume a method ontology.get_parents(child_tid) returning a list of parent IDs
+        # restricted to is_a (or you can filter by relation type).
+        for child_tid in term_ids:
+            try:
+                parents = ontology.get_parents(child_tid)  # <-- adapt here
+            except AttributeError:
+                raise RuntimeError(
+                    "Ontology must provide a way to get parents for GO consistency metric."
+                )
+            for parent_tid in parents:
+                if parent_tid in idx_map:
+                    parent_child_pairs.append((idx_map[parent_tid], idx_map[child_tid]))
+        # ----------------------------------------------
+
+        if not parent_child_pairs:
+            return 0.0
+
+        parent_idx = np.array([p for p, c in parent_child_pairs], dtype=int)
+        child_idx = np.array([c for p, c in parent_child_pairs], dtype=int)
+
+        parent_probs = prob_matrix[:, parent_idx]  # (N, E)
+        child_probs = prob_matrix[:, child_idx]    # (N, E)
+
+        violations = (child_probs > parent_probs + eps).sum()
+        total = parent_probs.size
+        if total == 0:
+            return 0.0
+
+        return float(violations / total)
+
+
     @staticmethod
     def _confusion_for_tau(tau: float, ground_truth: np.ndarray, predictions: np.ndarray, num_ground_truth: int, ic_arr: Optional[np.ndarray] = None, toi: Optional[List[int]] = None) -> np.ndarray:
         """
@@ -193,6 +442,7 @@ class MetricsCalculator:
         metrics = np.vstack(results)
 
         columns = ["n", "tp", "fp", "fn", "pr", "rc"]
+       
         return pd.DataFrame(metrics, columns=columns)
 
     def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray, n_proteins: int = None, n_terms: int = None, compute_tn: bool = True) -> pd.DataFrame:
@@ -280,6 +530,7 @@ class MetricsCalculator:
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
            
             gt_matrix = ground_truth[namespace].propagated_matrix[:, gt_ns_ids]
+
             n_proteins, n_terms = gt_matrix.shape
             ne = np.full(len(self.tau_arr), n_proteins)
             
@@ -357,6 +608,7 @@ class MetricsCalculator:
                 if valid_mask_w.sum() > 1:
                     ns_eval.auc_roc_w = self._compute_auc(fpr_w_vals[valid_mask_w], tpr_w_vals[valid_mask_w])
             
+            # TODO: add other global metrics if needed (Brier, ECE, GO coherence, etc.)
             results_struct.items.append(ns_eval)
 
         if save_dir:
