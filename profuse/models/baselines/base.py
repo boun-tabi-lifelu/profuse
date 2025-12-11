@@ -143,7 +143,7 @@ class Baseline(ABC):
         logger.info(f"Processing {len(items)} proteins in {len(batches)} batches of up to {batch_size}")
         
         for i, batch in enumerate(tqdm(batches, desc=f"{desc} (batch)")):
-            logger.info(f"Processing batch {i+1}/{len(batches)} with {len(batch)} proteins")
+            logger.info(f"\nProcessing batch {i+1}/{len(batches)} with {len(batch)} proteins")
             batch_results = self.predict_batch_with_scores(batch, num_threads=num_workers)
             results.extend(batch_results)
             logger.info(f"Batch {i+1} complete: {len(batch_results)} predictions")
