@@ -16,10 +16,11 @@ pip install -e .
 
 export PROFUSE_DATA_DIR=/stratch/lifelu/profuse_data/
 
-# Set temporary directory to a location with execute permissions
-export TMPDIR=/stratch/lifelu/profuse_data/tmp
-export TEMP=/stratch/lifelu/profuse_data/tmp
-export TMP=/stratch/lifelu/profuse_data/tmp
+# Use system temp directories that allow script execution
+# MMSeqs2 needs to execute shell scripts, so use /tmp which has exec permissions
+export TMPDIR=/tmp/profuse_${SLURM_JOB_ID}
+export TEMP=$TMPDIR
+export TMP=$TMPDIR
 mkdir -p $TMPDIR
 chmod 755 $TMPDIR
 
@@ -36,7 +37,8 @@ python profuse/baseline.py \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20
 
 # ProFuSE-CAFA5 — Build DB (train_eval) - BPO
 python profuse/baseline.py \
@@ -46,7 +48,8 @@ python profuse/baseline.py \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/profuse-cafa5/BPO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/profuse-cafa5/BPO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20
 
 # ProFuSE-CAFA5 — Build DB (train_eval) - CCO
 python profuse/baseline.py \
@@ -56,4 +59,5 @@ python profuse/baseline.py \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/profuse-cafa5/CCO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/profuse-cafa5/CCO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20
