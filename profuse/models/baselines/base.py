@@ -41,7 +41,7 @@ class Baseline(ABC):
         with_scores: bool = True,
         num_workers: int = 0,
         batch_size: int = 1000,
-        use_batch: bool = True,
+        use_batch: bool = False,
         desc: str = "Evaluating baseline",
     ):
         """
