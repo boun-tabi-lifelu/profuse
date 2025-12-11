@@ -31,28 +31,34 @@ trap "rm -rf $TMPDIR" EXIT
 python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=MFO \
-    mode=train_eval \
+    mode=inference \
+    dataset.fasta_path=/stratch/lifelu/profuse_data/testsuperset.fasta \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20
 
 # CAFA5 — Build DB (train_eval) - BPO
 python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=BPO \
-    mode=train_eval \
+    mode=inference \
+    dataset.fasta_path=/stratch/lifelu/profuse_data/testsuperset.fasta \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/cafa5/BPO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/cafa5/BPO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20
 
 # CAFA5 — Build DB (train_eval) - CCO
 python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=CCO \
-    mode=train_eval \
+    mode=inference \
+    dataset.fasta_path=/stratch/lifelu/profuse_data/testsuperset.fasta \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
-    baseline.work_dir=models/cafa5/CCO/mmseqs2_bitscore_identity
+    baseline.work_dir=models/cafa5/CCO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20
