@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: profuse-postgres
+    environment:
+      POSTGRES_DB: profuse
+      POSTGRES_USER: profuse
+      POSTGRES_PASSWORD: profuse
+    ports:
+      - "5433:5432"  # Changed host port to 5433 to avoid conflict
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U profuse"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: profuse-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: profuse-api
+    environment:
+      PROFUSE_DATABASE_URL: postgresql://profuse:profuse@postgres:5432/profuse
+      PROFUSE_REDIS_URL: redis://redis:6379/0
+      PROFUSE_DEBUG: "true"
+      PROFUSE_CORS_ORIGINS: '["http://localhost:3000","http://localhost:8000"]'
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./profuse:/app/profuse
+      - model_data:/data/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: uvicorn profuse.web.api.main:app --host 0.0.0.0 --port 8000 --reload
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: profuse-worker
+    environment:
+      PROFUSE_DATABASE_URL: postgresql://profuse:profuse@postgres:5432/profuse
+      PROFUSE_REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./profuse:/app/profuse
+      - model_data:/data/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: python -m profuse.web.api.workers
+    # Will be implemented in Phase 3
+
+volumes:
+  postgres_data:
+  redis_data:
+  model_data:
