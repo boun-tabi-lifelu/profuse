@@ -104,13 +104,10 @@ def main(cfg: DictConfig):
         output_dir = Path(output_root)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Generate unique filename if predictions.csv already exists
-        base_filename = "predictions"
-        output_path = output_dir / f"{base_filename}.csv"
-        counter = 1
-        while output_path.exists():
-            output_path = output_dir / f"{base_filename}{counter}.csv"
-            counter += 1
+        # Generate filename with timestamp
+        from datetime import datetime
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = output_dir / f"predictions_{timestamp}.csv"
 
         df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
         df.to_csv(output_path, index=False)
@@ -195,7 +192,10 @@ def main(cfg: DictConfig):
     output_dir = Path(output_root)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path = output_dir / "predictions.csv"
+    # Generate filename with timestamp
+    from datetime import datetime
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_path = output_dir / f"predictions_{timestamp}.csv"
     df.to_csv(output_path, index=False)
 
     logger.info(
