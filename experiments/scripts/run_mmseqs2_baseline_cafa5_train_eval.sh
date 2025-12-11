@@ -17,9 +17,9 @@ pip install -e .
 export PROFUSE_DATA_DIR=/stratch/lifelu/profuse_data/
 
 # Set temporary directory to a location with execute permissions
-export TMPDIR=/stratch/lifelu/profuse_data/tmp
-export TEMP=/stratch/lifelu/profuse_data/tmp
-export TMP=/stratch/lifelu/profuse_data/tmp
+export TMPDIR=/tmp/profuse_tmp_${SLURM_JOB_ID}
+export TEMP=$TMPDIR
+export TMP=$TMPDIR
 mkdir -p $TMPDIR
 chmod 755 $TMPDIR
 
