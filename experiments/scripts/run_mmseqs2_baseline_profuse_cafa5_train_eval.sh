@@ -22,10 +22,14 @@ export TMPDIR=/tmp/profuse_${SLURM_JOB_ID}
 export TEMP=$TMPDIR
 export TMP=$TMPDIR
 mkdir -p $TMPDIR
-chmod 755 $TMPDIR
+chmod 700 $TMPDIR
 
 # Clean up temp on exit
 trap "rm -rf $TMPDIR" EXIT
+
+# Verify temp directory is set correctly and has exec permissions
+echo "TMPDIR is set to: $TMPDIR"
+ls -ld $TMPDIR
 
 # Profuse-CAFA5 — train on ProFuse-CAFA5, inference on ProFuse-CAFA5
 
