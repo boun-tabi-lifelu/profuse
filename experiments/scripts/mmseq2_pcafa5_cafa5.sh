@@ -38,4 +38,4 @@ python profuse/baseline.py \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity \
-    baseline.num_workers=1
+    baseline.num_workers=20

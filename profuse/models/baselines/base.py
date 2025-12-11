@@ -40,8 +40,8 @@ class Baseline(ABC):
         dataset: ProteinDataset,
         with_scores: bool = True,
         num_workers: int = 0,
-        batch_size: int = 1000,
-        use_batch: bool = False,
+        batch_size: int = 5000,
+        use_batch: bool = True,
         desc: str = "Evaluating baseline",
     ):
         """
@@ -50,7 +50,8 @@ class Baseline(ABC):
         Args:
             dataset: Dataset to evaluate
             with_scores: Whether to return scores with predictions
-            num_workers: Number of parallel workers (ignored if batch mode is used)
+            num_workers: Number of parallel workers (used for thread count in batch mode,
+                         or for parallel processing in non-batch mode)
             batch_size: Number of proteins per batch for batch prediction
             use_batch: Whether to use batch prediction if available (default: True)
             desc: Description for progress bar
@@ -64,8 +65,10 @@ class Baseline(ABC):
         items = list(dataset.records.items())
 
         # Use batch prediction if available (much faster for alignment-based methods)
+        # This runs a SINGLE alignment search for ALL proteins, which is orders of
+        # magnitude faster than running one search per protein.
         if use_batch and with_scores and hasattr(self, 'predict_batch_with_scores'):
-            return self._evaluate_batched(items, batch_size, desc)
+            return self._evaluate_batched(items, batch_size, num_workers, desc)
 
         # Sequential
         if not num_workers or num_workers <= 1:
@@ -110,26 +113,42 @@ class Baseline(ABC):
         self,
         items: List[Tuple[str, ProteinRecord]],
         batch_size: int,
+        num_workers: int,
         desc: str,
     ) -> List[Tuple[str, str, float]]:
         """
         Evaluate using batch prediction for better performance.
         
+        This method runs alignment searches in batches, which is significantly
+        faster than running one search per protein because:
+        1. Only 3 subprocess calls per batch (createdb, search, convertalis)
+        2. MMSeqs2/BLAST/DIAMOND are optimized for multi-query searches
+        3. Reduces disk I/O overhead
+        
         Args:
             items: List of (protein_id, ProteinRecord) tuples
             batch_size: Number of proteins per batch
+            num_workers: Number of threads for alignment tool (passed to subclass)
             desc: Description for progress bar
             
         Returns:
             List of (protein_uid, GO_term, score) tuples
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        
         results = []
         batches = [items[i:i + batch_size] for i in range(0, len(items), batch_size)]
         
-        for batch in tqdm(batches, desc=f"{desc} (batch)"):
-            batch_results = self.predict_batch_with_scores(batch)
-            results.extend(batch_results)
+        logger.info(f"Processing {len(items)} proteins in {len(batches)} batches of up to {batch_size}")
         
+        for i, batch in enumerate(tqdm(batches, desc=f"{desc} (batch)")):
+            logger.info(f"Processing batch {i+1}/{len(batches)} with {len(batch)} proteins")
+            batch_results = self.predict_batch_with_scores(batch, num_threads=num_workers)
+            results.extend(batch_results)
+            logger.info(f"Batch {i+1} complete: {len(batch_results)} predictions")
+        
+        logger.info(f"Total predictions: {len(results)}")
         return results
 
     # ---------------------------------------------------------------------

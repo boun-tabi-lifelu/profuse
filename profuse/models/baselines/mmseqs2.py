@@ -188,19 +188,29 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
     # ------------------------------------------------------------------ #
 
     def _run_batch_alignment_search(
-        self, records: List[Dict[str, Any]]
+        self, records: List[Dict[str, Any]], num_threads: int = 0
     ) -> Dict[str, List[Dict[str, Any]]]:
         """
         Run MMseqs2 search for all query sequences at once.
         
+        This is orders of magnitude faster than running one search per protein
+        because MMSeqs2 is optimized for multi-query searches.
+        
         Args:
             records: List of dicts with 'protein_id' and 'sequence' keys
+            num_threads: Number of threads for MMSeqs2 (0 = auto-detect CPU count)
             
         Returns:
             Dict mapping protein_id -> list of hits
         """
         if not records:
             return {}
+
+        # Auto-detect thread count if not specified
+        if num_threads <= 0:
+            num_threads = os.cpu_count() or 4
+        
+        logger.info(f"Running MMSeqs2 batch search with {num_threads} threads for {len(records)} queries")
 
         tmp = tempfile.mkdtemp(prefix="mmseqs_batch_")
         query_fasta = os.path.join(tmp, "queries.fasta")
@@ -210,11 +220,13 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
 
         try:
             # Write all queries to a single FASTA file
+            logger.info(f"Writing {len(records)} queries to FASTA...")
             with open(query_fasta, "w") as f:
                 for rec in records:
                     f.write(f">{rec['protein_id']}\n{rec['sequence']}\n")
 
             # Create query database
+            logger.info("Creating query database...")
             run_command_with_error_handling(
                 [self.mmseqs_exe, "createdb", query_fasta, query_db],
                 "create batch query DB",
@@ -224,7 +236,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             tmp_search_dir = os.path.join(tmp, "tmp")
             os.makedirs(tmp_search_dir, exist_ok=True)
 
-            # Run single search for all queries
+            # Run single search for all queries with proper threading
+            logger.info(f"Running MMSeqs2 search (sensitivity={self.sensitivity}, e-value={self.evalue_threshold})...")
             run_command_with_error_handling(
                 [
                     self.mmseqs_exe,
@@ -236,13 +249,14 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                     "-e", str(self.evalue_threshold),
                     "-s", str(self.sensitivity),
                     "--max-seqs", str(self.k),
-                    "--threads", str(os.cpu_count() or 4),
+                    "--threads", str(num_threads),
                 ],
                 "MMSeqs2 batch search",
                 None,
             )
 
             # Convert results
+            logger.info("Converting alignment results to TSV...")
             run_command_with_error_handling(
                 [
                     self.mmseqs_exe,
@@ -252,12 +266,14 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                     result_db,
                     result_tsv,
                     "--format-output", self.outfmt,
+                    "--threads", str(num_threads),
                 ],
                 "convertalis",
                 None,
             )
 
             # Parse results grouped by query
+            logger.info("Parsing alignment results...")
             hits_by_query: Dict[str, List[Dict[str, Any]]] = {rec['protein_id']: [] for rec in records}
             
             with open(result_tsv) as f:
@@ -298,13 +314,17 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def predict_batch_with_scores(
-        self, items: List[Tuple[str, Any]]
+        self, items: List[Tuple[str, Any]], num_threads: int = 0
     ) -> List[Tuple[str, str, float]]:
         """
         Predict GO terms + scores for a batch of proteins efficiently.
         
+        This runs a SINGLE MMSeqs2 search for ALL proteins in the batch,
+        which is orders of magnitude faster than running one search per protein.
+        
         Args:
             items: List of (protein_id, ProteinRecord) tuples
+            num_threads: Number of threads for MMSeqs2 (0 = auto-detect CPU count)
             
         Returns:
             List of (protein_uid, GO_term, score) tuples
@@ -321,8 +341,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             for pid, rec in items
         ]
 
-        # Run batch alignment search
-        hits_by_query = self._run_batch_alignment_search(records)
+        # Run batch alignment search (SINGLE MMSeqs2 call for ALL queries)
+        hits_by_query = self._run_batch_alignment_search(records, num_threads=num_threads)
 
         # Log some stats for debugging
         total_hits = sum(len(hits) for hits in hits_by_query.values())
