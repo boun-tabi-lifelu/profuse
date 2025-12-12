@@ -47,7 +47,8 @@ class BaseSplit(ABC):
         self.val_ratio = val_ratio
         self.seed = seed
         self.dataset = ProteinDataset()
-        self.dataset.load(self.dataset_path)
+        fmt = "parquet" if str(self.dataset_path).endswith(".parquet") else "json"
+        self.dataset.load(self.dataset_path, format=fmt)
         self.train_dataset: Optional[ProteinDataset] = None
         self.val_dataset: Optional[ProteinDataset] = None
         self.test_dataset: Optional[ProteinDataset] = None
@@ -187,7 +188,8 @@ class TemporalSplit(BaseSplit):
 
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
-        self.dataset_2.load(Path(dataset_path_2)) # new release
+        fmt2 = "parquet" if str(dataset_path_2).endswith(".parquet") else "json"
+        self.dataset_2.load(Path(dataset_path_2), format=fmt2) # new release
         
         self.train_dataset = ProteinDataset()
         self.val_dataset = ProteinDataset()
@@ -428,7 +430,8 @@ class ThreeWayTemporalSplit(TemporalSplit):
 
         # t2: new release
         self.dataset_3 = ProteinDataset()
-        self.dataset_3.load(Path(dataset_path_3))
+        fmt3 = "parquet" if str(dataset_path_3).endswith(".parquet") else "json"
+        self.dataset_3.load(Path(dataset_path_3), format=fmt3)
 
         # Explicitly reset outputs
         self.train_dataset = ProteinDataset()
