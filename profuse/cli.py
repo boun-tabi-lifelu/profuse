@@ -665,6 +665,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             # Propagate (in place)
             dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
             click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+            click.echo(f"  - Total GO annotations after propagation: {sum(len(r.go_annotations) for r in dataset.records.values())} ")
 
             if support_threshold is not None:
                 click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
