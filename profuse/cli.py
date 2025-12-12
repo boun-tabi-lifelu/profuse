@@ -559,7 +559,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             )
         
             dataset = current_swissprot_dataset
-            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
+            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
 
         if "cafa5" in seq_sources_list:
             click.echo("Processing cafa5 sequence source...")
@@ -596,10 +596,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                         continue
                     else:
                         dataset.add_record(record)
-                click.echo(f"Merged dataset now has {len(dataset.records)} proteins")
+                click.echo(f"Merged dataset now has {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
             else:
                 dataset = cafa5_dataset
-                click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
+                click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
 
         if len(dataset.records) > 0:
             missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
@@ -619,7 +619,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                     dataset.add_record(record)
                 
                 click.echo(f"  - Successfully added {len(updated_records)} missing proteins with sequences from UniProt REST API")
-                click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
+                click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
                 click.echo(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
 
 
