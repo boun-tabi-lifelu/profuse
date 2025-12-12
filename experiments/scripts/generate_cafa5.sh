@@ -3,7 +3,7 @@
 #SBATCH --mail-type=ALL
 #SBATCH --output=logs/%j.log
 #SBATCH --time=7-00:00:00
-#SBATCH --container-image gokceuludogan/profuse:latest-cpu
+#SBATCH --container-image gokceuludogan/profuse:latest-gpu-amd64
 #SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
 
 set -euo pipefail
