@@ -47,16 +47,11 @@ class BaseSplit(ABC):
         self.val_ratio = val_ratio
         self.seed = seed
         self.dataset = ProteinDataset()
-<<<<<<< HEAD
-        fmt = "parquet" if str(self.dataset_path).endswith(".parquet") else "json"
-        self.dataset.load(self.dataset_path, format=fmt)
-=======
         
         # Auto-detect format from file extension
         dataset_format = "parquet" if str(self.dataset_path).endswith(".parquet") else "json"
         self.dataset.load(self.dataset_path, format=dataset_format)
         
->>>>>>> origin/main
         self.train_dataset: Optional[ProteinDataset] = None
         self.val_dataset: Optional[ProteinDataset] = None
         self.test_dataset: Optional[ProteinDataset] = None
@@ -247,14 +242,9 @@ class TemporalSplit(BaseSplit):
 
         super().__init__(SplitType.TEMPORAL, dataset_path, output_path, test_ratio, val_ratio, seed)
         self.dataset_2 = ProteinDataset()
-<<<<<<< HEAD
-        fmt2 = "parquet" if str(dataset_path_2).endswith(".parquet") else "json"
-        self.dataset_2.load(Path(dataset_path_2), format=fmt2) # new release
-=======
         # Auto-detect format from file extension
         dataset_2_format = "parquet" if str(dataset_path_2).endswith(".parquet") else "json"
         self.dataset_2.load(Path(dataset_path_2), format=dataset_2_format)  # new release
->>>>>>> origin/main
         
         self.train_dataset = ProteinDataset()
         self.val_dataset = ProteinDataset()
@@ -495,14 +485,9 @@ class ThreeWayTemporalSplit(TemporalSplit):
 
         # t2: new release
         self.dataset_3 = ProteinDataset()
-<<<<<<< HEAD
-        fmt3 = "parquet" if str(dataset_path_3).endswith(".parquet") else "json"
-        self.dataset_3.load(Path(dataset_path_3), format=fmt3)
-=======
         # Auto-detect format from file extension
         dataset_3_format = "parquet" if str(dataset_path_3).endswith(".parquet") else "json"
         self.dataset_3.load(Path(dataset_path_3), format=dataset_3_format)
->>>>>>> origin/main
 
         # Explicitly reset outputs
         self.train_dataset = ProteinDataset()
