@@ -229,7 +229,7 @@ if __name__ == "__main__":
     mgr = ProteinDatasetManager(
         format="cafa5",
         aspect="MFO",
-        dataset_name="cafa5",
+        dataset_name="profuse-cafa5",
         download_if_missing=True,
     )
     mgr.ensure_ready()
