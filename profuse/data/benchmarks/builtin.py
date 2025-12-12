@@ -1,5 +1,5 @@
 from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
-from profuse.data.io.cafa5 import load_cafa5, load_cafa6
+from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa3
 from profuse.data.io.blastknn import load_blastknn
 from profuse.data.io.pdbch import load_pdbch    
 
@@ -8,7 +8,7 @@ from profuse.data.io.pdbch import load_pdbch
 # Register built-in benchmarks (can be placed in a module import side-effect)
 benchmark_registry.register(BenchmarkSpec(
     name="cafa5",
-    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-5-protein-function-prediction.zip",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-5-protein-function-prediction.zip",
     expected_size=110 * 1024 * 1024,
     extracted_dir="cafa-5-protein-function-prediction",
     description="CAFA5 benchmark dataset",
@@ -18,7 +18,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="blast_knn",
-    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/blast-knn-benchmark.zip",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/blast-knn-benchmark.zip",
     expected_size=45 * 1024 * 1024,
     extracted_dir="sequence",
     description="BlastKNN dataset",
@@ -28,7 +28,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="cafa6",
-    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-6-protein-function-prediction.zip",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-6-protein-function-prediction.zip",
     expected_size=85 * 1024 * 1024,
     extracted_dir="cafa-6-protein-function-prediction",
     description="CAFA6 benchmark dataset",
@@ -48,17 +48,17 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="cafa3",
-    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-3-protein-function-prediction.zip",
-    expected_size=50 * 1024 * 1024,
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-3-protein-function-prediction.zip",
+    expected_size=85 * 1024 * 1024,
     extracted_dir="cafa-3-protein-function-prediction",
     description="CAFA3 benchmark dataset",
     format="cafa3",
-    loader_fn=None,  # We should implement new loaders since structure is quite different
+    loader_fn=load_cafa3, 
 ))
 
 benchmark_registry.register(BenchmarkSpec(
     name="cafa4",
-    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/cafa-4-protein-function-prediction.zip",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-4-protein-function-prediction.zip",
     expected_size=80 * 1024 * 1024,
     extracted_dir="cafa-4-protein-function-prediction",
     description="CAFA4 benchmark dataset",
@@ -68,7 +68,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa5",
-    url="https://github.com/ozanmart/profuse-datasets/releases/latest/download/profuse-cafa5.zip",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5.zip",
     expected_size=65 * 1024 * 1024,
     extracted_dir="profuse-cafa5",
     description="profuse CAFA5 benchmark dataset",

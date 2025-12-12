@@ -7,7 +7,7 @@ from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, O
 from pytorch_lightning import LightningDataModule
 from profuse.data.modules.base_dataset import SequenceDataset
 from profuse.data.modules.structure_dataset import StructureDataset
-
+from sklearn.model_selection import train_test_split
 
 logging.basicConfig(
     level=logging.INFO,
@@ -128,8 +128,23 @@ class ProteinDataModule(LightningDataModule):
         self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device)
         self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device)
         self._test  = ds_cls(self.mgr.get_split_records("test"), device=self.device)
+
         logger.info(f"Datasets - Train: {len(self._train)}, Val: {len(self._val)}, Test: {len(self._test)}")
-        
+        if len(self._train) == 0:
+            logger.warning("Training dataset is empty!")
+        if len(self._val) == 0:
+            logger.warning("Validation dataset is empty! Splitting train dataset...")
+            train_records , val_records = train_test_split(
+                self._train.records,
+                test_size=0.1,
+                random_state=42,
+            )      
+            self._train = ds_cls(train_records, device=self.device)
+            self._val = ds_cls(val_records, device=self.device)
+            logger.info(f"After split - Train: {len(self._train)}, Val: {len(self._val)}")
+        if len(self._test) == 0:
+            logger.warning("Test dataset is empty!")
+
         self.class_weights = self.mgr.dataset.get_class_weights() if self.mgr.dataset.has_labels() else None
         
 

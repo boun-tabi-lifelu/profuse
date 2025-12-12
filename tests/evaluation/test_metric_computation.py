@@ -14,61 +14,162 @@ import logging
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 import random 
-@pytest.fixture(scope="session")
-def go_obo_path():
-    p = "data/benchmarks/cafa5/Train/go-basic.obo"
-    return Path(p)
+
+# --- Shared GO term lists (small, stable, present in go-basic.obo) ---
+
+BP_TERMS = ["GO:0009987", "GO:0006810", "GO:0006355", "GO:0006950"]
+MF_TERMS = ["GO:0005515", "GO:0003824", "GO:0016787", "GO:0000166"]
+CC_TERMS = ["GO:0005737", "GO:0005634", "GO:0005886", "GO:0005783"]
+
+
+# --- Minimal GO files (obo + IA) built in a temp dir ---
+
 
 @pytest.fixture(scope="session")
-def go_ia_path():
-    p = os.environ.get("GO_IA")
-    return Path(p) if p and Path(p).exists() else None
+def go_files(tmp_path_factory):
+    """
+    Create minimal GO files in a session-scoped temporary directory:
+
+      - go-basic.obo with:
+          * one "root" term per aspect (BP/MF/CC)
+          * each test GO term as a direct child of its aspect root
+      - go.ia with a dummy information content value per term
+
+    Returns a dict with keys: 'obo', 'ia'.
+    """
+    base = tmp_path_factory.mktemp("go_test")
+    obo_path = base / "go-basic.obo"
+    ia_path = base / "go.ia"
+
+    # Minimal OBO content
+    lines = ["format-version: 1.2", ""]
+
+    # Aspect roots (fake IDs but consistent)
+    roots = {
+        "BPO": "GO:0008150",
+        "MFO": "GO:0003674",
+        "CCO": "GO:0005575",
+    }
+    namespaces = {
+        "BPO": "biological_process",
+        "MFO": "molecular_function",
+        "CCO": "cellular_component",
+    }
+
+    # Root terms
+    for aspect, go_id in roots.items():
+        lines.extend(
+            [
+                "[Term]",
+                f"id: {go_id}",
+                f"name: root_{aspect}",
+                f"namespace: {namespaces[aspect]}",
+                "",
+            ]
+        )
+
+    # Child terms for each aspect
+    for go_id in BP_TERMS:
+        lines.extend(
+            [
+                "[Term]",
+                f"id: {go_id}",
+                "name: test_bp_term",
+                f"namespace: {namespaces['BPO']}",
+                f"is_a: {roots['BPO']} ! biological_process",
+                "",
+            ]
+        )
+
+    for go_id in MF_TERMS:
+        lines.extend(
+            [
+                "[Term]",
+                f"id: {go_id}",
+                "name: test_mf_term",
+                f"namespace: {namespaces['MFO']}",
+                f"is_a: {roots['MFO']} ! molecular_function",
+                "",
+            ]
+        )
+
+    for go_id in CC_TERMS:
+        lines.extend(
+            [
+                "[Term]",
+                f"id: {go_id}",
+                "name: test_cc_term",
+                f"namespace: {namespaces['CCO']}",
+                f"is_a: {roots['CCO']} ! cellular_component",
+                "",
+            ]
+        )
+
+    obo_path.write_text("\n".join(lines), encoding="utf-8")
+
+    # Minimal IA file: tab-separated "GO_ID\tIC"
+    with ia_path.open("w", encoding="utf-8") as f:
+        for go_id in BP_TERMS + MF_TERMS + CC_TERMS + list(roots.values()):
+            f.write(f"{go_id}\t1.0\n")
+
+    return {"obo": obo_path, "ia": ia_path}
+
+
+@pytest.fixture(scope="session")
+def go_obo_path(go_files) -> Path:
+    """Path to the minimal go-basic.obo used in tests."""
+    return go_files["obo"]
+
+
+@pytest.fixture(scope="session")
+def go_ia_path(go_files) -> Path:
+    """Path to the minimal GO IA file used in tests."""
+    return go_files["ia"]
+
+
+# --- Minimal CAFA5-like data under tmp_path ---
 
 
 @pytest.fixture
 def sample_cafa5(tmp_path):
     """
     Create CAFA5-like samples in a temp folder:
-      ground_truth.tsv: id \t go_id \t aspect
-      preds/*.tsv:      id \t go_id \t prob
+
+      ground_truth.tsv:   id \t go_id \t aspect
+      preds/*.tsv:        id \t go_id \t prob
+
+    No hardcoded repo layout; everything lives under tmp_path.
     """
-    base = tmp_path / "data" / "benchmarks" / "cafa5" / "Train"
+    base = tmp_path / "cafa5"
     pred_dir = base / "preds"
     pred_dir.mkdir(parents=True, exist_ok=True)
-
-    # Small, stable GO sets; present in standard go-basic.obo
-    BP =  ["GO:0009987", "GO:0006810", "GO:0006355", "GO:0006950"]
-    MF =  ["GO:0005515", "GO:0003824", "GO:0016787", "GO:0000166"]
-    CC =  ["GO:0005737", "GO:0005634", "GO:0005886", "GO:0005783"]
 
     proteins = [f"P{i:05d}" for i in range(1, 4)]
 
     # Ground truth (3 cols)
     gt_path = base / "ground_truth.tsv"
     rng = random.Random(42)
+
     with gt_path.open("w", encoding="utf-8") as f:
         for pid in proteins:
-            for aspect, terms in (("BPO", BP), ("MFO", MF), ("CCO", CC)):
-                #aspect = "BPO"
-                #terms = BP
+            for aspect, terms in (("BPO", BP_TERMS), ("MFO", MF_TERMS), ("CCO", CC_TERMS)):
                 k = rng.choice([1, 2])
                 for go_id in rng.sample(terms, k):
                     f.write(f"{pid}\t{go_id}\t{aspect}\n")
-                    # print(f"{pid}\t{go_id}\t{aspect}")
-    # Predictions (3 files, 3 cols)
+
+    # Predictions (one model file; can bump range for more)
     rng = random.Random(123)
     pred_files = []
-    for m in range(1, 2): # 4 
+
+    for m in range(1, 2):
         pf = pred_dir / f"model_{m}.tsv"
         pred_files.append(pf)
         with pf.open("w", encoding="utf-8") as f:
             for pid in proteins:
-                for aspect_terms in (BP, MF, CC):
-                    # aspect_terms = BP
+                for aspect_terms in (BP_TERMS, MF_TERMS, CC_TERMS):
                     for go_id in rng.sample(aspect_terms, rng.randint(2, 4)):
                         prob = rng.uniform(0.2, 0.99)
                         f.write(f"{pid}\t{go_id}\t{prob:.4f}\n")
-                        # print(f"{pid}\t{go_id}\t{prob:.4f}")
 
     return {
         "base": base,
@@ -77,7 +178,9 @@ def sample_cafa5(tmp_path):
         "pred_glob": str(pred_dir / "*.tsv"),
         "pred_files": pred_files,
     }
-def _round_df(df, decimals=6):
+
+
+def _round_df(df: pd.DataFrame, decimals: int = 6) -> pd.DataFrame:
     """Round floats for safe comparison."""
     return df.round(decimals).sort_values(["ns", "tau"]).reset_index(drop=True)
 

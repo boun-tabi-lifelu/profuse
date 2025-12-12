@@ -93,9 +93,41 @@ def _build_ontologies_from_goatools(
     valid_rel: Tuple[str, ...] = ("is_a", "part_of"),
     ia_map: Optional[Mapping[str, float]] = None,
     include_orphans: bool = True,
+    optional_attrs: Optional[set[str]] = None,
+    godag: Optional[GODag] = None,  # Keep for backward compatibility
 ) -> Dict[OntologyAspect, _OntologyNS]:
-    """Parse OBO with GOATOOLS and construct per-aspect adapters."""
-    godag = GODag(str(obo_file), optional_attrs={"relationship"})
+    """
+    Parse OBO with GOATOOLS and construct per-aspect adapters.
+    
+    IMPORTANT: Obsolete terms are ALWAYS filtered out from the ontology DAG,
+    regardless of the obsolete handling strategy used later. This is because:
+    1. Obsolete terms have no valid namespace/aspect
+    2. They cannot participate in propagation (no parent relationships)
+    3. Strategy (remove/replace/keep) only affects dataset annotations, not the DAG
+    
+    Use handle_obsolete_terms() on ProteinDataset to manage obsolete annotations.
+    
+    Args:
+        obo_file: Path to GO OBO file
+        valid_rel: Tuple of valid relationship types
+        ia_map: Optional information content mapping
+        include_orphans: Whether to include orphan terms
+        optional_attrs: Set of optional attributes to load from OBO file.
+                       Defaults to {"relationship"} if None.
+                       Ignored if godag is provided.
+        godag: Pre-loaded GODag instance (optional, for backward compatibility).
+               If provided, optional_attrs is ignored and this GODag is used directly.
+    """
+    # Backward compatibility: use pre-loaded godag if provided
+    if godag is not None:
+        # User provided a pre-loaded GODag - use it directly
+        pass
+    else:
+        # Standard path: load GODag with optional_attrs
+        if optional_attrs is None:
+            optional_attrs = {"relationship"}
+        
+        godag = GODag(str(obo_file), optional_attrs=optional_attrs)
 
     per_ns_ids: Dict[str, List[str]] = {
         "biological_process": [],
@@ -107,9 +139,10 @@ def _build_ontologies_from_goatools(
 
     # Collect nodes and allowed parent edges (within namespace)
     for go_id, term in godag.items():
-   
+        # KEEP THIS: Filter obsolete terms from ontology DAG
         if getattr(term, "is_obsolete", False):
             continue
+            
         ns = getattr(term, "namespace", None)
         if ns not in per_ns_ids:
             continue
@@ -213,30 +246,72 @@ class GOOntology:
 
     # filled by load()
     _ont: Dict[OntologyAspect, _OntologyNS] = field(init=False, default_factory=dict)
+    _godag: Optional[GODag] = field(init=False, default=None)  # Store GODag for obsolete checking
 
     # lightweight metadata/utilities
     _alt_to_primary: Dict[str, str] = field(init=False, default_factory=dict)
     _term_namespace: Dict[str, str] = field(init=False, default_factory=dict)
+    _obsolete_terms: Dict[str, Optional[str]] = field(init=False, default_factory=dict)  # obsolete -> replaced_by
 
     def load(self, obo_file: Path | str, ia_file: Optional[Path | str] = None,
-             ia_map: Optional[Mapping[str, float]] = None) -> GOOntology:
+             ia_map: Optional[Mapping[str, float]] = None,
+             optional_attrs: Optional[set[str]] = None,
+             load_obsolete: bool = False) -> GOOntology:
         """
         Parse OBO (+ optional IA) and build per-aspect structures.
         Either provide ia_map (GO->float) directly or ia_file to be parsed.
+        
+        Args:
+            obo_file: Path to GO OBO file
+            ia_file: Optional path to IA file
+            ia_map: Optional pre-computed IA mapping
+            optional_attrs: Set of optional attributes to load from OBO file.
+                           If None, uses default minimal set {"relationship"}.
+                           To handle obsolete terms, include {"replaced_by", "consider"}.
+            load_obsolete: If True, loads obsolete terms for tracking and handling.
+                          Requires optional_attrs to include {"replaced_by", "consider"}.
+                          Default: False (backward compatible - no obsolete handling).
         """
         if ia_map is None and ia_file is not None:
             ia_map = _ia_parser(Path(ia_file))
 
+        # Backward compatible: default to minimal attributes
+        if optional_attrs is None:
+            optional_attrs = {"relationship"}
+        else:
+            optional_attrs = set(optional_attrs)  # Make a copy to avoid mutating input
+
+        # Only load obsolete-related attributes if explicitly requested
+        if load_obsolete:
+            optional_attrs.update({"replaced_by", "consider"})
+            self._godag = GODag(str(obo_file), optional_attrs=optional_attrs, load_obsolete=True)
+            
+            # Collect obsolete terms
+            self._obsolete_terms.clear()
+            for go_id, term in self._godag.items():
+                if getattr(term, "is_obsolete", False):
+                    replaced_by = getattr(term, "replaced_by", None)
+                    if replaced_by:
+                        replaced_by = list(replaced_by)[0] if isinstance(replaced_by, set) else replaced_by
+                    self._obsolete_terms[go_id] = replaced_by
+        else:
+            # Backward compatible: load without obsolete tracking
+            self._godag = None
+            self._obsolete_terms.clear()
+
+        # THIRD: Build ontologies (this will filter obsolete terms from DAG)
         self._ont = _build_ontologies_from_goatools(
             obo_file=obo_file,
             valid_rel=tuple(self.valid_rel),
             ia_map=ia_map,
             include_orphans=self.allow_orphans,
+            optional_attrs=optional_attrs,
         )
 
         # Build alt->primary (pick the first canonical ID deterministically)
         self._alt_to_primary.clear()
         self._term_namespace.clear()
+        
         for aspect, o in self._ont.items():
             ns = o.namespace
             for go_id in o.ids:
@@ -246,12 +321,53 @@ class GOOntology:
                 self._alt_to_primary[alt_id] = primary
 
         logger.info(
-            "Built GO (relations=%s) aspects=%s sizes=%s",
+            "Built GO (relations=%s) aspects=%s sizes=%s%s",
             tuple(self.valid_rel),
             list(self._ont.keys()),
             {a: o.N for a, o in self._ont.items()},
+            f", obsolete_terms={len(self._obsolete_terms)}" if load_obsolete else "",
         )
         return self
+
+    def is_obsolete(self, go_id: str) -> bool:
+        """Check if a GO term is obsolete."""
+        return go_id in self._obsolete_terms
+
+    def get_replacement(self, go_id: str) -> Optional[str]:
+        """Get the replacement term for an obsolete term, if available."""
+        return self._obsolete_terms.get(go_id)
+
+    def handle_obsolete_term(self, go_id: str, strategy: Literal["remove", "replace", "keep"] = "remove") -> Optional[str]:
+        """
+        Handle obsolete GO terms based on strategy.
+        
+        Args:
+            go_id: GO term ID to check
+            strategy: How to handle obsolete terms:
+                - "remove": Return None (term will be filtered out)
+                - "replace": Return replaced_by term if available, else return original term (will have aspect=None)
+                - "keep": Return original term unchanged
+        
+        Returns:
+            GO term ID to use, or None if term should be removed
+        """
+        if not self.is_obsolete(go_id):
+            return go_id
+        
+        if strategy == "remove":
+            return None
+        elif strategy == "replace":
+            replacement = self.get_replacement(go_id)
+            if replacement:
+                # Recursively handle replacement in case it's also obsolete
+                return self.handle_obsolete_term(replacement, strategy="replace")
+            else:
+                # No replacement available, keep the term
+                return go_id
+        elif strategy == "keep":
+            return go_id
+        else:
+            raise ValueError(f"Unknown strategy: {strategy}")
 
     # -------------------- lookups --------------------
 

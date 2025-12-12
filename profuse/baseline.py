@@ -143,7 +143,7 @@ def main(cfg: DictConfig):
             "No test dataset available; using validation dataset for evaluation "
         )
         test_dataset = val_dataset
-    elif val_dataset.get_total_proteins() == 0:
+    elif val_dataset.get_total_proteins() == 0 and test_dataset.get_total_proteins() == 0:
         logger.warning(
             "No validation dataset available; using train dataset for evaluation "
             "and applying random_split for a new test split."

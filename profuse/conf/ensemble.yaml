@@ -10,8 +10,7 @@ ensemble:
   _target_: profuse.models.ensemble.base.EnsembleModel
   members: ${ensemble_members.members}
   combiner: ${ensemble_combiner.combiner}
-
-apply_sigmoid: false
+  apply_sigmoid: false
 
 # Optional per-member modifiers
 diversity_bonuses: null

@@ -282,6 +282,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--disable-propagation', is_flag=True, help='Disable GO annotation propagation (propagation is enabled by default)')
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
@@ -317,15 +318,19 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
               show_default=True,
               help='Output format for the dataset file (json or parquet)')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
+@click.option('--go-strategy', 
+              type=click.Choice(['remove', 'replace', 'keep']), 
+              default='remove',
+              help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   goa_version: Optional[str], sifts: Optional[bool], seq_sources: Optional[str],
-                   support_threshold: Optional[int],
+                   goa_version: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
+                   seq_sources: Optional[str], support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool, output_format: str):
+                   download_structures: bool, go_strategy: str, output_format: str):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -348,6 +353,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --goa-version TEXT
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
+        
+        --disable-propagation
+            If set, disables GO annotation propagation. By default, GO annotations are propagated using the GO ontology.
+        
+        --sifts
+            If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --seq-sources TEXT
             Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5').
@@ -383,6 +394,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         --afdb-version INTEGER
             AlphaFold DB version hint (currently not passed through to download_structures; reserved for future use).
 
+        --go-strategy [remove|replace|keep]
+            Strategy for handling obsolete GO terms (default: remove):
+            - remove: Remove obsolete terms from annotations (default)
+            - replace: Replace with replaced_by term if available, else remove
+            - keep: Keep obsolete terms as-is (aspect will be None)
         --output-format [json|parquet]
             Output format for the dataset file. Default: 'json'.
             - json: Human-readable nested JSON format
@@ -417,6 +433,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     output_path.mkdir(parents=True, exist_ok=True)
 
+    # Propagation is enabled by default unless --disable-propagation is set
+    propagate_go = not disable_propagation
+
     from profuse.data.utils import _check_existing_filtered_dataset
     existing_dataset_path = _check_existing_filtered_dataset(
         root_path=root_path,
@@ -430,6 +449,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
         download_structures=download_structures,
+        propagate_go=propagate_go,
+        go_strategy=go_strategy,    
         output_format=output_format
     )
 
@@ -491,6 +512,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
         else:
             pdb_go_mapping = None
+        
         # Download UniProt data with structure filtering
         dataset = uniprot_downloader.download(
             version=uniprot_version,
@@ -656,16 +678,57 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     if go_version and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
-        if go_obo_path and go_obo_path.exists():
+        if go_obo_path:
+            if not go_obo_path.exists():
+                raise click.UsageError(f"GO OBO file not found at {go_obo_path}")
             from profuse.data.goontology import GOOntology
 
-            go_ontology = GOOntology()
-            go_ontology.load(obo_file=go_obo_path)
+            # Determine if we need obsolete term tracking based on strategy
+            load_obsolete = go_strategy is not None
 
-            # Propagate (in place)
-            dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
-            click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
-            click.echo(f"  - Total GO annotations after propagation: {sum(len(r.go_annotations) for r in dataset.records.values())} ")
+            # Load ontology with appropriate obsolete tracking setting
+            go_ontology = GOOntology()
+            go_ontology.load(obo_file=go_obo_path, load_obsolete=load_obsolete)
+
+            # Track unique GO terms before and after
+            unique_before = len(dataset.get_go_terms())
+            click.echo(f"  - Unique GO terms before: {unique_before}")
+
+            # Handle obsolete terms if strategy is provided
+            if go_strategy and load_obsolete:
+                
+                # Handle obsolete terms first
+                click.echo(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
+                dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                    go_ontology=go_ontology,
+                    strategy=go_strategy,
+                    inplace=True
+                )
+                click.echo(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
+                
+                if go_strategy == "remove":
+                    click.echo(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
+                elif go_strategy == "replace":
+                    click.echo(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
+                    click.echo(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
+                elif go_strategy == "keep":
+                    click.echo(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
+
+                click.echo(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
+
+            if propagate_go:
+                click.echo("  - Propagating GO annotations using the GO ontology...")
+                dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+                click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+                click.echo(f"  - Propagated {sum(len(r.go_annotations) for r in dataset.records.values())} new GO annotations")
+            else:
+                click.echo("  - Mapping GO annotations to aspects without propagation...")
+                dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                click.echo(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
+
+            unique_final = len(dataset.get_go_terms())
+            click.echo(f"  - Unique GO terms after aspect mapping: {unique_final}")
+            click.echo(f"  - Net change in unique terms: {unique_final - unique_before}")
 
             if support_threshold is not None:
                 click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
@@ -738,6 +801,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "download_structures": download_structures,
         "structure_format": structure_format if download_structures else None,
         "afdb_version": afdb_version if download_structures else None,
+
+        # GO processing options
+        "propagate_go": propagate_go,
+        "go_strategy": go_strategy,
         
         # SIFTS usage
         "sifts_used": sifts,
@@ -983,6 +1050,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
 @click.option(
     "--dataset",
+    "dataset_path",
     required=True,
     help="Path to dataset (JSON/pickle/CAFA5 directory or benchmark root)",
 )
@@ -1014,6 +1082,7 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 @click.option(
     "--output",
     "-o",
+    "output_path",
     required=True,
     help="Output directory for trained model artifacts and predictions",
 )
@@ -1057,6 +1126,7 @@ def train_baseline(
     dataset_format: str,
     dataset_name: str,
     download_if_missing: bool,
+    report_stats: bool,
     output_path: str,
     aspect: str,
     scoring_scheme: str,
@@ -1099,6 +1169,9 @@ def train_baseline(
     from sklearn.model_selection import train_test_split
     import pandas as pd
     from tqdm import tqdm
+
+    # Convert output_path to Path object early
+    output_path = Path(output_path)
 
     mgr = ProteinDatasetManager(
             source=str(dataset_path),
@@ -1171,26 +1244,22 @@ def train_baseline(
         f"Generating predictions for {len(test_dataset.records)} test proteins..."
     )
 
-    from profuse.baseline import evaluate_baseline
-
-    predictions =  evaluate_baseline(
-        model,
-        test_dataset,
+    predictions = model.evaluate_dataset(
+        dataset=test_dataset,
         with_scores=True,
         num_workers=8,  # or 0/1 for sequential
     )
 
-    df = pd.DataFrame(predictions)
+    df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
 
 
-    output_dir = Path(output_path)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path.mkdir(parents=True, exist_ok=True)
 
-    output_path = output_dir / f"{baseline_cfg.baseline_type}_predictions.csv"
-    df.to_csv(output_path, index=False)
+    output_file = output_path / f"{baseline_cfg.baseline_type}_predictions.csv"
+    df.to_csv(output_file, index=False)
 
     click.echo(
-        f"Predictions saved to {output_path} (total {len(predictions)} rows for {len(test_dataset.records)} test proteins)"
+        f"Predictions saved to {output_file} (total {len(predictions)} rows for {len(test_dataset.records)} test proteins)"
     )
 
 @cli.group()
@@ -1415,12 +1484,16 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 go_ontology = GOOntology(valid_rel=valid_rel, allow_orphans=allow_orphans).load(
                     obo_file=resolved_go_obo
                 )
+                # Fix GO aspects in dataset
                 
                 # Load training data (without transforming labels to save memory)
-                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False)
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False, go_obo_path=resolved_go_obo)
                 train_records = mgr.get_split_records("train")
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
-                
+                train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
+
+                logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
+
                 # Compute IA
                 calculator = IACalculator(ontology=go_ontology)
                 computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)

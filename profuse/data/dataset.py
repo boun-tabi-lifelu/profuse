@@ -14,7 +14,6 @@ from Bio import SeqIO
 import copy
 from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
-from profuse.data.structural_utils import _passes_hard_requirements, _score_structure, _effective_coverage
 from profuse.data.goontology import GOOntology
 
 logging.basicConfig(
@@ -26,6 +25,20 @@ logger = logging.getLogger(__name__)
 OntologyAspect = Literal["MFO", "BPO", "CCO"]
 StructureSource = Literal["pdb", "afdb"]
 AnnotationLayout = Literal["long", "flat", "auto"]
+EvidenceType = Optional[Union[str, List[str]]]
+
+def _evidence_codes_to_list(evidence_code) -> List[str]:
+    """Normalize evidence_code field to a list of strings."""
+    if evidence_code is None:
+        return []
+    if isinstance(evidence_code, str):
+        if '|' in evidence_code:
+            return [x.strip() for x in evidence_code.split('|') if x.strip()]
+        return [evidence_code]
+    if isinstance(evidence_code, (list, tuple, set)):
+        return [str(x) for x in evidence_code]
+    # fallback
+    return [str(evidence_code)]
 
 @dataclass
 class StructureInfo:
@@ -35,12 +48,12 @@ class StructureInfo:
     source: StructureSource
     structure_id: str                 # e.g., "1AKE_A" or "AF-P00533-F1"
     chain: Optional[str] = None
-    resolution: Optional[float] = None     # Å
-    method: Optional[str] = None          # e.g., "X-ray", "EM", "NMR"
-    coverage: Optional[float] = None       # [0,1] fraction of UniProt sequence
-    length: Optional[int] = None           # length of UniProt sequence that coverage refers to
+    resolution: Optional[float] = None
+    coverage: Optional[float] = None
+    method: Optional[str] = None
+    length: Optional[int] = None
     path: Optional[str] = None
-    metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
+    metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
 
 @dataclass
 class GOAnnotation:
@@ -49,33 +62,11 @@ class GOAnnotation:
     """
     term_id: str
     aspect: Optional[OntologyAspect] = None
-    # store evidence codes as a list (may be empty)
-    evidence_code: List[str] = field(default_factory=list)
+    evidence_code: EvidenceType = None
 
-from dataclasses import dataclass
-from typing import Any
-
-@dataclass
-class FlatProteinRow:
-    """
-    Canonical flat representation of a ProteinRecord for CSV/Parquet export.
-
-    All fields are stored as strings to be directly DataFrame-friendly and
-    round-trippable. Higher-level types (lists, dicts, etc.) are encoded as
-    delimited strings or JSON, and decoded in `ProteinDataset.load_parquet`.
-    """
-    uid: str
-    sequence: str = ""
-    structures: str = ""                # "source:structure_id[:chain];..."
-    go_terms: str = ""                  # "GO:0001;GO:0002;..."
-    go_aspects: str = ""                # "MFO;BPO;..."
-    go_codes: str = ""                  # "EXP,IDA;IEA;..."
-    labels: str = ""                    # "0;5;12" (multi-hot or ID list)
-    preferred_structure_id: str = ""
-    taxon_id: str = ""
-    taxon_name: str = ""
-    metadata: str = ""                  # JSON-encoded dict
-
+    def __post_init__(self):
+        # Normalize evidence_code to a list
+        self.evidence_code = _evidence_codes_to_list(self.evidence_code)
 
 @dataclass
 class ProteinRecord:
@@ -92,140 +83,6 @@ class ProteinRecord:
     taxon_name: Optional[str] = None
     metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
 
-    
-    # ------------------------------------------------------------------
-    # Flat schema conversion
-    # ------------------------------------------------------------------
-    @classmethod
-    def from_flat_row(cls, row: "FlatProteinRow") -> "ProteinRecord":
-        """
-        Reconstruct a ProteinRecord from a FlatProteinRow instance.
-        Handles all decoding (delimiters, JSON, evidence lists, etc.).
-        """
-        import json
-
-        # --- sequence & taxon ---
-        sequence = row.sequence or None
-        taxon_id = row.taxon_id or None
-        taxon_name = row.taxon_name or None
-
-        # --- decode GO terms ---
-        terms = [t for t in row.go_terms.split(";") if t] if row.go_terms else []
-        aspects = row.go_aspects.split(";") if row.go_aspects else [""] * len(terms)
-        codes = row.go_codes.split(";") if row.go_codes else [""] * len(terms)
-
-        go_annotations = []
-        for i, term in enumerate(terms):
-            aspect = aspects[i] or None if i < len(aspects) else None
-            code_str = codes[i] if i < len(codes) else ""
-            evidence = [c for c in code_str.split(",") if c] if code_str else []
-            go_annotations.append(GOAnnotation(term_id=term, aspect=aspect, evidence_code=evidence))
-
-        # --- decode structures ---
-        structures = {}
-        if row.structures:
-            for tok in row.structures.split(";"):
-                if not tok:
-                    continue
-                parts = tok.split(":")
-                source = parts[0]
-                sid = parts[1]
-                chain = parts[2] if len(parts) > 2 else None
-                key = f"{source}:{sid}" + (f":{chain}" if chain else "")
-                structures[key] = StructureInfo(
-                    source=source,
-                    structure_id=sid,
-                    chain=chain,
-                    resolution=None,
-                    method=None,
-                    coverage=None,
-                    length=None,
-                    path=None,
-                    metadata={},
-                )
-
-        # --- decode labels ---
-        labels = None
-        if row.labels:
-            try:
-                labels = [int(x) for x in row.labels.split(";") if x]
-            except ValueError:
-                labels = [x for x in row.labels.split(";") if x]
-
-        # --- decode metadata ---
-        metadata = {}
-        if row.metadata:
-            try:
-                metadata = json.loads(row.metadata)
-            except Exception:
-                metadata = {}
-
-        # assemble
-        return cls(
-            uid=row.uid,
-            sequence=sequence,
-            labels=labels,
-            go_annotations=go_annotations,
-            structures=structures,
-            preferred_structure_id=row.preferred_structure_id or None,
-            taxon_id=taxon_id,
-            taxon_name=taxon_name,
-            metadata=metadata,
-        )
-
-    def to_flat_row(self) -> "FlatProteinRow":
-        """
-        Convert this ProteinRecord into a canonical FlatProteinRow.
-        All encoding rules (delimiters, JSON) are centralized here.
-        """
-        import json
-
-        # structures: "source:structure_id[:chain]" ; separated
-        structs = []
-        for s in self.structures.values():
-            if s.source and s.structure_id:
-                base = f"{s.source}:{s.structure_id}"
-                if s.chain:
-                    base += f":{s.chain}"
-                structs.append(base)
-
-        # GO annotations → three columns
-        go_terms, go_aspects, go_codes = [], [], []
-        for g in self.go_annotations:
-            go_terms.append(g.term_id or "")
-            go_aspects.append(g.aspect or "")
-            if g.evidence_code is None:
-                go_codes.append("")
-            elif isinstance(g.evidence_code, list):
-                go_codes.append(",".join(g.evidence_code))
-            else:
-                go_codes.append(str(g.evidence_code))
-
-        metadata_str = ""
-        if self.metadata:
-            try:
-                metadata_str = json.dumps(self.metadata)
-            except Exception:
-                metadata_str = str(self.metadata)
-
-        labels_str = ""
-        if self.labels is not None:
-            labels_str = ";".join(str(x) for x in self.labels)
-
-        return FlatProteinRow(
-            uid=self.uid,
-            sequence=self.sequence or "",
-            structures=";".join(structs),
-            go_terms=";".join(go_terms),
-            go_aspects=";".join(go_aspects),
-            go_codes=";".join(go_codes),
-            labels=labels_str,
-            preferred_structure_id=self.preferred_structure_id or "",
-            taxon_id=self.taxon_id or "",
-            taxon_name=self.taxon_name or "",
-            metadata=metadata_str,
-        )
-
     def get_go_terms(self, aspect: Optional[OntologyAspect] = None) -> List[str]:
         """
         Get GO terms for a protein.
@@ -236,63 +93,16 @@ class ProteinRecord:
 
     def get_best_structure(self) -> Optional[StructureInfo]:
         """
-        Choose the best structure among self.structures (dict[str, StructureInfo]).
-
-        Criteria:
-        - Coverage: higher is better (must be ≥ 0.70 to be eligible)
-        - Resolution (Å): lower is better
-        - Method preference: X-ray > EM (cryo-EM) > NMR > other
-        - Prefer experimental (PDB) over predicted (AFDB) if comparable
-        - Identity: must be ≥ 0.90 if available (0–1 or 0–100). If unknown, not enforced.
-        - If multiple tie, choose deterministically by stable key.
-
-        Side effect:
-        - Sets self.preferred_structure_id to the chosen key if a winner exists.
+        Get the best structure for a protein. 
+        UniProt has multiple structures for a protein, and we need to choose the best one.
+        We use the following criteria:
+        - Resolution: higher is better
+        - Coverage: higher is better
+        - UniProt %70 coverage is need to be satisfied for choosing the best structure.
+        - UniProt 90% identity is need to be satisfied for transfering the annotions
+        If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
         """
-        if not self.structures:
-            self.preferred_structure_id = None
-            return None
-
-        # filter by hard requirements (coverage ≥ 0.70; identity ≥ 0.90 when present)
-        eligible = []
-        for k, s in self.structures.items():
-            try:
-                if _passes_hard_requirements(s, min_cov=0.70, require_identity=True):
-                    eligible.append((k, s))
-            except Exception:
-                # be conservative: skip broken entries
-                continue
-
-        # If nothing passes strict filters, try relaxing identity (keep coverage≥0.70)
-        if not eligible:
-            for k, s in self.structures.items():
-                try:
-                    if _passes_hard_requirements(s, min_cov=0.70, require_identity=False):
-                        eligible.append((k, s))
-                except Exception:
-                    continue
-
-        if not eligible:
-            self.preferred_structure_id = None
-            return None
-
-        # score and pick the best
-        best_key, best_struct = max(eligible, key=lambda ks: _score_structure(ks[0], ks[1]))
-
-        # persist selection
-        self.preferred_structure_id = best_key
-        # also mirror a compact summary in metadata for downstream use
-        # bs = {
-        #     "source": best_struct.source,
-        #     "structure_id": best_struct.structure_id,
-        #     "chain": best_struct.chain,
-        #     "coverage": float(_effective_coverage(best_struct)),
-        #     "resolution": None if best_struct.resolution is None else float(best_struct.resolution),
-        #     "length": best_struct.length,
-        #     "method": (getattr(best_struct, "method", None)
-        #             or (best_struct.metadata.get("method") if best_struct.metadata else None)),
-        # }
-        return best_struct
+        pass # TODO: implement this # see issue #31  
 
 def dataclass_to_dict(obj):
     if isinstance(obj, list):
@@ -305,61 +115,16 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
-    # Normalize evidence_code to list if input uses string
-    go_annotations = []
-    for a in d.get("go_annotations", []):
-        ev = a.get("evidence_code", [])
-        if ev is None:
-            ev_list = []
-        elif isinstance(ev, list):
-            ev_list = [str(x) for x in ev if x is not None and x != ""]
-        else:
-            ev_list = [str(ev)] if str(ev) != "" else []
-        go_annotations.append(GOAnnotation(term_id=a.get("term_id"), aspect=a.get("aspect"), evidence_code=ev_list))
-
-    # Parse structures as DICT (not list)
-    structures_dict = {}
-    structures_data = d.get("structures", {})
-    
-    if isinstance(structures_data, dict):
-        # New format: dict of {key: StructureInfo}
-        for key, struct_data in structures_data.items():
-            if isinstance(struct_data, dict):
-                structures_dict[key] = StructureInfo(**struct_data)
-            elif isinstance(struct_data, StructureInfo):
-                structures_dict[key] = struct_data
-    elif isinstance(structures_data, list):
-        # Old format: list of StructureInfo (convert to dict)
-        for struct_data in structures_data:
-            if isinstance(struct_data, dict):
-                s = StructureInfo(**struct_data)
-            elif isinstance(struct_data, StructureInfo):
-                s = struct_data
-            else:
-                continue
-            
-            # Generate key for old format
-            if s.source == "pdb":
-                key = f"pdb:{s.structure_id}:{s.chain or ''}"
-            elif s.source == "afdb":
-                key = f"afdb:{s.structure_id}"
-            else:
-                key = f"{s.source}:{s.structure_id}"
-            
-            structures_dict[key] = s
-
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
-        go_annotations=go_annotations,
-        structures=structures_dict, 
+        go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
+        structures={k: StructureInfo(**s) for k, s in d.get("structures", {}).items()},
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
         metadata=d.get("metadata", {}),
     )
-
-
 
 @dataclass
 class ProteinDataset:
@@ -416,6 +181,7 @@ class ProteinDataset:
                 logger.warning("Renaming duplicate protein ID '%s' to '%s'", uid, new_uid)
                 # Clone record with updated uid
                 new_rec = copy.deepcopy(rec)
+                new_rec.uid = new_uid
                 merged.records[new_uid] = new_rec
             else:
                 merged.records[uid] = rec
@@ -423,6 +189,7 @@ class ProteinDataset:
         if rename_count > 0:
             logger.info("Total renamed protein IDs due to duplicates: %d", rename_count)
         return merged
+    
 
     def get_protein_ids(self) -> List[str]:
         """
@@ -598,25 +365,16 @@ class ProteinDataset:
             if rec.get_best_structure() is not None
         }
 
-    def add_record(self, record: ProteinRecord, overwrite: bool = False) -> None:
+    def add_record(self, record: ProteinRecord):
         """
         Add a protein record to the dataset.
-
         Args:
             record (ProteinRecord): Protein record to add to the dataset.
-            overwrite (bool): If True, overwrite existing record with same UID. Default: False.
-
-        Behavior:
-            - If a record with the same UID exists and overwrite=False -> skip and log.
-            - If overwrite=True -> replace the existing record.
+        Returns:
+            None
         """
         if record.uid in self.records:
-            if overwrite:
-                logger.warning(f"Overwriting existing protein record with UID {record.uid}")
-                pass
-            else:
-                logger.warning(f"Protein record with UID {record.uid} already exists — skipping add_record")
-                return
+            raise ValueError(f"Protein record with UID {record.uid} already exists in the dataset.")
         self.records[record.uid] = record
     
 
@@ -686,17 +444,17 @@ class ProteinDataset:
             inplace (bool): Whether to filter the dataset in place.
         Returns:
             ProteinDataset: Filtered dataset.
-        """
-        allowed_codes = {code.upper() for code in evidence_codes}
+        """        
+        allowed_codes = [code.upper() for code in evidence_codes]
         def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
             out = {}
             for uid, record in records.items():
                 kept = []
-                for a in record.go_annotations:
-                    # normalize to list
-                    evs = a.evidence_code if isinstance(a.evidence_code, list) else ([a.evidence_code] if a.evidence_code else [])
-                    if any((str(ev).upper() in allowed_codes) for ev in evs):
+                for a in record.go_annotations or []:
+                    codes = _evidence_codes_to_list(a.evidence_code)
+                    if any(c.upper() in allowed_codes for c in codes):
                         kept.append(a)
+
                 if not kept:
                     continue  # drop this protein
                 if inplace:
@@ -751,7 +509,7 @@ class ProteinDataset:
             ProteinDataset: Filtered dataset.
         """
         def filter_func(record: ProteinRecord) -> bool:
-            return any(s.source == structure_source for s in record.structures)
+            return any(s.source == structure_source for s in record.structures.values())
         return self._filter_by_func(filter_func, inplace)
        
     def filter_by_taxon_id(self, taxon_id: str, inplace: bool = True) -> "ProteinDataset":
@@ -841,6 +599,101 @@ class ProteinDataset:
 
         # Convert Counters to plain dicts for a stable, JSON-serializable return
         return {a: dict(support[a]) for a in aspects}
+    
+    def handle_obsolete_terms(
+        self,
+        go_ontology: 'GOOntology',
+        strategy: Literal["remove", "replace", "keep"] = "remove",
+        inplace: bool = True
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Handle obsolete GO terms in the dataset based on strategy.
+        
+        This method uses the obsolete term information collected during GOOntology.load()
+        to clean dataset annotations BEFORE aspect mapping.
+        
+        Args:
+            go_ontology: A preloaded GOOntology instance (with obsolete terms collected)
+            strategy: How to handle obsolete terms:
+                - "remove": Remove obsolete terms from annotations
+                - "replace": Replace with replaced_by term if available, else remove
+                - "keep": Keep obsolete terms as-is (aspect will remain None)
+            inplace: If False, returns a deep-copied dataset with updates
+        
+        Returns:
+            Tuple of (dataset, stats) where stats contains:
+                - "obsolete_found": number of obsolete terms found
+                - "obsolete_removed": number of terms removed
+                - "obsolete_replaced": number of terms replaced
+                - "obsolete_kept": number of obsolete terms kept
+        """
+        import copy
+        from collections import defaultdict
+    
+        ds = self if inplace else copy.deepcopy(self)
+    
+        stats = {
+            "obsolete_found": 0,
+            "obsolete_removed": 0,
+            "obsolete_replaced": 0,
+            "obsolete_kept": 0,
+            "duplicates_merged": 0
+        }
+    
+        for uid, rec in ds.records.items():
+            # Track term_id -> evidence codes for merging
+            term_to_evidence: Dict[str, set] = defaultdict(set)
+            term_to_aspect: Dict[str, Optional[str]] = {}
+        
+            # First pass: handle obsolete terms and collect evidence
+            temp_annotations = []
+            for ann in rec.go_annotations:
+                # Get current evidence as set
+                current_evidence = set(ann.evidence_code) if isinstance(ann.evidence_code, list) else {ann.evidence_code} if ann.evidence_code else set()
+            
+                if go_ontology.is_obsolete(ann.term_id):
+                    stats["obsolete_found"] += 1
+                
+                    new_term = go_ontology.handle_obsolete_term(ann.term_id, strategy)
+                
+                    if new_term is None:
+                        # Remove
+                        stats["obsolete_removed"] += 1
+                        continue
+                    elif new_term != ann.term_id:
+                        # Replaced
+                        stats["obsolete_replaced"] += 1
+                        ann.term_id = new_term
+                        # Aspect will be set in fix_go_aspects
+                    else:
+                        # Term kept as-is (will have None aspect)
+                        stats["obsolete_kept"] += 1
+            
+                # Collect evidence for this term
+                term_to_evidence[ann.term_id].update(current_evidence)
+                term_to_aspect[ann.term_id] = ann.aspect
+                temp_annotations.append(ann)
+        
+            # Second pass: merge duplicates
+            final_annotations = []
+            seen_terms = set()
+        
+            for ann in temp_annotations:
+                if ann.term_id in seen_terms:
+                    # Duplicate - skip it (evidence already merged)
+                    stats["duplicates_merged"] += 1
+                    continue
+            
+                seen_terms.add(ann.term_id)
+            
+                # Set merged evidence codes
+                ann.evidence_code = sorted(list(term_to_evidence[ann.term_id]))
+                ann.aspect = term_to_aspect[ann.term_id]
+                final_annotations.append(ann)
+        
+            rec.go_annotations = final_annotations
+    
+        return ds, stats
     
     def fix_go_aspects(
         self,
@@ -1041,158 +894,89 @@ class ProteinDataset:
             dataset.add_record(record)
         return dataset
 
-    def from_dict(cls, data: dict) -> "ProteinRecord":
-        """Create record from dictionary (for JSON loading)."""
-        # Parse structures from dict format
-        structures_dict = {}
-        if "structures" in data and isinstance(data["structures"], dict):
-            for key, struct_data in data["structures"].items():
-                if isinstance(struct_data, dict):
-                    structures_dict[key] = StructureInfo(**struct_data)
-                elif isinstance(struct_data, StructureInfo):
-                    structures_dict[key] = struct_data
-    
-        # Parse GO annotations
-        go_annotations = []
-        if "go_annotations" in data:
-            for go_data in data["go_annotations"]:
-                if isinstance(go_data, dict):
-                    go_annotations.append(GOAnnotation(**go_data))
-                elif isinstance(go_data, GOAnnotation):
-                    go_annotations.append(go_data)
-    
-        return cls(
-            uid=data["uid"],
-            sequence=data.get("sequence"),
-            labels=data.get("labels"),
-            go_annotations=go_annotations,
-            structures=structures_dict, 
-            preferred_structure_id=data.get("preferred_structure_id"),
-            taxon_id=data.get("taxon_id"),
-            taxon_name=data.get("taxon_name"),
-            metadata=data.get("metadata", {})
-        )
-
-    # ------------------------------------------------------------------
-    # Flat table I/O (CSV / Parquet) + JSON I/O
-    # ------------------------------------------------------------------
-
     def _as_rows(self) -> Iterator[Dict[str, Any]]:
-        """
-        Generate flat rows for CSV/Parquet export (schema = FlatProteinRow).
-        """
+        """Yield one flat dict per protein record (for CSV/Parquet export)."""
         for rec in self.records.values():
-            yield asdict(rec.to_flat_row())
+            # Collect annotations once to keep arrays aligned
+            anns = [a for a in rec.go_annotations if a.term_id]
 
-    def to_dataframe(self) -> pd.DataFrame:
-        """
-        Convert dataset to a flat pandas DataFrame.
+            go_ids      = ";".join(a.term_id for a in anns)
+            go_aspects  = ";".join((a.aspect or "") for a in anns)
+            go_codes = ";".join("|".join(_evidence_codes_to_list(a.evidence_code)) for a in anns)
+            # structures: note .values() to iterate over StructureInfo, not keys
+            structs = ";".join(
+                f"{s.source}:{s.structure_id}"
+                for s in rec.structures.values()
+                if s.source and s.structure_id
+            )
 
-        Columns match FlatProteinRow:
-            uid, sequence, structures,
-            go_terms, go_aspects, go_codes,
-            labels, preferred_structure_id,
-            taxon_id, taxon_name, metadata
-        """
-        return pd.DataFrame(list(self._as_rows()))
+            yield {
+                "uid":        rec.uid,
+                "sequence":   rec.sequence,
+                "taxon_id":   rec.taxon_id,
+                "go_terms":   go_ids,
+                "go_aspects": go_aspects,   # NEW: keep aspect information
+                "go_codes":   go_codes,
+                "structures": structs,
+                # optional: if you already store split in metadata
+                "split":     rec.metadata.get("split"),
+            }
 
-    def save(
-        self,
-        output_path: Path,
-        *,
-        fmt: Literal["json", "csv", "parquet"] = "json",
-    ) -> None:
-        """
-        Save the dataset as JSON (nested dataclasses) or flat CSV/Parquet.
-        """
-        output_path = Path(output_path)
-        logger.info("Saving dataset to %s", output_path)
+    
 
+    def save(self, output_path: Path, *, fmt: Literal["json", "csv", "parquet"] = "json") -> None:
+        """
+        Save the dataset to a JSON file or CSV file.
+        Args:
+            output_path (Path): Path to the output file.
+        Raises:
+            ValueError: If the format is not supported
+        """
+    
+        output_path = Path(output_path)     
+        logger.info(f"Saving dataset to {output_path}")
         if fmt == "csv":
-            df = self.to_dataframe()
+            df = pd.DataFrame(list(self._as_rows()))
             df.to_csv(output_path, index=False)
-            return
-
-        if fmt == "parquet":
-            df = self.to_dataframe()
+        elif fmt == "parquet":
+            df = pd.DataFrame(list(self._as_rows()))
             df.to_parquet(output_path, index=False)
-            return
-
-        # JSON (nested dataclass form)
-        try:
-            with open(output_path, "w") as f:
-                json.dump(
-                    {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
-                    f,
-                    indent=2,
-                )
-            logger.info("Successfully saved dataset to %s", output_path)
-        except Exception as e:
-            logger.error("Error saving dataset: %s", e)
-            raise
-
-    def save_parquet(self, output_path: Path) -> None:
-        """
-        Save the flat table representation to a Parquet file.
-
-        Schema is identical to `to_dataframe()` / `FlatProteinRow` and
-        is fully reconstructable via `ProteinDataset.load_parquet`.
-        """
-        output_path = Path(output_path)
-        if not output_path.suffix:
-            output_path = output_path.with_suffix(".parquet")
-        df = self.to_dataframe()
-        df.to_parquet(output_path, index=False)
-        logger.info("Saved dataset table to Parquet: %s", output_path)
-
-    @classmethod
-    def load_parquet(cls, path: Union[str, Path]) -> "ProteinDataset":
-        """
-        Reconstruct a ProteinDataset from a Parquet file produced by `save_parquet`.
-        """
-        path = Path(path)
-        df = pd.read_parquet(path)
-        ds = cls()
-        for _, row in df.iterrows():
-            kwargs: Dict[str, str] = {}
-            for field_name in FlatProteinRow.__dataclass_fields__.keys():  # type: ignore[attr-defined]
-                if field_name in df.columns:
-                    val = row[field_name]
-                    if pd.isna(val):
-                        kwargs[field_name] = ""
-                    else:
-                        kwargs[field_name] = str(val)
-                else:
-                    kwargs[field_name] = ""
-            flat = FlatProteinRow(**kwargs)
-            rec = ProteinRecord.from_flat_row(flat)
-            ds.records[rec.uid] = rec
-        logger.info(
-            "Loaded ProteinDataset from Parquet %s with %d proteins",
-            path,
-            len(ds.records),
-        )
-        return ds
+        else:
+            try:
+                with open(output_path, "w") as f:
+                    json.dump(
+                        {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
+                        f, indent=2
+                    )
+                logger.info(f"Successfully saved dataset to {output_path}")
+                
+            except Exception as e:
+                logger.error(f"Error saving dataset: {e}")
+                raise Exception(f"Error saving dataset: {e}")
 
     def load(self, input_path: Union[str, Path], format: Literal["json", "parquet"]) -> None:
         """
-        Load the dataset from a JSON file or Parquet file into this instance.
+        Load the dataset from a JSON file or Parquet file.
+        Args:
+            input_path (Path): Path to the input file or directory.
+            format (Literal["json", "parquet"]): Format of the input file.
         """
         input_path = Path(input_path)
         if input_path.is_dir():
             input_path = input_path / f"dataset.{format}"
-            logger.info("Loading dataset from directory, using file: %s", input_path)
+            logger.info(f"Loading dataset from directory, using file: {input_path}")
 
         if format == "parquet":
-            ds = ProteinDataset.load_parquet(input_path)
-            self.records = ds.records
-            self.metadata = ds.metadata
-            return
-
-        with open(input_path, "r") as f:
-            data = json.load(f)
-        for uid, record_dict in data.items():
-            self.records[uid] = dict_to_protein_record(record_dict)
+            df = pd.read_parquet(input_path)
+            for _, row in df.iterrows():
+                uid = row["uid"]
+                record_dict = row.to_dict()
+                self.records[uid] = dict_to_protein_record(record_dict)
+        else:
+            with open(input_path, "r") as f:
+                data = json.load(f)
+                for uid, record_dict in data.items():
+                    self.records[uid] = dict_to_protein_record(record_dict)
 
 
     def save_protein_ids(self, output_path: Path) -> None:
@@ -1286,8 +1070,6 @@ class ProteinDataset:
             if record.sequence:
                 seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
                 records.append(seq_record)
-            else:
-                logger.warning(f"Protein {uid} has no sequence; skipping in FASTA export.")
         SeqIO.write(records, output_path, "fasta")
 
     @staticmethod
@@ -1310,7 +1092,6 @@ class ProteinDataset:
     @staticmethod
     def load_sequences(
         fasta_path: Union[str, Path],
-        return_type: Literal["dict"] = "dict", 
     ) -> Dict[str, str]:
         """
         Load sequences from `.fasta`.
@@ -1329,15 +1110,37 @@ class ProteinDataset:
             uid = rec.id.split()[0]
             sequences[uid] = str(rec.seq)
         logger.info(f"Loaded {len(sequences)} sequences from {fasta_path}")
-        if return_type == "dict":
-            return sequences
+        return sequences
+
+    def save_annotations(
+        self,
+        output_path: Union[str, Path],
+        layout: AnnotationLayout = "long",
+    ) -> None:
+        """
+        Save GO annotations to a TSV file.
+
+        Args:
+            output_path (Union[str, Path]): Path to the output TSV file.
+            layout (AnnotationLayout): Layout of the annotation file ("long" or "flat").
+        """
+        output_path = Path(output_path)
+        if layout == "long":
+            rows = []
+            for uid, record in self.records.items():
+                for ann in record.go_annotations:
+                    rows.append({
+                        "EntryID": uid,
+                        "term": ann.term_id,
+                        "aspect": ann.aspect or "",
+                    })
+            df = pd.DataFrame(rows)
+            df.to_csv(output_path, sep="\t", index=False)
+            logger.info(f"Saved annotations for {len(self.records)} proteins to {output_path}")
+        elif layout == "flat":
+            raise NotImplementedError("Flat annotation layout is not implemented yet.")
         else:
-            # return dataset
-            dataset = ProteinDataset()
-            for uid, seq in sequences.items():
-                record = ProteinRecord(uid=uid, sequence=seq)
-                dataset.add_record(record)
-            return dataset
+            raise ValueError(f"Unknown annotation layout: {layout}")
 
     @staticmethod
     def load_annotations(
@@ -1523,6 +1326,118 @@ class ProteinDataset:
             dataset._log_statistics()
         return dataset
 
+    def to_dataframe(self) -> pd.DataFrame:
+        """
+        Convert dataset to a flat pandas DataFrame (same schema as CSV export).
+
+        Columns:
+            uid, sequence, taxon_id, go_terms, go_codes, structures
+        """
+        return pd.DataFrame(list(self._as_rows()))
+
+    def save_parquet(self, output_path: Path) -> None:
+        """
+        Save the flat table representation to a Parquet file.
+
+        NOTE: This stores only the flattened representation used in `_as_rows`,
+        i.e. GO aspects are not preserved (same limitation as CSV export).
+        """
+        output_path = Path(output_path)
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(".parquet")
+
+        df = self.to_dataframe()
+        df.to_parquet(output_path, index=False)
+        logger.info(f"Saved dataset table to Parquet: {output_path}")
+
+    @classmethod
+    def load_parquet(cls, input_path: Path) -> "ProteinDataset":
+        """
+        Reconstruct a ProteinDataset from a Parquet file produced by `save_parquet`.
+
+        Expected columns:
+            uid, sequence, taxon_id, go_terms, go_aspects, go_codes, structures?
+
+        Behaviour:
+            - Rebuilds GOAnnotation(term_id, aspect, evidence_code) lists.
+            - If 'go_aspects' is missing (older files), aspects are set to None.
+            - Structures are not reconstructed beyond 'source:structure_id' strings
+            (same limitation as CSV/flat export).
+        """
+        input_path = Path(input_path)
+        df = pd.read_parquet(input_path)
+        dataset = cls()
+
+        for _, row in df.iterrows():
+            uid = str(row["uid"])
+
+            # sequence
+            sequence = row.get("sequence", None)
+            if isinstance(sequence, float) and pd.isna(sequence):
+                sequence = None
+
+            # taxon_id
+            taxon_id = row.get("taxon_id", None)
+            if isinstance(taxon_id, float) and pd.isna(taxon_id):
+                taxon_id = None
+
+            # GO terms, aspects, evidence codes (semicolon-separated)
+            go_terms_raw   = row.get("go_terms", "")
+            go_aspects_raw = row.get("go_aspects", None)  # may not exist in older files
+            go_codes_raw   = row.get("go_codes", "")
+
+            terms = (
+                [t for t in str(go_terms_raw).split(";") if t]
+                if pd.notna(go_terms_raw)
+                else []
+            )
+
+            aspects = []
+            if "go_aspects" in df.columns and pd.notna(go_aspects_raw):
+                aspects = [a for a in str(go_aspects_raw).split(";")]
+            else:
+                # Backward compatibility: no aspect info stored
+                aspects = ["" for _ in terms]
+
+            codes = (
+                [c for c in str(go_codes_raw).split(";")]
+                if pd.notna(go_codes_raw)
+                else []
+            )
+
+            # Rebuild GOAnnotation list with aligned term / aspect / code
+            go_annotations: List[GOAnnotation] = []
+            n = len(terms)
+            for i in range(n):
+                term = terms[i]
+                aspect_str = aspects[i] if i < len(aspects) else ""
+                code_str   = codes[i] if i < len(codes) else ""
+
+                aspect = aspect_str or None
+                evidence = code_str or None
+
+                go_annotations.append(
+                    GOAnnotation(term_id=term, aspect=aspect, evidence_code=evidence)
+                )
+
+            rec = ProteinRecord(
+                uid=uid,
+                sequence=sequence,
+                labels=None,
+                go_annotations=go_annotations,
+                structures={},          # structures not encoded in flat table
+                preferred_structure_id=None,
+                taxon_id=taxon_id,
+                taxon_name=None,
+                metadata={},            # you can fill this if you also store split etc. in flat form
+            )
+            dataset.records[uid] = rec
+
+        logger.info(
+            f"Loaded ProteinDataset from Parquet {input_path} with {len(dataset.records)} proteins"
+        )
+        return dataset
+
 
     def has_labels(self) -> bool:
         """
@@ -1621,11 +1536,18 @@ class ProteinDataset:
         aspect_counts = {"MFO": 0, "BPO": 0, "CCO": 0}
         total_annotations = 0
         
+
+        missing_aspect_collection = set()
         for record in self.records.values():
             for annotation in record.go_annotations:
-                aspect_counts[annotation.aspect] += 1
-                total_annotations += 1
-        
+                if annotation.aspect is not None:
+                    aspect_counts[annotation.aspect] += 1
+                    total_annotations += 1
+                else:
+                    missing_aspect_collection.add(annotation.term_id)
+        if len(missing_aspect_collection) > 0:
+            logger.warning(f"Annotations with missing aspects: {missing_aspect_collection}")
+
         logger.info(f"Total GO annotations: {total_annotations}")
         logger.info(f"Annotations by aspect:")
         for aspect, count in aspect_counts.items():
@@ -1642,117 +1564,27 @@ class ProteinDataset:
 
 
 if __name__ == '__main__':
-    # root = Path("data/benchmarks/profuse-cafa5")  # directory with train/val/test files
+    root = Path("data/benchmarks/profuse-cafa5")  # directory with train/val/test files
 
-    # val_ds   = ProteinDataset.load_proteins(root, "val")
-    # test_ds  = ProteinDataset.load_proteins(root, "test")
-    # train_ds = ProteinDataset.load_proteins(root, "train")
+    val_ds   = ProteinDataset.load_proteins(root, "val")
+    test_ds  = ProteinDataset.load_proteins(root, "test")
+    train_ds = ProteinDataset.load_proteins(root, "train")
 
-    # merged_ds = train_ds + val_ds + test_ds  # merge datasets
-    # # Save a fast Parquet table:
-    # merged_ds.save_parquet(root / "dataset.parquet")
+    merged_ds = train_ds + val_ds + test_ds  # merge datasets
+    # Save a fast Parquet table:
+    merged_ds.save_parquet(root / "dataset.parquet")
 
-    # test_ds.save_parquet(root / "test_table.parquet")
-    # val_ds.save_parquet(root / "val_table.parquet")
-    # train_ds.save_parquet(root / "train_table.parquet")
+    test_ds.save_parquet(root / "test_table.parquet")
+    val_ds.save_parquet(root / "val_table.parquet")
+    train_ds.save_parquet(root / "train_table.parquet")
 
-    # # Load it back later:
-    # train_ds_fast = ProteinDataset.load_parquet(root / "train_table.parquet")
-    # test_ds_fast = ProteinDataset.load_parquet(root / "test_table.parquet")
-    # val_ds_fast = ProteinDataset.load_parquet(root / "val_table.parquet")
+    # Load it back later:
+    train_ds_fast = ProteinDataset.load_parquet(root / "train_table.parquet")
+    test_ds_fast = ProteinDataset.load_parquet(root / "test_table.parquet")
+    val_ds_fast = ProteinDataset.load_parquet(root / "val_table.parquet")
 
-    # assert len(train_ds.records) == len(train_ds_fast.records)
-    # assert len(test_ds.records) == len(test_ds_fast.records)
+    assert len(train_ds.records) == len(train_ds_fast.records)
+    assert len(test_ds.records) == len(test_ds_fast.records)
 
-    # assert len(merged_ds.records) == len(ProteinDataset.load_parquet(root / "dataset.parquet").records)
-    # merged_ds._log_statistics()
-
-    # Test 2: JSON to Parquet conversion
-    logger.info("\n=== Testing JSON to Parquet Conversion ===")
-    
-    # Create sample dataset with JSON format
-    sample_dataset = ProteinDataset()
-    
-    # Add sample protein records
-    sample_records = [
-        ProteinRecord(
-            uid="P12345",
-            sequence="MKTIIALSYIFCLVFA",
-            go_annotations=[
-                GOAnnotation(term_id="GO:0005515", aspect="MFO", evidence_code=["IDA", "IPI"]),
-                GOAnnotation(term_id="GO:0008150", aspect="BPO", evidence_code=["IEA"])
-            ],
-            structures={
-                "pdb:1ABC:A": StructureInfo(
-                    source="pdb",
-                    structure_id="1ABC",
-                    chain="A",
-                    resolution=2.5,
-                    method="X-ray"
-                )
-            },
-            taxon_id="9606",
-            taxon_name="Homo sapiens",
-            metadata={"split": "train"}
-        ),
-        ProteinRecord(
-            uid="Q67890",
-            sequence="ALIVEKTYR",
-            go_annotations=[
-                GOAnnotation(term_id="GO:0003674", aspect="MFO", evidence_code=["EXP"])
-            ],
-            structures={
-                "afdb:Q67890": StructureInfo(
-                    source="afdb",
-                    structure_id="AF-Q67890-F1"
-                )
-            },
-            taxon_id="10090",
-            taxon_name="Mus musculus",
-            metadata={"split": "test"}
-        )
-    ]
-    
-    for record in sample_records:
-        sample_dataset.add_record(record)
-    
-    # Test saving and loading as JSON
-    json_path = Path("test_dataset.json")
-    sample_dataset.save(json_path, fmt="json")
-    logger.info(f"Saved sample dataset to {json_path}")
-    
-    # Test saving and loading as Parquet
-    parquet_path = Path("test_dataset.parquet")
-    sample_dataset.save_parquet(parquet_path)
-    logger.info(f"Saved sample dataset to {parquet_path}")
-    
-    # Load back from Parquet
-    loaded_dataset = ProteinDataset.load_parquet(parquet_path)
-    logger.info(f"Loaded {len(loaded_dataset.records)} proteins from Parquet")
-    
-    # Verify data integrity
-    assert len(loaded_dataset.records) == len(sample_dataset.records)
-    
-    for uid in sample_dataset.records:
-        original = sample_dataset.records[uid]
-        loaded = loaded_dataset.records[uid]
-        
-        assert original.uid == loaded.uid
-        assert original.sequence == loaded.sequence
-        assert len(original.go_annotations) == len(loaded.go_annotations)
-        assert original.taxon_id == loaded.taxon_id
-        
-        logger.info(f"✓ Record {uid} verified successfully")
-    
-    # Load from JSON and compare
-    json_loaded = ProteinDataset()
-    json_loaded.load(json_path, format="json")
-    logger.info(f"Loaded {len(json_loaded.records)} proteins from JSON")
-    
-    assert len(json_loaded.records) == len(sample_dataset.records)
-    logger.info("✓ All tests passed!")
-    
-    # Cleanup test files
-    json_path.unlink()
-    parquet_path.unlink()
-    logger.info("Test files cleaned up")
+    assert len(merged_ds.records) == len(ProteinDataset.load_parquet(root / "dataset.parquet").records)
+    merged_ds._log_statistics()

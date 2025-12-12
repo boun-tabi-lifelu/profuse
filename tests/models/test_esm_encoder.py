@@ -320,24 +320,29 @@ class TestESMIntegration:
         except Exception as e:
             pytest.skip(f"Real model test failed: {e}")
     
-    # TODO: this test is not working, need to fix it
     def test_model_configurations(self):
         """Test all available model configurations."""
         configs = ESMArchitecture.MODEL_CONFIGS
-        
-        for model_name in configs.keys():
-            print(model_name)
-            # Test that we can create architecture for each model
-            # (without actually downloading)
-            with patch('profuse.models.encoders.sequence.esm.ESMArchitecture._load_esm_model'):
-                architecture = ESMArchitecture(
+
+        # Patch _load_esm_model so __init__ doesn’t try to download / load real weights
+        with patch(
+            "profuse.models.encoders.sequence.esm.ESMArchitecture._load_esm_model"
+        ) as mock_load:
+            # Make it return a fake (model, alphabet) pair
+            fake_model = MagicMock()
+            fake_alphabet = MagicMock()
+            fake_alphabet.get_batch_converter.return_value = MagicMock()
+            mock_load.return_value = (fake_model, fake_alphabet)
+
+            for model_name, cfg in configs.items():
+                arch = ESMArchitecture(
                     model_name=model_name,
                     cache_dir="/tmp/test",
-                    finetune=False
+                    finetune=False,
                 )
-                
-                assert architecture.model_name == model_name
-                assert architecture.config == configs[model_name]
+
+                assert arch.model_name == model_name
+                assert arch.config == cfg
 
 
 if __name__ == "__main__":
