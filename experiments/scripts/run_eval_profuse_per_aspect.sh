@@ -42,7 +42,7 @@ GO_OBO="$PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo"
 
 
 # Run evaluation
-profuse benchmark run profuse-cafa5 mmseqs2_predictions.csv \
+profuse benchmark run profuse-cafa5 submission.csv \
     --split test \
     --n-cpu 8 \
     --th-step 0.001 \
