@@ -1,11 +1,13 @@
 #!/bin/bash
-#SBATCH --job-name=mmseqs2_profuse_eval
+#SBATCH --job-name=mmseqs2_profuse_cafa5_eval
 #SBATCH --mail-type=ALL
 #SBATCH --output=experiments/logs/%j.log
 #SBATCH --time=2-00:00:00
-#SBATCH --container-image gokceuludogan/profuse:latest-cpu
-#SBATCH --container-mounts /users/omer.ornek:/users/omer.ornek
-#SBATCH --cpus-per-task=20
+#SBATCH --container-image gokceuludogan/profuse:latest-gpu-amd64
+#SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
+#SBATCH --gpus=1
+#SBATCH --cpus-per-gpu=10
+#SBATCH --mem-per-gpu=100G
 #SBATCH --mem=110G
 
 set -euo pipefail
