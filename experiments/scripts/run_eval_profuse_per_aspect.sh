@@ -8,7 +8,6 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-gpu=10
 #SBATCH --mem-per-gpu=100G
-#SBATCH --mem=110G
 
 set -euo pipefail
 
