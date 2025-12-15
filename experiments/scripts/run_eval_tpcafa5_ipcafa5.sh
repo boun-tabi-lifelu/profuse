@@ -62,7 +62,7 @@ echo "========================================"
 # List generated files
 echo ""
 echo "Generated files:"
-ls -lh results/cafa5_mmseqs2_baseline_test/
+ls -lh results/mmseq2_tpcafa5_ipcafa5/
 
 echo ""
 echo "File contents:"
