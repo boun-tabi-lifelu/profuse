@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Dict, Type, Mapping, Callable
+from typing import List, Dict, Type, Mapping, Callable, Optional, Any
 from collections import defaultdict
 
 @dataclass
@@ -28,6 +28,8 @@ class AlignmentHit:
     qlen: int
     slen: int
     length: int
+    # Optional structural similarity (Foldseek), in [0,1] if LDDT
+    lddt: Optional[float] = None
 
     # ---------- identities (ID, qID, tID, aID) ----------
 

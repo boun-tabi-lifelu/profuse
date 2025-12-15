@@ -120,7 +120,7 @@ class FoldseekBaseline(AlignmentBasedBaseline):
     # Alignment search
     # ------------------------------------------------------------------ #
 
-    def _run_alignment_search(self, query_seq: str, query_id: str) -> List[Dict[str, Any]]:
+    def _run_alignment_search(self, query_seq: str, query_id: str) -> List[Dict[str, Any]]:    
         """
         Run Foldseek search for a single query protein.
 
@@ -142,9 +142,7 @@ class FoldseekBaseline(AlignmentBasedBaseline):
 
         query_struct = os.path.join(self.query_input_dir, f"{query_id}{self.structure_suffix}")
         if not os.path.exists(query_struct):
-            raise FileNotFoundError(
-                f"Foldseek query structure for '{query_id}' not found at {query_struct}"
-            )
+            raise FileNotFoundError(f"Foldseek query structure for '{query_id}' not found at {query_struct}")
 
         tmp = tempfile.mkdtemp(prefix=f"foldseek_{query_id}_", dir=self.work_dir)
 
@@ -153,14 +151,12 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         result_tsv = os.path.join(tmp, "result.tsv")
 
         try:
-            # 1) Create query DB
             run_command_with_error_handling(
                 [self.foldseek_exe, "createdb", query_struct, query_db],
                 "create Foldseek query DB",
                 success_message=None,
             )
 
-            # 2) Search
             tmp_search_dir = os.path.join(tmp, "tmp")
             os.makedirs(tmp_search_dir, exist_ok=True)
 
@@ -183,7 +179,6 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                 success_message=None,
             )
 
-            # 3) Convert alignments ⇒ TSV
             run_command_with_error_handling(
                 [
                     self.foldseek_exe,
@@ -207,24 +202,16 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                         line = line.strip()
                         if not line:
                             continue
-
                         parts = line.split("\t")
-                        if len(parts) < 9:
+
+                        # outfmt: query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,lddt
+                        if len(parts) < 10:
                             continue
 
                         (
-                            qseqid,
-                            sseqid,
-                            evalue,
-                            bits,
-                            qcov,
-                            pident,
-                            qlen,
-                            tlen,
-                            alnlen,
-                        ) = parts[:9]
+                            qseqid, sseqid, evalue, bits, qcov, pident, qlen, tlen, alnlen, lddt
+                        ) = parts[:10]
 
-                        # exclude self-hits
                         if sseqid == query_id:
                             continue
 
@@ -233,18 +220,20 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                             "sseqid": sseqid,
                             "bitscore": float(bits),
                             "evalue": float(evalue),
-                            # Foldseek/MMSeqs2-style: qcov/pident often in [0,1]; multiply to percent
+                            # Foldseek often gives fractions (0-1) for qcov/pident; convert to %
                             "pident": float(pident) * 100.0,
                             "qcovs": float(qcov) * 100.0,
                             "qlen": int(qlen),
                             "slen": int(tlen),
                             "length": int(alnlen),
+                            "lddt": float(lddt),
                         }
-                         
-                        if self.coverage_threshold is not None:
+
+                        # FIXED coverage logic
+                        if self._coverage_threshold_optional is None:
                             hits.append(hit)
                         else:
-                            if hit["qcovs"] >= self.coverage_threshold * 100.0:
+                            if hit["qcovs"] >= float(self._coverage_threshold_optional) * 100.0:
                                 hits.append(hit)
 
             return hits

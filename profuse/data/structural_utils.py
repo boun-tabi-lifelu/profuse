@@ -1,5 +1,10 @@
 from typing import Optional, Tuple, Union
 
+import os
+from pathlib import Path
+from typing import Dict, Optional
+from profuse.data.dataset import ProteinDataset
+
 def check_foldseek():
     """Check if Foldseek is available in PATH."""
     import shutil
@@ -108,3 +113,52 @@ def _score_structure(key: str, s) -> Tuple[float, float, int, int, int, str]:
     chain_bonus = 1 if (getattr(s, "chain", None)) else 0
     # stable last tie-breaker
     return (cov, -res, mrk, srk, chain_bonus, f"{s.source}:{s.structure_id}:{s.chain or ''}:{key}")
+
+
+
+def build_uid_structure_symlink_dir(
+    dataset: ProteinDataset,
+    structures_dir: Path,
+    out_dir: Path,
+    suffix: str = ".cif",
+    prefer_exts: tuple[str, ...] = (".cif", ".mmcif", ".pdb"),
+) -> Dict[str, Path]:
+    """
+    Create symlinks like:
+      out_dir/<uid><suffix> -> structures_dir/<structure_id>.<ext>
+
+    Returns: uid -> symlink path (only for uids where mapping exists)
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    uid_to_link: Dict[str, Path] = {}
+
+    for uid, rec in dataset.records.items():
+        if not getattr(rec, "structures", None):
+            continue
+
+        # pick first available structure file
+        chosen: Optional[Path] = None
+        for struct_info in rec.structures.values():
+            struct_id = struct_info.structure_id.split("_")[0]
+            for ext in prefer_exts:
+                p = structures_dir / f"{struct_id}{ext}"
+                if p.exists():
+                    chosen = p
+                    break
+            if chosen is not None:
+                break
+
+        if chosen is None:
+            continue
+
+        link_path = out_dir / f"{uid}{suffix}"
+        if link_path.exists() or link_path.is_symlink():
+            try:
+                link_path.unlink()
+            except Exception:
+                pass
+
+        os.symlink(str(chosen.resolve()), str(link_path))
+        uid_to_link[uid] = link_path
+
+    return uid_to_link
