@@ -146,6 +146,73 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
         ]
 
     # ----------------------------------------------------------------------
+    # Alignment API: reuse baselines for splitting and diagnostics
+    # ----------------------------------------------------------------------
+
+    def align(self, protein_id: str, record: ProteinRecord) -> List[AlignmentHit]:
+        """
+        Run underlying aligner and return standardized AlignmentHit objects.
+        Useful for splitting (max similarity to train) and diagnostics.
+        """
+        if self.train_records is None or len(self.train_records) == 0:
+            raise ValueError("Model not trained yet. Call train().")
+
+        raw_hits = self._run_alignment_search(record.sequence, protein_id)
+        if not raw_hits:
+            return []
+        return self._convert_hits(raw_hits)
+
+    def max_similarity_to_train(
+        self,
+        test_data: ProteinDataset,
+        metric: str = "pident",
+        *,
+        num_workers: int = 1,
+        default: float = 0.0,
+    ) -> Dict[str, float]:
+        """
+        Compute per-test protein maximum similarity to ANY training protein,
+        according to a hit-level metric from AlignmentHit:
+          - "pident" (percent identity)
+          - "qcovs" (query coverage)
+          - "bitscore"
+          - "lddt" (Foldseek)
+        Returns: {protein_id: max(metric over hits)}.
+        """
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        items = list(test_data.records.items())
+
+        def _one(pid: str, rec: ProteinRecord) -> Tuple[str, float]:
+            hits = self.align(pid, rec)
+            if not hits:
+                return pid, float(default)
+            best = float(default)
+            for h in hits:
+                v = getattr(h, metric, None)
+                if v is None:
+                    continue
+                fv = float(v)
+                if fv > best:
+                    best = fv
+            return pid, best
+
+        if not num_workers or num_workers <= 1:
+            out: Dict[str, float] = {}
+            for pid, rec in tqdm(items, desc=f"Aligning ({metric})"):
+                k, v = _one(pid, rec)
+                out[k] = v
+            return out
+
+        out: Dict[str, float] = {}
+        with ThreadPoolExecutor(max_workers=num_workers) as ex:
+            futs = [ex.submit(_one, pid, rec) for pid, rec in items]
+            for fut in tqdm(as_completed(futs), total=len(futs), desc=f"Aligning ({metric})"):
+                pid, v = fut.result()
+                out[pid] = v
+        return out
+    
+    # ----------------------------------------------------------------------
     # Prediction
     # ----------------------------------------------------------------------
 
@@ -295,3 +362,66 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
                         results.append((rec.uid, term))
 
         return results
+
+    def align(self, protein_id: str, record: ProteinRecord) -> List[AlignmentHit]:
+        """
+        Run the underlying aligner and return standardized AlignmentHit objects.
+        Useful for evaluation & *splitting* (max sim to train), not only GO prediction.
+        """
+        if self.train_records is None or len(self.train_records) == 0:
+            raise ValueError("Model not trained yet. Call train().")
+
+        raw_hits = self._run_alignment_search(record.sequence, protein_id)
+        if not raw_hits:
+            return []
+        return self._convert_hits(raw_hits)
+
+    def max_similarity_to_train(
+        self,
+        test_data: ProteinDataset,
+        metric: str = "pident",
+        *,
+        num_workers: int = 1,
+        default: float = 0.0,
+    ) -> Dict[str, float]:
+        """
+        Compute per-test protein maximum similarity to ANY training protein,
+        according to a hit-level metric from AlignmentHit:
+          - "pident" (percent identity)
+          - "qcovs" (query coverage)
+          - "bitscore"
+          - or any other AlignmentHit field you store via raw hit conversion.
+
+        Returns: {protein_id: max(metric over hits)}.
+        """
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        items = list(test_data.records.items())
+
+        def _one(pid: str, rec: ProteinRecord) -> Tuple[str, float]:
+            hits = self.align(pid, rec)
+            if not hits:
+                return pid, default
+            best = default
+            for h in hits:
+                v = getattr(h, metric, None)
+                if v is None:
+                    continue
+                if float(v) > best:
+                    best = float(v)
+            return pid, best
+
+        if not num_workers or num_workers <= 1:
+            out: Dict[str, float] = {}
+            for pid, rec in tqdm(items, desc=f"Aligning ({metric})"):
+                k, v = _one(pid, rec)
+                out[k] = v
+            return out
+
+        out: Dict[str, float] = {}
+        with ThreadPoolExecutor(max_workers=num_workers) as ex:
+            futs = [ex.submit(_one, pid, rec) for pid, rec in items]
+            for fut in tqdm(as_completed(futs), total=len(futs), desc=f"Aligning ({metric})"):
+                pid, v = fut.result()
+                out[pid] = v
+        return out
