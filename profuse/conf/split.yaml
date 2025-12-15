@@ -1,0 +1,28 @@
+# conf/create_split.yaml
+defaults:
+  - env: default
+
+split_name: my_split
+
+output:
+  data_dir: data
+  # or: dir: splits_output
+
+datasets:
+  paths: ["${env.paths.data_dir}/benchmarks/cafa6_t0/dataset.json", "${env.paths.data_dir}/benchmarks/cafa6_t1/dataset.json"]
+  structures_dir: "${env.paths.data_dir}/structures"
+
+split:
+  output_name: my_split_run
+  type: temporal_similarity_stratified # temporal
+
+  protein_ids: true
+  annotations: true
+  sequences: true
+  annotation_format: cafa6
+
+  strategy:
+    _target_: profuse.data.split.TemporalSimilarityStratifiedSplit # TemporalSplit
+    val_ratio: 0.1
+    seed: 42
+    # test_ratio: 0.0
