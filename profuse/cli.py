@@ -1492,7 +1492,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
                 train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
 
-                logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
+                click.echo(f"Fixed {stats['aspect_updates']} annotation aspects")
 
                 # Compute IA
                 calculator = IACalculator(ontology=go_ontology)
