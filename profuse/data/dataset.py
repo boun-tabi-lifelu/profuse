@@ -1503,7 +1503,7 @@ class ProteinDataset:
         if not output_path:
             output_path = Path("data/structures")
         else:
-            output_path = Path(output_path)
+            output_path = Path(output_path) / "structures"
 
         pdb_codes = []
         afdb_codes = []
