@@ -11,7 +11,7 @@ python -m pip install -U pip
 pip install -e .
 
 # 4. SET DATA DIRECTORY (Fixed)
-export PROFUSE_DATA_DIR=~/profuse_data/
+export PROFUSE_DATA_DIR=~/profuse/profuse_data/
 
 # 5. SET TEMP DIRECTORY (Fixed)
 export TMPDIR=/tmp/profuse_tmp_$$
