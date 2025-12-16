@@ -1282,7 +1282,9 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
+@click.option("--specialize-by", type=click.Choice(['ic', 'depth', 'frequency']), help="Specialize evaluation by this method (ic, depth, or frequency)")
+@click.option("--threshold", type=float, help="Threshold value for specialization (defaults: median for ic/depth, 0.2 for rare, 0.8 for frequent)")
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], specialize_by: Optional[str], threshold: Optional[float]):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1318,10 +1320,19 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             --propagate-mode max \\
             --th-step 0.01 \\
             --exclude-generic
+            
+        # Evaluation with IC specialization
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --specialize-by ic --threshold 5.0
+            
+        # Evaluation with frequency specialization
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --specialize-by frequency
     """
 
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
+    from profuse.evaluation.specializer import Specializer
 
     # Validate parameters first
     EvaluationValidator.validate_evaluate_param(
@@ -1343,6 +1354,11 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         go_obo=go_obo,
         go_obo_version=go_obo_version
     )
+    
+    # Prepare specializer if requested
+    specializer = None
+    if specialize_by:
+        specializer = Specializer(method=specialize_by, threshold=threshold)
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
@@ -1357,7 +1373,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
         filter_by_predictions=filter_by_predictions)
-    results = eval.evaluate(save_dir=save_dir)
+    results = eval.evaluate(save_dir=save_dir, specializer=specializer)
     print(results)
 
 
@@ -1383,7 +1399,9 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
+@click.option("--specialize-by", type=click.Choice(['ic', 'depth', 'frequency']), help="Specialize evaluation by this method (ic, depth, or frequency)")
+@click.option("--threshold", type=float, help="Threshold value for specialization (defaults: median for ic/depth, 0.2 for rare, 0.8 for frequent)")
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], specialize_by: Optional[str], threshold: Optional[float]):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1407,16 +1425,23 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --n-cpu: Number of CPU cores to use (default: 1)
         --exclude-generic: Exclude generic terms (default: False)
         --save-dir: Path to save evaluation results
+        --specialize-by: Specialize evaluation by this method (ic, depth, or frequency)
+        --threshold: Threshold value for specialization
 
     Example:
         # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
         profuse benchmark run cafa5 predictions.tsv --save-dir results/
+        
+        # Run with IC specialization
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
+            --specialize-by ic --threshold 5.0
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
     from profuse.data.io.loader_registry import get_loader
+    from profuse.evaluation.specializer import Specializer
 
     if not benchmark_registry._reg:
         click.echo("No benchmark datasets are currently registered.")
@@ -1489,7 +1514,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
                 train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
 
-                logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
+                click.echo(f"Fixed {stats['aspect_updates']} annotation aspects")
 
                 # Compute IA
                 calculator = IACalculator(ontology=go_ontology)
@@ -1501,7 +1526,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 del mgr
                 import gc
                 gc.collect()
-                click.echo(f"✓ Computed IA for training data now deleting training dataset from memory.")
+                click.echo(f"\n✓ Computed IA for training data now deleting training dataset from memory.\n\n")
                 
                 # Save to file in benchmark root directory
                 computed_ia_file = benchmark_root / "IA_computed.txt"
@@ -1516,9 +1541,14 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 click.echo(f"✓ Saved to: {computed_ia_file}")
                 
             except Exception as e:
-                click.echo(f"Warning: Failed to compute IA automatically: {e}")
-                click.echo(f"Continuing without weighted metrics.")
+                click.echo(f"\nWarning: Failed to compute IA automatically: {e}")
+                click.echo(f"Continuing without weighted metrics.\n")
                 ia_file = None
+
+    # Prepare specializer if requested
+    specializer = None
+    if specialize_by:
+        specializer = Specializer(method=specialize_by, threshold=threshold)
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
@@ -1535,7 +1565,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         filter_by_predictions=filter_by_predictions,
         split=split)
 
-    results = eval.evaluate(save_dir=save_dir)
+    results = eval.evaluate(save_dir=save_dir, specializer=specializer)
    
 
 

@@ -11,6 +11,7 @@ from profuse.data.goontology import GOOntology, OntologyAspect  # GOATOOLS-backe
 from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
+from profuse.evaluation.specializer import Specializer
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -478,53 +479,123 @@ class Evaluator:
 
         return preds
 
-    def evaluate(self, save_dir: Optional[Path] = None):
+    def evaluate(self, save_dir: Optional[Path] = None, specializer: Optional[Specializer] = None):
         self.results = {}
         
         # Check if we have multiple prediction files
         multi_file = len(self.predictions) > 1
         
         for pred_file, preds in self.predictions.items():
-            # For multi-file mode, create subdirectories for organization
-            if multi_file and save_dir is not None:
-                base_save_dir = Path(save_dir)
-                # Create all/ and best/ subdirectories
-                all_dir = base_save_dir / "all"
-                best_dir = base_save_dir / "best"
+            # If specializer is provided, we need to handle multiple strata per prediction file
+            if specializer:
+                # We need to specialize the ground truth and predictions
+                # Note: Specializer expects Dict[OntologyAspect, GroundTruth] and Dict[OntologyAspect, Prediction]
+                # self.ground_truth is Dict[OntologyAspect, GroundTruth]
+                # preds is Dict[OntologyAspect, Prediction]
                 
-                # Use a temporary directory for metrics_calculator
-                import tempfile
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    tmp_path = Path(tmpdir)
-                    
-                    # Evaluate to temp directory
-                    results_struct = self.metrics_calculator.evaluate(
-                        preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
-                    )
-                    
-                    # Move files with model name prefix
-                    model_name = pred_file.stem
-                    all_dir.mkdir(parents=True, exist_ok=True)
-                    best_dir.mkdir(parents=True, exist_ok=True)
-                    
-                    import shutil
-                    if (tmp_path / "metrics_full.csv").exists():
-                        shutil.move(
-                            str(tmp_path / "metrics_full.csv"),
-                            str(all_dir / f"{model_name}_metrics_full.csv")
-                        )
-                    if (tmp_path / "metrics_best.csv").exists():
-                        shutil.move(
-                            str(tmp_path / "metrics_best.csv"),
-                            str(best_dir / f"{model_name}_metrics_best.csv")
-                        )
-            else:
-                # Single file mode: use original behavior
-                results_struct = self.metrics_calculator.evaluate(
-                    preds, self.ground_truth, self.go, pred_file.name, 
-                    save_dir=pred_file.parent if save_dir is None else save_dir
+                # Specialize for this specific prediction file
+                specialized_data = specializer.specialize(
+                    self.ground_truth, 
+                    preds, 
+                    self.go
                 )
-            
-            self.results[pred_file] = results_struct
+                
+                file_results = {}
+                logger.info(f"Evaluating {len(specialized_data)} strata: {list(specialized_data.keys())}")
+                
+                for stratum_name, (stratum_gt, stratum_preds) in specialized_data.items():
+                    # Determine save directory for this stratum
+                    stratum_save_dir = None
+                    if save_dir:
+                        # Structure: save_dir/specialized/<stratum_name>/...
+                        # Sanitize stratum name for path
+                        safe_stratum = "".join(c if c.isalnum() or c in ('-', '_') else '_' for c in stratum_name)
+                        stratum_save_dir = Path(save_dir) / "specialized" / safe_stratum
+                        stratum_save_dir.mkdir(parents=True, exist_ok=True)
+                    
+                    # Evaluate this stratum
+                    # We reuse the logic for single/multi file saving within the stratum dir
+                    if multi_file and stratum_save_dir:
+                        # Create all/ and best/ subdirectories within stratum dir
+                        all_dir = stratum_save_dir / "all"
+                        best_dir = stratum_save_dir / "best"
+                        
+                        import tempfile
+                        import shutil
+                        with tempfile.TemporaryDirectory() as tmpdir:
+                            tmp_path = Path(tmpdir)
+                            
+                            results_struct = self.metrics_calculator.evaluate(
+                                stratum_preds, stratum_gt, self.go, pred_file.name, save_dir=tmp_path
+                            )
+                            
+                            model_name = pred_file.stem
+                            all_dir.mkdir(parents=True, exist_ok=True)
+                            best_dir.mkdir(parents=True, exist_ok=True)
+                            
+                            if (tmp_path / "metrics_full.csv").exists():
+                                shutil.move(
+                                    str(tmp_path / "metrics_full.csv"),
+                                    str(all_dir / f"{model_name}_metrics_full.csv")
+                                )
+                            if (tmp_path / "metrics_best.csv").exists():
+                                shutil.move(
+                                    str(tmp_path / "metrics_best.csv"),
+                                    str(best_dir / f"{model_name}_metrics_best.csv")
+                                )
+                    else:
+                        # Single file or no save dir
+                        target_dir = stratum_save_dir if stratum_save_dir else (pred_file.parent if save_dir is None else save_dir)
+                        results_struct = self.metrics_calculator.evaluate(
+                            stratum_preds, stratum_gt, self.go, pred_file.name, 
+                            save_dir=target_dir
+                        )
+                    
+                    file_results[stratum_name] = results_struct
+                
+                self.results[pred_file] = file_results
+
+            else:
+                # Original logic for no specialization
+                if multi_file and save_dir is not None:
+                    base_save_dir = Path(save_dir)
+                    # Create all/ and best/ subdirectories
+                    all_dir = base_save_dir / "all"
+                    best_dir = base_save_dir / "best"
+                    
+                    # Use a temporary directory for metrics_calculator
+                    import tempfile
+                    with tempfile.TemporaryDirectory() as tmpdir:
+                        tmp_path = Path(tmpdir)
+                        
+                        # Evaluate to temp directory
+                        results_struct = self.metrics_calculator.evaluate(
+                            preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
+                        )
+                        
+                        # Move files with model name prefix
+                        model_name = pred_file.stem
+                        all_dir.mkdir(parents=True, exist_ok=True)
+                        best_dir.mkdir(parents=True, exist_ok=True)
+                        
+                        import shutil
+                        if (tmp_path / "metrics_full.csv").exists():
+                            shutil.move(
+                                str(tmp_path / "metrics_full.csv"),
+                                str(all_dir / f"{model_name}_metrics_full.csv")
+                            )
+                        if (tmp_path / "metrics_best.csv").exists():
+                            shutil.move(
+                                str(tmp_path / "metrics_best.csv"),
+                                str(best_dir / f"{model_name}_metrics_best.csv")
+                            )
+                else:
+                    # Single file mode: use original behavior
+                    results_struct = self.metrics_calculator.evaluate(
+                        preds, self.ground_truth, self.go, pred_file.name, 
+                        save_dir=pred_file.parent if save_dir is None else save_dir
+                    )
+                
+                self.results[pred_file] = results_struct
         
         return self.results
