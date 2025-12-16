@@ -3,11 +3,14 @@
 #SBATCH --mail-type=ALL
 #SBATCH --output=experiments/logs/%j.log
 #SBATCH --time=2-00:00:00
-#SBATCH --container-image gokceuludogan/profuse:latest-gpu-amd64
+#SBATCH --container-image gokceuludogan/profuse:latest-cpu
 #SBATCH --container-mounts /stratch/lifelu/:/stratch/lifelu/
-#SBATCH --gpus=1
-#SBATCH --cpus-per-gpu=10
-#SBATCH --mem-per-gpu=100G
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=100G
+
+##SBATCH --gpus=1
+##SBATCH --cpus-per-gpu=10
+##SBATCH --mem-per-gpu=100G
 
 set -euo pipefail
 
