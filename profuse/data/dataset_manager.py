@@ -309,9 +309,9 @@ class ProteinDatasetManager:
             spec: BenchmarkSpec = benchmark_registry.get(self.dataset_name)
 
             # If user didn't pass `format`, adopt spec.format (nice DX)
-            if self.format is None and spec.format is not None:
-                # type: ignore[assignment]
-                self.format = spec.format  # keep as string-compatible with DatasetFormat union
+            # if self.format is None and spec.format is not None:
+            #     # type: ignore[assignment]
+            #     self.format = spec.format  # keep as string-compatible with DatasetFormat union
 
             # Pick loader root:
             extracted = self.root / spec.extracted_dir if spec.extracted_dir else self.root
@@ -327,12 +327,16 @@ class ProteinDatasetManager:
 
         # TODO: revise the fallback logic here
         # 2) format-based loader
+        print(self.format)
         if self.format is None:
             logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
-            train_ds = ProteinDataset.load_proteins(self.root, "train")
-            val_ds = ProteinDataset.load_proteins(self.root, "val")
-            test_ds = ProteinDataset.load_proteins(self.root, "test")
-            self.dataset = train_ds + val_ds + test_ds
+            # Default: load all splits and merge
+            def _load_all_splits(root: Path) -> ProteinDataset:
+                train_ds = ProteinDataset.load_proteins(self.root, "train")
+                val_ds = ProteinDataset.load_proteins(self.root, "val")
+                test_ds = ProteinDataset.load_proteins(self.root, "test")
+                return train_ds + val_ds + test_ds
+            return _load_all_splits, self.root
 
         fmt = self.format
 

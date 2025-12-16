@@ -1,5 +1,5 @@
 source: ${env.paths.benchmarks_dir}/profuse-cafa5
-format: parquet
+format: null
 aspect: MFO
 dataset_name: profuse-cafa5
 download_if_missing: True
