@@ -10,6 +10,9 @@ from profuse.data.goontology import OntologyAspect
 from profuse.data.goontology import _OntologyNS
 from profuse.evaluation.schema import Prediction, GroundTruth, ThresholdMetrics, NamespaceEvaluation, EvaluationResults
 
+
+BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w"]
+
 class MetricsCalculator:
     """
     Computes evaluation metrics (Fmax, Smin, coverage, etc.)
@@ -90,7 +93,256 @@ class MetricsCalculator:
         auc = np.trapz(tpr_sorted, fpr_sorted)
         
         return float(auc)
-    
+
+    @staticmethod
+    def _compute_brier(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
+        ic_arr: Optional[np.ndarray] = None
+    ) -> float:
+        """
+        Compute (possibly weighted) Brier score for multi-label predictions.
+
+        Args:
+            ground_truth: shape (n_proteins, n_terms), binary {0,1}
+            predictions: shape (n_proteins, n_terms), probs in [0,1]
+            ic_arr: optional per-term weights (len = n_terms). If provided,
+                    Brier is weighted by IC across terms.
+
+        Returns:
+            Scalar Brier score (lower is better, 0 is perfect).
+        """
+        gt = ground_truth.astype(float)
+        pred = predictions.astype(float)
+        diff2 = (pred - gt) ** 2  # shape (N, T)
+
+        if ic_arr is not None:
+            # Broadcast weights to match (N, T)
+            w = ic_arr.astype(float).reshape(1, -1)
+            w_mat = np.broadcast_to(w, diff2.shape)
+            num = np.sum(diff2 * w_mat)
+            den = np.sum(w_mat)
+            if den == 0:
+                return 0.0
+            return float(num / den)
+        else:
+            return float(diff2.mean())
+
+    @staticmethod
+    def _compute_ece(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
+        n_bins: int = 15,
+        ic_arr: Optional[np.ndarray] = None
+    ) -> float:
+        """
+        Expected Calibration Error (ECE) for multi-label predictions.
+
+        Args:
+            ground_truth: shape (n_proteins, n_terms), binary {0,1}
+            predictions: shape (n_proteins, n_terms), probs in [0,1]
+            n_bins: number of confidence bins
+            ic_arr: optional per-term weights (len = n_terms). If provided,
+                    ECE is weighted by IC across terms.
+
+        Returns:
+            Scalar ECE (0 = perfectly calibrated).
+        """
+        gt = ground_truth.astype(float).ravel()
+        pred = predictions.astype(float).ravel()
+
+        if ic_arr is not None:
+            # Broadcast per-term weights across proteins, then flatten
+            w = ic_arr.astype(float).reshape(1, -1)
+            w_mat = np.broadcast_to(w, ground_truth.shape)
+            w_flat = w_mat.ravel()
+        else:
+            w_flat = None
+
+        # Remove NaNs if present
+        valid = ~np.isnan(pred) & ~np.isnan(gt)
+        pred = pred[valid]
+        gt = gt[valid]
+        if w_flat is not None:
+            w_flat = w_flat[valid]
+
+        if pred.size == 0:
+            return 0.0
+
+        bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+        ece = 0.0
+
+        if w_flat is not None:
+            total_weight = float(w_flat.sum())
+        else:
+            total_weight = float(len(pred))
+
+        for i in range(n_bins):
+            lo = bin_edges[i]
+            hi = bin_edges[i + 1]
+            if i < n_bins - 1:
+                mask = (pred >= lo) & (pred < hi)
+            else:
+                # last bin is inclusive of hi
+                mask = (pred >= lo) & (pred <= hi)
+
+            if not np.any(mask):
+                continue
+
+            if w_flat is not None:
+                w_bin = w_flat[mask]
+                p_bin = pred[mask]
+                g_bin = gt[mask]
+                w_sum = float(w_bin.sum())
+                if w_sum == 0:
+                    continue
+                conf = float((p_bin * w_bin).sum() / w_sum)
+                acc = float((g_bin * w_bin).sum() / w_sum)
+                bin_weight = w_sum / total_weight
+            else:
+                p_bin = pred[mask]
+                g_bin = gt[mask]
+                conf = float(p_bin.mean())
+                acc = float(g_bin.mean())
+                bin_weight = float(len(p_bin)) / total_weight
+
+            ece += bin_weight * abs(acc - conf)
+
+        return float(ece)
+
+    @staticmethod
+    def _compute_go_coherence_for_matrix(
+        bin_matrix: np.ndarray,
+        term_ids: List[str],
+        ontology: _OntologyNS
+    ) -> float:
+        """
+        Compute GO coherence for a binary protein × term matrix.
+
+        Coherence per protein = mean pairwise Jaccard similarity
+        between ancestor sets of its predicted terms.
+        Global coherence = mean of per-protein coherences.
+
+        Args:
+            bin_matrix: (n_proteins, n_terms) boolean, True if protein has term.
+            term_ids: ordered list of GO term IDs matching columns of bin_matrix.
+            ontology: ontology namespace, must support get_ancestors(term_id)
+                     or equivalent; adapt that call as needed.
+
+        Returns:
+            Scalar coherence in [0, 1]. Higher = more coherent (terms closer in GO).
+        """
+        n_proteins, n_terms = bin_matrix.shape
+        if n_terms == 0:
+            return 0.0
+
+        # Precompute ancestor sets per term (including the term itself)
+        # Replace `ontology.get_ancestors(tid)` with your actual API if needed.
+        ancestors: Dict[str, set] = {}
+        for tid in term_ids:
+            try:
+                anc = set(ontology.get_ancestors(tid))  # <-- adapt this method name if different
+            except AttributeError:
+                # Fallback: if you have ontology.parents or ancestors dict, adjust here.
+                raise RuntimeError(
+                    "Ontology must provide a way to get ancestors for GO coherence metric."
+                )
+            anc.add(tid)
+            ancestors[tid] = anc
+
+        per_protein_coh: List[float] = []
+
+        for i in range(n_proteins):
+            cols = np.flatnonzero(bin_matrix[i])
+            n = len(cols)
+            if n <= 1:
+                # With 0 or 1 term, there is no pairwise structure; we skip.
+                # You could also treat as coherence=1.0 if you prefer.
+                continue
+
+            sims: List[float] = []
+            for a in range(n):
+                tid_a = term_ids[cols[a]]
+                A = ancestors[tid_a]
+                for b in range(a + 1, n):
+                    tid_b = term_ids[cols[b]]
+                    B = ancestors[tid_b]
+                    inter = len(A & B)
+                    if inter == 0:
+                        sims.append(0.0)
+                    else:
+                        union = len(A) + len(B) - inter
+                        sims.append(inter / union)
+
+            if sims:
+                per_protein_coh.append(float(np.mean(sims)))
+
+        if not per_protein_coh:
+            return 0.0
+
+        return float(np.mean(per_protein_coh))
+
+    @staticmethod
+    def _hierarchy_violation_rate(
+        prob_matrix: np.ndarray,
+        term_ids: List[str],
+        ontology: _OntologyNS,
+        eps: float = 1e-6
+    ) -> float:
+        """
+        Compute probabilistic hierarchy violation rate.
+
+        A violation occurs when p(child) > p(parent) + eps for an is_a edge.
+
+        Args:
+            prob_matrix: (n_proteins, n_terms) probabilities for each GO term.
+            term_ids: ordered list of GO term IDs matching columns of prob_matrix.
+            ontology: ontology namespace, must expose parent/child relationships.
+                      Adapt parent retrieval logic as needed.
+            eps: small tolerance for numerical noise.
+
+        Returns:
+            Scalar violation rate in [0, 1]; 0 = fully consistent, 1 = maximal violations.
+        """
+        n_proteins, n_terms = prob_matrix.shape
+        if n_terms == 0:
+            return 0.0
+
+        idx_map = {tid: i for i, tid in enumerate(term_ids)}
+        parent_child_pairs: List[tuple] = []
+
+        # ---- ADAPT THIS PART TO YOUR ONTOLOGY API ----
+        # We assume a method ontology.get_parents(child_tid) returning a list of parent IDs
+        # restricted to is_a (or you can filter by relation type).
+        for child_tid in term_ids:
+            try:
+                parents = ontology.get_parents(child_tid)  # <-- adapt here
+            except AttributeError:
+                raise RuntimeError(
+                    "Ontology must provide a way to get parents for GO consistency metric."
+                )
+            for parent_tid in parents:
+                if parent_tid in idx_map:
+                    parent_child_pairs.append((idx_map[parent_tid], idx_map[child_tid]))
+        # ----------------------------------------------
+
+        if not parent_child_pairs:
+            return 0.0
+
+        parent_idx = np.array([p for p, c in parent_child_pairs], dtype=int)
+        child_idx = np.array([c for p, c in parent_child_pairs], dtype=int)
+
+        parent_probs = prob_matrix[:, parent_idx]  # (N, E)
+        child_probs = prob_matrix[:, child_idx]    # (N, E)
+
+        violations = (child_probs > parent_probs + eps).sum()
+        total = parent_probs.size
+        if total == 0:
+            return 0.0
+
+        return float(violations / total)
+
+
     @staticmethod
     def _confusion_for_tau(tau: float, ground_truth: np.ndarray, predictions: np.ndarray, num_ground_truth: int, ic_arr: Optional[np.ndarray] = None, toi: Optional[List[int]] = None) -> np.ndarray:
         """
@@ -190,6 +442,7 @@ class MetricsCalculator:
         metrics = np.vstack(results)
 
         columns = ["n", "tp", "fp", "fn", "pr", "rc"]
+       
         return pd.DataFrame(metrics, columns=columns)
 
     def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray, n_proteins: int = None, n_terms: int = None, compute_tn: bool = True) -> pd.DataFrame:
@@ -243,7 +496,7 @@ class MetricsCalculator:
         results = {}
         for ns, group in metrics_df.groupby("ns"):
             results[ns] = {}
-            for metric in ["f", "f_w", "s", "f_micro", "f_micro_w"]:
+            for metric in BEST_METRICS:
                 if metric not in group.columns:
                     continue
                 if metric == "s":
@@ -277,6 +530,7 @@ class MetricsCalculator:
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
            
             gt_matrix = ground_truth[namespace].propagated_matrix[:, gt_ns_ids]
+
             n_proteins, n_terms = gt_matrix.shape
             ne = np.full(len(self.tau_arr), n_proteins)
             
@@ -354,6 +608,7 @@ class MetricsCalculator:
                 if valid_mask_w.sum() > 1:
                     ns_eval.auc_roc_w = self._compute_auc(fpr_w_vals[valid_mask_w], tpr_w_vals[valid_mask_w])
             
+            # TODO: add other global metrics if needed (Brier, ECE, GO coherence, etc.)
             results_struct.items.append(ns_eval)
 
         if save_dir:
@@ -363,12 +618,12 @@ class MetricsCalculator:
             
             # Save best rows for all metrics in a single file
             all_best_rows = []
-            for metric in ["f", "f_w", "s", "f_micro", "f_micro_w"]:
+            for metric in BEST_METRICS:
                 if metric not in dfs.columns:
                     continue
                 try:
                     # For S-score, lower is better (min); for F-scores, higher is better (max)
-                    if metric == "s":
+                    if metric in ["s", "s_w"]:
                         best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmin()].reset_index(drop=True)
                     else:
                         best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmax()].reset_index(drop=True)
@@ -389,5 +644,86 @@ class MetricsCalculator:
                 cols.remove('best_metric')
                 combined_best = combined_best[['best_metric'] + cols]
                 combined_best.to_csv(save_dir / "metrics_best.csv", index=False)
+
+            # ------------------------------------------------------------------
+            # per-GO-term metrics at the best thresholds (per namespace).
+            # This gives term-level performance: tp, fp, fn, precision, recall, f1.
+            # ------------------------------------------------------------------
+            per_term_rows = []
+
+            for namespace, ns_best in best_per_ns.items():
+                ont = go_ontology.get_ontology(namespace)
+                gt_ns = ground_truth[namespace]
+                pred_ns = predictions[namespace]
+
+                # Align matrices to ontology.ids
+                term_ids = ont.ids
+                gt_idx = [gt_ns.idx_topo[tid] for tid in term_ids]
+                pred_idx = [pred_ns.idx_topo[tid] for tid in term_ids]
+                assert gt_idx == pred_idx, "Per-term: GT and pred indices must match"
+
+                gt_matrix = gt_ns.propagated_matrix[:, gt_idx] > 0  # bool
+                pred_matrix = pred_ns.propagated_matrix[:, pred_idx]
+
+                # For each metric, use its best tau and compute per-term metrics
+                for metric_name, data in ns_best.items():
+                    tau = data["best_tau"]
+
+                    p = pred_matrix >= tau  # binary predictions
+
+                    # term-wise counts along protein axis
+                    tp = np.logical_and(p, gt_matrix).sum(axis=0).astype(int)
+                    fp = np.logical_and(p, np.logical_not(gt_matrix)).sum(axis=0).astype(int)
+                    fn = np.logical_and(np.logical_not(p), gt_matrix).sum(axis=0).astype(int)
+                    support = gt_matrix.sum(axis=0).astype(int)      # positives in GT
+                    predicted = p.sum(axis=0).astype(int)            # positives predicted
+
+                    # precision / recall / F1 per term
+                    denom_pr = tp + fp
+                    denom_rc = tp + fn
+
+                    precision = np.divide(
+                        tp, denom_pr,
+                        out=np.zeros_like(tp, dtype=float),
+                        where=denom_pr > 0
+                    )
+                    recall = np.divide(
+                        tp, denom_rc,
+                        out=np.zeros_like(tp, dtype=float),
+                        where=denom_rc > 0
+                    )
+                    f1 = np.divide(
+                        2 * precision * recall,
+                        precision + recall,
+                        out=np.zeros_like(precision, dtype=float),
+                        where=(precision + recall) > 0
+                    )
+
+                    for i, tid in enumerate(term_ids):
+                        row = {
+                            "ns": namespace,
+                            "term_id": tid,
+                            "best_metric": metric_name,
+                            "tau": tau,
+                            "tp": int(tp[i]),
+                            "fp": int(fp[i]),
+                            "fn": int(fn[i]),
+                            "support": int(support[i]),
+                            "predicted": int(predicted[i]),
+                            "precision": float(precision[i]),
+                            "recall": float(recall[i]),
+                            "f1": float(f1[i]),
+                        }
+                        # Add IC if available
+                        if ont.ic_arr is not None:
+                            try:
+                                row["ic"] = float(ont.get_ic(tid))
+                            except Exception:
+                                row["ic"] = np.nan
+                        per_term_rows.append(row)
+
+            if per_term_rows:
+                df_terms = pd.DataFrame(per_term_rows)
+                df_terms.to_csv(save_dir / "metrics_terms_best.csv", index=False)
 
         return results_struct
