@@ -11,8 +11,7 @@ from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
 from profuse.data.io import load_cafa5, load_cafa6, load_pdbch
 from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
-from profuse.data.benchmarks.registry import benchmark_registry
-from profuse.data.benchmarks.spec import BenchmarkSpec
+from profuse.data.benchmarks.registry import benchmark_registry, BenchmarkSpec
 from profuse.data.goontology import GOOntology
 # Optional format loaders (keep these imports if you want format-based loading too)
 from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa3
@@ -321,14 +320,19 @@ class ProteinDatasetManager:
             if spec.loader_fn is not None:
                 return spec.loader_fn, loader_root
 
-            raise ValueError(
+            logger.warning(
                 f"Benchmark '{spec.name}' has no loader_fn yet (format={spec.format}). "
                 f"Implement a loader or set format=... and load locally."
             )
 
+        # TODO: revise the fallback logic here
         # 2) format-based loader
         if self.format is None:
-            raise ValueError("Neither dataset_name nor format provided; cannot resolve loader.")
+            logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
+            train_ds = ProteinDataset.load_proteins(self.root, "train")
+            val_ds = ProteinDataset.load_proteins(self.root, "val")
+            test_ds = ProteinDataset.load_proteins(self.root, "test")
+            self.dataset = train_ds + val_ds + test_ds
 
         fmt = self.format
 
@@ -338,6 +342,7 @@ class ProteinDatasetManager:
                 ds.load(str(root), format=fmt)  # ProteinDataset handles file/dir selection
                 return ds
             return _load_flat, self.root
+        
 
         if fmt == "cafa5":
             return load_cafa5, self.root
