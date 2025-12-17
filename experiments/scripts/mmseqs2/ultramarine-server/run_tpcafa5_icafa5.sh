@@ -28,6 +28,17 @@ trap "rm -rf $TMPDIR" EXIT
 
 # Profuse-CAFA5 — train on ProFuse-CAFA5, inference on CAFA5
 
+echo "========================================"
+echo "Starting MMseqs2 baseline - Train on Profuse CAFA5, inference on CAFA5"
+echo "Date: $(date)"
+echo "========================================"
+
+echo "========================================"
+echo "Starting MMseqs2 baseline - Inference for MFO"
+echo "Date: $(date)"
+echo "========================================"
+
+
 # ProFuSE-CAFA5 — inference on CAFA5 - MFO
 python profuse/baseline.py \
     dataset.dataset_name=profuse-cafa5 \
@@ -39,6 +50,13 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity \
     baseline.num_workers=20
+
+echo "MFO inference completed, date: $(date)"
+
+echo "========================================"
+echo "Starting MMseqs2 baseline - Inference for BPO"
+echo "Date: $(date)"    
+echo "========================================"
 
 # ProFuSE-CAFA5 — inference on CAFA5 - BPO
 python profuse/baseline.py \
@@ -52,6 +70,12 @@ python profuse/baseline.py \
     baseline.work_dir=models/profuse-cafa5/BPO/mmseqs2_bitscore_identity \
     baseline.num_workers=20
 
+echo "BPO inference completed, date: $(date)"
+
+echo "========================================"
+echo "Starting MMseqs2 baseline - Inference for CCO"
+echo "Date: $(date)"    
+echo "========================================"
 
 # ProFuSE-CAFA5 — inference on CAFA5 - CCO
 python profuse/baseline.py \
@@ -65,3 +89,8 @@ python profuse/baseline.py \
     baseline.work_dir=models/profuse-cafa5/CCO/mmseqs2_bitscore_identity \
     baseline.num_workers=20
 
+echo "CCO inference completed, date: $(date)"
+echo "========================================"
+echo "MMseqs2 baseline - Train on Profuse CAFA5 and inference on CAFA5 completed successfully!"
+echo "Date: $(date)"
+echo "========================================"

@@ -26,6 +26,15 @@ chmod 755 $TMPDIR
 # Clean up temp on exit
 trap "rm -rf $TMPDIR" EXIT
 
+echo "========================================"
+echo "Starting MMseqs2 baseline - CAFA5 train_eval - train on CAFA5, inference on CAFA5"
+echo "Date: $(date)"
+echo "========================================"
+
+echo "========================================"
+echo "Starting MMseqs2 baseline - Build DB (train_eval) for MFO"
+echo "Date: $(date)"
+echo "========================================"
 
 # CAFA5 — Build DB (train_eval) - MFO
 python profuse/baseline.py \
@@ -39,8 +48,15 @@ python profuse/baseline.py \
     baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity \
     baseline.num_workers=20
 
+echo "MFO DB build and inference completed, date: $(date)"
+
+echo "========================================"
+echo "Starting MMseqs2 baseline - Build DB (train_eval) for BPO"
+echo "Date: $(date)"    
+echo "========================================"
+
 # CAFA5 — Build DB (train_eval) - BPO
-CUDA_VISIBLE_DEVICE=0 python profuse/baseline.py \
+python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=BPO \
     mode=inference \
@@ -50,6 +66,13 @@ CUDA_VISIBLE_DEVICE=0 python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/cafa5/BPO/mmseqs2_bitscore_identity \
     baseline.num_workers=20
+
+echo "BPO DB build and inference completed, date: $(date)"
+
+echo "========================================"
+echo "Starting MMseqs2 baseline - Build DB (train_eval) for CCO"
+echo "Date: $(date)"    
+echo "========================================"
 
 # CAFA5 — Build DB (train_eval) - CCO
 python profuse/baseline.py \
@@ -62,3 +85,9 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/cafa5/CCO/mmseqs2_bitscore_identity \
     baseline.num_workers=20
+
+echo "CCO DB build and inference completed, date: $(date)"
+echo "========================================"
+echo "MMseqs2 baseline - CAFA5 train_eval completed successfully!"
+echo "Date: $(date)"
+echo "========================================"
