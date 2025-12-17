@@ -40,7 +40,7 @@ python profuse/baseline.py \
     baseline.num_workers=20
 
 # CAFA5 — Build DB (train_eval) - BPO
-python profuse/baseline.py \
+CUDA_VISIBLE_DEVICE=0 python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=BPO \
     mode=inference \
