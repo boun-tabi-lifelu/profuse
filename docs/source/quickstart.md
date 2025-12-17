@@ -177,6 +177,9 @@ Evaluate protein function predictions against ground truth.
 ```bash
 # Evaluate predictions against ground truth
 profuse evaluate ground_truth.tsv predictions.tsv
+
+# Evaluate with visualization plots
+profuse evaluate ground_truth.tsv predictions.tsv --plot
 ```
 
 #### Custom GO Ontology
@@ -215,6 +218,12 @@ profuse benchmark show blast_knn
 profuse benchmark run cafa5 predictions.tsv \
   --go-obo-version 2024-01-01 \
   --save-dir cafa5_results/
+
+# Evaluate with visualization plots
+profuse benchmark run cafa5 predictions.tsv \
+  --go-obo-version 2024-01-01 \
+  --save-dir cafa5_results/ \
+  --plot
 
 # Advanced benchmark evaluation
 profuse benchmark run cafa5 predictions.tsv \

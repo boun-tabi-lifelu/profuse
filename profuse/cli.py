@@ -1282,7 +1282,8 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
+@click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], plot: bool):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1357,7 +1358,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
         filter_by_predictions=filter_by_predictions)
-    results = eval.evaluate(save_dir=save_dir)
+    results = eval.evaluate(save_dir=save_dir, plot=plot)
     print(results)
 
 
@@ -1383,7 +1384,8 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str]):
+@click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], plot: bool):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1535,7 +1537,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         filter_by_predictions=filter_by_predictions,
         split=split)
 
-    results = eval.evaluate(save_dir=save_dir)
+    results = eval.evaluate(save_dir=save_dir, plot=plot)
    
 
 
