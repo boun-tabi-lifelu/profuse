@@ -38,7 +38,7 @@ python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=MFO \
     mode=inference \
-    dataset.fasta_path=/stratch/lifelu/profuse_data/benchmarks/profuse-cafa5/test_sequences.fasta \
+    dataset.fasta_path="$PROFUSE_DATA_DIR/benchmarks/profuse-cafa5/test_sequences.fasta" \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
@@ -57,7 +57,7 @@ python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=BPO \
     mode=inference \
-    dataset.fasta_path=/stratch/lifelu/profuse_data/benchmarks/profuse-cafa5/test_sequences.fasta \
+    dataset.fasta_path="$PROFUSE_DATA_DIR/benchmarks/profuse-cafa5/test_sequences.fasta" \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
@@ -76,7 +76,7 @@ python profuse/baseline.py \
     dataset.dataset_name=cafa5 \
     dataset.aspect=CCO \
     mode=inference \
-    dataset.fasta_path=/stratch/lifelu/profuse_data/benchmarks/profuse-cafa5/test_sequences.fasta \
+    dataset.fasta_path="$PROFUSE_DATA_DIR/benchmarks/profuse-cafa5/test_sequences.fasta" \
     exp_name=mmseqs2_bitscore_identity \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
