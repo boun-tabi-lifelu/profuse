@@ -69,7 +69,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa5",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5.zip",
-    expected_size=50 * 1024 * 1024,
+    expected_size=65 * 1024 * 1024,
     extracted_dir="profuse-cafa5",
     description="profuse CAFA5 benchmark dataset",
     format="profuse-cafa5",
