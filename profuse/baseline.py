@@ -75,6 +75,39 @@ def main(cfg: DictConfig):
         logger.info("Running in INFERENCE mode.")
         logger.info("Loading sequences from FASTA: %s", fasta_path)
 
+        # Check if training database exists, if not build it automatically
+        dataset_name = cfg.dataset.get("dataset_name", None)
+        train_records_path = Path(baseline_cfg.work_dir) / "train_records.pkl"
+        
+        if not train_records_path.exists():
+            logger.warning("Training database not found at %s", train_records_path)
+            
+            if dataset_name is None:
+                raise ValueError(
+                    "Training database not found and cfg.dataset.dataset_name is not set. "
+                    "Either run training first (mode=train_eval) or provide dataset_name to auto-build."
+                )
+            
+            logger.info("Auto-building training database from dataset: %s", dataset_name)
+            
+            # Load training dataset
+            mgr = ProteinDatasetManager(
+                format=cfg.dataset.get("format", None),
+                aspect=aspect,
+                dataset_name=dataset_name,
+                download_if_missing=cfg.dataset.get("download_if_missing", True),
+            )
+            mgr.ensure_ready()
+            
+            train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
+            logger.info("Loaded %d training proteins", len(train_dataset.records))
+            
+            # Train the model (builds database)
+            logger.info("Training %s baseline on %d proteins...", baseline_cfg.baseline_type, len(train_dataset.records))
+            model.train(train_dataset)
+            logger.info("Training database built successfully!")
+        else:
+            logger.info("Found existing training database at %s", train_records_path)
         
         # Fix this return dict, rather than dataset
         test_dataset = ProteinDataset.load_sequences(str(fasta_path), return_type="dataset")
