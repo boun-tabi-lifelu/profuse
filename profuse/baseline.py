@@ -58,7 +58,7 @@ def main(cfg: DictConfig):
     aspect = cfg.dataset.get("aspect", "MFO/BPO/CCO")
 
     # ------------------------------------------------------------------ #
-    # INFERENCE MODE: load queries from FASTA, no training
+    # INFERENCE MODE: load queries from FASTA, no training (if DB not exist, train to create DB)
     # ------------------------------------------------------------------ #
     if mode == "inference":
         if not fasta_path:
