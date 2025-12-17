@@ -1,16 +1,20 @@
 import os
+import pickle
+import logging
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Tuple
 from tqdm import tqdm
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.models.baselines.base import Baseline
 from profuse.models.hub import ProfuseHubArtifactMixin
-
+from tqdm import tqdm
 from profuse.models.baselines.scoring import (
     AlignmentHit,
     get_scoring_scheme,
     TermScore,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
@@ -113,13 +117,43 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
     # Training
     # ----------------------------------------------------------------------
 
-    def train(self, train_data: ProteinDataset) -> None:
+    def train(self, train_dataset: ProteinDataset) -> None:
         """
         Build database and store training records (for GO term lookup). 
         """
-        self.train_records = train_data.records
-        self._build_database(train_data)
-        train_data.save_annotations(os.path.join(self._work_dir, "annotations.tsv"))
+        self.train_records = train_dataset.records
+        self._build_database(train_dataset)
+        # Save train_records for inference mode
+        self._save_train_records()
+
+    def _save_train_records(self) -> None:
+        """Save train_records to disk for later inference."""
+        records_path = os.path.join(self._work_dir, "train_records.pkl")
+        with open(records_path, "wb") as f:
+            pickle.dump(self.train_records, f)
+        logger.info(f"Saved {len(self.train_records)} train records to {records_path}")
+
+    def _load_train_records(self) -> bool:
+        """Load train_records from disk. Returns True if successful."""
+        records_path = os.path.join(self._work_dir, "train_records.pkl")
+        if os.path.exists(records_path):
+            with open(records_path, "rb") as f:
+                self.train_records = pickle.load(f)
+            logger.info(f"Loaded {len(self.train_records)} train records from {records_path}")
+            return True
+        return False
+
+    def ensure_train_records_loaded(self) -> None:
+        """
+        Ensure train_records is loaded for inference.
+        Call this before running predictions if model wasn't trained in this session.
+        """
+        if not self.train_records:
+            if not self._load_train_records():
+                raise FileNotFoundError(
+                    f"No train_records found at {self._work_dir}/train_records.pkl. "
+                    f"Please run training (mode=train_eval) first to generate this file."
+                )
 
     # ----------------------------------------------------------------------
     # Hit conversion

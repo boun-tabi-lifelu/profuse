@@ -572,6 +572,7 @@ if __name__ == "__main__":
         download_if_missing = True,
         report_stats = True,
         dataset_name="profuse-cafa5",
+        transform_labels=False,  # Skip label transformation to avoid OOM
     )
     ds_profuse.ensure_ready()
     ds_profuse = ds_profuse.dataset
@@ -581,6 +582,7 @@ if __name__ == "__main__":
         download_if_missing = True,
         report_stats = True,
         dataset_name="cafa5",
+        transform_labels=False,  # Skip label transformation to avoid OOM
     )
     ds_cafa5.ensure_ready()
     ds_cafa5 = ds_cafa5.dataset

@@ -80,6 +80,7 @@ The `profuse benchmark run` command supports all evaluation parameters:
 - `--n-cpu`: Number of CPU cores (default: 0 for auto)
 - `--exclude-generic`: Exclude generic terms (default: False)
 - `--save-dir`: Directory to save evaluation results
+- `--plot`: Generate visualization plots and PDF report (default: False)
 
 ## Evaluate vs Benchmark Commands
 
@@ -208,6 +209,10 @@ The evaluation results are saved in the specified directory with:
 - `metrics.json`: Detailed metrics in JSON format
 - `precision_recall.tsv`: Precision-recall curves
 - `summary.txt`: Human-readable summary
+
+If `--plot` is enabled:
+- `plots/`: Directory containing generated plots (PR curves, F-max bars, etc.)
+- `report.pdf`: Comprehensive PDF report summarizing the evaluation
 
 ### Troubleshooting
 

@@ -1,11 +1,21 @@
 _target_: profuse.models.baselines.factory.BaselineConfig
 
 baseline_type: mmseqs2
-scoring_scheme: bitscore_identity
+scoring_scheme: bitscore_identity   # <--- switch here if you want bitscore_identity
+k: 300
+e_value: 1e-3
+coverage_threshold: null
+sensitivity: sensitive
+
+mmseqs_exe: mmseqs
 blast_exe: blastp
 diamond_exe: diamond
-mmseqs_exe: mmseqs
-work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ 
+
+# IMPORTANT: DB lives under this work_dir + db_basename; we reuse it in inference.
+work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/
 db_basename: database
-hub_repo_prefix: ${oc.env:HF_HUB_REPO_PREFIX:boun-tabi-lifelu}
-num_workers: 1
+
+hub_repo_prefix: ${env.HF_HUB_REPO_PREFIX}
+push_to_hub: false
+
+num_workers: 20

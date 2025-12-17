@@ -333,6 +333,7 @@ class ProteinDatasetManager:
             # Default: load all splits and merge
             def _load_all_splits(root: Path) -> ProteinDataset:
                 train_ds = ProteinDataset.load_proteins(self.root, "train")
+                logger.info("Loaded %d training records", len(train_ds.records))
                 val_ds = ProteinDataset.load_proteins(self.root, "val")
                 test_ds = ProteinDataset.load_proteins(self.root, "test")
                 return train_ds + val_ds + test_ds
@@ -376,6 +377,7 @@ if __name__ == "__main__":
     
     mgr = ProteinDatasetManager(
         dataset_name="cafa5",
+        download_if_missing=True,
         aspect="MFO",
         go_obo_path=".../go-basic.obo",  # or let it auto-detect if present in benchmark root
         support_threshold=20,
