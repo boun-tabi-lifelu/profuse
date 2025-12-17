@@ -109,8 +109,12 @@ def main(cfg: DictConfig):
         else:
             logger.info("Found existing training database at %s", train_records_path)
         
-        # Fix this return dict, rather than dataset
-        test_dataset = ProteinDataset.load_sequences(str(fasta_path), return_type="dataset")
+        # Load sequences from FASTA and convert to ProteinDataset
+        from profuse.data.dataset import ProteinRecord
+        sequences = ProteinDataset.load_sequences(str(fasta_path))
+        test_dataset = ProteinDataset.from_records([
+            ProteinRecord(uid=uid, sequence=seq) for uid, seq in sequences.items()
+        ])
         logger.info("Loaded %d query proteins from FASTA", len(test_dataset.records))
 
         logger.info(
