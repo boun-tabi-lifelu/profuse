@@ -1282,9 +1282,8 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--specialize-by", type=click.Choice(['ic', 'depth', 'frequency']), help="Specialize evaluation by this method (ic, depth, or frequency)")
-@click.option("--threshold", type=float, help="Threshold value for specialization (defaults: median for ic/depth, 0.2 for rare, 0.8 for frequent)")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], specialize_by: Optional[str], threshold: Optional[float]):
+@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], term_filters: Optional[str]):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1321,18 +1320,21 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             --th-step 0.01 \\
             --exclude-generic
             
-        # Evaluation with IC specialization
+        # Evaluation with term filtering by IC ranges
         profuse evaluate ground_truth.tsv predictions.tsv \\
-            --specialize-by ic --threshold 5.0
+            --term-filters "ic:0-5;ic:5-max" --save-dir results/
             
-        # Evaluation with frequency specialization
+        # Evaluation with term filtering by depth ranges
         profuse evaluate ground_truth.tsv predictions.tsv \\
-            --specialize-by frequency
+            --term-filters "depth:0-3;depth:3-max"
+            
+        # Evaluation with term filtering by frequency ranges  
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --term-filters "frequency:0-100;frequency:100-max"
     """
 
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
-    from profuse.evaluation.specializer import Specializer
 
     # Validate parameters first
     EvaluationValidator.validate_evaluate_param(
@@ -1354,11 +1356,6 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         go_obo=go_obo,
         go_obo_version=go_obo_version
     )
-    
-    # Prepare specializer if requested
-    specializer = None
-    if specialize_by:
-        specializer = Specializer(method=specialize_by, threshold=threshold)
 
     eval = Evaluator(
         obo_file=resolved_go_obo,
@@ -1373,7 +1370,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
         filter_by_predictions=filter_by_predictions)
-    results = eval.evaluate(save_dir=save_dir, specializer=specializer)
+    results = eval.evaluate(save_dir=save_dir, term_filters=term_filters)
     print(results)
 
 
@@ -1399,9 +1396,8 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--specialize-by", type=click.Choice(['ic', 'depth', 'frequency']), help="Specialize evaluation by this method (ic, depth, or frequency)")
-@click.option("--threshold", type=float, help="Threshold value for specialization (defaults: median for ic/depth, 0.2 for rare, 0.8 for frequent)")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], specialize_by: Optional[str], threshold: Optional[float]):
+@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], term_filters: Optional[str]):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1425,23 +1421,32 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --n-cpu: Number of CPU cores to use (default: 1)
         --exclude-generic: Exclude generic terms (default: False)
         --save-dir: Path to save evaluation results
-        --specialize-by: Specialize evaluation by this method (ic, depth, or frequency)
-        --threshold: Threshold value for specialization
+        --term-filters: Filter terms by property ranges (ic, depth, or frequency)
+            Format: 'property:min-max' separated by semicolons
+            Use 'max' for open upper bound (infinity)
+            Examples: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'
 
-    Example:
+    Examples:
         # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
         profuse benchmark run cafa5 predictions.tsv --save-dir results/
         
-        # Run with IC specialization
+        # Run with IC filtering to evaluate easy vs hard terms separately
         profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
-            --specialize-by ic --threshold 5.0
+            --term-filters "ic:0-5;ic:5-max"
+            
+        # Run with depth filtering
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
+            --term-filters "depth:0-3;depth:3-6;depth:6-max"
+            
+        # Run with frequency filtering  
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
+            --term-filters "frequency:0-100;frequency:100-max"
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
     from profuse.data.io.loader_registry import get_loader
-    from profuse.evaluation.specializer import Specializer
 
     if not benchmark_registry._reg:
         click.echo("No benchmark datasets are currently registered.")
@@ -1545,11 +1550,6 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 click.echo(f"Continuing without weighted metrics.\n")
                 ia_file = None
 
-    # Prepare specializer if requested
-    specializer = None
-    if specialize_by:
-        specializer = Specializer(method=specialize_by, threshold=threshold)
-
     eval = Evaluator(
         obo_file=resolved_go_obo,
         predictions=predictions,
@@ -1565,7 +1565,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         filter_by_predictions=filter_by_predictions,
         split=split)
 
-    results = eval.evaluate(save_dir=save_dir, specializer=specializer)
+    results = eval.evaluate(save_dir=save_dir, term_filters=term_filters)
    
 
 

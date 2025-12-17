@@ -80,6 +80,7 @@ The `profuse benchmark run` command supports all evaluation parameters:
 - `--n-cpu`: Number of CPU cores (default: 0 for auto)
 - `--exclude-generic`: Exclude generic terms (default: False)
 - `--save-dir`: Directory to save evaluation results
+- `--term-filters`: Filter terms by property ranges for stratified evaluation (see "Term Filtering" section below)
 
 ## Evaluate vs Benchmark Commands
 
@@ -202,12 +203,87 @@ profuse evaluate <dataset_or_ground_truth> predictions.tsv \
   --exclude-generic
 ```
 
+## Term Filtering for Stratified Evaluation
+
+ProFuSE supports filtering GO terms by their properties (Information Content, depth, or frequency) to evaluate performance separately across different term difficulty strata. This allows you to analyze how well your model performs on easy vs. hard terms.
+
+### Using --term-filters
+
+The `--term-filters` parameter accepts a semicolon-separated list of filter specifications in the format `property:min-max`:
+
+- **property**: One of `ic` (Information Content), `depth` (GO DAG depth), or `frequency` (annotation count)
+- **min**: Minimum value (inclusive)
+- **max**: Maximum value (exclusive), or use `max` for no upper bound (infinity)
+
+Each filter creates a separate evaluation with only terms matching the criteria.
+
+### Examples
+
+#### Filter by Information Content (IC)
+```bash
+# Evaluate separately for low IC (easy, 0-5) and high IC (hard, 5+) terms
+profuse benchmark run cafa5 predictions.tsv \
+  --term-filters "ic:0-5;ic:5-max" \
+  --save-dir results/ic_stratified/
+
+# More granular IC stratification
+profuse benchmark run cafa5 predictions.tsv \
+  --term-filters "ic:0-3;ic:3-5;ic:5-7;ic:7-max" \
+  --save-dir results/ic_fine/
+```
+
+#### Filter by GO DAG Depth
+```bash
+# Evaluate by depth levels: shallow (0-3), medium (3-6), deep (6+)
+profuse benchmark run cafa5 predictions.tsv \
+  --term-filters "depth:0-3;depth:3-6;depth:6-max" \
+  --save-dir results/depth_stratified/
+```
+
+#### Filter by Term Frequency
+```bash
+# Evaluate rare (0-100) vs common (100+) terms
+profuse benchmark run cafa5 predictions.tsv \
+  --term-filters "frequency:0-100;frequency:100-max" \
+  --save-dir results/frequency_stratified/
+```
+
+### Output Structure
+
+When using term filters, results are organized in subdirectories:
+
+```
+results/
+├── term_filtered/
+│   ├── All/                    # Full evaluation (no filtering)
+│   │   ├── metrics_full.csv
+│   │   ├── metrics_best.csv
+│   │   └── metrics_terms_best.csv
+│   ├── ic_0_0-5_0/            # Low IC terms (0-5)
+│   │   ├── metrics_full.csv
+│   │   ├── metrics_best.csv
+│   │   └── metrics_terms_best.csv
+│   └── ic_5_0-max/            # High IC terms (5+)
+│       ├── metrics_full.csv
+│       ├── metrics_best.csv
+│       └── metrics_terms_best.csv
+```
+
+### How It Works
+
+1. **Full evaluation**: First runs complete evaluation to generate per-term metrics
+2. **Filtering**: Applies each filter to select relevant GO terms
+3. **Re-evaluation**: Re-computes metrics for each filtered subset
+4. **Results**: Each filter gets its own directory with complete metrics
+
+This approach ensures that metrics are properly computed for each subset while maintaining consistency with the overall evaluation.
+
 ## Output Formats
 
 The evaluation results are saved in the specified directory with:
-- `metrics.json`: Detailed metrics in JSON format
-- `precision_recall.tsv`: Precision-recall curves
-- `summary.txt`: Human-readable summary
+- `metrics_full.csv`: All metrics across all thresholds for each aspect/namespace
+- `metrics_best.csv`: Best-performing threshold for each metric and aspect
+- `metrics_terms_best.csv`: Per-term metrics (TP, FP, FN, precision, recall, F1) at best thresholds
 
 ### Troubleshooting
 

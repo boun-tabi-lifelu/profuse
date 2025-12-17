@@ -5,10 +5,14 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from pathlib import Path
 import json
+import logging
+from tqdm import tqdm
 from profuse.data.goontology import GOOntology
 from profuse.data.goontology import OntologyAspect
 from profuse.data.goontology import _OntologyNS
 from profuse.evaluation.schema import Prediction, GroundTruth, ThresholdMetrics, NamespaceEvaluation, EvaluationResults
+
+logger = logging.getLogger(__name__)
 
 
 BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w"]
@@ -342,6 +346,53 @@ class MetricsCalculator:
 
         return float(violations / total)
 
+    @staticmethod
+    def _compute_term_depths(go_ontology) -> Dict[str, int]:
+        """
+        Compute depth of each GO term using BFS from root terms.
+        Depth is defined as the shortest path from any root term.
+        
+        Args:
+            go_ontology: GOOntology instance
+            
+        Returns:
+            Dictionary mapping term_id -> depth (int)
+        """
+        depths = {}
+        for aspect in ["MFO", "BPO", "CCO"]:
+            if not go_ontology.has_aspect(aspect):
+                continue
+            
+            ont_ns = go_ontology.get_ontology(aspect)
+            ns_depths = {term_id: float('inf') for term_id in ont_ns.ids}
+            
+            # Find root terms (terms with no parents)
+            roots = []
+            for i, parents in enumerate(ont_ns.parents):
+                if not parents:
+                    term_id = ont_ns.ids[i]
+                    ns_depths[term_id] = 0
+                    roots.append(term_id)
+            
+            # BFS to compute depths
+            queue = roots[:]
+            while queue:
+                current_id = queue.pop(0)
+                current_depth = ns_depths[current_id]
+                current_idx = ont_ns.id_to_index[current_id]
+                
+                for child_idx in ont_ns.children[current_idx]:
+                    child_id = ont_ns.ids[child_idx]
+                    if ns_depths[child_id] > current_depth + 1:
+                        ns_depths[child_id] = current_depth + 1
+                        queue.append(child_id)
+            
+            # Convert to int and add to depths dict
+            for term_id, depth in ns_depths.items():
+                if depth != float('inf'):
+                    depths[term_id] = int(depth)
+        
+        return depths
 
     @staticmethod
     def _confusion_for_tau(tau: float, ground_truth: np.ndarray, predictions: np.ndarray, num_ground_truth: int, ic_arr: Optional[np.ndarray] = None, toi: Optional[List[int]] = None) -> np.ndarray:
@@ -401,6 +452,9 @@ class MetricsCalculator:
             use_weighted: If True, use only terms with IA > 0 (for weighted metrics).
                          If False, use all terms (for unweighted metrics).
         """
+        metric_type = "weighted" if use_weighted else "unweighted"
+        logger.info(f"  Computing {metric_type} metrics over {len(self.tau_arr)} thresholds")
+        
         # Select terms based on metric type
         if use_weighted and ontology.toi_ia is not None:
             # Weighted: use only terms with IA > 0
@@ -408,6 +462,8 @@ class MetricsCalculator:
         else:
             # Unweighted: use all terms
             terms_of_interest = ontology.ids
+        
+        logger.info(f"  Using {len(terms_of_interest)} terms for {metric_type} evaluation")
         
         # Align by term IDs
         gt_toi = [gt.idx_topo[tid] for tid in terms_of_interest]
@@ -520,11 +576,15 @@ class MetricsCalculator:
         filename: str,
         save_dir: Optional[Path] = None
     ) -> EvaluationResults:
+        logger.info(f"Starting evaluation with {len(predictions)} aspect(s): {list(predictions.keys())}")
+        logger.info(f"Threshold sweep: {len(self.tau_arr)} thresholds from {self.tau_arr[0]:.3f} to {self.tau_arr[-1]:.3f}")
+        
         dfs = []
         dfs_w = []
         results_struct = EvaluationResults()
 
-        for namespace in predictions:
+        for idx_ns, namespace in enumerate(predictions, 1):
+            logger.info(f"[{idx_ns}/{len(predictions)}] Evaluating aspect: {namespace}")
             ont = go_ontology.get_ontology(namespace)
             # ontolgoy ids and ground truth ids are different. 
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
@@ -614,7 +674,7 @@ class MetricsCalculator:
         if save_dir:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)
-            dfs.to_csv(save_dir / "metrics_full.csv", index=False)
+            dfs.round(4).to_csv(save_dir / "metrics_full.csv", index=False)
             
             # Save best rows for all metrics in a single file
             all_best_rows = []
@@ -643,15 +703,18 @@ class MetricsCalculator:
                 cols = combined_best.columns.tolist()
                 cols.remove('best_metric')
                 combined_best = combined_best[['best_metric'] + cols]
-                combined_best.to_csv(save_dir / "metrics_best.csv", index=False)
+                combined_best.round(4).to_csv(save_dir / "metrics_best.csv", index=False)
 
             # ------------------------------------------------------------------
             # per-GO-term metrics at the best thresholds (per namespace).
             # This gives term-level performance: tp, fp, fn, precision, recall, f1.
             # ------------------------------------------------------------------
             per_term_rows = []
+            
+            # Compute depths for all GO terms once (using BFS from roots)
+            term_depths = self._compute_term_depths(go_ontology)
 
-            for namespace, ns_best in best_per_ns.items():
+            for idx_ns, (namespace, ns_best) in enumerate(best_per_ns.items(), 1):
                 ont = go_ontology.get_ontology(namespace)
                 gt_ns = ground_truth[namespace]
                 pred_ns = predictions[namespace]
@@ -666,7 +729,12 @@ class MetricsCalculator:
                 pred_matrix = pred_ns.propagated_matrix[:, pred_idx]
 
                 # For each metric, use its best tau and compute per-term metrics
-                for metric_name, data in ns_best.items():
+                total_metrics = len(ns_best)
+                total_terms = len(term_ids)
+                
+                # Progress bar for per-term metrics computation
+                with tqdm(total=total_metrics * total_terms, desc=f"{namespace} per-term metrics", unit="term") as pbar:
+                    for idx_metric, (metric_name, data) in enumerate(ns_best.items(), 1):
                     tau = data["best_tau"]
 
                     p = pred_matrix >= tau  # binary predictions
@@ -701,6 +769,7 @@ class MetricsCalculator:
 
                     for i, tid in enumerate(term_ids):
                         row = {
+                            pbar.update(1)
                             "ns": namespace,
                             "term_id": tid,
                             "best_metric": metric_name,
@@ -720,10 +789,25 @@ class MetricsCalculator:
                                 row["ic"] = float(ont.get_ic(tid))
                             except Exception:
                                 row["ic"] = np.nan
+                        else:
+                            row["ic"] = np.nan
+                        
+                        # Add depth (ontology depth from root)
+                        row["depth"] = term_depths.get(tid, np.nan)
+                        
+                        # Add frequency (number of proteins annotated with this term)
+                        row["frequency"] = int(support[i])
+                        
                         per_term_rows.append(row)
+                        pbar.update(1)
 
             if per_term_rows:
                 df_terms = pd.DataFrame(per_term_rows)
-                df_terms.to_csv(save_dir / "metrics_terms_best.csv", index=False)
+                logger.info(f"  Saving per-term metrics: {len(df_terms)} rows across {df_terms['ns'].nunique()} aspects")
+                df_terms.round(4).to_csv(save_dir / "metrics_terms_best.csv", index=False)
+            else:
+                df_terms = None
+                logger.warning("  No per-term metrics generated")
 
-        return results_struct
+        logger.info("Evaluation complete")
+        return results_struct, df_terms

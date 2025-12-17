@@ -11,8 +11,6 @@ from profuse.data.goontology import GOOntology, OntologyAspect  # GOATOOLS-backe
 from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
-from profuse.evaluation.specializer import Specializer
-
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -424,15 +422,16 @@ class Evaluator:
                 primary = self.go.primary_id(term_in)
                 aspect = self.go.aspect_of(primary)
                 if aspect is None or aspect not in gts:
+                    aspect_str = aspect if aspect else "unknown"
                     logger.warning(
-                        "Skipping prediction with unknown or unsupported aspect: %s", term_in
+                        "Skipping prediction with unknown or unsupported aspect [%s]: %s", aspect_str, term_in
                     )
                     continue
 
                 row_map = ids_map[aspect]
                 if pid not in row_map:
                     logger.warning(
-                        "Skipping prediction for unknown protein ID in GT: %s", pid
+                        "Skipping prediction for unknown protein ID in GT [%s]: %s", aspect, pid
                     )
                     continue
                 i = row_map[pid]
@@ -442,7 +441,7 @@ class Evaluator:
                     if primary != term_in:
                         replaced[aspect] += 1
                     logger.warning(
-                        "Skipping prediction for unknown GO term in GT: %s", term_in
+                        "Skipping prediction for unknown GO term in GT [%s]: %s (protein: %s)", aspect, term_in, pid
                     )
                     continue
 
@@ -479,84 +478,253 @@ class Evaluator:
 
         return preds
 
-    def evaluate(self, save_dir: Optional[Path] = None, specializer: Optional[Specializer] = None):
+    def _parse_term_filters(self, term_filters: str) -> Dict[str, callable]:
+        """
+        Parse term filter specification into filter functions.
+        
+        Format: 'property:min-max' separated by semicolons
+        Use 'max' for open upper bound (no limit).
+        
+        Examples:
+            'ic:0-5;ic:5-max'           - Split by IC: [0,5) and [5,∞)
+            'depth:0-3;depth:3-max'     - Split by depth: [0,3) and [3,∞)
+            'frequency:0-100;frequency:100-max'  - Split by frequency: [0,100) and [100,∞)
+        
+        Args:
+            term_filters: Semicolon-separated filter specifications
+            
+        Returns:
+            Dict mapping filter name to filter function that takes a DataFrame row
+        """
+        filters = {}
+        for spec in term_filters.split(';'):
+            spec = spec.strip()
+            if not spec:
+                continue
+                
+            if ':' not in spec:
+                logger.warning(f"Invalid filter spec '{spec}', expected format 'property:min-max'")
+                continue
+                
+            prop, range_str = spec.split(':', 1)
+            prop = prop.strip().lower()
+            
+            if '-' not in range_str:
+                logger.warning(f"Invalid range '{range_str}', expected format 'min-max'")
+                continue
+                
+            min_str, max_str = range_str.split('-', 1)
+            min_str = min_str.strip()
+            max_str = max_str.strip().lower()
+            
+            try:
+                min_val = float(min_str)
+            except ValueError:
+                logger.warning(f"Invalid min value '{min_str}' in '{spec}'")
+                continue
+            
+            # Handle 'max' as special value for infinity
+            if max_str == 'max':
+                max_val = float('inf')
+                max_display = 'max'
+            else:
+                try:
+                    max_val = float(max_str)
+                    max_display = str(max_val) if max_val != float('inf') else 'max'
+                except ValueError:
+                    logger.warning(f"Invalid max value '{max_str}' in '{spec}', use 'max' for no upper limit")
+                    continue
+            
+            filter_name = f"{prop}_{min_val}-{max_display}"
+            
+            # Create filter function based on whether max is infinity
+            if max_val == float('inf'):
+                # For infinity, use >= comparison (no upper bound)
+                filters[filter_name] = lambda row, p=prop, mn=min_val: mn <= row.get(p, float('nan'))
+            else:
+                # For finite max, use >= min and < max
+                filters[filter_name] = lambda row, p=prop, mn=min_val, mx=max_val: mn <= row.get(p, float('nan')) < mx
+        
+        return filters
+    
+    def _apply_term_filter(self, df_terms, filter_func) -> Dict[str, set]:
+        """
+        Apply filter function to term DataFrame and return filtered terms by namespace.
+        
+        Returns:
+            Dict mapping namespace -> set of term IDs that match the filter
+        """
+        import pandas as pd
+        import numpy as np
+        
+        filtered_terms = {}
+        for ns in df_terms['ns'].unique():
+            ns_terms = df_terms[df_terms['ns'] == ns]
+            matching_rows = ns_terms[ns_terms.apply(filter_func, axis=1)]
+            filtered_terms[ns] = set(matching_rows['term_id'].unique())
+        
+        return filtered_terms
+    
+    def _filter_by_terms(self, ground_truth, predictions, term_sets):
+        """
+        Filter ground truth and predictions to only include specified terms.
+        Uses masking approach (zeros out excluded terms) to preserve idx_topo alignment.
+        
+        Args:
+            ground_truth: Dict[Aspect, GroundTruth]
+            predictions: Dict[Aspect, Prediction]
+            term_sets: Dict[Aspect, Set[term_ids]]
+            
+        Returns:
+            Tuple of (filtered_gt, filtered_preds)
+        """
+        filtered_gt = {}
+        filtered_preds = {}
+        
+        for aspect in ground_truth:
+            if aspect not in term_sets:
+                continue
+            
+            gt = ground_truth[aspect]
+            keep_terms = term_sets[aspect]
+            
+            # Find indices to drop (terms not in keep set)
+            indices_to_drop = []
+            for term, idx in gt.idx_topo.items():
+                if term not in keep_terms:
+                    indices_to_drop.append(idx)
+            
+            # Create filtered GT with same structure but masked values
+            new_gt = GroundTruth(
+                ids=gt.ids,
+                matrix=gt.matrix.copy(),
+                namespace=gt.namespace,
+                idx_topo=gt.idx_topo  # Keep original mapping
+            )
+            
+            if indices_to_drop:
+                new_gt.matrix[:, indices_to_drop] = False
+            
+            if gt.propagated_matrix is not None:
+                new_gt.propagated_matrix = gt.propagated_matrix.copy()
+                if indices_to_drop:
+                    new_gt.propagated_matrix[:, indices_to_drop] = 0
+            
+            filtered_gt[aspect] = new_gt
+            
+            # Filter predictions similarly
+            if aspect in predictions:
+                pred = predictions[aspect]
+                new_pred = Prediction(
+                    ids=pred.ids,
+                    matrix=pred.matrix.copy(),
+                    namespace=pred.namespace,
+                    idx_topo=pred.idx_topo  # Keep original mapping
+                )
+                
+                if indices_to_drop:
+                    new_pred.matrix[:, indices_to_drop] = 0.0
+                
+                if pred.propagated_matrix is not None:
+                    new_pred.propagated_matrix = pred.propagated_matrix.copy()
+                    if indices_to_drop:
+                        new_pred.propagated_matrix[:, indices_to_drop] = 0.0
+                
+                filtered_preds[aspect] = new_pred
+        
+        return filtered_gt, filtered_preds
+
+    def evaluate(self, save_dir: Optional[Path] = None, term_filters: Optional[str] = None):
+        """
+        Evaluate predictions against ground truth.
+        
+        Args:
+            save_dir: Directory to save results
+            term_filters: Optional term filtering specification. Format: 'property:min-max' separated by semicolons.
+                         Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'
+                         Each filter creates a separate evaluation with only terms matching the criteria.
+        """
         self.results = {}
         
         # Check if we have multiple prediction files
         multi_file = len(self.predictions) > 1
         
         for pred_file, preds in self.predictions.items():
-            # If specializer is provided, we need to handle multiple strata per prediction file
-            if specializer:
-                # We need to specialize the ground truth and predictions
-                # Note: Specializer expects Dict[OntologyAspect, GroundTruth] and Dict[OntologyAspect, Prediction]
-                # self.ground_truth is Dict[OntologyAspect, GroundTruth]
-                # preds is Dict[OntologyAspect, Prediction]
+            # For term filtering: first run full evaluation, then filter based on metrics_terms_best.csv
+            if term_filters:
+                logger.info(f"Term Filtered Evaluation requested: {term_filters}")
+                logger.info("Step 1: Running full evaluation to generate term-level metrics")
                 
-                # Specialize for this specific prediction file
-                specialized_data = specializer.specialize(
-                    self.ground_truth, 
-                    preds, 
-                    self.go
-                )
-                
-                file_results = {}
-                logger.info(f"Evaluating {len(specialized_data)} strata: {list(specialized_data.keys())}")
-                
-                for stratum_name, (stratum_gt, stratum_preds) in specialized_data.items():
-                    # Determine save directory for this stratum
-                    stratum_save_dir = None
-                    if save_dir:
-                        # Structure: save_dir/specialized/<stratum_name>/...
-                        # Sanitize stratum name for path
-                        safe_stratum = "".join(c if c.isalnum() or c in ('-', '_') else '_' for c in stratum_name)
-                        stratum_save_dir = Path(save_dir) / "specialized" / safe_stratum
-                        stratum_save_dir.mkdir(parents=True, exist_ok=True)
+                # Run full evaluation first to generate metrics_terms_best.csv
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tmp_path = Path(tmpdir)
+                    full_results, df_terms = self.metrics_calculator.evaluate(
+                        preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
+                    )
                     
-                    # Evaluate this stratum
-                    # We reuse the logic for single/multi file saving within the stratum dir
-                    if multi_file and stratum_save_dir:
-                        # Create all/ and best/ subdirectories within stratum dir
-                        all_dir = stratum_save_dir / "all"
-                        best_dir = stratum_save_dir / "best"
+                    # Check if per-term metrics were generated
+                    if df_terms is None or df_terms.empty:
+                        logger.warning(f"No per-term metrics generated, skipping term filtering")
+                        self.results[pred_file] = full_results
+                        continue
+                    
+                    import pandas as pd
+                    
+                    logger.info(f"Step 2: Applying term filters and re-evaluating")
+                    # Parse filter specification
+                    filter_specs = self._parse_term_filters(term_filters)
+                    
+                    file_results = {}
+                    for filter_name, filter_func in filter_specs.items():
+                        logger.info(f"Evaluating for filter: {filter_name}")
                         
-                        import tempfile
-                        import shutil
-                        with tempfile.TemporaryDirectory() as tmpdir:
-                            tmp_path = Path(tmpdir)
-                            
-                            results_struct = self.metrics_calculator.evaluate(
-                                stratum_preds, stratum_gt, self.go, pred_file.name, save_dir=tmp_path
-                            )
-                            
-                            model_name = pred_file.stem
-                            all_dir.mkdir(parents=True, exist_ok=True)
-                            best_dir.mkdir(parents=True, exist_ok=True)
-                            
-                            if (tmp_path / "metrics_full.csv").exists():
-                                shutil.move(
-                                    str(tmp_path / "metrics_full.csv"),
-                                    str(all_dir / f"{model_name}_metrics_full.csv")
-                                )
-                            if (tmp_path / "metrics_best.csv").exists():
-                                shutil.move(
-                                    str(tmp_path / "metrics_best.csv"),
-                                    str(best_dir / f"{model_name}_metrics_best.csv")
-                                )
-                    else:
-                        # Single file or no save dir
-                        target_dir = stratum_save_dir if stratum_save_dir else (pred_file.parent if save_dir is None else save_dir)
-                        results_struct = self.metrics_calculator.evaluate(
-                            stratum_preds, stratum_gt, self.go, pred_file.name, 
-                            save_dir=target_dir
+                        # Apply filter to get relevant terms
+                        filtered_terms = self._apply_term_filter(df_terms, filter_func)
+                        
+                        if len(filtered_terms) == 0:
+                            logger.warning(f"No terms match filter {filter_name}, skipping")
+                            continue
+                        
+                        logger.info(f"Filter {filter_name} matched {len(filtered_terms)} terms")
+                        
+                        # Create filtered ground truth and predictions
+                        filtered_gt, filtered_preds = self._filter_by_terms(
+                            self.ground_truth, preds, filtered_terms
                         )
+                        
+                        # Determine save directory for this filter
+                        filter_save_dir = None
+                        if save_dir:
+                            safe_filter = "".join(c if c.isalnum() or c in ('-', '_') else '_' for c in filter_name)
+                            filter_save_dir = Path(save_dir) / "term_filtered" / safe_filter
+                            filter_save_dir.mkdir(parents=True, exist_ok=True)
+                        
+                        # Evaluate filtered data
+                        results_struct, _ = self.metrics_calculator.evaluate(
+                            filtered_preds, filtered_gt, self.go, pred_file.name, 
+                            save_dir=filter_save_dir
+                        )
+                        
+                        file_results[filter_name] = results_struct
                     
-                    file_results[stratum_name] = results_struct
-                
-                self.results[pred_file] = file_results
+                    # Also save full results in "All" category
+                    if save_dir:
+                        all_dir = Path(save_dir) / "term_filtered" / "All"
+                        all_dir.mkdir(parents=True, exist_ok=True)
+                        import shutil
+                        if (tmp_path / "metrics_full.csv").exists():
+                            shutil.copy(str(tmp_path / "metrics_full.csv"), str(all_dir / "metrics_full.csv"))
+                        if (tmp_path / "metrics_best.csv").exists():
+                            shutil.copy(str(tmp_path / "metrics_best.csv"), str(all_dir / "metrics_best.csv"))
+                        if (tmp_path / "metrics_terms_best.csv").exists():
+                            shutil.copy(str(tmp_path / "metrics_terms_best.csv"), str(all_dir / "metrics_terms_best.csv"))
+                    
+                    file_results["All"] = full_results
+                    self.results[pred_file] = file_results
 
             else:
-                # Original logic for no specialization
+                # Standard evaluation without filtering
                 if multi_file and save_dir is not None:
                     base_save_dir = Path(save_dir)
                     # Create all/ and best/ subdirectories
@@ -569,7 +737,7 @@ class Evaluator:
                         tmp_path = Path(tmpdir)
                         
                         # Evaluate to temp directory
-                        results_struct = self.metrics_calculator.evaluate(
+                        results_struct, _ = self.metrics_calculator.evaluate(
                             preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
                         )
                         
@@ -591,7 +759,7 @@ class Evaluator:
                             )
                 else:
                     # Single file mode: use original behavior
-                    results_struct = self.metrics_calculator.evaluate(
+                    results_struct, _ = self.metrics_calculator.evaluate(
                         preds, self.ground_truth, self.go, pred_file.name, 
                         save_dir=pred_file.parent if save_dir is None else save_dir
                     )
