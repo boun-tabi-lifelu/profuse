@@ -33,6 +33,7 @@ def main(cfg: DictConfig):
 
     mode = cfg.get("mode", "train_eval")
     fasta_path = cfg.dataset.get("fasta_path", None)
+    logger.info("Starting baseline script in %s mode", mode)
 
     # ------------------------------------------------------------------ #
     # Build baseline config 
@@ -57,7 +58,7 @@ def main(cfg: DictConfig):
     aspect = cfg.dataset.get("aspect", "MFO/BPO/CCO")
 
     # ------------------------------------------------------------------ #
-    # INFERENCE MODE: load queries from FASTA, no training
+    # INFERENCE MODE: load queries from FASTA, no training (if DB not exist, train to create DB)
     # ------------------------------------------------------------------ #
     if mode == "inference":
         if not fasta_path:
@@ -65,21 +66,63 @@ def main(cfg: DictConfig):
                 "mode='inference' requires cfg.dataset.fasta_path to be set."
             )
         fasta_path = Path(fasta_path)
+        logger.info(f"Path exists: {fasta_path.exists()}")
+        logger.info(f"Path is file: {fasta_path.is_file()}")
+
         if not fasta_path.is_file():
             raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
 
         logger.info("Running in INFERENCE mode.")
         logger.info("Loading sequences from FASTA: %s", fasta_path)
 
+        # Check if training database exists, if not build it automatically
+        dataset_name = cfg.dataset.get("dataset_name", None)
+        train_records_path = Path(baseline_cfg.work_dir) / "train_records.pkl"
         
-        # Fix this return dict, rather than dataset
-        test_dataset = ProteinDataset.load_sequences(str(fasta_path), return_type="dataset")
+        if not train_records_path.exists():
+            logger.warning("Training database not found at %s", train_records_path)
+            
+            if dataset_name is None:
+                raise ValueError(
+                    "Training database not found and cfg.dataset.dataset_name is not set. "
+                    "Either run training first (mode=train_eval) or provide dataset_name to auto-build."
+                )
+            
+            logger.info("Auto-building training database from dataset: %s", dataset_name)
+            
+            # Load training dataset
+            mgr = ProteinDatasetManager(
+                format=cfg.dataset.get("format", None),
+                aspect=aspect,
+                dataset_name=dataset_name,
+                download_if_missing=cfg.dataset.get("download_if_missing", True),
+            )
+            mgr.ensure_ready()
+            
+            train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
+            logger.info("Loaded %d training proteins", len(train_dataset.records))
+            
+            # Train the model (builds database)
+            logger.info("Training %s baseline on %d proteins...", baseline_cfg.baseline_type, len(train_dataset.records))
+            model.train(train_dataset)
+            logger.info("Training database built successfully!")
+        else:
+            logger.info("Found existing training database at %s", train_records_path)
+        
+        # Load sequences from FASTA and convert to ProteinDataset
+        from profuse.data.dataset import ProteinRecord
+        sequences = ProteinDataset.load_sequences(str(fasta_path))
+        test_dataset = ProteinDataset.from_records([
+            ProteinRecord(uid=uid, sequence=seq) for uid, seq in sequences.items()
+        ])
         logger.info("Loaded %d query proteins from FASTA", len(test_dataset.records))
 
         logger.info(
             "Generating predictions for %d query proteins...",
             len(test_dataset.records),
         )
+
+        logger.info(f"{cfg.baseline.get('num_workers', 0)} workers specified.")
 
         predictions = model.evaluate_dataset(
             dataset=test_dataset,
@@ -97,7 +140,11 @@ def main(cfg: DictConfig):
 
         output_dir = Path(output_root)
         output_dir.mkdir(parents=True, exist_ok=True)
-        output_path = output_dir / "predictions.csv"
+
+        # Generate filename with timestamp
+        from datetime import datetime
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = output_dir / f"predictions_{timestamp}.csv"
 
         df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
         df.to_csv(output_path, index=False)
@@ -138,8 +185,9 @@ def main(cfg: DictConfig):
             "No validation dataset available; using train dataset for evaluation "
             "and applying random_split for a new test split."
         )
+        all_records = list(train_dataset.records.values())
         train_records, test_records = train_test_split(
-            list(train_dataset.records.values()),
+            all_records,
             test_size=0.1,
             random_state=42,
         )
@@ -161,7 +209,7 @@ def main(cfg: DictConfig):
         "Generating predictions for %d test proteins...",
         len(test_dataset.records),
     )
-
+    logger.info(f"{cfg.baseline.get('num_workers', 0)} workers specified.")
     predictions = model.evaluate_dataset(
             dataset=test_dataset,
             with_scores=True,
@@ -181,7 +229,10 @@ def main(cfg: DictConfig):
     output_dir = Path(output_root)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path = output_dir / "predictions.csv"
+    # Generate filename with timestamp
+    from datetime import datetime
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_path = output_dir / f"predictions_{timestamp}.csv"
     df.to_csv(output_path, index=False)
 
     logger.info(

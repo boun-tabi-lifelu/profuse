@@ -581,7 +581,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             )
         
             dataset = current_swissprot_dataset
-            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins")
+            click.echo(f"Created dataset from current-swissprot with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
 
         if "cafa5" in seq_sources_list:
             click.echo("Processing cafa5 sequence source...")
@@ -618,10 +618,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                         continue
                     else:
                         dataset.add_record(record)
-                click.echo(f"Merged dataset now has {len(dataset.records)} proteins")
+                click.echo(f"Merged dataset now has {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
             else:
                 dataset = cafa5_dataset
-                click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
+                click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
 
         if len(dataset.records) > 0:
             missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
@@ -641,7 +641,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                     dataset.add_record(record)
                 
                 click.echo(f"  - Successfully added {len(updated_records)} missing proteins with sequences from UniProt REST API")
-                click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
+                click.echo(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
                 click.echo(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
 
 
@@ -720,6 +720,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo("  - Propagating GO annotations using the GO ontology...")
                 dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
                 click.echo(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+                click.echo(f"  - Propagated {sum(len(r.go_annotations) for r in dataset.records.values())} new GO annotations")
             else:
                 click.echo("  - Mapping GO annotations to aspects without propagation...")
                 dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
@@ -1204,8 +1205,10 @@ def train_baseline(
             "and applying random_split for a new test split."
         )
         # TODO: consider integrating splitting strategies.
+        # Extract records list from the dataset
+        all_records = list(train_dataset.records.values())
         train_records, test_records = train_test_split(
-            train_dataset,
+            all_records,
             test_size=0.1,
             random_state=random_seed,
         )
@@ -1491,7 +1494,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
                 train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
                 train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
 
-                logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
+                click.echo(f"Fixed {stats['aspect_updates']} annotation aspects")
 
                 # Compute IA
                 calculator = IACalculator(ontology=go_ontology)

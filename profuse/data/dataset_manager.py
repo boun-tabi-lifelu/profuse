@@ -158,6 +158,7 @@ class ProteinDatasetManager:
                 # TODO: handle format-based loading in registry?
                 logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
                 train_ds = ProteinDataset.load_proteins(self.root, "train")
+                logger.info("Loaded %d training records", len(train_ds.records))
                 val_ds = ProteinDataset.load_proteins(self.root, "val")
                 test_ds = ProteinDataset.load_proteins(self.root, "test")
                 self.dataset = train_ds + val_ds + test_ds
@@ -232,3 +233,16 @@ class ProteinDatasetManager:
         """
         with open(path, "w") as f:
             json.dump(self.go_terms_to_ids, f)
+
+
+
+if __name__ == "__main__":
+
+    mgr = ProteinDatasetManager(
+        format="cafa5",
+        aspect="MFO",
+        dataset_name="profuse-cafa5",
+        download_if_missing=True,
+    )
+    mgr.ensure_ready()
+    logger.info("Dataset loaded and ready.")
