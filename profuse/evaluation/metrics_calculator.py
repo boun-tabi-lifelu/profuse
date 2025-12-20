@@ -735,71 +735,70 @@ class MetricsCalculator:
                 # Progress bar for per-term metrics computation
                 with tqdm(total=total_metrics * total_terms, desc=f"{namespace} per-term metrics", unit="term") as pbar:
                     for idx_metric, (metric_name, data) in enumerate(ns_best.items(), 1):
-                    tau = data["best_tau"]
+                        tau = data["best_tau"]
 
-                    p = pred_matrix >= tau  # binary predictions
+                        p = pred_matrix >= tau  # binary predictions
 
-                    # term-wise counts along protein axis
-                    tp = np.logical_and(p, gt_matrix).sum(axis=0).astype(int)
-                    fp = np.logical_and(p, np.logical_not(gt_matrix)).sum(axis=0).astype(int)
-                    fn = np.logical_and(np.logical_not(p), gt_matrix).sum(axis=0).astype(int)
-                    support = gt_matrix.sum(axis=0).astype(int)      # positives in GT
-                    predicted = p.sum(axis=0).astype(int)            # positives predicted
+                        # term-wise counts along protein axis
+                        tp = np.logical_and(p, gt_matrix).sum(axis=0).astype(int)
+                        fp = np.logical_and(p, np.logical_not(gt_matrix)).sum(axis=0).astype(int)
+                        fn = np.logical_and(np.logical_not(p), gt_matrix).sum(axis=0).astype(int)
+                        support = gt_matrix.sum(axis=0).astype(int)      # positives in GT
+                        predicted = p.sum(axis=0).astype(int)            # positives predicted
 
-                    # precision / recall / F1 per term
-                    denom_pr = tp + fp
-                    denom_rc = tp + fn
+                        # precision / recall / F1 per term
+                        denom_pr = tp + fp
+                        denom_rc = tp + fn
 
-                    precision = np.divide(
-                        tp, denom_pr,
-                        out=np.zeros_like(tp, dtype=float),
-                        where=denom_pr > 0
-                    )
-                    recall = np.divide(
-                        tp, denom_rc,
-                        out=np.zeros_like(tp, dtype=float),
-                        where=denom_rc > 0
-                    )
-                    f1 = np.divide(
-                        2 * precision * recall,
-                        precision + recall,
-                        out=np.zeros_like(precision, dtype=float),
-                        where=(precision + recall) > 0
-                    )
+                        precision = np.divide(
+                            tp, denom_pr,
+                            out=np.zeros_like(tp, dtype=float),
+                            where=denom_pr > 0
+                        )
+                        recall = np.divide(
+                            tp, denom_rc,
+                            out=np.zeros_like(tp, dtype=float),
+                            where=denom_rc > 0
+                        )
+                        f1 = np.divide(
+                            2 * precision * recall,
+                            precision + recall,
+                            out=np.zeros_like(precision, dtype=float),
+                            where=(precision + recall) > 0
+                        )
 
-                    for i, tid in enumerate(term_ids):
-                        row = {
+                        for i, tid in enumerate(term_ids):
                             pbar.update(1)
-                            "ns": namespace,
-                            "term_id": tid,
-                            "best_metric": metric_name,
-                            "tau": tau,
-                            "tp": int(tp[i]),
-                            "fp": int(fp[i]),
-                            "fn": int(fn[i]),
-                            "support": int(support[i]),
-                            "predicted": int(predicted[i]),
-                            "precision": float(precision[i]),
-                            "recall": float(recall[i]),
-                            "f1": float(f1[i]),
-                        }
-                        # Add IC if available
-                        if ont.ic_arr is not None:
-                            try:
-                                row["ic"] = float(ont.get_ic(tid))
-                            except Exception:
+                            row = {
+                                "ns": namespace,
+                                "term_id": tid,
+                                "best_metric": metric_name,
+                                "tau": tau,
+                                "tp": int(tp[i]),
+                                "fp": int(fp[i]),
+                                "fn": int(fn[i]),
+                                "support": int(support[i]),
+                                "predicted": int(predicted[i]),
+                                "precision": float(precision[i]),
+                                "recall": float(recall[i]),
+                                "f1": float(f1[i]),
+                            }
+                            # Add IC if available
+                            if ont.ic_arr is not None:
+                                try:
+                                    row["ic"] = float(ont.get_ic(tid))
+                                except Exception:
+                                    row["ic"] = np.nan
+                            else:
                                 row["ic"] = np.nan
-                        else:
-                            row["ic"] = np.nan
-                        
-                        # Add depth (ontology depth from root)
-                        row["depth"] = term_depths.get(tid, np.nan)
-                        
-                        # Add frequency (number of proteins annotated with this term)
-                        row["frequency"] = int(support[i])
-                        
-                        per_term_rows.append(row)
-                        pbar.update(1)
+                            
+                            # Add depth (ontology depth from root)
+                            row["depth"] = term_depths.get(tid, np.nan)
+                            
+                            # Add frequency (number of proteins annotated with this term)
+                            row["frequency"] = int(support[i])
+                            
+                            per_term_rows.append(row)
 
             if per_term_rows:
                 df_terms = pd.DataFrame(per_term_rows)

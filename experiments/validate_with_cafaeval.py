@@ -5,7 +5,7 @@ import pandas as pd
 def main():
     # Paths
     obo_file = "data/benchmarks/cafa5/go-basic.obo"
-    ia_file = "data/benchmarks/profuse-cafa5/IA_computed.txt"
+    ia_file = "data/benchmarks/cafa5/IA.txt"
     gt_file = "data/benchmarks/profuse-cafa5/ground_truth_test.txt"
     pred_dir = "preds"  # Directory containing submission.csv
     
@@ -18,7 +18,7 @@ def main():
     
     # Run evaluation - cafa_eval takes file paths directly!
     print("\nRunning CAFA evaluation...")
-    results = cafa_eval(
+    results_df, results_dict = cafa_eval(
         obo_file=obo_file,
         pred_dir=pred_dir,  # Directory containing prediction CSV files
         gt_file=gt_file,
@@ -27,30 +27,32 @@ def main():
         norm='cafa',
         prop='fill',
         max_terms=None,
-        th_step=0.001,
+        th_step=0.1,
         n_cpu=8
     )
     
     print("\n=== CAFA Evaluation Results ===")
-    print(results)
+    print(results_df)
     
     # Save results
+    import os
+    os.makedirs("validation_results", exist_ok=True)
     output_file = "validation_results/cafaeval_results.csv"
-    results.to_csv(output_file, index=False)
+    results_df.to_csv(output_file, index=True)
     print(f"\n✓ Results saved to {output_file}")
     
     # Print key metrics
     print("\n=== Key Metrics ===")
-    for ns in ['MFO', 'BPO', 'CCO']:
-        ns_results = results[results['namespace'] == ns]
+    for ns in ['biological_process', 'molecular_function', 'cellular_component']:
+        ns_results = results_df[results_df.index.get_level_values('ns') == ns]
         if not ns_results.empty:
-            print(f"\n{ns}:")
+            print(f"\n{ns.upper()}:")
             # Find Fmax
-            fmax_row = ns_results.loc[ns_results['F'].idxmax()]
-            print(f"  Fmax: {fmax_row['F']:.4f} @ tau={fmax_row['tau']:.3f}")
+            fmax_row = ns_results.loc[ns_results['f'].idxmax()]
+            print(f"  Fmax: {fmax_row['f']:.4f} @ tau={fmax_row.name[2]:.2f}")
             # Find Smin
-            smin_row = ns_results.loc[ns_results['S'].idxmin()] 
-            print(f"  Smin: {smin_row['S']:.4f} @ tau={smin_row['tau']:.3f}")
+            smin_row = ns_results.loc[ns_results['s'].idxmin()] 
+            print(f"  Smin: {smin_row['s']:.4f} @ tau={smin_row.name[2]:.2f}")
 
 if __name__ == "__main__":
     main()
