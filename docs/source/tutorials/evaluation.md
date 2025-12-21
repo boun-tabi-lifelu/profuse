@@ -81,6 +81,7 @@ The `profuse benchmark run` command supports all evaluation parameters:
 - `--exclude-generic`: Exclude generic terms (default: False)
 - `--save-dir`: Directory to save evaluation results
 - `--term-filters`: Filter terms by property ranges for stratified evaluation (see "Term Filtering" section below)
+- `--plot`: Generate visualization plots and PDF report (default: False)
 
 ## Evaluate vs Benchmark Commands
 
@@ -284,6 +285,10 @@ The evaluation results are saved in the specified directory with:
 - `metrics_full.csv`: All metrics across all thresholds for each aspect/namespace
 - `metrics_best.csv`: Best-performing threshold for each metric and aspect
 - `metrics_terms_best.csv`: Per-term metrics (TP, FP, FN, precision, recall, F1) at best thresholds
+
+If `--plot` is enabled:
+- `plots/`: Directory containing generated plots (PR curves, F-max bars, etc.)
+- `report.pdf`: Comprehensive PDF report summarizing the evaluation
 
 ### Troubleshooting
 

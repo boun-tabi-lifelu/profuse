@@ -8,6 +8,8 @@ from profuse.data.goontology import GOOntology, OntologyAspect
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.evaluation.schema import GroundTruth, Prediction
+from profuse.evaluation.schema import Prediction, GroundTruth
+from profuse.evaluation.plotting import generate_all_plots
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -448,6 +450,7 @@ class Evaluator:
         self,
         save_dir: Optional[Union[str, Path]] = None,
         term_filters: Optional[str] = None,
+        plot: bool = False,
     ) -> Dict[Path, object]:
         """
         Runs evaluation for each prediction file.
