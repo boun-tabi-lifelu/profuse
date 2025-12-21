@@ -69,6 +69,8 @@ class ProteinDatasetManager:
         report_stats: bool = False,
         support_threshold: Optional[int] = None,
         go_obo_path: Optional[Path] = None,
+        exclude_terms: Optional[List[str]] = None,
+        exclude_generic: bool = True,
     ) -> None:
         self.root = Path(source) if source else None
         self.format = format
@@ -79,8 +81,9 @@ class ProteinDatasetManager:
         self.num_classes = num_classes
         self.report_stats = report_stats
         self.go_obo_path = Path(go_obo_path) if go_obo_path else None
-        self.support_threshold = support_threshold
-  
+        self.exclude_terms: List[str] = exclude_terms if exclude_terms is not None else []
+        self.exclude_generic: bool = exclude_generic
+        self.support_threshold = support_threshold  
 
         self.dataset: ProteinDataset = ProteinDataset()
         self.go_terms_to_ids: Dict[str, int] = {}
@@ -190,20 +193,24 @@ class ProteinDatasetManager:
             logger.info(f"GO OBO file provided at {self.go_obo_path}, performing annotation aspect fixing and propagation.")
             # Load GO ontology for propagation
             logger.info("Loading GO ontology for annotation propagation...")
-            go_ontology = GOOntology()
-            go_ontology.load(obo_file=self.go_obo_path)
-            self.dataset, stats = self.dataset.fix_go_aspects(go_ontology)
+   
+            go_ontology = GOOntology().load(obo_file=self.go_obo_path)
+            self.dataset, stats = self.dataset.align_go_aspect_with_ontology(go_ontology)
             logger.info(f" Fixed {stats['aspect_updates']} annotation aspects")
             # Propagate (in place)
             self.dataset, stats_prop = self.dataset.propagate_go_annotations(go_ontology, inplace=True)
             logger.info(f" Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
-
+            logger.info(f"Excluding specified GO terms from dataset...")
+            self.dataset.filter_go_terms(self.exclude_terms, exclude_generic=self.exclude_generic, inplace=True)
+            logger.info(f"Excluded {len(self.exclude_terms)} GO terms from dataset.")
      
         if self.support_threshold is not None:
             logger.info(f"Pruning low-support GO terms (protein-level support ≥ {self.support_threshold})...")
             self.dataset, stats_prune = self.dataset.prune_go_terms_by_support(min_support=self.support_threshold, inplace=True)
             logger.info(f"Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
                             
+ 
+
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
         if self.aspect is not None:

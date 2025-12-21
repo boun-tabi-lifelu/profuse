@@ -417,8 +417,6 @@ class GOOntology:
         self,
         aspect: OntologyAspect,
         gos: Iterable[str],
-        exclude_generic: bool = True,
-        extra_exclude: Optional[Iterable[str]] = None,
     ) -> Set[str]:
         """
         Propagate a set of GO IDs to all ancestors within the aspect DAG (true-path rule),
@@ -428,19 +426,10 @@ class GOOntology:
             aspect : {"MFO","BPO","CCO"}
             gos : Iterable[str]
                 Input GO IDs (alt IDs are mapped to primary).
-            exclude_generic : bool
-                If True, exclude:
-                
-                - BPO: GO:0008150 (biological_process) 
-                - MFO: GO:0003674 (molecular_function)
-                - CCO: GO:0005575 (cellular component)
-                
-            extra_exclude : Optional[Iterable[str]]
-                Additional GO IDs to exclude after propagation.
 
         Returns:
             Set[str]
-                Propagated GO IDs with requested exclusions applied.
+                Propagated GO IDs
         """
         o = self._ont[aspect]
 
@@ -458,18 +447,6 @@ class GOOntology:
                     stack.append(p)
 
         out = {o.ids[i] for i in seen}
-
-        # 3) Exclusions (generic umbrellas)
-        if exclude_generic:
-            exclude_map = {
-                "BPO": {"GO:0008150"},      # biological_process root
-                "MFO": {"GO:0003674"},      # molecular_function root
-                "CCO": {"GO:0005575"},      # cellular component root
-            }
-            out -= exclude_map.get(aspect, set())
-
-        if extra_exclude:
-            out -= set(self.map_to_primary(extra_exclude))
 
         return out
 
