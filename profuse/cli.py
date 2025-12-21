@@ -1427,7 +1427,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --th-step: Threshold step for CAFA metrics (default: 0.001)
         --norm: Normalization method for CAFA metrics (default: cafa)
         --n-cpu: Number of CPU cores to use (default: 1)
-        --exclude-generic: Exclude generic terms (default: False)
+        --exclude-generic: Exclude generic terms (default: True)
         --exclude-terms: Comma-separated list of GO terms to exclude from evaluation
         --filter-by-predictions: Filter ground truth to only proteins present in predictions (redu
         --save-dir: Path to save evaluation results
@@ -1516,15 +1516,6 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
 
     # if single file, results is dict[pred_file]->metrics
     # if multi file, results dict[pred_file]->metrics
-    for pred_file, payload in results.items():
-        click.echo(f"\nModel: {Path(pred_file).stem}")
-        if isinstance(payload, dict) and "All" in payload:
-            click.echo("  (term-sliced) includes: " + ", ".join(sorted(payload.keys())))
-        else:
-            # common keys (adapt to your actual metric struct)
-            for k in ("Fmax", "Smin", "AUPR", "AUROC"):
-                if k in payload:
-                    click.echo(f"  {k}: {payload[k]}")
 
 
 @benchmark.command()
