@@ -887,6 +887,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
+@click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
+              help='Directory with structures (required for structural similarity split)')
 
 def create_split(
     split_type: str,
@@ -1035,11 +1037,31 @@ def create_split(
         if structures_dir is None:
             raise click.BadParameter("You must supply --structures-dir for structural_similarity.", param_hint="--structures-dir")
 
+        # auto-detect common structure file suffix in provided structures_dir
+        from pathlib import Path
+        structures_path = Path(structures_dir)
+        preferred_exts = [".cif", ".mmcif", ".pdb", ".bcif"]
+        detected_suffix = None
+        for ext in preferred_exts:
+            try:
+                if any(structures_path.rglob(f"*{ext}")):
+                    detected_suffix = ext
+                    break
+            except Exception:
+                # ignore permission / IO issues during detection
+                pass
+        if detected_suffix is None:
+            detected_suffix = ".cif"  # fallback
+            click.echo(f"Warning: could not detect structure file extension in {structures_dir}, defaulting to {detected_suffix}")
+        else:
+            click.echo(f"Detected structure file extension: {detected_suffix}")
+
         # You can wire this from your config system; here we construct a baseline minimally.
         foldseek = FoldseekBaseline(work_dir=str(output_dir / "foldseek_work"))
         strategy = StructuralSimilaritySplit(
             thresholds=processed_thresholds,
             foldseek=foldseek,
+            query_suffix=detected_suffix,
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,

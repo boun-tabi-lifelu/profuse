@@ -30,6 +30,7 @@ from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
 from profuse.data.structural_utils import build_uid_structure_symlink_dir
 from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
+from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
 
 logger = logging.getLogger(__name__)
 
@@ -585,14 +586,46 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
 
         structures_dir = Path(context.structures_dir)
 
+        # Step 1: Pre-filter using dataset's structure metadata (not filename matching)
+        # Build mapping: structure_id (stem) → exists in structures_dir
+        available_struct_files = list(structures_dir.glob(f"*{self.query_suffix}"))
+        available_struct_stems = {p.stem.lower() for p in available_struct_files}
+        
         all_ids = dataset.get_protein_ids()
-        train_ids, val_ids, test_ids = self.three_way_split_ids(all_ids, self.test_ratio, self.val_ratio, self.seed)
+        structurable_ids = []
+        
+        for uid in all_ids:
+            rec = dataset.records[uid]
+            if not getattr(rec, "structures", None):
+                continue
+            # Check if ANY structure's ID (stem) exists in structures_dir
+            for struct_info in rec.structures.values():
+                struct_id_stem = struct_info.structure_id.split("_")[0].lower()  # "7V9B_A" → "7v9b"
+                if struct_id_stem in available_struct_stems:
+                    structurable_ids.append(uid)
+                    break  # one match is enough
+        
+        if not structurable_ids:
+            raise RuntimeError(
+                f"No proteins in dataset have matching structures in {structures_dir}. "
+                f"Check that structure files exist for the PDB IDs in dataset records."
+            )
+        
+        logger.info(
+            f"Pre-filtered to {len(structurable_ids)} proteins with available structures "
+            f"(from {len(all_ids)} total in dataset)"
+        )
+        
+        # Step 2: Random split ONLY among structurable proteins
+        train_ids, val_ids, test_ids = self.three_way_split_ids(
+            structurable_ids, self.test_ratio, self.val_ratio, self.seed
+        )
 
         self.train_dataset = dataset.filter_by_protein_ids(train_ids, inplace=False)
         self.val_dataset = dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
         self.test_dataset = dataset.filter_by_protein_ids(test_ids, inplace=False) if test_ids else ProteinDataset()
 
-        # Build symlink dirs for foldseek
+        # Step 3: Build symlink dirs for foldseek (no filtering needed now)
         work = Path(self.foldseek.work_dir)
         db_dir = work / "split_train_structs"
         q_dir = work / "split_query_structs"
@@ -609,6 +642,14 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
 
         build_uid_structure_symlink_dir(self.train_dataset, structures_dir, db_dir, suffix=self.query_suffix)
         build_uid_structure_symlink_dir(self.test_dataset, structures_dir, q_dir, suffix=self.query_suffix)
+
+        # Sanity check: symlink count should match test_ids (since we pre-filtered)
+        test_symlinks = list(q_dir.glob(f"*{self.query_suffix}"))
+        if len(test_symlinks) != len(test_ids):
+            logger.warning(
+                "Symlink count mismatch: expected %d, got %d. Some UIDs may not map to structure files.",
+                len(test_ids), len(test_symlinks)
+            )
 
         self.foldseek.db_input_dir = str(db_dir)
         self.foldseek.query_input_dir = str(q_dir)
