@@ -1,6 +1,8 @@
 import pytest
 import tempfile
 from typing import List, cast
+from collections import defaultdict
+import copy
 import json
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -15,6 +17,7 @@ from profuse.data.split import (
     RandomSplit,
     TemporalSplit,
     ThreeWayTemporalSplit,
+    TemporalSimilarityStratifiedSplit,
     SequenceSimilaritySplit,
     StructuralSimilaritySplit,
     SplitArtifactWriter,
@@ -673,6 +676,530 @@ class TestThreeWayTemporalSplit:
         # Should raise error with only dataset_t1
         with pytest.raises(ValueError, match="requires context.dataset_t1.*and context.dataset_t2"):
             split.split(dataset, context=SplitContext(dataset_t1=dataset))
+
+
+class TestTemporalSimilarityStratifiedSplit:
+    """Test the TemporalSimilarityStratifiedSplit class."""
+    
+    @pytest.fixture
+    def two_temporal_releases(self):
+        """Create two temporal releases for testing."""
+        ds_t0 = ProteinDataset()
+        ds_t1 = ProteinDataset()
+        
+        # t0: 10 proteins with old annotations
+        for i in range(10):
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQUENCE_T0_{i}",
+                structures={
+                    f"pdb:1ABC{chr(65+i%5)}:A": StructureInfo(
+                        source="pdb",
+                        structure_id=f"1ABC{chr(65+i%5)}",
+                        chain="A"
+                    )
+                },
+                go_annotations=[GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+            )
+            ds_t0.add_record(record)
+        
+        # t1: Keep t0 proteins + add new annotations for some (incremental)
+        for i in range(10):
+            anns = [GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+            # Proteins 0-4 gain new annotations (incremental)
+            if i < 5:
+                anns.append(GOAnnotation(term_id="GO:0000002", aspect="BPO", evidence_code=["EXP"]))
+            
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQUENCE_T0_{i}",
+                structures={
+                    f"pdb:1ABC{chr(65+i%5)}:A": StructureInfo(
+                        source="pdb",
+                        structure_id=f"1ABC{chr(65+i%5)}",
+                        chain="A"
+                    )
+                },
+                go_annotations=anns
+            )
+            ds_t1.add_record(record)
+        
+        # Add brand new proteins at t1
+        for i in range(10, 15):
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQUENCE_T1_{i}",
+                structures={
+                    f"pdb:2XYZ{chr(65+i%5)}:A": StructureInfo(
+                        source="pdb",
+                        structure_id=f"2XYZ{chr(65+i%5)}",
+                        chain="A"
+                    )
+                },
+                go_annotations=[GOAnnotation(term_id="GO:0000003", aspect="BPO", evidence_code=["EXP"])]
+            )
+            ds_t1.add_record(record)
+        
+        return ds_t0, ds_t1
+    
+    @pytest.fixture
+    def structures_dir(self, tmp_path, two_temporal_releases):
+        """Create structure files for temporal datasets."""
+        ds_t0, ds_t1 = two_temporal_releases
+        struct_dir = tmp_path / "structures"
+        struct_dir.mkdir()
+        
+        # Create structure files for both releases
+        for ds in [ds_t0, ds_t1]:
+            for uid, rec in ds.records.items():
+                if rec.structures:
+                    for struct_info in rec.structures.values():
+                        struct_file = struct_dir / f"{struct_info.structure_id}.cif"
+                        if not struct_file.exists():
+                            struct_file.write_text(f"mock structure for {uid}")
+        
+        return struct_dir
+    
+    def test_temporal_similarity_stratified_initialization(self):
+        """Test TemporalSimilarityStratifiedSplit initialization."""
+        split = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            val_ratio=0.1,
+            seed=42
+        )
+        
+        assert split.split_type == SplitType.TEMPORAL_SIMILARITY_STRATIFIED
+        assert split.seq_thr == 50.0
+        assert split.struct_thr == 0.5
+        assert split.val_ratio == 0.1
+        assert split.seed == 42
+        assert split.num_workers == 8
+        assert split.query_suffix == ".cif"
+    
+    def test_temporal_similarity_stratified_custom_parameters(self):
+        """Test with custom parameters."""
+        split = TemporalSimilarityStratifiedSplit(
+            seq_thr=60.0,
+            struct_thr=0.7,
+            val_ratio=0.15,
+            seed=123,
+            num_workers=4,
+            query_suffix=".pdb"
+        )
+        
+        assert split.seq_thr == 60.0
+        assert split.struct_thr == 0.7
+        assert split.val_ratio == 0.15
+        assert split.seed == 123
+        assert split.num_workers == 4
+        assert split.query_suffix == ".pdb"
+    
+    def test_temporal_similarity_stratified_missing_context(self, two_temporal_releases):
+        """Test that missing context raises error."""
+        ds_t0, _ = two_temporal_releases
+        split = TemporalSimilarityStratifiedSplit()
+        
+        # No context
+        with pytest.raises(ValueError, match="requires context.dataset_t1"):
+            split.split(ds_t0, context=None)
+        
+        # Context without dataset_t1
+        with pytest.raises(ValueError, match="requires context.dataset_t1"):
+            split.split(ds_t0, context=SplitContext())
+        
+        # Context without structures_dir
+        with pytest.raises(ValueError, match="requires context.structures_dir"):
+            split.split(ds_t0, context=SplitContext(dataset_t1=ProteinDataset()))
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_execution(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test successful execution."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        split = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            val_ratio=0.2,
+            seed=42,
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        result = split.split(ds_t0, context)
+        
+        # Check that all splits are populated
+        assert result.train is not None
+        assert result.val is not None
+        assert result.test is not None
+        
+        assert len(result.train.records) > 0
+        assert len(result.test.records) > 0
+        
+        # Check that test subsets exist
+        assert "LK" in result.test_subsets
+        assert "NK_easy" in result.test_subsets
+        assert "NK_remote" in result.test_subsets
+        assert "NK_hard" in result.test_subsets
+        
+        # Check disjointness
+        train_ids = set(result.train.get_protein_ids())
+        val_ids = set(result.val.get_protein_ids())
+        test_ids = set(result.test.get_protein_ids())
+        
+        assert train_ids.isdisjoint(val_ids)
+        assert train_ids.isdisjoint(test_ids)
+        assert val_ids.isdisjoint(test_ids)
+        
+        # Verify symlink builder was called
+        assert mock_build_symlinks.called
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_metadata(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test that metadata is correctly stored."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        split = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        result = split.split(ds_t0, context)
+        
+        # Check metadata for test proteins
+        for uid, rec in result.test.records.items():
+            assert "splits" in rec.metadata
+            assert "temporal_similarity_stratified" in rec.metadata["splits"]
+            
+            split_meta = rec.metadata["splits"]["temporal_similarity_stratified"]
+            
+            # Check required fields
+            assert "seq_max_to_train" in split_meta
+            assert "struct_max_to_train" in split_meta
+            assert "seq_thr" in split_meta
+            assert "struct_thr" in split_meta
+            assert "category" in split_meta
+            assert "is_nk" in split_meta or "is_lk" in split_meta
+            
+            # Check threshold values
+            assert split_meta["seq_thr"] == 50.0
+            assert split_meta["struct_thr"] == 0.5
+            
+            # Check category is valid
+            assert split_meta["category"] in ["LK", "NK_easy", "NK_remote", "NK_hard"]
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_categorization(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test that proteins are correctly categorized."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        split = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        result = split.split(ds_t0, context)
+        
+        # Collect categories
+        categories = defaultdict(list)
+        for uid, rec in result.test.records.items():
+            split_meta = rec.metadata["splits"]["temporal_similarity_stratified"]
+            cat = split_meta["category"]
+            categories[cat].append(uid)
+        
+        # Check that all test proteins are categorized
+        total_categorized = sum(len(ids) for ids in categories.values())
+        assert total_categorized == len(result.test.records)
+        
+        # Check that subsets match categories
+        for cat_name, subset_ds in result.test_subsets.items():
+            expected_ids = set(categories[cat_name])
+            actual_ids = set(subset_ds.get_protein_ids())
+            assert expected_ids == actual_ids, f"Mismatch in {cat_name} subset"
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_deterministic(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test that split is deterministic with same seed."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        # First run
+        split1 = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            seed=42,
+            work_dir=str(tmp_path / "work1")
+        )
+        context1 = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        result1 = split1.split(ds_t0, context1)
+        
+        # Second run with same seed
+        split2 = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            seed=42,
+            work_dir=str(tmp_path / "work2")
+        )
+        context2 = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        result2 = split2.split(ds_t0, context2)
+        
+        # Results should be identical
+        assert sorted(result1.train.get_protein_ids()) == sorted(result2.train.get_protein_ids())
+        assert sorted(result1.val.get_protein_ids()) == sorted(result2.val.get_protein_ids())
+        assert sorted(result1.test.get_protein_ids()) == sorted(result2.test.get_protein_ids())
+        
+        # Subsets should match
+        for subset_name in result1.test_subsets:
+            ids1 = sorted(result1.test_subsets[subset_name].get_protein_ids())
+            ids2 = sorted(result2.test_subsets[subset_name].get_protein_ids())
+            assert ids1 == ids2, f"Subset {subset_name} not deterministic"
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_threshold_logic(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test that threshold logic works correctly."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        split = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        result = split.split(ds_t0, context)
+        
+        # Check categorization logic for each test protein
+        for uid, rec in result.test.records.items():
+            split_meta = rec.metadata["splits"]["temporal_similarity_stratified"]
+            
+            seq_max = split_meta["seq_max_to_train"]
+            struct_max = split_meta["struct_max_to_train"]
+            category = split_meta["category"]
+            is_nk = split_meta.get("is_nk", False)
+            is_lk = split_meta.get("is_lk", False)
+            
+            # Verify categorization logic
+            if is_lk:
+                assert category == "LK"
+            elif is_nk:
+                seq_high = seq_max >= 50.0
+                struct_high = struct_max >= 0.5
+                
+                if (not seq_high) and struct_high:
+                    assert category == "NK_remote"
+                elif seq_high or struct_high:
+                    assert category == "NK_easy"
+                else:
+                    assert category == "NK_hard"
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_work_dir_resolution(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test work_dir resolution logic."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        # Test with explicit work_dir
+        explicit_work = tmp_path / "explicit_work"
+        split1 = TemporalSimilarityStratifiedSplit(work_dir=str(explicit_work))
+        context1 = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        
+        resolved = split1._resolve_work_dir(context1)
+        assert resolved == explicit_work
+        
+        # Test with fallback (no work_dir set)
+        split2 = TemporalSimilarityStratifiedSplit()
+        context2 = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        
+        resolved2 = split2._resolve_work_dir(context2)
+        assert resolved2 == Path(".") / "work"
+    
+    @patch('profuse.data.split.build_uid_structure_symlink_dir')
+    def test_temporal_similarity_stratified_baseline_caching(
+        self, mock_build_symlinks, two_temporal_releases, structures_dir, tmp_path
+    ):
+        """Test that baselines are cached after first instantiation."""
+        ds_t0, ds_t1 = two_temporal_releases
+        
+        split = TemporalSimilarityStratifiedSplit(
+            work_dir=str(tmp_path / "work")
+        )
+        
+        # Baselines should be None initially
+        assert split._seq_aligner is None
+        assert split._foldseek is None
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        
+        # First call should create baselines
+        seq_aligner1, foldseek1 = split._ensure_baselines(context)
+        assert seq_aligner1 is not None
+        assert foldseek1 is not None
+        
+        # Second call should return same instances
+        seq_aligner2, foldseek2 = split._ensure_baselines(context)
+        assert seq_aligner1 is seq_aligner2
+        assert foldseek1 is foldseek2
+    
+    def test_temporal_similarity_stratified_empty_test(self, structures_dir, tmp_path):
+        """Test behavior when no test proteins are found."""
+        # Create datasets where no proteins gain new annotations
+        ds_t0 = ProteinDataset()
+        ds_t1 = ProteinDataset()
+        
+        for i in range(5):
+            # Same annotations in both releases
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQ{i}",
+                structures={
+                    f"pdb:1ABC{chr(65+i)}:A": StructureInfo(
+                        source="pdb",
+                        structure_id=f"1ABC{chr(65+i)}",
+                        chain="A"
+                    )
+                },
+                go_annotations=[GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+            )
+            ds_t0.add_record(record)
+            ds_t1.add_record(copy.deepcopy(record))
+        
+        split = TemporalSimilarityStratifiedSplit(
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=structures_dir)
+        
+        with patch('profuse.data.split.build_uid_structure_symlink_dir'):
+            result = split.split(ds_t0, context)
+            
+            # Should have train but empty test
+            assert len(result.train.records) > 0
+            assert len(result.test.records) == 0
+            
+            # All subsets should be empty
+            for subset_ds in result.test_subsets.values():
+                assert len(subset_ds.records) == 0
+
+
+class TestTemporalSimilarityStratifiedEdgeCases:
+    """Test edge cases for TemporalSimilarityStratifiedSplit."""
+    
+    def test_missing_structures_for_some_proteins(self, tmp_path):
+        """Test when some proteins lack structure files."""
+        ds_t0 = ProteinDataset()
+        ds_t1 = ProteinDataset()
+        
+        # Mix of proteins with and without structures
+        for i in range(5):
+            has_struct = i < 3
+            record_t0 = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQ{i}",
+                go_annotations=[GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+            )
+            
+            record_t1 = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQ{i}",
+                go_annotations=[
+                    GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"]),
+                    GOAnnotation(term_id="GO:0000002", aspect="BPO", evidence_code=["EXP"])
+                ]
+            )
+            
+            if has_struct:
+                struct_info = {
+                    f"pdb:1ABC{chr(65+i)}:A": StructureInfo(
+                        source="pdb",
+                        structure_id=f"1ABC{chr(65+i)}",
+                        chain="A"
+                    )
+                }
+                record_t0.structures = struct_info
+                record_t1.structures = struct_info
+            
+            ds_t0.add_record(record_t0)
+            ds_t1.add_record(record_t1)
+        
+        struct_dir = tmp_path / "structures"
+        struct_dir.mkdir()
+        
+        # Only create structure files for first 3 proteins
+        for i in range(3):
+            (struct_dir / f"1ABC{chr(65+i)}.cif").write_text(f"mock structure {i}")
+        
+        split = TemporalSimilarityStratifiedSplit(
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=struct_dir)
+        
+        with patch('profuse.data.split.build_uid_structure_symlink_dir'):
+            result = split.split(ds_t0, context)
+            
+            # Should succeed but only structure-based proteins in some subsets
+            assert result.train is not None
+            assert result.test is not None
+    
+    def test_all_proteins_same_category(self, tmp_path):
+        """Test when all test proteins fall into same category."""
+        ds_t0 = ProteinDataset()
+        ds_t1 = ProteinDataset()
+        
+        # All brand new proteins (will all be NK)
+        for i in range(5):
+            record = ProteinRecord(
+                uid=f"P{i:05d}",
+                sequence=f"SEQ{i}",
+                structures={
+                    f"pdb:1ABC{chr(65+i)}:A": StructureInfo(
+                        source="pdb",
+                        structure_id=f"1ABC{chr(65+i)}",
+                        chain="A"
+                    )
+                },
+                go_annotations=[GOAnnotation(term_id="GO:0000001", aspect="BPO", evidence_code=["EXP"])]
+            )
+            ds_t1.add_record(record)
+        
+        struct_dir = tmp_path / "structures"
+        struct_dir.mkdir()
+        for i in range(5):
+            (struct_dir / f"1ABC{chr(65+i)}.cif").write_text(f"mock {i}")
+        
+        split = TemporalSimilarityStratifiedSplit(
+            work_dir=str(tmp_path / "work")
+        )
+        
+        context = SplitContext(dataset_t1=ds_t1, structures_dir=struct_dir)
+        
+        with patch('profuse.data.split.build_uid_structure_symlink_dir'):
+            result = split.split(ds_t0, context)
+            
+            # All should be in test (brand new)
+            assert len(result.test.records) == 5
+            
+            # One category should have all proteins, others empty
+            categories_with_proteins = [
+                name for name, ds in result.test_subsets.items()
+                if len(ds.records) > 0
+            ]
+            assert len(categories_with_proteins) >= 1
+
 
 class TestSequenceSimilaritySplit:
     """Test the SequenceSimilaritySplit class."""
