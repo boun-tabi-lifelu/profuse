@@ -985,7 +985,8 @@ def create_split(
     )
     from profuse.models.baselines.foldseek import FoldseekBaseline
     from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
-
+    from pathlib import Path
+    
     root_path = _get_data_root() / "benchmarks" / dataset
     dataset_file_path = root_path / "dataset.json"
     if not dataset_file_path.exists():
@@ -1002,7 +1003,6 @@ def create_split(
         raise click.BadParameter("No thresholds provided.", param_hint="--thresholds")
 
     # For proteins, CD-HIT commonly supports >=0.4. If you truly allow lower, remove this.
-    # (You had this check previously.)
     if split_type in ("sequence_similarity",):
         for t in processed_thresholds:
             if t < 0.4 or t > 1.0:
@@ -1038,7 +1038,6 @@ def create_split(
             raise click.BadParameter("You must supply --structures-dir for structural_similarity.", param_hint="--structures-dir")
 
         # auto-detect common structure file suffix in provided structures_dir
-        from pathlib import Path
         structures_path = Path(structures_dir)
         preferred_exts = [".cif", ".mmcif", ".pdb", ".bcif"]
         detected_suffix = None
