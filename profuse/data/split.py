@@ -924,10 +924,15 @@ class SplitArtifactWriter:
 # -----------------------------
 def load_dataset(path: str | Path) -> ProteinDataset:
     path = Path(path)
-    ds = ProteinDataset()
-    fmt = "parquet" if str(path).endswith(".parquet") else "json"
-    ds.load(path, format=fmt)
-    return ds
+    
+    if str(path).endswith(".parquet"):
+        # Use specialized parquet loader
+        return ProteinDataset.load_parquet(path)
+    else:
+        # Use generic JSON loader
+        ds = ProteinDataset()
+        ds.load(path, format="json")
+        return ds
 
 
 # -----------------------------
