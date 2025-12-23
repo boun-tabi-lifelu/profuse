@@ -655,33 +655,42 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            # Mock the entire StructuralSimilaritySplit.split method to avoid actual Foldseek operations
-            with patch('profuse.data.split.StructuralSimilaritySplit.split') as mock_split:
-                # Create mock result
-                from profuse.data.split import SplitResult
-                from profuse.data.dataset import ProteinDataset
-                
-                mock_result = SplitResult(
-                    train=ProteinDataset(),
-                    val=ProteinDataset(),
-                    test=ProteinDataset(),
-                    test_subsets={}
-                )
-                mock_split.return_value = mock_result
-                
-                # Also mock the artifact writer to prevent file operations
-                with patch('profuse.data.split.SplitArtifactWriter.save'):
-                    result = runner.invoke(cli, [
-                        'create-split',
-                        'structural_similarity',
-                        '--dataset', dataset_name,
-                        '--output', str(tmp_output_dir / "split"),
-                        '--structures-dir', str(structures_dir),
-                        '--thresholds', '0.5,0.7'
-                    ])
-                    
-                    assert result.exit_code == 0
-                    mock_split.assert_called_once()
+            # Prevent real FoldseekBaseline construction during CLI handling
+            with patch('profuse.models.baselines.foldseek.FoldseekBaseline') as mock_fold_cls:
+                mock_fold_inst = Mock()
+                mock_fold_inst.train = Mock()
+                mock_fold_inst.max_similarity_to_train = Mock(return_value={})
+                # ensure Path(str(work_dir)) works if code inspects it
+                mock_fold_inst.work_dir = str(tmp_output_dir / "foldseek_work")
+                mock_fold_cls.return_value = mock_fold_inst
+
+                # Mock the entire StructuralSimilaritySplit.split method to avoid actual Foldseek operations
+                with patch('profuse.data.split.StructuralSimilaritySplit.split') as mock_split:
+                     # Create mock result
+                     from profuse.data.split import SplitResult
+                     from profuse.data.dataset import ProteinDataset
+                     
+                     mock_result = SplitResult(
+                         train=ProteinDataset(),
+                         val=ProteinDataset(),
+                         test=ProteinDataset(),
+                         test_subsets={}
+                     )
+                     mock_split.return_value = mock_result
+                     
+                     # Also mock the artifact writer to prevent file operations
+                     with patch('profuse.data.split.SplitArtifactWriter.save'):
+                         result = runner.invoke(cli, [
+                             'create-split',
+                             'structural_similarity',
+                             '--dataset', dataset_name,
+                             '--output', str(tmp_output_dir / "split"),
+                             '--structures-dir', str(structures_dir),
+                             '--thresholds', '0.5,0.7'
+                         ])
+                         
+                         assert result.exit_code == 0
+                         mock_split.assert_called_once()
 
     def test_create_split_temporal(self, runner, tmp_output_dir):
         """Test create-split with temporal split."""

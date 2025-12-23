@@ -75,7 +75,7 @@ def test_ensure_ready_local_loads_and_transforms(tmp_path: Path, monkeypatch: py
 
     mgr.ensure_ready()
 
-    assert mgr._loaded is True
+    assert mgr._loaded_raw is True
     mapping_keys = set(mgr.go_terms_to_ids.keys())
     assert mapping_keys == {"GO:0001", "GO:0003"}
     assert mgr.num_classes == 2
@@ -149,7 +149,7 @@ def test_ensure_ready_triggers_download_when_missing(tmp_path: Path, monkeypatch
 
     mgr.ensure_ready()
 
-    assert mgr._loaded is True
+    assert mgr._loaded_raw is True
     assert mgr.root == benchmark_dir  # The root should be the benchmark dir
     assert mgr.num_classes == 2
 
@@ -181,7 +181,7 @@ def test_num_classes_mismatch_raises(tmp_path: Path, monkeypatch: pytest.MonkeyP
         num_classes=3,
     )
 
-    with pytest.raises(ValueError, match="num_classes=.*!= aspect label space size"):
+    with pytest.raises(ValueError, match=r"num_classes=.*!=.*discovered label space size"):
         mgr.ensure_ready()
 
 
@@ -310,9 +310,9 @@ def test_transform_labels_false(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     )
     mgr.ensure_ready()
     
-    # Should still build go_terms_to_ids mapping
-    assert mgr.num_classes == 2
-    assert set(mgr.go_terms_to_ids.keys()) == {"GO:0001", "GO:0003"}
+    # With transform_labels=False we should NOT build a label mapping / num_classes
+    assert mgr.num_classes is None
+    assert mgr.go_terms_to_ids == {}
     
     # But records should not have transformed labels
     records = mgr.get_split_records("train")
@@ -348,7 +348,7 @@ def test_ensure_ready_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     
     # Should only load once
     assert call_count == 1
-    assert mgr._loaded is True
+    assert mgr._loaded_raw is True
 
 
 def test_exists_locally_edge_cases(tmp_path: Path):
