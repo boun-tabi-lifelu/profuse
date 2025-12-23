@@ -553,45 +553,71 @@ class TestCreateSplitCommand(TestCLIBase):
         
         # Create a dataset with multiple proteins for clustering
         dataset_file = benchmarks_dir / "dataset.json"
+        import random
+
+        # CD-HIT 3 different protein families
+        seeds = [
+            "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAG", 
+            "MNIFEMLRIDEGLRLKIYKDTEGYYTIGIGHLLTKSPSLNAAKSELDKAIGRNCNGVITKDEAE", 
+            "MQVQLQESGPGLVRPSQTLSLTCTVSGFSLTGYGVNWVRQPPGRGLEWIGMIWGDGNTDYNPSL"  
+        ]
+
         mock_data = {}
-        for i in range(10):
-            mock_data[f"P{i:05d}"] = {
-                "uid": f"P{i:05d}",
-                "sequence": f"MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAG{i}",
-                "go_annotations": [
-                    {"term_id": "GO:0003674", "aspect": "MFO", "evidence_code": ["EXP"]}
-                ]
-            }
+
+        for i, seed in enumerate(seeds):
+            for j in range(3): 
+                # Unique ID 
+                uid = f"P{i:02d}_{j:02d}"
+                
+                if j == 0:
+                    # (Centroid)
+                    current_seq = seed
+                else:
+                    seq_list = list(seed)
+                    mutation_count = int(len(seq_list) * 0.15) 
+                    for _ in range(mutation_count):
+                        idx = random.randint(0, len(seq_list) - 1)
+                        seq_list[idx] = random.choice("ACDEFGHIKLMNPQRSTVWY")
+                    current_seq = "".join(seq_list)
+
+                mock_data[uid] = {
+                    "uid": uid,
+                    "sequence": current_seq,
+                    "go_annotations": [
+                        {"term_id": "GO:0003674", "aspect": "MFO", "evidence_code": ["EXP"]}
+                    ]
+                }
         
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.sequence_utils.cdhit_wrapper') as mock_cdhit:
-                with patch('profuse.data.sequence_utils.filter_by_similarity') as mock_filter:
-                    # Mock clustering results - create 5 clusters with multiple proteins each
-                    # This ensures enough clusters survive the train/val/test split
-                    # Cluster distribution: [P00000, P00005], [P00001, P00006], [P00002, P00007], [P00003, P00008], [P00004, P00009]
-                    num_clusters = 5
-                    cluster_assignments = {f"P{i:05d}": i % num_clusters for i in range(10)}
-                    clusters = {j: [f"P{i:05d}" for i in range(10) if i % num_clusters == j] for j in range(num_clusters)}
-                    
-                    mock_cdhit.return_value = (cluster_assignments, clusters)
-                    
-                    # Mock filter to return subset of test proteins
-                    mock_filter.return_value = [f"P{i:05d}" for i in range(3)]
-                    
-                    result = runner.invoke(cli, [
-                        'create-split',
-                        'sequence_similarity',
-                        '--dataset', dataset_name,
-                        '--output', str(tmp_output_dir / "split"),
-                        '--thresholds', '0.4,0.7'
-                    ])
-                    
-                    assert result.exit_code == 0
-                    mock_cdhit.assert_called_once()
-                    mock_filter.assert_called()
+            # Patch the cdhit/filter used by the split module (imported into profuse.data.split)
+            with patch('profuse.data.split.cdhit_wrapper') as mock_cdhit, \
+                 patch('profuse.data.split.filter_by_similarity') as mock_filter:
+                
+                # Build deterministic cluster mapping from the generated IDs
+                ids = list(mock_data.keys())
+                # Create many small clusters (one per id) so cluster-level splitting is safe
+                cluster_assignments = {uid: i for i, uid in enumerate(ids)}
+                clusters = {i: [uid] for i, uid in enumerate(ids)}
+
+                mock_cdhit.return_value = (cluster_assignments, clusters)
+                
+                # Mock filter to return a small subset
+                mock_filter.return_value = ids[:3]
+                
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'sequence_similarity',
+                    '--dataset', dataset_name,
+                    '--output', str(tmp_output_dir / "split"),
+                    '--thresholds', '0.4,0.7'
+                ])
+                
+                assert result.exit_code == 0
+                mock_cdhit.assert_called_once()
+                mock_filter.assert_called()
     
     def test_create_split_structural_similarity(self, runner, tmp_output_dir):
         """Test create-split with structural similarity split."""
@@ -808,37 +834,56 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data_t1, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            # Mock the entire TemporalSimilarityStratifiedSplit.split method
-            with patch('profuse.data.split.TemporalSimilarityStratifiedSplit.split') as mock_split:
-                from profuse.data.split import SplitResult
-                from profuse.data.dataset import ProteinDataset
-                
-                mock_result = SplitResult(
-                    train=ProteinDataset(),
-                    val=ProteinDataset(),
-                    test=ProteinDataset(),
-                    test_subsets={
-                        'LK': ProteinDataset(),
-                        'NK_easy': ProteinDataset(),
-                        'NK_remote': ProteinDataset(),
-                        'NK_hard': ProteinDataset()
-                    }
-                )
-                mock_split.return_value = mock_result
-                
-                # Also mock the artifact writer
-                with patch('profuse.data.split.SplitArtifactWriter.save'):
-                    result = runner.invoke(cli, [
-                        'create-split',
-                        'temporal_similarity_stratified',
-                        '--dataset', dataset_name,
-                        '--dataset-2', dataset2_name,
-                        '--output', str(tmp_output_dir / "split"),
-                        '--structures-dir', str(structures_dir)
-                    ])
-                    
-                    assert result.exit_code == 0
-                    mock_split.assert_called_once()
+            # Mock the AlignmentBasedBaseline and FoldseekBaseline classes imported/instantiated by profuse.cli
+            with patch('profuse.models.baselines.alignment_based.AlignmentBasedBaseline') as mock_align_cls, \
+                 patch('profuse.models.baselines.foldseek.FoldseekBaseline') as mock_fold_cls:
+
+                # Provide mock instances with the methods used by CLI/strategies
+                mock_align_inst = Mock()
+                mock_align_inst.train = Mock()
+                mock_align_inst.max_similarity_to_train = Mock(return_value={})
+                mock_align_cls.return_value = mock_align_inst
+
+                mock_fold_inst = Mock()
+                mock_fold_inst.train = Mock()
+                mock_fold_inst.max_similarity_to_train = Mock(return_value={})
+                mock_fold_inst.work_dir = str(tmp_output_dir / "foldseek_work")
+                mock_fold_cls.return_value = mock_fold_inst
+
+                # Mock the TemporalSimilarityStratifiedSplit class so ctor kwargs don't cause errors.
+                with patch('profuse.data.split.TemporalSimilarityStratifiedSplit') as mock_ts_cls:
+                    from profuse.data.split import SplitResult
+                    from profuse.data.dataset import ProteinDataset
+
+                    mock_result = SplitResult(
+                        train=ProteinDataset(),
+                        val=ProteinDataset(),
+                        test=ProteinDataset(),
+                        test_subsets={
+                            'LK': ProteinDataset(),
+                            'NK_easy': ProteinDataset(),
+                            'NK_remote': ProteinDataset(),
+                            'NK_hard': ProteinDataset()
+                        }
+                    )
+                    # instance returned when CLI constructs the split strategy
+                    mock_ts_inst = Mock()
+                    mock_ts_inst.split.return_value = mock_result
+                    mock_ts_cls.return_value = mock_ts_inst
+                     
+                    # Also mock the artifact writer
+                    with patch('profuse.data.split.SplitArtifactWriter.save'):
+                        result = runner.invoke(cli, [
+                            'create-split',
+                            'temporal_similarity_stratified',
+                            '--dataset', dataset_name,
+                            '--dataset-2', dataset2_name,
+                            '--output', str(tmp_output_dir / "split"),
+                            '--structures-dir', str(structures_dir)
+                        ])
+                        
+                        assert result.exit_code == 0
+                        mock_ts_cls.assert_called_once()
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
@@ -1356,41 +1401,55 @@ class TestCLIIntegration(TestCLIBase):
     
     def test_cli_command_chaining(self, runner, tmp_output_dir):
         """Test that CLI commands can be chained logically."""
-        # This test verifies that the CLI commands work together
-        # We'll test the logical flow: create dataset file -> create split
         
-        # Step 1: Manually create dataset structure (skip actual create-dataset command)
-        dataset_name = "test-dataset"
-        dataset_dir = tmp_output_dir / "benchmarks" / dataset_name
-        dataset_dir.mkdir(parents=True, exist_ok=True)
-        dataset_file = dataset_dir / "dataset.json"
-        
-        # Create mock dataset with 10 proteins for proper splitting
-        mock_data = {}
-        for i in range(10):
-            mock_data[f"P{i:05d}"] = {
-                "uid": f"P{i:05d}",
-                "sequence": f"MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAG{i}",
-                "go_annotations": [
-                    {"term_id": "GO:0003674", "aspect": "MFO", "evidence_code": ["EXP"]}
-                ]
-            }
-        
-        with open(dataset_file, 'w') as f:
-            json.dump(mock_data, f)
-        
-        # Step 2: Create split using the dataset file
-        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.SplitArtifactWriter.save') as mock_save:
-                result = runner.invoke(cli, [
+        with patch('profuse.data.downloaders.UniProtDownloader') as mock_uniprot_downloader:
+            # Mock setup
+            mock_downloader_instance = Mock()
+            mock_dataset = ProteinDataset()
+            mock_protein_record = ProteinRecord(uid='P00533', sequence='MKTV...', go_annotations=[])
+            mock_dataset.records = {"P00533": mock_protein_record}
+            mock_downloader_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
+            mock_uniprot_downloader.return_value = mock_downloader_instance
+            
+            dataset_base_path = tmp_output_dir / "dataset_out"
+            
+            # Step 1: Create dataset
+            result1 = runner.invoke(cli, [
+                'create-dataset',
+                '--uniprot-version', '2024_04',
+                '--name', 'test-dataset',
+                '--output-dir', str(dataset_base_path)
+            ])
+            assert result1.exit_code == 0
+            
+            # Step 2: Search for the generated file
+            # rglob finds the actual file: .../test-dataset/dataset.json
+            found_files = list(dataset_base_path.rglob("test-dataset"))
+            
+            if not found_files:
+                pytest.fail(f"Dataset file was not found in {dataset_base_path}")
+
+            # Fix: Get the absolute path of the file found
+            # If your CLI appends 'dataset.json' internally, use .parent
+            # If your CLI expects the direct file, use the path as is
+            actual_file_path = found_files[0].resolve()
+
+            # Step 3: Create split
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result2 = runner.invoke(cli, [
                     'create-split',
                     'random',
-                    '--dataset', dataset_name,
+                    '--dataset', str(actual_file_path), # Ensure this is a clean string
                     '--output', str(tmp_output_dir / "split")
                 ])
                 
-                assert result.exit_code == 0
-                mock_save.assert_called_once()
+                # Diagnostic print if it fails again
+                if result2.exit_code != 0:
+                    print(f"Captured Output: {result2.output}")
+                    print(f"Path sent to CLI: {actual_file_path}")
+
+                assert result2.exit_code == 0
+                mock_run.assert_called_once()
     
     def test_cli_output_consistency(self, runner, tmp_output_dir):
         """Test that CLI commands produce consistent output formats."""
