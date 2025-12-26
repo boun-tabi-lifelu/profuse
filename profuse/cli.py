@@ -989,7 +989,7 @@ def create_split(
     
     root_path = _get_data_root() / "benchmarks" / dataset
     dataset_file_path = root_path / "dataset.json"
-    if not dataset_file_path.exists():
+    if not dataset_file_path.exists() and split_type != "structural_similarity":
         raise click.UsageError(f"Dataset file not found: {dataset_file_path}")
 
     if output_path is None:
