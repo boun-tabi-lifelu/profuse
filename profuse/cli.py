@@ -4,6 +4,8 @@ import click
 from typing import List, Optional
 from pathlib import Path
 
+from profuse.profuse.data.io import pdbch
+
 
 @click.group(invoke_without_command=True)
 @click.pass_context
@@ -988,9 +990,17 @@ def create_split(
     from pathlib import Path
     
     root_path = _get_data_root() / "benchmarks" / dataset
-    dataset_file_path = root_path / "dataset.json"
-    if not dataset_file_path.exists() and split_type != "structural_similarity":
-        raise click.UsageError(f"Dataset file not found: {dataset_file_path}")
+    if dataset == "pdbch":
+        if Path(root_path / "nrPDB-GO_test_sequences.fasta").exists():
+            from profuse.data.io.pdbch import load_pdbch
+            protein_dataset = load_pdbch(root_path)
+            protein_dataset.save(root_path / "dataset.json", fmt="json")
+    else:
+        dataset_file_path = root_path / "dataset.json"
+        if not dataset_file_path.exists():
+            dataset_file_path = root_path / "dataset.parquet"
+            if not dataset_file_path.exists():
+                raise click.UsageError(f"Dataset file not found: {dataset_file_path}")
 
     if output_path is None:
         output_dir = root_path / f"{split_type}_split"
