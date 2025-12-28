@@ -992,7 +992,7 @@ def create_split(
     root_path = _get_data_root() / "benchmarks" / dataset
     if dataset == "pdbch":
         if Path(root_path / "nrPDB-GO_test_sequences.fasta").exists():
-            from data.io.pdbch import load_pdbch
+            from profuse.data.io.pdbch import load_pdbch
             protein_dataset = load_pdbch(root_path)
             protein_dataset.save(root_path / "dataset.json", fmt="json")
             dataset_file_path = root_path / "dataset.json"

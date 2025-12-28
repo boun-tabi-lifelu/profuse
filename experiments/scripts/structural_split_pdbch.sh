@@ -26,4 +26,5 @@ profuse download-dataset --benchmark pdbch
 # Create structural-similarity split for pdbch
 profuse create-split structural_similarity \
 --dataset pdbch \
---thresholds 0.5,0.7,0.9
+--thresholds 0.5,0.7,0.9 \
+--structures-dir /stratch/lifelu/profuse_data2/benchmarks/pdbch/structures
