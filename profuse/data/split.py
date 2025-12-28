@@ -19,6 +19,8 @@ from typing import (
     Any,
 )
 
+import re
+
 from collections import defaultdict
 
 from sklearn.model_selection import train_test_split
@@ -585,6 +587,32 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             raise ValueError("StructuralSimilaritySplit requires context.structures_dir")
 
         structures_dir = Path(context.structures_dir)
+
+        # Normalize filenames: if a structure file ends with _<digits> before the extension,
+        # rename it to remove the "_<digits>" suffix. Log all renames. Skip if target exists.
+        try:
+            pattern = re.compile(r"^(?P<base>.+)_(?P<num>\d+)$")
+            for p in structures_dir.glob(f"*{self.query_suffix}"):
+                stem = p.stem  # filename without suffix
+                m = pattern.match(stem)
+                if m:
+                    new_stem = m.group("base")
+                    new_name = f"{new_stem}{p.suffix}"
+                    new_path = p.with_name(new_name)
+                    if new_path.exists():
+                        logger.warning(
+                            "Rename target already exists, skipping rename: %s -> %s",
+                            p.name,
+                            new_name,
+                        )
+                        continue
+                    try:
+                        p.rename(new_path)
+                        logger.info("Renamed structure file: %s -> %s", p.name, new_name)
+                    except Exception as e:
+                        logger.warning("Failed to rename %s -> %s: %s", p.name, new_name, e)
+        except Exception as e:
+            logger.warning("Error while normalizing structure filenames in %s: %s", structures_dir, e)
 
         # Step 1: Pre-filter using dataset's structure metadata (not filename matching)
         # Build mapping: structure_id (stem) → exists in structures_dir

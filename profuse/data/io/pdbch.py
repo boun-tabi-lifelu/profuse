@@ -77,7 +77,7 @@ def load_pdbch(path: str) -> ProteinDataset:
             for line in f:
                 uid = line.strip()
                 pdb, chain = uid.split('-')
-                uid = f'{pdb.lower()}_{chain}'
+                uid = f'{pdb}-{chain}'
                 uid_to_split[uid] = split
 
     logger.info(f"Loaded split info for {len(uid_to_split)} proteins")
@@ -133,7 +133,7 @@ def load_pdbch(path: str) -> ProteinDataset:
         for row in reader:
             uid = row["### PDB-chain"]
             pdb, chain = uid.strip().split('-')
-            uid = f'{pdb.lower()}_{chain}'
+            uid = f'{pdb}-{chain}'
             st = StructureInfo(
                 source="pdb",
                 structure_id=pdb.lower(),
