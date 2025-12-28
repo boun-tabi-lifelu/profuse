@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Literal, Dict, Any
+from typing import Literal, Dict, Any, Optional
 
 from profuse.models.baselines.base import Baseline
 from profuse.models.baselines.naive import NaiveBaseline
 from profuse.models.baselines.blast import BlastBaseline
 from profuse.models.baselines.diamond import DiamondBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
+from profuse.models.baselines.foldseek import FoldseekBaseline
 
 
-BaselineType = Literal["naive", "blast", "diamond", "mmseqs2"]
+BaselineType = Literal["naive", "blast", "diamond", "mmseqs2", "foldseek"]
 
 ScoringScheme = Literal[
     "best_hit",
@@ -51,6 +52,14 @@ class BaselineConfig:
     blast_exe: str = "blastp"
     diamond_exe: str = "diamond"
     mmseqs_exe: str = "mmseqs"
+
+    # Foldseek-specific knobs
+    foldseek_sensitivity: float = 9.5
+    foldseek_exe: str = "foldseek"
+    outfmt: str = "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen"
+    db_input_dir: Optional[str] = None
+    query_input_dir: Optional[str] = None
+    structure_suffix: str = ".pdb"
 
     # Artifacts / paths for alignment-based baselines
     work_dir: str = "./models/baselines/alignment_based"
@@ -105,6 +114,23 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
             mmseqs_exe=cfg.mmseqs_exe,
             work_dir=cfg.work_dir,
             db_basename=cfg.db_basename,
+        )
+
+    if cfg.baseline_type == "foldseek":
+        return FoldseekBaseline(
+            max_predictions=cfg.max_predictions,
+            scoring_scheme=cfg.scoring_scheme,
+            k=cfg.k,
+            coverage_threshold=cfg.coverage_threshold,
+            evalue_threshold=cfg.e_value,
+            sensitivity=cfg.foldseek_sensitivity,
+            foldseek_exe=cfg.foldseek_exe,
+            outfmt=cfg.outfmt,
+            work_dir=cfg.work_dir,
+            db_basename=cfg.db_basename,
+            db_input_dir=cfg.db_input_dir,
+            query_input_dir=cfg.query_input_dir,
+            structure_suffix=cfg.structure_suffix,
         )
 
     raise ValueError(f"Unknown baseline_type: {cfg.baseline_type}")
