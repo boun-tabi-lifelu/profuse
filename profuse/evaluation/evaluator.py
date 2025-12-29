@@ -132,7 +132,7 @@ class Evaluator:
 
         # Optional “evaluation subset” (e.g., from LabelSpace artifact):
         # IMPORTANT: still a mask only; we do NOT rebuild label space.
-        self._labelspace_terms: Dict[OntologyAspect, List[str]] = labelspace_terms or {}
+        self._label_space_terms: Dict[OntologyAspect, List[str]] = labelspace_terms or {}
 
         # Build keep masks once (stable given options)
         self._keep_mask: Dict[OntologyAspect, np.ndarray] = {
@@ -182,7 +182,7 @@ class Evaluator:
             keep &= np.array([t not in self.exclude_terms for t in terms], dtype=bool)
 
         # Optional labelspace (subset) → mask
-        allowed = set(self._labelspace_terms.get(aspect, []))
+        allowed = set(self._label_space_terms.get(aspect, []))
         if allowed:
             keep &= np.array([t in allowed for t in terms], dtype=bool)
 
