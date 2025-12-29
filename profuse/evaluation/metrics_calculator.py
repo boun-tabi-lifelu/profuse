@@ -574,7 +574,8 @@ class MetricsCalculator:
         ground_truth: Dict[OntologyAspect, GroundTruth],
         go_ontology: GOOntology,
         filename: str,
-        save_dir: Optional[Path] = None
+        save_dir: Optional[Path] = None,
+        file_prefix: str = ""
     ) -> EvaluationResults:
         logger.info(f"Starting evaluation with {len(predictions)} aspect(s): {list(predictions.keys())}")
         logger.info(f"Threshold sweep: {len(self.tau_arr)} thresholds from {self.tau_arr[0]:.3f} to {self.tau_arr[-1]:.3f}")
@@ -605,6 +606,11 @@ class MetricsCalculator:
                 df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
                 df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
+
+        # Handle empty results (no aspects or no terms after filtering)
+        if not dfs:
+            logger.warning("No terms found in any aspect after filtering - skipping evaluation")
+            return EvaluationResults(items=[]), None
 
         dfs = pd.concat(dfs)
         
@@ -674,7 +680,8 @@ class MetricsCalculator:
         if save_dir:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)
-            dfs.round(4).to_csv(save_dir / "metrics_full.csv", index=False)
+            prefix = f"{file_prefix}_" if file_prefix else ""
+            dfs.round(4).to_csv(save_dir / f"{prefix}metrics_full.csv", index=False)
             
             # Save best rows for all metrics in a single file
             all_best_rows = []
@@ -703,7 +710,7 @@ class MetricsCalculator:
                 cols = combined_best.columns.tolist()
                 cols.remove('best_metric')
                 combined_best = combined_best[['best_metric'] + cols]
-                combined_best.round(4).to_csv(save_dir / "metrics_best.csv", index=False)
+                combined_best.round(4).to_csv(save_dir / f"{prefix}metrics_best.csv", index=False)
 
             # ------------------------------------------------------------------
             # per-GO-term metrics at the best thresholds (per namespace).
@@ -783,14 +790,15 @@ class MetricsCalculator:
                                 "recall": float(recall[i]),
                                 "f1": float(f1[i]),
                             }
-                            # Add IC if available
+                            # Add IA (Information Accretion/Content) if available
+                            # Note: Column named 'ia' to match term_slices expectations
                             if ont.ic_arr is not None:
                                 try:
-                                    row["ic"] = float(ont.get_ic(tid))
+                                    row["ia"] = float(ont.get_ic(tid))
                                 except Exception:
-                                    row["ic"] = np.nan
+                                    row["ia"] = np.nan
                             else:
-                                row["ic"] = np.nan
+                                row["ia"] = np.nan
                             
                             # Add depth (ontology depth from root)
                             row["depth"] = term_depths.get(tid, np.nan)
@@ -803,7 +811,7 @@ class MetricsCalculator:
             if per_term_rows:
                 df_terms = pd.DataFrame(per_term_rows)
                 logger.info(f"  Saving per-term metrics: {len(df_terms)} rows across {df_terms['ns'].nunique()} aspects")
-                df_terms.round(4).to_csv(save_dir / "metrics_terms_best.csv", index=False)
+                df_terms.round(4).to_csv(save_dir / f"{prefix}metrics_terms_best.csv", index=False)
             else:
                 df_terms = None
                 logger.warning("  No per-term metrics generated")

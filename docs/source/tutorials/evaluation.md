@@ -255,20 +255,48 @@ When using term filters, results are organized in subdirectories:
 
 ```
 results/
-├── term_filtered/
-│   ├── All/                    # Full evaluation (no filtering)
-│   │   ├── metrics_full.csv
-│   │   ├── metrics_best.csv
-│   │   └── metrics_terms_best.csv
-│   ├── ic_0_0-5_0/            # Low IC terms (0-5)
-│   │   ├── metrics_full.csv
-│   │   ├── metrics_best.csv
-│   │   └── metrics_terms_best.csv
-│   └── ic_5_0-max/            # High IC terms (5+)
-│       ├── metrics_full.csv
-│       ├── metrics_best.csv
-│       └── metrics_terms_best.csv
+└── term_filtered/
+    ├── All/                    # Full evaluation (no filtering)
+    │   ├── metrics_full.csv
+    │   ├── metrics_best.csv
+    │   ├── metrics_terms_best.csv
+    │   └── plots/              # Generated when --plot is used
+    │       ├── pr_curves_MFO.png
+    │       ├── pr_curves_BPO.png
+    │       ├── pr_curves_CCO.png
+    │       ├── fmax_comparison.png
+    │       ├── fmax_distribution.png
+    │       ├── fmax_aupr_bar_plot.png
+    │       ├── pr_curves_combined.png
+    │       └── report.pdf
+    ├── ic_0.0-5.0/            # Low IC terms (0-5) - same structure as All/
+    ├── ic_5.0-10.0/           # Medium IC terms (5-10) - same structure as All/
+    └── ic_10.0-max/           # High IC terms (10+) - same structure as All/
 ```
+
+Each IC/depth/frequency bin has the same structure with metrics CSVs and plots/ subdirectory.
+
+#### Multiple Model Comparison
+
+When evaluating multiple models (by passing a directory of prediction files), each model's results are saved with model-specific prefixes. In this example evaluation with ic specification and two models (`model1.tsv` and `model2.tsv`) is given as an example. For other properties (depth, frequency), and more bins the structure is analogous: 
+
+```
+results/
+└── term_filtered/
+    ├── All/
+    │   ├── model1_metrics_full.csv
+    │   ├── model1_metrics_best.csv
+    │   ├── model1_metrics_terms_best.csv
+    │   ├── model2_metrics_full.csv
+    │   ├── model2_metrics_best.csv
+    │   ├── model2_metrics_terms_best.csv
+    │   └── plots/              # Comparison plots for all models
+    │       └── report.pdf
+    ├── ic_0.0-5.0/            # Same structure with prefixed files
+    └── ic_5.0-max/            # Same structure with prefixed files
+```
+
+The plotting system automatically detects multiple models and creates comparison plots within each IC/depth/frequency bin.
 
 ### How It Works
 
@@ -278,6 +306,117 @@ results/
 4. **Results**: Each filter gets its own directory with complete metrics
 
 This approach ensures that metrics are properly computed for each subset while maintaining consistency with the overall evaluation.
+
+## Automatic Visualization and Plotting
+
+ProFuSE includes an automatic plotting system that generates comprehensive visualizations and PDF reports from evaluation results. This feature is particularly useful for comparing models across different term stratification levels.
+
+### Enabling Plots
+
+Add the `--plot` flag to any evaluation command:
+
+```bash
+# Generate plots for a single evaluation
+profuse benchmark run cafa5 predictions.tsv \
+  --save-dir results/ \
+  --plot
+
+# Generate plots for term-filtered evaluation
+profuse benchmark run cafa5 predictions.tsv \
+  --term-filters "ic:0-5;ic:5-10;ic:10-max" \
+  --save-dir results/ \
+  --plot
+```
+
+By default, `--plot` is **enabled** (equivalent to `--plot`). To disable plotting, use `--no-plot`:
+
+```bash
+profuse benchmark run cafa5 predictions.tsv \
+  --save-dir results/ \
+  --no-plot
+```
+
+### Generated Visualizations
+
+For each evaluation (or term-filtered bin), the following plots are generated:
+
+1. **Precision-Recall Curves** (`pr_curves_{MFO,BPO,CCO}.png`)
+   - Separate curves for each ontology aspect
+   - F-score isolines for reference
+   - Comparison of multiple models if available
+
+2. **F-max Comparison** (`fmax_comparison.png`)
+   - Bar chart comparing F-max scores across models
+   - Averaged across ontology aspects
+
+3. **F-max Distribution** (`fmax_distribution.png`)
+   - Violin/box plots showing F-score distributions
+   - Reveals model stability across thresholds
+
+4. **F-max and AUPR Bar Plot** (`fmax_aupr_bar_plot.png`)
+   - Side-by-side comparison of F-max and AUPR metrics
+   - Grouped by ontology aspect
+
+5. **Combined PR Curves** (`pr_curves_combined.png`)
+   - All ontology aspects on one plot with F-score isolines
+   - Useful for overall performance assessment
+
+6. **PDF Report** (`report.pdf`)
+   - Multi-page PDF combining all generated plots
+   - Ordered for easy review and sharing
+
+### Term-Filtered Plot Organization
+
+When using `--term-filters`, plots are organized by bin:
+
+```
+results/
+└── term_filtered/
+    ├── All/
+    │   └── plots/
+    ├── ic_0.0-5.0/
+    │   └── plots/
+    └── ic_5.0-max/
+        └── plots/
+```
+
+Each bin's `plots/` directory contains the same set of visualizations (PR curves, F-max comparisons, distributions, combined plots, and PDF report).
+
+Each bin contains its own complete set of visualizations, allowing you to compare model performance across term difficulty levels.
+
+### Multiple Model Visualization
+
+The plotting system automatically detects when multiple models are being compared (from a directory of prediction files) and creates comparative visualizations:
+
+- **PR curves**: Multiple colored lines, one per model
+- **Bar charts**: Side-by-side bars for each model
+- **Distributions**: Separate violins/boxes per model
+
+Example with multiple models:
+
+```bash
+# Evaluate all models in a directory
+profuse benchmark run cafa5 ./predictions_dir/ \
+  --term-filters "ic:0-5;ic:5-max" \
+  --save-dir results/ \
+  --plot
+```
+
+This creates comparison plots within each IC bin (`All/`, `ic_0.0-5.0/`, `ic_5.0-max/`), showing how different models perform on easy vs. hard terms.
+
+### Customizing Plot Output
+
+The plotting system uses sensible defaults but can be customized through the Python API:
+
+```python
+from profuse.evaluation.plotting import generate_all_plots
+
+# Generate plots manually
+generate_all_plots(
+    results_dir="results/",
+    output_dir="custom_plots/"  # Optional custom output directory
+)
+```
 
 ## Output Formats
 

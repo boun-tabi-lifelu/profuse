@@ -1483,7 +1483,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         allow_orphans=allow_orphans,
     )
 
-     # Construct evaluator (core can accept Path objects; paths only at CLI boundary)
+    # Construct evaluator (core can accept Path objects; paths only at CLI boundary)
     evaluator = Evaluator(
         obo_file=resolved_go_obo,
         predictions=predictions,
@@ -1502,7 +1502,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         split=split,
     )
 
-    results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters)
+    results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
 
     # Print a compact, human-readable summary (don’t dump giant dicts)
     # (Assumes MetricsCalculator already writes readable CSVs; otherwise tweak there.)
@@ -1625,13 +1625,19 @@ def _resolve_benchmark_resources(
 
     go_obo_path = Path(resolved_go_obo)
 
-    # IA: explicit path > bundled IA.txt > compute from train
+    # IA: explicit path > bundled IA.txt or IA_computed.txt > compute from train
     ia_path: Optional[Path] = Path(ia_file) if ia_file else None
     if ia_path is None:
+        # Check for both IA.txt and IA_computed.txt
         bundled_ia = benchmark_root / "IA.txt"
+        computed_ia = benchmark_root / "IA_computed.txt"
+        
         if bundled_ia.exists():
             ia_path = bundled_ia
             click.echo(f"✓ Using bundled IA: {ia_path}")
+        elif computed_ia.exists():
+            ia_path = computed_ia
+            click.echo(f"✓ Using computed IA: {ia_path}")
         else:
             # compute IA from train split
             click.echo("ℹ️  No IA file found. Computing IA from benchmark train split...")

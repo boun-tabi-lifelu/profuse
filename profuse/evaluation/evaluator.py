@@ -471,90 +471,103 @@ class Evaluator:
 
         for pred_file, preds in self.predictions.items():
             logger.info("Evaluating %s", pred_file.name)
+            
+            # Extract model name from prediction filename (remove extension)
+            model_name = pred_file.stem
 
             # Base masked view: generic roots / exclude_terms / labelspace subset
             preds_view, gts_view = self._masked_views(preds, self.ground_truth)
+            
+            # Determine file prefix for multiple models
+            file_prefix = model_name if len(self.predictions) > 1 else ""
 
             # No term slicing requested
             if not term_filters:
                 results_struct, _ = self.metrics_calculator.evaluate(
-                    preds_view, gts_view, self.go, pred_file.name, save_dir=save_path
+                    preds_view, gts_view, self.go, pred_file.name, save_dir=save_path, file_prefix=file_prefix
                 )
                 out[pred_file] = results_struct
                 continue
 
             # Term slicing requested: we need df_terms once
-            import tempfile
 
-            with tempfile.TemporaryDirectory() as tmp:
-                tmp_path = Path(tmp)
+            # Save "All" (unfiltered) to proper location
+            all_dir = None
+            if save_path is not None:
+                all_dir = save_path / "term_filtered" / "All"
+                all_dir.mkdir(parents=True, exist_ok=True)
 
-                full_results, df_terms = self.metrics_calculator.evaluate(
-                    preds_view, gts_view, self.go, pred_file.name, save_dir=tmp_path
+            full_results, df_terms = self.metrics_calculator.evaluate(
+                preds_view, gts_view, self.go, pred_file.name, save_dir=all_dir, file_prefix=file_prefix
+            )
+
+            # If metric calc didn't return term table, degrade gracefully
+            if df_terms is None or getattr(df_terms, "empty", True):
+                logger.warning("No per-term dataframe returned; skipping term slicing.")
+                out[pred_file] = full_results
+                continue
+
+            # Build slices: each chunk in spec -> one TermSlice (no cartesian product)
+            try:
+                slices = build_slices_from_df_terms(df_terms, spec=term_filters)
+            except Exception as e:
+                logger.warning("Failed to build term slices (%s). Returning full results only.", e)
+                out[pred_file] = full_results
+                continue
+
+            file_results: Dict[str, object] = {"All": full_results}
+
+            # Re-evaluate per slice by masking columns (no idx_topo changes)
+            for s in slices:
+                slice_name = s.name
+                logger.info("Term slice: %s", slice_name)
+
+                keep_mask_by_aspect: Dict[str, np.ndarray] = {}
+
+                for aspect, gt in gts_view.items():
+                    keep_terms = s.keep_terms.get(aspect, set())
+                    
+                    # Use labelspace subset if defined, otherwise use full terms
+                    full_terms = self._label_space_terms.get(aspect) or self._terms_full.get(aspect, [])
+                    
+                    if not keep_terms:
+                        # No terms for this aspect in this slice -> keep nothing
+                        # (mask all columns)
+                        keep_mask_by_aspect[aspect] = np.zeros(len(full_terms), dtype=bool)
+                        continue
+
+                    if not full_terms:
+                        continue
+
+                    keep_mask_by_aspect[aspect] = build_keep_mask_from_terms(
+                        idx_topo=gt.idx_topo,
+                        full_terms_in_order=full_terms,
+                        keep_terms=keep_terms,
+                    )
+
+                sliced_preds, sliced_gts = apply_column_mask_views(
+                    preds=preds_view,
+                    gts=gts_view,
+                    keep_mask_by_aspect=keep_mask_by_aspect,
                 )
 
-                # If metric calc didn't return term table, degrade gracefully
-                if df_terms is None or getattr(df_terms, "empty", True):
-                    logger.warning("No per-term dataframe returned; skipping term slicing.")
-                    out[pred_file] = full_results
-                    continue
+                slice_dir = None
+                if save_path is not None:
+                    # safe-ish folder name
+                    safe = "".join(c if (c.isalnum() or c in ("-", "_", ".")) else "_" for c in slice_name)
+                    slice_dir = save_path / "term_filtered" / safe
+                    slice_dir.mkdir(parents=True, exist_ok=True)
 
-                # Build slices: each chunk in spec -> one TermSlice (no cartesian product)
-                try:
-                    slices = build_slices_from_df_terms(df_terms, spec=term_filters)
-                except Exception as e:
-                    logger.warning("Failed to build term slices (%s). Returning full results only.", e)
-                    out[pred_file] = full_results
-                    continue
+                res, _ = self.metrics_calculator.evaluate(
+                    sliced_preds, sliced_gts, self.go, pred_file.name, save_dir=slice_dir, file_prefix=file_prefix
+                )
+                file_results[slice_name] = res
 
-                file_results: Dict[str, object] = {"All": full_results}
+            out[pred_file] = file_results
 
-                # Re-evaluate per slice by masking columns (no idx_topo changes)
-                for s in slices:
-                    slice_name = s.name
-                    logger.info("Term slice: %s", slice_name)
-
-                    keep_mask_by_aspect: Dict[str, np.ndarray] = {}
-
-                    for aspect, gt in gts_view.items():
-                        keep_terms = s.keep_terms.get(aspect, set())
-                        if not keep_terms:
-                            # No terms for this aspect in this slice -> keep nothing
-                            # (mask all columns)
-                            # We build an all-False mask with correct length:
-                            # Need full term order length. Use evaluator-held ordering.
-                            full_terms = self._label_space_terms.get(aspect, [])
-                            keep_mask_by_aspect[aspect] = np.zeros(len(full_terms), dtype=bool)
-                            continue
-
-                        full_terms = self._label_space_terms.get(aspect, [])
-                        if not full_terms:
-                            continue
-
-                        keep_mask_by_aspect[aspect] = build_keep_mask_from_terms(
-                            idx_topo=gt.idx_topo,
-                            full_terms_in_order=full_terms,
-                            keep_terms=keep_terms,
-                        )
-
-                    sliced_preds, sliced_gts = apply_column_mask_views(
-                        preds=preds_view,
-                        gts=gts_view,
-                        keep_mask_by_aspect=keep_mask_by_aspect,
-                    )
-
-                    slice_dir = None
-                    if save_path is not None:
-                        # safe-ish folder name
-                        safe = "".join(c if (c.isalnum() or c in ("-", "_", ".")) else "_" for c in slice_name)
-                        slice_dir = save_path / "term_filtered" / safe
-                        slice_dir.mkdir(parents=True, exist_ok=True)
-
-                    res, _ = self.metrics_calculator.evaluate(
-                        sliced_preds, sliced_gts, self.go, pred_file.name, save_dir=slice_dir
-                    )
-                    file_results[slice_name] = res
-
-                out[pred_file] = file_results
+        # Generate plots if requested
+        if plot and save_path is not None:
+            logger.info("Generating plots...")
+            generate_all_plots(save_path)
 
         return out
