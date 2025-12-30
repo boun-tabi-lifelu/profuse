@@ -38,6 +38,7 @@ profuse benchmark run profuse-cafa5 submission.csv \
   --go-obo "$PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo" \
   --term-filters "ic:0-5;ic:5-10;ic:10-max" \
   --plot \
+  --filter-by-predictions \
   --save-dir results/profuse_cafa5_ic_stratified
 
 echo "========================================"
