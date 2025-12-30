@@ -39,7 +39,7 @@ profuse benchmark run profuse-cafa5 submission.csv \
   --term-filters "ic:0-5;ic:5-10;ic:10-max" \
   --plot \
   --filter-by-predictions \
-  --save-dir results/profuse_cafa5_ic_stratified
+  --save-dir results/profuse_cafa5_term_filtered
 
 echo "========================================"
 echo "Evaluation completed successfully!"
