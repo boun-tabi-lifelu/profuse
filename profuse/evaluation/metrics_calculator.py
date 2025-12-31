@@ -726,10 +726,8 @@ class MetricsCalculator:
                 gt_ns = ground_truth[namespace]
                 pred_ns = predictions[namespace]
 
-                # Get term_ids from the actual prediction/GT data, not the full ontology
-                # This ensures we only include terms that passed the filtering
-                term_ids = list(pred_ns.idx_topo.keys())
-                
+                # Align matrices to ontology.ids
+                term_ids = ont.ids
                 gt_idx = [gt_ns.idx_topo[tid] for tid in term_ids]
                 pred_idx = [pred_ns.idx_topo[tid] for tid in term_ids]
                 assert gt_idx == pred_idx, "Per-term: GT and pred indices must match"
