@@ -681,7 +681,7 @@ class MetricsCalculator:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)
             prefix = f"{file_prefix}_" if file_prefix else ""
-            dfs.round(4).to_csv(save_dir / f"{prefix}metrics_full.csv", index=False)
+            dfs.to_csv(save_dir / f"{prefix}metrics_full.csv", index=False, float_format='%.4f')
             
             # Save best rows for all metrics in a single file
             all_best_rows = []
@@ -710,7 +710,7 @@ class MetricsCalculator:
                 cols = combined_best.columns.tolist()
                 cols.remove('best_metric')
                 combined_best = combined_best[['best_metric'] + cols]
-                combined_best.round(4).to_csv(save_dir / f"{prefix}metrics_best.csv", index=False)
+                combined_best.to_csv(save_dir / f"{prefix}metrics_best.csv", index=False, float_format='%.4f')
 
             # ------------------------------------------------------------------
             # per-GO-term metrics at the best thresholds (per namespace).
@@ -811,7 +811,7 @@ class MetricsCalculator:
             if per_term_rows:
                 df_terms = pd.DataFrame(per_term_rows)
                 logger.info(f"  Saving per-term metrics: {len(df_terms)} rows across {df_terms['ns'].nunique()} aspects")
-                df_terms.round(4).to_csv(save_dir / f"{prefix}metrics_terms_best.csv", index=False)
+                df_terms.to_csv(save_dir / f"{prefix}metrics_terms_best.csv", index=False, float_format='%.4f')
             else:
                 df_terms = None
                 logger.warning("  No per-term metrics generated")

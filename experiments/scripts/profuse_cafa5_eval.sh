@@ -32,14 +32,13 @@ echo "========================================"
 # 4. Generate plots for each IC bin (All, 0-5, 5-10, 10+)
 # 5. Create PDF reports with comprehensive visualizations
 
-profuse benchmark run profuse-cafa5 submission.csv \
+profuse benchmark run cafa5 submission.csv \
   --n-cpu 8 \
   --th-step 0.01 \
   --go-obo "$PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo" \
-  --term-filters "ic:0-5;ic:5-10;ic:10-max" \
   --filter-by-predictions true \
   --plot \
-  --save-dir results/profuse_cafa5_term_filtered
+  --save-dir results/test_profuse_vs_cafa5 
 
 echo "========================================"
 echo "Evaluation completed successfully!"
@@ -53,7 +52,7 @@ find results/profuse_cafa5_ic_stratified/term_filtered -type f -name "*.csv" -o 
 
 echo ""
 echo "Output structure:"
-echo "results/profuse_cafa5_ic_stratified/term_filtered/"
+echo "results/test_profuse_vs_cafa5/"
 echo "  ├── All/                    # Full evaluation"
 echo "  │   ├── metrics_full.csv"
 echo "  │   ├── metrics_best.csv"
