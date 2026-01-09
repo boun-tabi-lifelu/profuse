@@ -32,7 +32,7 @@ echo "========================================"
 # 4. Generate plots for each IC bin (All, 0-5, 5-10, 10+)
 # 5. Create PDF reports with comprehensive visualizations
 
-profuse benchmark run cafa5 submission.csv \
+profuse benchmark run cafa5 submission-tpcafa5-icafa5.csv \
   --n-cpu 8 \
   --th-step 0.01 \
   --go-obo "$PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo" \
