@@ -322,6 +322,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
               type=click.Choice(['remove', 'replace', 'keep']), 
               default='remove',
               help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
+@click.option('--filter-cafa5', is_flag=True, default=False,
+              help='If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
@@ -330,7 +332,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool, go_strategy: str, output_format: str):
+                   download_structures: bool, go_strategy: str, output_format: str, filter_cafa5: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -399,10 +401,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             - remove: Remove obsolete terms from annotations (default)
             - replace: Replace with replaced_by term if available, else remove
             - keep: Keep obsolete terms as-is (aspect will be None)
+
         --output-format [json|parquet]
             Output format for the dataset file. Default: 'json'.
             - json: Human-readable nested JSON format
             - parquet: Efficient columnar format for large datasets
+        
+        --filter-cafa5
+            If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.
 
     Examples:
         - Sequence-only dataset with experimental evidence codes (JSON format)
@@ -624,8 +630,41 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
 
         if len(dataset.records) > 0:
-            missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
-            click.echo(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
+            missing_proteins = None
+            
+            if filter_cafa5:
+                from profuse.data.io.cafa import filter_to_cafa5_proteins
+                
+                # Check if CAFA5 data exists
+                cafa5_train_path = root_path / "benchmarks" / "cafa5" / "Train" / "train_sequences.fasta"
+                cafa5_test_path = root_path / "benchmarks" / "cafa5" / "Test(Targets)" / "testsuperset.fasta"
+                
+                if not cafa5_train_path.exists() or not cafa5_test_path.exists():
+                    click.echo("CAFA5 data not found, downloading...")
+                    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+                    benchmark_dir = root_path / "benchmarks"
+                    benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
+                    cafa5_path = benchmark_downloader.download("cafa5")
+                    click.echo(f"Downloaded CAFA5 dataset to {cafa5_path}")
+                
+                click.echo("Filtering dataset to only include proteins present in the CAFA5 training set and test super set...")
+                before = len(dataset.records)
+                filtering_set = filter_to_cafa5_proteins(
+                    cafa5_train_path,
+                    cafa5_test_path
+                )
+                click.echo(f"  - CAFA5 contains {len(filtering_set)} unique proteins")
+                dataset.filter_by_protein_ids(list(filtering_set), inplace=True)
+                after = len(dataset.records)
+                click.echo(f"  - Filtered dataset: kept {after}/{before} records ({after/before*100:.1f}%)")
+
+                missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+                missing_proteins = missing_proteins - filtering_set
+                click.echo(f"  - Missing proteins after CAFA5 filtering: {len(missing_proteins)}")
+
+            if not missing_proteins:
+                missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+                click.echo(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
         
             if missing_proteins:
                 from profuse.data.downloaders import UniProtRestAPIDownloader
