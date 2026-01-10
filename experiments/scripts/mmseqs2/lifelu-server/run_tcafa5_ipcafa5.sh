@@ -95,6 +95,7 @@ echo "========================================"
 profuse collect-predictions \
     --aspects MFO,BPO,CCO \
     --predictions-dir predictions/mmseqs2/tcafa5_ipcafa5 \
+    --output-dir predictions/mmseqs2/tcafa5_ipcafa5 \
     --baseline-type mmseqs2 \
     --output tcafa5-ipcafa5.csv
 
