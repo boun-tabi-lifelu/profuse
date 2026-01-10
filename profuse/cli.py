@@ -659,7 +659,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo(f"  - Filtered dataset: kept {after}/{before} records ({after/before*100:.1f}%)")
 
                 missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
-                missing_proteins = missing_proteins - filtering_set
+                missing_proteins = missing_proteins & filtering_set
                 click.echo(f"  - Missing proteins after CAFA5 filtering: {len(missing_proteins)}")
 
             if not missing_proteins:
