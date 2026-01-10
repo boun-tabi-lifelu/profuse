@@ -115,11 +115,20 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
+    # Handle structures - support both dict and list formats for backward compatibility
+    structures_data = d.get("structures", {})
+    if isinstance(structures_data, list):
+        # Legacy format: list of structures, convert to dict
+        structures = {s.get("structure_id", f"struct_{i}"): StructureInfo(**s) for i, s in enumerate(structures_data)}
+    else:
+        # Current format: dict of structures
+        structures = {k: StructureInfo(**s) for k, s in structures_data.items()}
+    
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
         go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures={k: StructureInfo(**s) for k, s in d.get("structures", {}).items()},
+        structures=structures,
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
