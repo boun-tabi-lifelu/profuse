@@ -41,4 +41,4 @@ profuse create-dataset \
     --filter-cafa5 \
   --max-workers 8
 
-profuse create-split temporal --dataset cafa5_t0 --dataset-2 cafa5_t1 --dataset-3 cafa5_t2
+profuse create-split temporal --dataset cafa5_t0_filtered --dataset-2 cafa5_t1_filtered --dataset-3 cafa5_t2_filtered
