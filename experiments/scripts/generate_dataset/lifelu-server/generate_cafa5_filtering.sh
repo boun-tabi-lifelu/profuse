@@ -28,7 +28,7 @@ profuse create-dataset \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
   --seq-sources current-swissprot,cafa5 \
   --go-version 2023-01-01 \
-    --filter-cafa5 \
+  --filter-cafa5 \
   --max-workers 8
 
 # TEST reference (GOA 218 — 2023-12-04; cumulative, covers 217–218)
@@ -38,7 +38,7 @@ profuse create-dataset \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
   --seq-sources current-swissprot,cafa5 \
   --go-version 2023-01-01 \
-    --filter-cafa5 \
+  --filter-cafa5 \
   --max-workers 8
 
 profuse create-split temporal --dataset cafa5_t0_filtered --dataset-2 cafa5_t1_filtered --dataset-3 cafa5_t2_filtered
