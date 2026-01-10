@@ -473,7 +473,7 @@ class ProteinDataset:
             return ProteinDataset(process(self.records))
         
     
-    def filter_by_protein_ids(self, protein_ids: List[str], inplace: bool = True) -> "ProteinDataset":
+    def filter_by_protein_ids(self, protein_ids: Union[List[str], set[str]], inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by protein IDs.
         Args:

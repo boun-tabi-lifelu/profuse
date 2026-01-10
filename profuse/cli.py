@@ -654,7 +654,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                     cafa5_test_path
                 )
                 click.echo(f"  - CAFA5 contains {len(filtering_set)} unique proteins")
-                dataset.filter_by_protein_ids(list(filtering_set), inplace=True)
+                dataset.filter_by_protein_ids(filtering_set, inplace=True)
                 after = len(dataset.records)
                 click.echo(f"  - Filtered dataset: kept {after}/{before} records ({after/before*100:.1f}%)")
 
