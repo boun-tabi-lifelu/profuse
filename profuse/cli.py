@@ -1637,6 +1637,106 @@ def show(name):
         click.echo(f"Status: Not downloaded on local system")
 
 
+@cli.command()
+@click.option('--aspects', required=True, help='Comma-separated GO aspects to collect (e.g., MFO,BPO,CCO)')
+@click.option('--predictions-dir', required=True, type=click.Path(exists=True, path_type=Path), help='Directory containing prediction files')
+@click.option('--baseline-type', required=True, help='Baseline type to collect (e.g., mmseqs2, diamond, blast)')
+@click.option('--output', default='submission.csv', help='Output filename (default: submission.csv)')
+@click.option('--output-dir', type=click.Path(path_type=Path), default=None, help='Directory to save submission file (default: current directory)')
+def collect_predictions(aspects: str, predictions_dir: Path, baseline_type: str, output: str, output_dir: Optional[Path]):
+    """
+    Collect prediction files for multiple GO aspects and combine into a single submission file.
+    
+    Searches for prediction files matching the pattern:
+    predictions_{aspect}_{baseline_type}.csv or predictions_{aspect}_{baseline_type}_{counter}.csv
+    
+    If multiple files exist for the same aspect+baseline, selects the newest (highest counter).
+    Combines all predictions into a single CSV file with no header.
+    
+    Example:
+        profuse collect-predictions --aspects MFO,BPO,CCO --predictions-dir models/cafa5/ --baseline-type mmseqs2
+    """
+    import pandas as pd
+    import re
+    from pathlib import Path
+    
+    # Parse aspects
+    aspect_list = [a.strip().upper() for a in aspects.split(',')]
+    
+    # Validate aspects
+    valid_aspects = {'MFO', 'BPO', 'CCO'}
+    for aspect in aspect_list:
+        if aspect not in valid_aspects:
+            click.echo(f"Error: Invalid aspect '{aspect}'. Must be one of: MFO, BPO, CCO", err=True)
+            return
+    
+    click.echo(f"Collecting predictions for aspects: {', '.join(aspect_list)}")
+    click.echo(f"Baseline type: {baseline_type}")
+    click.echo(f"Searching in: {predictions_dir}")
+    
+    collected_dfs = []
+    
+    for aspect in aspect_list:
+        # Pattern to match: predictions_{aspect}_{baseline_type}.csv or predictions_{aspect}_{baseline_type}_{counter}.csv
+        pattern = f"predictions_{aspect}_{baseline_type}"
+        
+        # Find all matching files
+        matching_files = []
+        for file_path in predictions_dir.rglob(f"{pattern}*.csv"):
+            # Extract counter if present
+            filename = file_path.stem  # filename without extension
+            if filename == pattern:
+                # Base file without counter
+                matching_files.append((file_path, 0))
+            else:
+                # Try to extract counter
+                match = re.match(rf"{re.escape(pattern)}_(\d+)", filename)
+                if match:
+                    counter = int(match.group(1))
+                    matching_files.append((file_path, counter))
+        
+        if not matching_files:
+            click.echo(f"Warning: No prediction files found for aspect {aspect}", err=True)
+            continue
+        
+        # Select file with highest counter
+        selected_file, counter = max(matching_files, key=lambda x: x[1])
+        click.echo(f"   {aspect}: Selected {selected_file.name} (counter: {counter})")
+        
+        # Read the prediction file
+        try:
+            df = pd.read_csv(selected_file)
+            if len(df) == 0:
+                click.echo(f"Warning: {selected_file.name} is empty", err=True)
+            else:
+                collected_dfs.append(df)
+                click.echo(f"  - Loaded {len(df)} predictions")
+        except Exception as e:
+            click.echo(f"Error reading {selected_file}: {e}", err=True)
+            continue
+    
+    if not collected_dfs:
+        click.echo("Error: No prediction files were successfully loaded", err=True)
+        return
+    
+    # Combine all dataframes
+    combined_df = pd.concat(collected_dfs, ignore_index=True)
+    click.echo(f"\nTotal predictions collected: {len(combined_df)}")
+    
+    # Determine output path
+    if output_dir:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / output
+    else:
+        output_path = Path(output)
+    
+    # Save without header
+    combined_df.to_csv(output_path, index=False, header=False)
+    
+    click.echo(f"   Submission file saved to: {output_path}")
+    click.echo(f"  - Format: {len(combined_df)} rows, {len(combined_df.columns)} columns (no header)")
+
+
 def _get_data_root():
     """Lazy import helper for get_data_root"""
     from profuse.data.utils import get_data_root
