@@ -43,7 +43,7 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity \
     baseline.num_workers=20 \
-    output_dir=predictions/mmseqs2
+    output_dir=predictions/mmseqs2/tpcafa5_ipcafa5
 
 echo "MFO inference completed, date: $(date)"
 
@@ -62,7 +62,7 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/BPO/mmseqs2_bitscore_identity \
     baseline.num_workers=20 \
-    output_dir=predictions/mmseqs2
+    output_dir=predictions/mmseqs2/tpcafa5_ipcafa5
 
 echo "BPO inference completed, date: $(date)"
 
@@ -81,7 +81,7 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/CCO/mmseqs2_bitscore_identity \
     baseline.num_workers=20 \
-    output_dir=predictions/mmseqs2
+    output_dir=predictions/mmseqs2/tpcafa5_ipcafa5
 
 echo "CCO inference completed, date: $(date)"
 echo "========================================"
@@ -91,7 +91,7 @@ echo "========================================"
 
 profuse collect-predictions \
     --aspects MFO,BPO,CCO \
-    --predictions-dir predictions/mmseqs2 \
+    --predictions-dir predictions/mmseqs2/tpcafa5_ipcafa5 \
     --baseline-type mmseqs2 \
     --output tpcafa5-ipcafa5.csv
 
