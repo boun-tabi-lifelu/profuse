@@ -1001,7 +1001,7 @@ class ProteinDataset:
                 * <split_type> (bool): record participates in that split.
                 * <split_type>_<field> for each scalar metadata field.
                 * For list/set fields, creates boolean one-hot columns like
-                <split_type>_<field>_<value>.
+                  <split_type>_<field>_<value>.
         """
 
         # detect if any record contains split metadata
@@ -1371,7 +1371,7 @@ class ProteinDataset:
             - Rebuilds GOAnnotation(term_id, aspect, evidence_code) lists.
             - If 'go_aspects' is missing (older files), aspects are set to None.
             - Structures are not reconstructed beyond 'source:structure_id' strings
-            (same limitation as CSV/flat export).
+              (same limitation as CSV/flat export).
         """
         input_path = Path(input_path)
         df = pd.read_parquet(input_path)
