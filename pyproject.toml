@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "profuse"
 description = "A Benchmarking Library for Structure-based Protein Function Prediction"
 version = "0.1.0"  # Set a static version for now
-authors = [{ name = "Aslı Gök", email = "asligok02@gmail.com" }, {name="Nazlıcan Aka", email="nazlicanaka421@gmail.com"},  {name="Gökçe Uludoğan", email="gokceuludogan@gmail.com"},]
+authors = [{name="Gökçe Uludoğan", email="gokceuludogan@gmail.com"}, { name = "Ömer Ozan Mart", email = "omer.mart@std.bogazici.edu.tr" }, { name = "Ömer Taha Örnek", email = "omer.ornek@std.bogazici.edu.tr" }, { name = "Alaaddin Eren Namlı", email = "alaaddin.namli@std.bogazici.edu.tr" }, { name = "Berk Sel", email = "berk.sel@std.bogazici.edu.tr" }]
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.8"
@@ -79,6 +79,20 @@ dev = [
     "sphinx-click",
     "sphinx_copybutton",
     "furo",
+]
+
+web = [
+    "fastapi>=0.104.0",
+    "uvicorn[standard]>=0.24.0",
+    "sqlalchemy[asyncio]>=2.0.0",
+    "asyncpg>=0.29.0",
+    "alembic>=1.12.0",
+    "psycopg2-binary>=2.9.0",  # Required for Alembic migrations
+    "redis[hiredis]>=5.0.0",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+    "python-multipart>=0.0.6",
+    "httpx>=0.25.0",  # For testing
 ]
 
 [project.urls]

@@ -1,0 +1,668 @@
+openapi: 3.0.3
+info:
+  title: ProFuSE Web Server API
+  description: >
+    REST API for the ProFuSE web server for protein function prediction and
+    model comparison, including CAFA-based benchmark metrics and GO term
+    analysis.
+  version: 0.1.0
+
+servers:
+  - url: https://profuse.example.org/api
+    description: Production server (HTTPS, port 443)
+  - url: http://localhost:8000/api
+    description: Local development server
+
+tags:
+  - name: Prediction
+    description: Submit proteins and retrieve GO predictions from models.
+  - name: Models
+    description: List models and their metadata.
+  - name: Benchmarks
+    description: Access CAFA3/CAFA5 and other benchmark metrics.
+  - name: GO Terms
+    description: GO-term–specific performance and statistics.
+  - name: Meta
+    description: Meta information for ontologies, configuration, etc.
+
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      tags: [Meta]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  database:
+                    type: string
+                    example: connected
+                  redis:
+                    type: string
+                    example: connected
+
+  /models:
+    get:
+      summary: List available models
+      tags: [Models]
+      responses:
+        '200':
+          description: List of models
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelInfo'
+
+  /models/{model_id}:
+    get:
+      summary: Get details of a specific model
+      tags: [Models]
+      parameters:
+        - name: model_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Model details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelInfo'
+        '404':
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /benchmarks:
+    get:
+      summary: List available benchmarks
+      tags: [Benchmarks]
+      responses:
+        '200':
+          description: List of benchmarks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BenchmarkInfo'
+
+  /benchmarks/{benchmark_id}/models:
+    get:
+      summary: Get metrics for all models in a benchmark
+      tags: [Benchmarks]
+      parameters:
+        - name: benchmark_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ontology
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MF, BP, CC]
+      responses:
+        '200':
+          description: Metrics table for models in this benchmark
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BenchmarkMetrics'
+        '404':
+          description: Benchmark not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /benchmarks/{benchmark_id}/models/{model_id}:
+    get:
+      summary: Get detailed metrics for a model in a benchmark
+      tags: [Benchmarks]
+      parameters:
+        - name: benchmark_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: model_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Detailed metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BenchmarkMetricsDetail'
+        '404':
+          description: Benchmark or model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /benchmarks/{benchmark_id}/go-terms:
+    get:
+      summary: List GO terms with aggregated statistics for a benchmark
+      tags: [GO Terms]
+      parameters:
+        - name: benchmark_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ontology
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MF, BP, CC]
+        - name: q
+          in: query
+          required: false
+          description: GO ID or name substring
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Paginated list of GO terms
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoTermListResponse'
+        '404':
+          description: Benchmark not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /benchmarks/{benchmark_id}/go-terms/{go_id}:
+    get:
+      summary: Get per-model metrics for a specific GO term
+      tags: [GO Terms]
+      parameters:
+        - name: benchmark_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: go_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: GO-term–specific metrics per model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoTermMetrics'
+        '404':
+          description: Benchmark or GO term not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /predict:
+    post:
+      summary: Submit proteins for prediction
+      tags: [Prediction]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PredictionRequest'
+      responses:
+        '202':
+          description: Prediction run accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionRunCreated'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /predictions/{run_id}:
+    get:
+      summary: Get status and results of a prediction run
+      tags: [Prediction]
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Prediction run detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionRunDetail'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /meta/ontologies:
+    get:
+      summary: List supported ontologies
+      tags: [Meta]
+      responses:
+        '200':
+          description: Ontology metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  enum: [MF, BP, CC]
+
+  /meta/top-n-options:
+    get:
+      summary: List allowed top-N options for GO term ranking
+      tags: [Meta]
+      responses:
+        '200':
+          description: List of allowed N values
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: integer
+
+  /meta/version:
+    get:
+      summary: Get API and ProFuSE version information
+      tags: [Meta]
+      responses:
+        '200':
+          description: Version info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionInfo'
+
+components:
+  schemas:
+    ProteinInput:
+      type: object
+      properties:
+        uniprot_id:
+          type: string
+          nullable: true
+          example: P12345
+        sequence:
+          type: string
+          nullable: true
+          description: Amino acid sequence (single-letter codes)
+        structure_id:
+          type: string
+          nullable: true
+          description: Optional PDB/AFDB identifier
+      oneOf:
+        - required: [uniprot_id]
+        - required: [sequence]
+
+    PredictionRequest:
+      type: object
+      required: [inputs, models]
+      properties:
+        inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProteinInput'
+        models:
+          type: array
+          items:
+            type: string
+          description: Model IDs to run (must match /models)
+        ontologies:
+          type: array
+          items:
+            type: string
+            enum: [MF, BP, CC]
+          default: [MF, BP, CC]
+        top_n:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 200
+
+    PredictionRunCreated:
+      type: object
+      properties:
+        run_id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, finished, failed]
+        result_url:
+          type: string
+          format: uri
+        message:
+          type: string
+      required: [run_id, status, result_url]
+
+    PredictionRunDetail:
+      type: object
+      properties:
+        run_id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, finished, failed]
+        submitted_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProteinInput'
+        models:
+          type: array
+          items:
+            type: string
+        predictions:
+          type: array
+          description: Present only when status=finished
+          items:
+            $ref: '#/components/schemas/PredictionPerModel'
+        error_message:
+          type: string
+          nullable: true
+
+    PredictionPerModel:
+      type: object
+      properties:
+        model_id:
+          type: string
+        protein_index:
+          type: integer
+          description: Index into the inputs array
+        ontology:
+          type: string
+          enum: [MF, BP, CC]
+        terms:
+          type: array
+          items:
+            $ref: '#/components/schemas/PredictedTerm'
+        raw_output:
+          type: object
+          additionalProperties: true
+          nullable: true
+
+    PredictedTerm:
+      type: object
+      properties:
+        go_id:
+          type: string
+          example: GO:0000166
+        name:
+          type: string
+          example: nucleotide binding
+        score:
+          type: number
+          format: float
+        rank:
+          type: integer
+        is_rare:
+          type: boolean
+        in_benchmark:
+          type: boolean
+
+    ModelInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          example: deepfri_mf
+        name:
+          type: string
+        description:
+          type: string
+        ontologies:
+          type: array
+          items:
+            type: string
+            enum: [MF, BP, CC]
+        input_type:
+          type: string
+          enum: [sequence, structure, hybrid]
+        reference:
+          type: string
+          description: Citation or DOI
+        url:
+          type: string
+          format: uri
+          nullable: true
+        is_active:
+          type: boolean
+
+    BenchmarkInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          example: cafa5
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [CAFA, custom]
+        year:
+          type: integer
+          nullable: true
+
+    BenchmarkMetrics:
+      type: object
+      properties:
+        benchmark_id:
+          type: string
+        model_id:
+          type: string
+        ontology:
+          type: string
+          enum: [MF, BP, CC]
+        fmax:
+          type: number
+          format: float
+        wfmax:
+          type: number
+          format: float
+        wsmin:
+          type: number
+          format: float
+        rare_term_fmax:
+          type: number
+          format: float
+          nullable: true
+        coherence_score:
+          type: number
+          format: float
+          nullable: true
+        consistency_score:
+          type: number
+          format: float
+          nullable: true
+        calibration_brier:
+          type: number
+          format: float
+          nullable: true
+
+    BenchmarkMetricsDetail:
+      allOf:
+        - $ref: '#/components/schemas/BenchmarkMetrics'
+        - type: object
+          properties:
+            calibration_curve:
+              type: array
+              items:
+                type: object
+                properties:
+                  prob_bin_center:
+                    type: number
+                    format: float
+                  mean_confidence:
+                    type: number
+                    format: float
+                  empirical_frequency:
+                    type: number
+                    format: float
+            threshold_details:
+              type: array
+              items:
+                type: object
+                properties:
+                  threshold:
+                    type: number
+                  precision:
+                    type: number
+                  recall:
+                    type: number
+
+    GoTermSummary:
+      type: object
+      properties:
+        go_id:
+          type: string
+        name:
+          type: string
+        ontology:
+          type: string
+          enum: [MF, BP, CC]
+        information_content:
+          type: number
+          format: float
+          nullable: true
+        n_proteins:
+          type: integer
+        average_topn_hit_rate:
+          type: number
+          format: float
+          description: Average over models for a default N
+
+    GoTermListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GoTermSummary'
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_items:
+          type: integer
+
+    GoTermMetrics:
+      type: object
+      properties:
+        benchmark_id:
+          type: string
+        go_id:
+          type: string
+        name:
+          type: string
+        ontology:
+          type: string
+          enum: [MF, BP, CC]
+        n_proteins:
+          type: integer
+        per_model:
+          type: array
+          items:
+            type: object
+            properties:
+              model_id:
+                type: string
+              topn_hit_rates:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    n:
+                      type: integer
+                    hit_rate:
+                      type: number
+                      format: float
+              fmax:
+                type: number
+                format: float
+                nullable: true
+
+    VersionInfo:
+      type: object
+      properties:
+        api_version:
+          type: string
+        backend_version:
+          type: string
+        profuse_version:
+          type: string
+        build_date:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+          nullable: true
