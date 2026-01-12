@@ -1723,6 +1723,7 @@ def list():
         profuse benchmark show <benchmark_name>
     
     Example:
+        # Show all available benchmark datasets
         profuse benchmark list
     """
     from profuse.data.benchmarks.registry import benchmark_registry
@@ -1731,7 +1732,7 @@ def list():
         click.echo("No benchmark datasets are currently registered.")
         return
 
-    benchmark_names = list(benchmark_registry.names())
+    benchmark_names = [name for name in benchmark_registry.names()]
     click.echo("Available benchmarks:")
     for name in sorted(benchmark_names):
         click.echo(f"  - {name}")
