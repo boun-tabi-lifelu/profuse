@@ -1805,6 +1805,18 @@ def collect_predictions(aspects: str, predictions_dir: Path, baseline_type: str,
     
     If multiple files exist for the same aspect+baseline, selects the newest (highest counter).
     Combines all predictions into a single CSV file with no header.
+
+    Parameters:
+        --aspects TEXT (required)
+            Comma-separated GO aspects to collect (e.g., MFO,BPO,CCO)
+        --predictions-dir PATH (required)
+            Directory containing prediction files
+        --baseline-type TEXT (required)
+            Baseline type to collect (e.g., mmseqs2, diamond, blast)
+        --output TEXT
+            Output filename (default: submission.csv)
+        --output-dir PATH
+            Directory to save submission file (default: current directory)
     
     Example:
         profuse collect-predictions --aspects MFO,BPO,CCO --predictions-dir models/cafa5/ --baseline-type mmseqs2
