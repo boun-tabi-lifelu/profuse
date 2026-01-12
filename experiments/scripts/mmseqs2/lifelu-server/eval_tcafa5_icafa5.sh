@@ -36,14 +36,14 @@ profuse download-dataset --benchmark cafa5
 GO_OBO="$PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo"
 
 # 8. Run Evaluation
-# Input: submission-tcafa5-icafa5.csv
+# Input: predictions/mmseqs2/tcafa5_icafa5/tcafa5-icafa5.csv
 # Output: results/mmseq2_tcafa5_icafa5
-profuse benchmark run profuse-cafa5 submission-tcafa5-icafa5.csv \
+profuse benchmark run profuse-cafa5 predictions/mmseqs2/tcafa5_icafa5/tcafa5-icafa5.csv \
     --split test \
     --n-cpu 8 \
     --th-step 0.001 \
     --go-obo "$GO_OBO" \
-    --save-dir results/mmseq2_tcafa5_icafa5
+    --save-dir results/mmseqs2_tcafa5_icafa5
 
 echo ""
 echo "========================================"
@@ -54,4 +54,4 @@ echo "========================================"
 # 9. List generated files
 echo ""
 echo "Generated files:"
-ls -lh results/mmseq2_tcafa5_icafa5/
+ls -lh results/mmseqs2_tcafa5_icafa5/

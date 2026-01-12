@@ -13,6 +13,7 @@ dataset:
 
 exp_name: mmseqs2_baseline
 mode: inference # train_eval | inference
+output_dir: /path/to/custom/output
 
 hydra:
   run:

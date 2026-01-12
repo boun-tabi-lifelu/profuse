@@ -322,6 +322,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
               type=click.Choice(['remove', 'replace', 'keep']), 
               default='remove',
               help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
+@click.option('--filter-cafa5', is_flag=True, default=False,
+              help='If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
@@ -330,7 +332,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool, go_strategy: str, output_format: str):
+                   download_structures: bool, go_strategy: str, output_format: str, filter_cafa5: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -399,10 +401,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             - remove: Remove obsolete terms from annotations (default)
             - replace: Replace with replaced_by term if available, else remove
             - keep: Keep obsolete terms as-is (aspect will be None)
+
         --output-format [json|parquet]
             Output format for the dataset file. Default: 'json'.
             - json: Human-readable nested JSON format
             - parquet: Efficient columnar format for large datasets
+        
+        --filter-cafa5
+            If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.
 
     Examples:
         - Sequence-only dataset with experimental evidence codes (JSON format)
@@ -624,8 +630,42 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo(f"Created dataset from cafa5 with {len(dataset.records)} proteins and {sum(len(r.go_annotations) for r in dataset.records.values())} GO annotations")
 
         if len(dataset.records) > 0:
-            missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
-            click.echo(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
+            missing_proteins = None
+            
+            if filter_cafa5:
+                from profuse.data.io.cafa import filter_to_cafa5_proteins
+                
+                # Check if CAFA5 data exists
+                cafa5_train_path = root_path / "benchmarks" / "cafa5" / "Train" / "train_sequences.fasta"
+                cafa5_test_path = root_path / "benchmarks" / "cafa5" / "Test(Targets)" / "testsuperset.fasta"
+                
+                if not cafa5_train_path.exists() or not cafa5_test_path.exists():
+                    click.echo("CAFA5 data not found, downloading...")
+                    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+                    benchmark_dir = root_path / "benchmarks"
+                    benchmark_downloader = BenchmarkDownloader(benchmark_dir / "cafa5")
+                    cafa5_path = benchmark_downloader.download("cafa5")
+                    click.echo(f"Downloaded CAFA5 dataset to {cafa5_path}")
+                
+                click.echo("Filtering dataset to only include proteins present in the CAFA5 training set and test super set...")
+                before = len(dataset.records)
+                filtering_set = filter_to_cafa5_proteins(
+                    cafa5_train_path,
+                    cafa5_test_path
+                )
+                click.echo(f"  - CAFA5 contains {len(filtering_set)} unique proteins")
+                dataset.filter_by_protein_ids(filtering_set, inplace=True)
+                after = len(dataset.records)
+                click.echo(f"  - Filtered dataset: kept {after}/{before} records ({after/before*100:.1f}%)")
+
+                missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+                click.echo(f"  - Initially missing proteins from GOA: {len(missing_proteins)}")
+                missing_proteins = missing_proteins & filtering_set
+                click.echo(f"  - Missing proteins after CAFA5 filtering: {len(missing_proteins)}")
+
+            if not filter_cafa5:
+                missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+                click.echo(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_proteins)} proteins from GOA")
         
             if missing_proteins:
                 from profuse.data.downloaders import UniProtRestAPIDownloader
@@ -1595,6 +1635,106 @@ def show(name):
         click.echo(f"Local Path: {dataset_dir}")
     else:
         click.echo(f"Status: Not downloaded on local system")
+
+
+@cli.command()
+@click.option('--aspects', required=True, help='Comma-separated GO aspects to collect (e.g., MFO,BPO,CCO)')
+@click.option('--predictions-dir', required=True, type=click.Path(exists=True, path_type=Path), help='Directory containing prediction files')
+@click.option('--baseline-type', required=True, help='Baseline type to collect (e.g., mmseqs2, diamond, blast)')
+@click.option('--output', default='submission.csv', help='Output filename (default: submission.csv)')
+@click.option('--output-dir', type=click.Path(path_type=Path), default=None, help='Directory to save submission file (default: current directory)')
+def collect_predictions(aspects: str, predictions_dir: Path, baseline_type: str, output: str, output_dir: Optional[Path]):
+    """
+    Collect prediction files for multiple GO aspects and combine into a single submission file.
+    
+    Searches for prediction files matching the pattern:
+    predictions_{aspect}_{baseline_type}.csv or predictions_{aspect}_{baseline_type}_{counter}.csv
+    
+    If multiple files exist for the same aspect+baseline, selects the newest (highest counter).
+    Combines all predictions into a single CSV file with no header.
+    
+    Example:
+        profuse collect-predictions --aspects MFO,BPO,CCO --predictions-dir models/cafa5/ --baseline-type mmseqs2
+    """
+    import pandas as pd
+    import re
+    from pathlib import Path
+    
+    # Parse aspects
+    aspect_list = [a.strip().upper() for a in aspects.split(',')]
+    
+    # Validate aspects
+    valid_aspects = {'MFO', 'BPO', 'CCO'}
+    for aspect in aspect_list:
+        if aspect not in valid_aspects:
+            click.echo(f"Error: Invalid aspect '{aspect}'. Must be one of: MFO, BPO, CCO", err=True)
+            return
+    
+    click.echo(f"Collecting predictions for aspects: {', '.join(aspect_list)}")
+    click.echo(f"Baseline type: {baseline_type}")
+    click.echo(f"Searching in: {predictions_dir}")
+    
+    collected_dfs = []
+    
+    for aspect in aspect_list:
+        # Pattern to match: predictions_{aspect}_{baseline_type}.csv or predictions_{aspect}_{baseline_type}_{counter}.csv
+        pattern = f"predictions_{aspect}_{baseline_type}"
+        
+        # Find all matching files
+        matching_files = []
+        for file_path in predictions_dir.rglob(f"{pattern}*.csv"):
+            # Extract counter if present
+            filename = file_path.stem  # filename without extension
+            if filename == pattern:
+                # Base file without counter
+                matching_files.append((file_path, 0))
+            else:
+                # Try to extract counter
+                match = re.match(rf"{re.escape(pattern)}_(\d+)", filename)
+                if match:
+                    counter = int(match.group(1))
+                    matching_files.append((file_path, counter))
+        
+        if not matching_files:
+            click.echo(f"Warning: No prediction files found for aspect {aspect}", err=True)
+            continue
+        
+        # Select file with highest counter
+        selected_file, counter = max(matching_files, key=lambda x: x[1])
+        click.echo(f"   {aspect}: Selected {selected_file.name} (counter: {counter})")
+        
+        # Read the prediction file
+        try:
+            df = pd.read_csv(selected_file)
+            if len(df) == 0:
+                click.echo(f"Warning: {selected_file.name} is empty", err=True)
+            else:
+                collected_dfs.append(df)
+                click.echo(f"  - Loaded {len(df)} predictions")
+        except Exception as e:
+            click.echo(f"Error reading {selected_file}: {e}", err=True)
+            continue
+    
+    if not collected_dfs:
+        click.echo("Error: No prediction files were successfully loaded", err=True)
+        return
+    
+    # Combine all dataframes
+    combined_df = pd.concat(collected_dfs, ignore_index=True)
+    click.echo(f"\nTotal predictions collected: {len(combined_df)}")
+    
+    # Determine output path
+    if output_dir:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / output
+    else:
+        output_path = Path(output)
+    
+    # Save without header
+    combined_df.to_csv(output_path, index=False, header=False)
+    
+    click.echo(f"   Submission file saved to: {output_path}")
+    click.echo(f"  - Format: {len(combined_df)} rows, {len(combined_df.columns)} columns (no header)")
 
 
 def _get_data_root():

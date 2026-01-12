@@ -42,7 +42,8 @@ python profuse/baseline.py \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/MFO/mmseqs2_bitscore_identity \
-    baseline.num_workers=20
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/tpcafa5_ipcafa5
 
 echo "MFO inference completed, date: $(date)"
 
@@ -60,7 +61,8 @@ python profuse/baseline.py \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/BPO/mmseqs2_bitscore_identity \
-    baseline.num_workers=20
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/tpcafa5_ipcafa5
 
 echo "BPO inference completed, date: $(date)"
 
@@ -78,9 +80,22 @@ python profuse/baseline.py \
     baseline.baseline_type=mmseqs2 \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/profuse-cafa5/CCO/mmseqs2_bitscore_identity \
-    baseline.num_workers=20
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/tpcafa5_ipcafa5
 
 echo "CCO inference completed, date: $(date)"
+echo "========================================"
+echo "Collecting predictions for all aspects..."
+echo "Date: $(date)"
+echo "========================================"
+
+profuse collect-predictions \
+    --aspects MFO,BPO,CCO \
+    --predictions-dir predictions/mmseqs2/tpcafa5_ipcafa5 \
+    --output-dir predictions/mmseqs2/tpcafa5_ipcafa5 \
+    --baseline-type mmseqs2 \
+    --output tpcafa5-ipcafa5.csv
+
 echo "========================================"
 echo "MMseqs2 baseline - Train on Profuse CAFA5, inference on Profuse CAFA5 completed successfully!"
 echo "Date: $(date)"
