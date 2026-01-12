@@ -94,6 +94,18 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --afdb-version INTEGER
             Version of AlphaFold DB to use (currently fixed at v4 for most applications).
 
+        --structure-source [pdb|afdb]
+            If set, keep only structures from the chosen source when filtering datasets.
+            Omit for mixed sources or sequence-only mode.
+
+        --structure-strategy [best_pdb]
+            Strategy for selecting structures when multiple are available (default: best_pdb).
+            Currently only 'best_pdb' is supported, which selects the best quality PDB structure.
+
+        --evidence-codes TEXT
+            GO evidence codes to filter (comma-separated, e.g., 'EXP,IDA,IPI').
+            Only annotations with these evidence codes will be retained.
+
     Examples:
         - Download UniProt data
         profuse download-dataset --uniprot-version 2024_04
@@ -1188,18 +1200,67 @@ def train_baseline(
     - Otherwise, a train/test split (10%) is created from the loaded data.
 
     The command trains one of the baselines (naive, blast, diamond, mmseqs2)
-    and generates GO-term predictions with scores for up to proteins
-    from the test split, saving them to CSV.
-    TODO: revise examples
-    Examples :
+    and generates GO-term predictions with scores for proteins from the test split,
+    saving them to CSV.
+
+    Parameters:
+        baseline_type (argument)
+            One of: naive, blast, diamond, mmseqs2
+
+        --dataset TEXT (required)
+            Path to dataset file (JSON/pickle) or directory (CAFA5/PDBch format)
+
+        --dataset-format [cafa5|pdbch|json]
+            Dataset format. If omitted, inferred from path (dir→cafa5, .json→json)
+
+        --dataset-name TEXT
+            Optional benchmark dataset name for auto-download with --download-if-missing
+
+        --download-if-missing / --no-download-if-missing
+            Download benchmark dataset if not present locally (default: False)
+
+        --report-stats / --no-report-stats
+            Whether to log dataset statistics after loading (default: True)
+
+        --output / -o TEXT (required)
+            Output directory for trained model artifacts and predictions
+
+        --aspect [MFO|BPO|CCO]
+            GO aspect to predict (default: MFO)
+
+        --scoring-scheme [best_hit|s1_bitscore|s2_bitscore_identity]
+            GO term transfer method (default: best_hit)
+
+        --k INTEGER
+            Number of top hits to consider (default: 5)
+
+        --e-value FLOAT
+            E-value threshold for BLAST/DIAMOND (default: 0.001)
+
+        --sensitivity [fast|mid-sensitive|sensitive|more-sensitive|very-sensitive|ultra-sensitive]
+            Sensitivity mode for DIAMOND/MMSeqs2 (default: sensitive)
+
+        --blast-exe TEXT
+            BLAST executable name (default: blastp)
+
+        --diamond-exe TEXT
+            DIAMOND executable name (default: diamond)
+
+        --mmseqs-exe TEXT
+            MMSeqs2 executable name (default: mmseqs)
+
+        --random-seed INTEGER
+            Random seed for reproducibility (default: 42)
+
+    Examples:
         # Train naive baseline for Molecular Function prediction on CAFA5 dataset
         profuse train-baseline naive --dataset data/cafa5 --output results/naive/ --aspect MFO
 
         # Train BLAST baseline for Biological Process with custom parameters
         profuse train-baseline blast --dataset data/cafa5/dataset.json --output results/blast/ --aspect BPO --k 10 --e-value 1e-5
 
-        # Train DIAMOND baseline for Cellular Component with validation
-        profuse train-baseline diamond --dataset train.json --validation-data val.json --output results/diamond/ --aspect CCO
+        # Train DIAMOND baseline for Cellular Component with high sensitivity
+        profuse train-baseline diamond --dataset data/cafa5 --output results/diamond/ --aspect CCO --sensitivity very-sensitive
     """
     from pathlib import Path
     from profuse.data.dataset import ProteinDataset
@@ -1304,7 +1365,15 @@ def train_baseline(
 
 @cli.group()
 def evaluate():
-    """Evaluate protein function prediction models."""
+    """Evaluate protein function prediction models using external ground truth files.
+    
+    This command group provides evaluation functionality for protein function predictions.
+    Use 'profuse evaluate' to evaluate against local ground truth files with explicit
+    ontology and IA file specifications.
+    
+    For registered benchmark datasets, use 'profuse benchmark run' instead, which
+    automatically handles bundled ontology and IA files.
+    """
     pass
 
 
@@ -1330,18 +1399,24 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     """
     Evaluate protein function prediction models using external ground truth files.
 
-    This command runs evaluations against local data. IMPORTANT: `profuse evaluate` requires explicit ontology/IA inputs and will not silently use bundled files.
+    This command runs evaluations against local data. IMPORTANT: `profuse evaluate` requires
+    explicit ontology/IA inputs and will not silently use bundled files.
 
-    GROUND_TRUTH: Path to a ground truth file (TSV/CSV) or Path to a dataset containing ground truth associations
-    to be extracted.
-    Format: protein_id<TAB>go_term_id (one per line) for files, or dataset.json for datasets.
+    GROUND_TRUTH: Path to ground truth file or dataset
+        Supported formats:
+        - TSV/CSV file: protein_id<TAB>go_term_id (one annotation per line)
+        - dataset.json: ProteinDataset JSON file with go_annotations
+        - Registered benchmark name: e.g., 'cafa5' (ground truth extracted from dataset)
 
     PREDICTIONS: Path to prediction file or directory containing prediction files
-    Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
+        Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
 
     Examples:
-        # Basic evaluation with external files
+        # Basic evaluation with TSV ground truth file
         profuse evaluate ground_truth.tsv predictions.tsv
+
+        # Evaluation with dataset.json as ground truth
+        profuse evaluate data/benchmarks/cafa5/dataset.json predictions.tsv
 
         # Evaluation with custom GO OBO file
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo custom-go.obo
@@ -1349,9 +1424,9 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         # Evaluation with GO version (auto-downloads if needed)
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
 
-    # Note: when running registered benchmarks via `profuse benchmark run`, the command will prefer
-    # the benchmark's bundled `go-basic.obo` and `IA.txt` if present. Use --go-obo or --ia-file here
-    # to explicitly override which ontology or IA values to use for an evaluation.
+        # Note: when running registered benchmarks via `profuse benchmark run`, the command will prefer
+        # the benchmark's bundled `go-basic.obo` and `IA.txt` if present. Use --go-obo or --ia-file here
+        # to explicitly override which ontology or IA values to use for an evaluation.
 
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
@@ -1407,7 +1482,19 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
 @cli.group()
 def benchmark():
-    """Benchmark integrated datasets."""
+    """Benchmark and evaluate models on registered datasets.
+    
+    This command group provides functionality for working with registered benchmark datasets.
+    Registered benchmarks include bundled GO ontology and IA files for consistent evaluation.
+    
+    Commands:
+        - run: Evaluate predictions on a registered benchmark dataset
+        - list: List all available registered benchmark datasets
+        - show: Display detailed information about a specific benchmark
+    
+    For evaluation with external ground truth files (not registered benchmarks),
+    use 'profuse evaluate' instead.
+    """
     pass
 
 @benchmark.command()
@@ -1437,21 +1524,61 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     based on the dataset registration.
 
     Parameters:
-        NAME: Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
-        PREDICTIONS: Path to prediction file or directory
+        NAME (argument, required)
+            Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
 
-        --go-obo: Path to custom GO OBO file (overrides version). OPTIONAL — when omitted, the benchmark's bundled `go-basic.obo` will be used if present.
-        --go-obo-version: GO OBO version (if provided, the specified OBO version will be downloaded and used)
-        --ia-file: Path to Information Accretion file. OPTIONAL — when omitted, the benchmark's bundled `IA.txt` will be used if present.
-        --valid-rel: Valid relations for propagation (default: is_a, part_of)
-        --allow-orphans: Allow orphan terms (default: True)
-        --max-terms: Maximum number of terms to evaluate
-        --propagate-mode: Propagation mode (default: fill)
-        --th-step: Threshold step for CAFA metrics (default: 0.001)
-        --norm: Normalization method for CAFA metrics (default: cafa)
-        --n-cpu: Number of CPU cores to use (default: 1)
-        --exclude-generic: Exclude generic terms (default: False)
-        --save-dir: Path to save evaluation results
+        PREDICTIONS (argument, required)
+            Path to prediction file or directory containing prediction files
+
+        --go-obo TEXT
+            Path to custom GO OBO file (overrides benchmark's bundled file)
+            OPTIONAL: When omitted, benchmark's bundled go-basic.obo is used if available
+
+        --go-obo-version TEXT
+            GO OBO version to download (e.g., '2024-01-01')
+            Downloads and uses specified OBO version, overriding bundled file
+
+        --ia-file TEXT
+            Path to Information Accretion (IA) file for weighted metrics
+            OPTIONAL: When omitted, benchmark's bundled IA.txt is used if available
+            If no bundled IA file exists, it will be computed from training data
+
+        --split [train|test|val]
+            Dataset split to use for evaluation (default: test)
+
+        --valid-rel TEXT
+            Valid GO relations for propagation (default: 'is_a, part_of')
+
+        --allow-orphans BOOL
+            Allow orphan GO terms without parents (default: True)
+
+        --max-terms INTEGER
+            Maximum number of GO terms to include in evaluation
+
+        --propagate-mode TEXT
+            Propagation mode for GO terms (default: 'fill')
+
+        --th-step FLOAT
+            Threshold step for computing CAFA metrics (default: 0.001)
+
+        --norm TEXT
+            Normalization method for CAFA metrics (default: 'cafa')
+
+        --n-cpu INTEGER
+            Number of CPU cores for parallel processing (default: 0 = auto)
+
+        --exclude-generic BOOL
+            Exclude generic GO terms from evaluation (default: False)
+
+        --filter-by-predictions BOOL
+            Filter ground truth to only proteins present in predictions (default: False)
+            Note: Reduces memory but may bias metrics
+
+        --save-dir TEXT
+            Directory path to save evaluation results and plots
+
+        --plot
+            Generate visualization plots after evaluation
 
     Example:
         # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
@@ -1586,7 +1713,18 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
 
 @benchmark.command()
 def list():
-    """List available registered benchmark datasets."""
+    """List all available registered benchmark datasets.
+    
+    Displays a list of benchmark datasets that are registered in the ProFuSE system.
+    Registered benchmarks include metadata about format, download URLs, and can be
+    automatically downloaded using the 'profuse benchmark run' command.
+    
+    To see detailed information about a specific benchmark, use:
+        profuse benchmark show <benchmark_name>
+    
+    Example:
+        profuse benchmark list
+    """
     from profuse.data.benchmarks.registry import benchmark_registry
 
     if not benchmark_registry._reg:  # Check if registry is empty
@@ -1603,7 +1741,22 @@ def list():
 @benchmark.command()
 @click.argument("name")
 def show(name):
-    """Show detailed metadata for a benchmark dataset."""
+    """Show detailed metadata for a specific benchmark dataset.
+    
+    Displays comprehensive information about a registered benchmark including:
+    - Description and purpose
+    - Data format
+    - Download URL
+    - Expected size
+    - Local download status and path
+    
+    Parameters:
+        NAME (argument, required)
+            Name of the registered benchmark dataset to display
+    
+    Example:
+        profuse benchmark show cafa5
+    """
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
     from profuse.data.io.loader_registry import get_loader
