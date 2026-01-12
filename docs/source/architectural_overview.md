@@ -30,8 +30,8 @@ ProFuSE is built on a modular, extensible architecture that separates concerns a
 │                      │   Performance  │                                          │
 │                      └────────────────┘                                          │
 │                                                                                  │
-│  * Benchmarks = Special datasets with registry + standardized evaluation         │
-│  ** Baselines = Reference model implementations for comparison                   │
+│  * Benchmarks = Registered datasets with standardized evaluation protocols       │
+│  ** Baselines = Alignment-based reference methods (BLAST, DIAMOND, MMseqs2)      │
 ├──────────────────────────────────────────────────────────────────────────────────┤
 │                          Configuration & CLI Interface                           │
 └──────────────────────────────────────────────────────────────────────────────────┘
@@ -62,7 +62,8 @@ data_sources = {
     "PDB": "Experimental protein structures", 
     "AlphaFold DB": "AI-predicted protein structures",
     "Gene Ontology": "Hierarchical functional classifications",
-    "CAFA5": "Benchmark evaluation datasets",
+    "CAFA": "Benchmark evaluation datasets",
+    "Benchmarks": "Registered datasets with standardized evaluation protocols"
     "Custom": "User-provided datasets"
 }
 ```
@@ -97,18 +98,43 @@ The framework uses standardized data schemas for interoperability:
 
 ```python
 @dataclass
-class ProteinRecord:
-    protein_id: str
-    sequence: str
-    go_annotations: List[GOAnnotation]
-    structures: List[StructureInfo]
-    metadata: Dict[str, Any]
+class StructureInfo:
+    """Structure information for a protein."""
+    source: StructureSource  # "pdb" or "afdb"
+    structure_id: str  # e.g., "1AKE_A" or "AF-P00533-F1"
+    chain: Optional[str] = None
+    resolution: Optional[float] = None
+    coverage: Optional[float] = None
+    method: Optional[str] = None
+    length: Optional[int] = None
+    path: Optional[str] = None
+    metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
 
+@dataclass
+class GOAnnotation:
+    """GO annotation for a protein."""
+    term_id: str
+    aspect: Optional[OntologyAspect] = None  # "MFO", "BPO", or "CCO"
+    evidence_code: Optional[Union[str, List[str]]] = None
+
+@dataclass
+class ProteinRecord:
+    """Protein record containing sequence, GO annotations, and structure information."""
+    uid: str  # UniProt ID
+    sequence: Optional[str] = None
+    labels: Optional[List[int]] = None  # Numeric label indices for ML
+    go_annotations: List[GOAnnotation] = field(default_factory=list)
+    structures: Dict[str, StructureInfo] = field(default_factory=dict)
+    preferred_structure_id: Optional[str] = None
+    taxon_id: Optional[str] = None
+    taxon_name: Optional[str] = None
+    metadata: Dict[str, Union[str, float, int]] = field(default_factory=dict)
+    
 @dataclass 
 class ProteinDataset:
-    records: Dict[str, ProteinRecord]
-    ontology: GOOntology
-    metadata: DatasetMetadata
+    """Protein dataset containing protein records."""
+    records: Dict[str, ProteinRecord] = field(default_factory=dict)
+    metadata: Dict[str, Any] = field(default_factory=dict)
 ```
 
 ## Models Module Architecture
@@ -258,29 +284,79 @@ class FunctionPredictionHead(BasePredictionHead):
         # Prediction logic
 ```
 
-### Reference Models for Benchmarking
+### Alignment-Based Baselines
 
-The models module includes implementations of established baseline methods that researchers can use for comparison:
+ProFuSE includes implementations of traditional alignment-based methods that serve as reference baselines for benchmarking novel approaches. These are located in `profuse/models/baselines/`.
 
 ```python
-# Example baseline models (to be implemented)
-baseline_models = {
-    "ESM2_MLP": "ESM-2 + MLP classifier",
-    "InterPLM_Attention": "InterPLM + attention pooling",
-    "Structure_CNN": "3D structure-based CNN",
-    "MultiModal_Fusion": "Sequence + structure fusion model"
+# Alignment-based baseline implementations
+baseline_methods = {
+    "BlastBaseline": "BLAST-based k-NN function transfer",
+    "DiamondBaseline": "DIAMOND-based k-NN function transfer",
+    "MMSeqs2Baseline": "MMseqs2-based k-NN function transfer",
+    "NaiveBaseline": "Frequency-based most common term prediction",
+    "FoldseekBaseline": "Structure-based alignment with Foldseek"
 }
 ```
 
-**Benchmarking Workflow**:
-1. **Train baseline models** on standard datasets using ProFuSE training pipeline
-2. **Generate predictions** from both baseline and user models
-3. **Compare performance** using standardized evaluation metrics
-4. **Fair comparison** ensured through consistent data splits and evaluation protocols
+**Baseline Architecture**:
+
+```python
+class AlignmentBasedBaseline(Baseline):
+    """Base class for alignment-based methods."""
+    
+    def train(self, dataset: ProteinDataset):
+        # Build database from training sequences
+        self._build_database(dataset)
+        
+    def predict(self, query_sequences: List[str]) -> List[Prediction]:
+        # 1. Run alignment search
+        hits = self._run_alignment(query_sequences)
+        
+        # 2. Score and transfer GO terms from hits
+        predictions = self._transfer_annotations(hits)
+        
+        return predictions
+```
+
+**Scoring Schemes**:
+```python
+scoring_schemes = {
+    "best_hit": "Transfer from top alignment hit",
+    "bitscore": "Weight by alignment bit score",
+    "bitscore_identity": "Weight by bit score × sequence identity"
+}
+```
+
+**Training Script**:
+
+Baselines are trained using `profuse/baseline.py` with Hydra configuration:
+
+```bash
+# Train and evaluate mode
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=train_eval \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2 \
+    output_dir=predictions/mmseqs2/cafa5
+
+# Inference mode on external FASTA
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=inference \
+    dataset.fasta_path="sequences.fasta" \
+    baseline.baseline_type=mmseqs2 \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2 \
+    output_dir=predictions/mmseqs2/inference
+```
 
 ### Benchmark Datasets
 
-Benchmarks are special datasets with standardized evaluation protocols, managed within the data module:
+Benchmarks are registered datasets with standardized evaluation protocols, managed within the data module:
 
 ```python
 # Located in profuse/data/benchmarks/
@@ -288,12 +364,18 @@ benchmark_registry = {
     "cafa5": {
         "description": "Critical Assessment of Functional Annotation 5",
         "url": "...",
-        "format": "cafa5"
+        "format": "cafa5",
+        "bundled_files": ["go-basic.obo", "IA.txt"]  # For consistent evaluation
     },
     "blast_knn": {
         "description": "BlastKNN benchmark dataset", 
         "url": "...",
         "format": "standard"
+    },
+    "profuse-cafa5": {
+        "description": "ProFuSE curated CAFA5 dataset",
+        "url": "...",
+        "format": "json"
     }
 }
 ```
@@ -301,8 +383,49 @@ benchmark_registry = {
 **Key Features:**
 - **Registry System**: Predefined benchmark specifications
 - **Specialized Downloaders**: Automated acquisition from official sources  
-- **Format Parsers**: Handle benchmark-specific data formats
+- **Format Parsers**: Handle benchmark-specific data formats (CAFA5, PDBch, JSON)
 - **CLI Integration**: `profuse benchmark list/show/run` commands
+- **Bundled Ontologies**: Include GO ontology and IA files for reproducible evaluation
+
+**Benchmarking Workflow**:
+1. **Train baseline** on benchmark training set using `python profuse/baseline.py`
+2. **Generate predictions** for test set
+3. **Collect predictions** for multiple GO aspects using `profuse collect-predictions`
+4. **Evaluate** using `profuse benchmark run` with bundled GO ontology and IA files
+5. **Compare** performance across different methods using standardized metrics
+
+## Command-Line Interface (CLI)
+
+ProFuSE provides a comprehensive CLI (`profuse/cli.py`) for all major operations:
+
+```bash
+# Main CLI commands
+profuse_commands = {
+    "download-dataset": "Download UniProt, GO, GOA, PDB, benchmarks",
+    "create-dataset": "Build custom protein datasets with filtering",
+    "create-split": "Create train/val/test splits with various strategies",
+    "train-baseline": "Train alignment-based baseline models (legacy)",
+    "evaluate": "Evaluate predictions against ground truth",
+    "benchmark": "Work with registered benchmark datasets",
+    "collect-predictions": "Combine multi-aspect predictions"
+}
+
+# Benchmark subcommands
+benchmark_subcommands = {
+    "list": "Show all registered benchmarks",
+    "show": "Display benchmark details",
+    "run": "Evaluate predictions on a benchmark"
+}
+```
+
+**CLI Design Principles:**
+- **Intuitive**: Simple, verb-noun command structure
+- **Composable**: Commands work together in pipelines
+- **Documented**: Built-in help for all commands and options
+- **Validated**: Parameter validation before execution
+- **Reproducible**: Explicit versioning and configuration
+
+For detailed usage, see the [Quick Start Guide](quickstart.md).
 
 ## Configuration System
 

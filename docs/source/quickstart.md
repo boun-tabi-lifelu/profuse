@@ -252,67 +252,54 @@ profuse create-split temporal \
 
 For advanced splitting options and parameter details, see the [Split Tutorial](tutorials/split_creation.md).
 
-### 4. Train Baseline Models (`train-baseline`)
+### 4. Train Baseline Models
 
-Train and evaluate alignment-based baseline models.
+Train and evaluate alignment-based baseline models using the baseline training script.
 
 #### Available Baselines
 - `naive`: Naive baseline (most frequent terms)
 - `blast`: BLAST-based k-NN prediction
 - `diamond`: DIAMOND-based k-NN prediction (faster than BLAST)
-- `mmseqs2`: MMseqs2-based k-NN prediction (fastest)
+- `mmseqs2`: MMseqs2-based k-NN prediction (fastest, recommended)
 
-#### Train BLAST Baseline
+#### Train and Evaluate MMseqs2 Baseline
 ```bash
-# Train BLAST baseline on CAFA5 dataset
-profuse train-baseline blast \
-  --dataset data/benchmarks/cafa5 \
-  --output models/blast/ \
-  --aspect MFO \
-  --k 10 \
-  --e-value 1e-5
+# Train and evaluate on the same dataset (train_eval mode)
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=train_eval \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/cafa5
 ```
 
-#### Train DIAMOND Baseline
+#### Inference on New Sequences
 ```bash
-# Train DIAMOND baseline with high sensitivity
-profuse train-baseline diamond \
-  --dataset data/benchmarks/cafa5/dataset.json \
-  --output models/diamond/ \
-  --aspect BPO \
-  --sensitivity very-sensitive \
-  --k 25
+# Run inference on external FASTA file (inference mode)
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=inference \
+    dataset.fasta_path="$PROFUSE_DATA_DIR/benchmarks/testsuperset.fasta" \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/inference
 ```
 
-#### Train MMseqs2 Baseline
-```bash
-# Train MMseqs2 baseline (fastest option)
-profuse train-baseline mmseqs2 \
-  --dataset data/benchmarks/cafa5 \
-  --output models/mmseqs2/ \
-  --aspect CCO \
-  --sensitivity sensitive \
-  --k 300
-```
-
-#### Scoring Schemes
-```bash
-# Use different scoring schemes
-profuse train-baseline blast \
-  --dataset data/benchmarks/cafa5 \
-  --output models/blast_scored/ \
-  --scoring-scheme s1_bitscore  # Options: best_hit, s1_bitscore, s2_bitscore_identity
-```
-
-#### Auto-download Datasets
-```bash
-# Download benchmark if missing
-profuse train-baseline diamond \
-  --dataset-name cafa5 \
-  --download-if-missing \
-  --output models/diamond/ \
-  --aspect MFO
-```
+#### Key Parameters
+- `mode`: `train_eval` (train and evaluate) or `inference` (predict on new data)
+- `baseline.baseline_type`: `mmseqs2`, `diamond`, `blast`, or `naive`
+- `baseline.scoring_scheme`: `bitscore_identity`, `bitscore`, or `best_hit`
+- `baseline.work_dir`: Directory for database files and intermediate outputs
+- `baseline.num_workers`: Number of parallel workers for alignment
+- `output_dir`: Directory for prediction outputs
 
 ### 5. Evaluate Predictions (`evaluate`)
 
@@ -392,32 +379,33 @@ profuse benchmark show blast_knn
 #### Run Benchmark Evaluation
 ```bash
 # Evaluate predictions on CAFA5 benchmark (uses bundled GO and IA files)
-profuse benchmark run cafa5 predictions.tsv \
-  --save-dir cafa5_results/
-
-# Specify dataset split (train/val/test)
-profuse benchmark run cafa5 predictions.tsv \
+profuse benchmark run cafa5 predictions/cafa5_predictions.tsv \
   --split test \
-  --save-dir cafa5_results/
+  --save-dir results/cafa5_evaluation
 
-# Override with custom GO version
-profuse benchmark run cafa5 predictions.tsv \
-  --go-obo-version 2024-01-01 \
-  --save-dir cafa5_results/
+# Override with custom GO version from another benchmark
+profuse benchmark run profuse-cafa5 predictions/mmseqs2/predictions.csv \
+  --split test \
+  --go-obo data/benchmarks/cafa5/go-basic.obo \
+  --n-cpu 8 \
+  --th-step 0.001 \
+  --save-dir results/mmseqs2_evaluation
 
 # Evaluate with visualization plots
-profuse benchmark run cafa5 predictions.tsv \
-  --save-dir cafa5_results/ \
+profuse benchmark run cafa5 predictions/baseline_predictions.tsv \
+  --split test \
+  --save-dir results/cafa5_with_plots \
   --plot
 
 # Advanced benchmark evaluation with custom parameters
-profuse benchmark run cafa5 predictions.tsv \
-  --ia-file information_accretion.txt \
+profuse benchmark run cafa5 predictions/model_predictions.tsv \
+  --split test \
+  --ia-file data/benchmarks/cafa5/IA.txt \
   --valid-rel "is_a,part_of" \
   --propagate-mode fill \
   --th-step 0.001 \
   --n-cpu 8 \
-  --save-dir advanced_results/
+  --save-dir results/advanced_evaluation
 ```
 
 ### 7. Collect Predictions (`collect-predictions`)
@@ -429,15 +417,17 @@ Combine prediction files for multiple GO aspects into a single submission file.
 # Collect predictions for all three aspects
 profuse collect-predictions \
   --aspects MFO,BPO,CCO \
-  --predictions-dir models/mmseqs2/ \
-  --baseline-type mmseqs2
+  --predictions-dir predictions/mmseqs2/tcafa5_icafa5 \
+  --baseline-type mmseqs2 \
+  --output tcafa5-icafa5.csv \
+  --output-dir predictions/mmseqs2/tcafa5_icafa5
 
-# Specify custom output
+# Specify custom output for DIAMOND predictions
 profuse collect-predictions \
   --aspects MFO,BPO,CCO \
-  --predictions-dir models/diamond/ \
+  --predictions-dir predictions/diamond/cafa5 \
   --baseline-type diamond \
-  --output my_submission.csv \
+  --output cafa5_submission.csv \
   --output-dir submissions/
 ```
 
@@ -480,9 +470,10 @@ Default data location: `./data/` in current directory
 
 ### Baseline Training
 1. **Algorithm Selection**: 
-   - Use `mmseqs2` for fastest results (good for large datasets)
-   - Use `diamond` for balanced speed/sensitivity
-   - Use `blast` for maximum sensitivity (slowest)
+   - **BLAST**: Gold standard seed-and-extend with Smith-Waterman gapped alignment for maximum sensitivity
+   - **DIAMOND**: Double-indexed search with reduced amino acid alphabet for balanced speed/sensitivity trade-offs
+   - **MMseqs2**: Cascaded ungapped alignment with iterative profile searches optimized for large-scale database searches
+   - **Naive**: Frequency-based baseline using most common GO terms from training data
 2. **Sensitivity Settings**: Higher sensitivity = slower but potentially better results
 3. **k Parameter**: Increase k (25-500) for MMseqs2, keep smaller (5-25) for BLAST/DIAMOND
 4. **E-value Threshold**: Use 1e-3 for MMseqs2/DIAMOND, 1e-5 or stricter for BLAST
@@ -573,19 +564,16 @@ profuse download-dataset --dataset-file data/benchmarks/dataset/dataset.json
 
 **Faster Baseline Training**
 ```bash
-# Use MMseqs2 with moderate sensitivity for speed
-profuse train-baseline mmseqs2 \
-  --dataset data/benchmarks/cafa5 \
-  --output models/fast/ \
-  --sensitivity sensitive \
-  --k 300
-
-# Or use DIAMOND with balanced settings
-profuse train-baseline diamond \
-  --dataset data/benchmarks/cafa5 \
-  --output models/balanced/ \
-  --sensitivity mid-sensitive \
-  --k 25
+# Use MMseqs2 for fast training and evaluation
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=train_eval \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_fast \
+    baseline.num_workers=32 \
+    output_dir=predictions/mmseqs2/fast
 ```
 
 **Faster Evaluation**
