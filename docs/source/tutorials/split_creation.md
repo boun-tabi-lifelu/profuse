@@ -189,6 +189,286 @@ The `profuse create-split` command supports these parameters:
 - If `--output` is not provided, results are saved automatically under the dataset folder.
 - **Implementation Status**: Random, structural_similarity, and species splits are currently under development. Use sequence_similarity or temporal splits for production workflows.
 
+## Hydra Pipeline for Split Creation
+
+For complex splitting workflows and reproducible experiments, ProFuSE provides **Hydra-based configuration management** for split creation.
+
+### Using Hydra for Split Creation
+
+#### Basic Usage
+
+Instead of using `profuse create-split` CLI with flags, use the Hydra approach:
+
+```bash
+# Create split using CAFA5 configuration (3-way temporal)
+python -m profuse.create_split split_creation=cafa5_split
+
+# Create split using BlastKNN configuration (2-way temporal)
+python -m profuse.create_split split_creation=blastknn_split
+
+# Create split using CAFA6 configuration
+python -m profuse.create_split split_creation=cafa6_split
+```
+
+#### Configuration Structure
+
+Hydra split configurations are stored in `profuse/conf/split_creation/`. Example (`cafa5_split.yaml`):
+
+```yaml
+# Dataset paths
+datasets:
+  paths:
+    - "data/benchmarks/cafa5_t0/dataset.json"
+    - "data/benchmarks/cafa5_t1/dataset.json"
+    - "data/benchmarks/cafa5_t2/dataset.json"
+
+# Split metadata
+split_name: "cafa5_temporal_split"
+
+# Split configuration
+split:
+  type: temporal
+  strategy: three_way  # two_way or three_way
+  dataset_names:
+    - cafa5_t0
+    - cafa5_t1
+    - cafa5_t2
+  protein_ids: true
+  annotations: true
+  annotation_format: "cafa5"
+  sequences: true
+  output_name: profuse-cafa5
+
+# Output configuration
+output:
+  data_dir: ${env.paths.data_dir}
+  save_splits: true
+  save_metadata: true
+```
+
+#### Overriding Parameters
+
+Override any parameter from the command line:
+
+```bash
+# Override dataset paths
+python -m profuse.create_split split_creation=cafa5_split \
+  'datasets.paths=[/custom/path/t0.json,/custom/path/t1.json,/custom/path/t2.json]'
+
+# Override output name
+python -m profuse.create_split split_creation=cafa5_split \
+  split.output_name=my_cafa5_split
+
+# Override split strategy
+python -m profuse.create_split split_creation=cafa5_split \
+  split.strategy=two_way
+
+# Override output directory
+python -m profuse.create_split split_creation=blastknn_split \
+  output.data_dir=/data/profuse
+```
+
+#### Creating Custom Split Configurations
+
+Create your own configuration in `profuse/conf/split_creation/my_split.yaml`:
+
+```yaml
+datasets:
+  paths:
+    - "data/benchmarks/my_dataset_t0/dataset.json"
+    - "data/benchmarks/my_dataset_t1/dataset.json"
+
+split_name: "my_temporal_split"
+
+split:
+  type: temporal
+  strategy: two_way
+  dataset_names:
+    - my_dataset_t0
+    - my_dataset_t1
+  protein_ids: true
+  annotations: true
+  annotation_format: "cafa5"
+  sequences: true
+  output_name: my-benchmark
+
+output:
+  data_dir: ${env.paths.data_dir}
+  save_splits: true
+  save_metadata: true
+```
+
+Use it:
+
+```bash
+python -m profuse.create_split split_creation=my_split
+```
+
+#### Viewing Configuration
+
+Inspect the full configuration before running:
+
+```bash
+# Print configuration
+python -m profuse.create_split split_creation=cafa5_split --cfg job
+
+# Print with overrides
+python -m profuse.create_split split_creation=cafa5_split \
+  split.output_name=custom_name \
+  --cfg job
+```
+
+### Complete Data Pipeline: Dataset Creation + Splitting
+
+For end-to-end workflows, ProFuSE provides a **unified pipeline** that creates datasets and splits them automatically.
+
+#### Using the Data Pipeline
+
+```bash
+# Run complete CAFA5 pipeline (creates 3 datasets + 3-way split)
+python -m profuse.data_pipeline pipeline=cafa5
+
+# Run complete BlastKNN pipeline (creates 2 datasets + 2-way split)
+python -m profuse.data_pipeline pipeline=blastknn
+
+# Run complete CAFA6 pipeline
+python -m profuse.data_pipeline pipeline=cafa6
+```
+
+#### What the Pipeline Does
+
+**CAFA5 Pipeline** (`pipeline=cafa5`):
+1. **Dataset Creation**:
+   - Downloads GOA data for three time points (2022-11-17, 2023-07-12, 2023-12-04)
+   - Downloads sequences from SwissProt and CAFA5
+   - Creates three filtered datasets (cafa5_t0, cafa5_t1, cafa5_t2)
+   - Applies evidence code filtering (EXP, IDA, IPI, IMP, IGI, IEP, HTP, HDA, HMP, HGI, HEP, TAS, IC)
+   - Performs quality control checks
+
+2. **Split Creation**:
+   - Creates three-way temporal split (train from t0, val from t0→t1, test from t0→t2)
+   - Generates NK (No Knowledge) and LK (Limited Knowledge) test sets
+   - Saves splits to `data/benchmarks/profuse-cafa5/`
+   - Creates protein ID files, annotation files, and sequence files
+
+#### Pipeline Configuration
+
+Pipeline configs are in `profuse/conf/pipeline/`. Example (`cafa5.yaml`):
+
+```yaml
+defaults:
+  - /dataset_creation: cafa5
+  - /split_creation: cafa5_split
+  - _self_
+
+name: "cafa5_pipeline"
+
+run_dataset_creation: true
+run_split_creation: true
+```
+
+#### Skipping Pipeline Steps
+
+```bash
+# Only create datasets, skip splitting
+python -m profuse.data_pipeline pipeline=cafa5 \
+  run_split_creation=false
+
+# Only create splits (datasets must already exist)
+python -m profuse.data_pipeline pipeline=cafa5 \
+  run_dataset_creation=false
+```
+
+#### Overriding Pipeline Parameters
+
+```bash
+# Override dataset creation parameters
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.processing.max_workers=16 \
+  dataset_creation.output.format=parquet
+
+# Override split creation parameters
+python -m profuse.data_pipeline pipeline=cafa5 \
+  split_creation.split.output_name=my_cafa5_benchmark
+
+# Override both
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]" \
+  split_creation.split.annotation_format="tsv" \
+  output.data_dir=/data/profuse
+```
+
+### Advantages of Hydra Pipeline
+
+**Reproducibility**
+- Complete pipeline documented in version-controlled YAML
+- Automatic logging of all configurations
+- Easy to share and replicate experiments
+
+**Efficiency**
+- One command for complete workflow
+- Automatic path management between steps
+- No manual coordination of dataset names
+
+**Flexibility**
+- Override any parameter without editing configs
+- Selectively run pipeline steps
+- Support for custom pipelines
+
+**Maintainability**
+- Clear separation of concerns (dataset creation vs splitting)
+- Reusable configuration components
+- Easy debugging with config inspection
+
+### Example Workflows
+
+#### Workflow 1: Complete CAFA5 Benchmark
+
+```bash
+# Create complete CAFA5 benchmark with custom settings
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.processing.max_workers=16 \
+  dataset_creation.output.format=parquet \
+  output.data_dir=/data/profuse
+```
+
+Output:
+- Datasets: `/data/profuse/benchmarks/cafa5_t{0,1,2}/`
+- Splits: `/data/profuse/benchmarks/profuse-cafa5/`
+- Logs: `outputs/data_pipeline/<timestamp>/`
+
+#### Workflow 2: BlastKNN with Fewer Workers
+
+```bash
+# Create BlastKNN benchmark with 4 workers
+python -m profuse.data_pipeline pipeline=blastknn \
+  dataset_creation.processing.max_workers=4
+```
+
+Output:
+- Datasets: `data/benchmarks/blast_knn_t{0,1}/`
+- Splits: `data/benchmarks/profuse-blastknn/`
+
+#### Workflow 3: Custom Evidence Codes
+
+```bash
+# Create CAFA5 with only direct experimental evidence
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]"
+```
+
+#### Workflow 4: Inspect Before Running
+
+```bash
+# View complete pipeline configuration
+python -m profuse.data_pipeline pipeline=cafa5 --cfg job
+
+# View with overrides
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.processing.max_workers=16 \
+  --cfg job
+```
+
 
 ## Troubleshooting
 

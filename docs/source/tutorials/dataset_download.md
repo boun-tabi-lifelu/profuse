@@ -171,6 +171,137 @@ The `profuse download-dataset` command supports the following parameters:
      rm -rf data/raw/<dataset_name>/
      ```
 
+## Hydra-Based Data Downloads
+
+While ProFuSE primarily uses CLI commands for downloading data, the downloaded data is automatically integrated with Hydra-based pipelines for dataset creation and splitting.
+
+### Integration with Hydra Pipelines
+
+When you use Hydra pipelines (e.g., `python -m profuse.data_pipeline pipeline=cafa5`), the pipeline automatically handles data downloads if files are not cached:
+
+**Automatic Download Workflow:**
+
+```bash
+# This command automatically:
+# 1. Checks if GOA data exists for specified versions
+# 2. Downloads missing GOA releases
+# 3. Downloads sequence data (SwissProt, CAFA5)
+# 4. Creates datasets with downloaded data
+# 5. Creates splits
+python -m profuse.data_pipeline pipeline=cafa5
+```
+
+**What Gets Downloaded:**
+
+For CAFA5 pipeline:
+- GOA releases: 2022-11-17, 2023-07-12, 2023-12-04
+- Sequence sources: current-swissprot, cafa5
+- GO ontology (if needed for validation)
+
+For BlastKNN pipeline:
+- GOA releases: 2022-11-17, 2023-07-12
+- Sequence sources: current-swissprot, cafa5
+
+### Manual Pre-Download for Pipelines
+
+If you want to pre-download data before running pipelines (useful for offline work or slow networks):
+
+```bash
+# Pre-download GOA data for CAFA5
+profuse download-dataset --goa-version 2022-11-17
+profuse download-dataset --goa-version 2023-07-12
+profuse download-dataset --goa-version 2023-12-04
+
+# Pre-download current SwissProt FASTA
+profuse download-dataset --current-fasta
+
+# Pre-download CAFA5 benchmark
+profuse download-dataset --benchmark cafa5
+
+# Now run pipeline (will use cached data)
+python -m profuse.data_pipeline pipeline=cafa5
+```
+
+### Caching and Data Management
+
+**Data Location:**
+- Downloaded data is cached in `$PROFUSE_DATA_DIR/raw/` (default: `data/raw/`)
+- Hydra pipelines check cache before downloading
+- Cache is shared across all commands and pipelines
+
+**Cache Structure:**
+```
+data/raw/
+├── goa/
+│   ├── release_2022-11-17/
+│   │   └── goa_uniprot_all.gaf.gz
+│   ├── release_2023-07-12/
+│   │   └── goa_uniprot_all.gaf.gz
+│   └── release_2023-12-04/
+│       └── goa_uniprot_all.gaf.gz
+├── uniprot/
+│   └── current/
+│       └── uniprot_sprot.fasta.gz
+└── go/
+    └── 2024-11-03/
+        └── go-basic.obo
+```
+
+**Clearing Cache:**
+```bash
+# Remove specific GOA version
+rm -rf $PROFUSE_DATA_DIR/raw/goa/release_2022-11-17/
+
+# Remove all cached data (forces fresh download)
+rm -rf $PROFUSE_DATA_DIR/raw/
+
+# Remove specific benchmark
+rm -rf $PROFUSE_DATA_DIR/benchmarks/cafa5/
+```
+
+### Environment Configuration
+
+Set custom data directory for all downloads and pipelines:
+
+```bash
+# Set environment variable
+export PROFUSE_DATA_DIR=/data/profuse
+
+# Or use in config (profuse/conf/env/default.yaml)
+paths:
+  data_dir: /data/profuse
+  output_dir: ./outputs
+```
+
+All download commands and Hydra pipelines will respect this setting.
+
+### Example: Complete Workflow with Pre-Downloads
+
+```bash
+# Step 1: Set data directory
+export PROFUSE_DATA_DIR=/data/profuse
+
+# Step 2: Pre-download all required data
+profuse download-dataset --goa-version 2022-11-17
+profuse download-dataset --goa-version 2023-07-12
+profuse download-dataset --goa-version 2023-12-04
+profuse download-dataset --current-fasta
+profuse download-dataset --benchmark cafa5
+
+# Step 3: Run pipeline (uses cached data)
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.processing.max_workers=16
+
+# Step 4: Train model
+profuse train model=esm_mlp_preset dataset=profuse-cafa5
+```
+
+This approach is recommended for:
+- Offline or air-gapped environments
+- Slow network connections
+- Reproducible research pipelines
+- CI/CD workflows
+
 ## Next Steps
 
 After downloading your dataset, you can proceed with the following steps:
