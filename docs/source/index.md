@@ -154,7 +154,7 @@ If you use ProFuSE in your research, please cite:
 
 ## 🤝 Community
 
-ProFuSE is developed by the [TABI Lab](https://tabilab.cmpe.boun.edu.tr/) at Boğaziçi University and is open source under the MIT license. We welcome contributions from the community!
+ProFuSE is developed by the [TABI Lab](https://boun-tabi.github.io) at Boğaziçi University and is open source under the MIT license. We welcome contributions from the community!
 
 - **GitHub**: [github.com/boun-tabi-lifelu/profuse](https://github.com/boun-tabi-lifelu/profuse)
 - **Issues**: Report bugs and request features

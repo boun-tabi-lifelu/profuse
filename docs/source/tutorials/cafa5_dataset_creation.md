@@ -23,42 +23,47 @@ This ProFuSE-only approach gives you complete control while maintaining the prov
 
 ## Complete Pipeline Workflow
 
-### Step 1: Create Three-Way Temporal Datasets
+ProFuSE provides two methods for generating the CAFA5 benchmark:
 
-Create datasets for all three time points using identical filtering criteria to ensure consistency across the temporal progression. ProFuSE will automatically download the required GOA data if not already present.
+1. **CLI Method**: Step-by-step commands for manual control
+2. **Hydra Pipeline**: Automated end-to-end pipeline (recommended)
 
-**CAFA5 Timeline Rationale:**
-- `2022-11-17` (GOA 212): Historical annotations for model training
-- `2023-07-12` (GOA 216): Intermediate annotations for validation and hyperparameter tuning
-- `2023-12-04` (GOA 218): Latest annotations for final evaluation
-- These intervals provide meaningful temporal separation while ensuring sufficient annotation growth
+### Method 1: CLI Approach (Step-by-Step)
 
-#### Time Point 0 (Training Reference)
+#### Step 1: Set Environment
+
 ```bash
+# Set data directory
+export PROFUSE_DATA_DIR=~/profuse/profuse_data
+mkdir -p "$PROFUSE_DATA_DIR"
+```
+
+#### Step 2: Create Three-Way Temporal Datasets
+
+Create datasets for all three time points using identical filtering criteria:
+
+```bash
+# Time Point 0 (Training reference - GOA 2022-11-17)
 profuse create-dataset \
   --name cafa5_t0 \
   --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
   --max-workers 8
-```
 
-#### Time Point 1 (Validation Reference)
-```bash
+# Time Point 1 (Validation reference - GOA 2023-07-12)
 profuse create-dataset \
   --name cafa5_t1 \
   --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
   --max-workers 8
-```
 
-#### Time Point 2 (Test Reference)
-```bash
+# Time Point 2 (Test reference - GOA 2023-12-04)
 profuse create-dataset \
   --name cafa5_t2 \
   --goa-version 2023-12-04 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
   --max-workers 8
 ```
@@ -70,7 +75,13 @@ profuse create-dataset \
 - **Computational**: `IC` - Inferred by curator
 - **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria
 
-### Step 2: Create Three-Way Temporal Split
+**CAFA5 Timeline Rationale:**
+- `2022-11-17` (GOA 212): Historical annotations for model training
+- `2023-07-12` (GOA 216): Intermediate annotations for validation and hyperparameter tuning
+- `2023-12-04` (GOA 218): Latest annotations for final evaluation
+- These intervals provide meaningful temporal separation while ensuring sufficient annotation growth
+
+#### Step 3: Create Three-Way Temporal Split
 
 Generate train/validation/test splits using the three-way temporal split methodology:
 
@@ -80,6 +91,60 @@ profuse create-split temporal \
   --dataset-2 cafa5_t1 \
   --dataset-3 cafa5_t2
 ```
+
+### Method 2: Hydra Pipeline (Automated - Recommended)
+
+For streamlined dataset generation, use the Hydra-based pipeline that handles everything automatically:
+
+```bash
+# Set environment
+export PROFUSE_DATA_DIR=~/profuse/profuse_data
+mkdir -p "$PROFUSE_DATA_DIR"
+
+# Run complete CAFA5 pipeline
+python -m profuse.data_pipeline pipeline=cafa5
+```
+
+**What this does:**
+1. Creates `cafa5_t0` dataset (GOA 2022-11-17)
+2. Creates `cafa5_t1` dataset (GOA 2023-07-12)
+3. Creates `cafa5_t2` dataset (GOA 2023-12-04)
+4. Generates three-way temporal split with NK/LK/FK test sets
+5. Saves output as `profuse-cafa5` in benchmarks directory
+
+**Override default parameters:**
+
+```bash
+# Custom evidence codes
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]"
+
+# Custom output directory
+python -m profuse.data_pipeline pipeline=cafa5 \
+  output.data_dir=/path/to/custom/dir
+
+# Skip dataset creation (use existing datasets)
+python -m profuse.data_pipeline pipeline=cafa5 \
+  run_dataset_creation=false
+
+# Only create datasets, skip splitting
+python -m profuse.data_pipeline pipeline=cafa5 \
+  run_split_creation=false
+```
+
+**Pipeline configuration** (`profuse/conf/pipeline/cafa5.yaml`):
+- Automatically downloads GOA data if not present
+- Uses consistent filtering across all three time points
+- Creates standardized three-way temporal splits
+- Generates metadata and statistics
+- Enables quality control checks
+
+**Advantages of Hydra Pipeline:**
+- **Reproducible**: Configuration-driven approach
+- **Efficient**: Automated workflow reduces errors
+- **Flexible**: Easy parameter customization via config files
+- **Documented**: Configuration files serve as documentation
+- **Validated**: Built-in quality control checks
 
 ## Understanding the Three-Way Temporal Split
 

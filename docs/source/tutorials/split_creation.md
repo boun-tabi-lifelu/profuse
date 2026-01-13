@@ -19,9 +19,13 @@ Each split method serves a specific purpose:
 - **structural_similarity**: groups proteins by 3D structure similarity using Foldseek.  
   Tests model generalization across structural diversity.
 
-- **temporal**: splits by time using two dataset releases.  
-  Evaluates model generalization to newly annotated proteins.
-
+- **temporal**: splits by time using two or three dataset releases from different annotation time points.  
+  Two-way split: Uses older annotations for training/validation and newer annotations for testing.  
+  Three-way split: Uses three time points—oldest for training, middle for validation, newest for testing.  
+  This approach evaluates how well models predict newly discovered protein functions and tests generalization to proteins with annotations that appeared after the training cutoff. Essential for assessing real-world model performance where predictions are made before experimental validation.  
+  Temporal splits enable evaluation in two key scenarios:
+  - **NK (No Knowledge)**: Proteins with no annotations at training time that gain annotations by test time. Tests prediction on completely novel proteins.
+  - **LK (Limited Knowledge)**: Proteins with some annotations at training time that gain additional annotations by test time. Tests discovery of new functions for partially characterized proteins.
 - **species**: splits by organism (train on one, test on another).  
   Useful for cross-species or domain adaptation studies.
 
@@ -70,19 +74,55 @@ Output directory:
 
 
 ### 4. Temporal Split
-Split datasets based on time, comparing two UniProt/GOA releases.
+Split datasets based on time, comparing two or three UniProt/GOA releases. This splitting strategy simulates real-world scenarios where models must predict protein functions before experimental validation becomes available.
+
+#### Two-Way Temporal Split
 ```bash
 profuse create-split temporal \
---dataset exp_seq_only \
---dataset-2 exp_seq_only_next
+--dataset blastknn_t0 \
+--dataset-2 blastknn_t1
 ```
 
-- `--dataset` is the older release (train/val).  
-- `--dataset-2` is the newer release (test).  
-- Useful for evaluating generalization to newly annotated proteins.
+**How it works:**
+- `--dataset` (t0): Older GOA release with annotations up to a cutoff date (e.g., 2022-11-17). Used for training and validation.
+- `--dataset-2` (t1): Newer GOA release with annotations up to a later date (e.g., 2023-07-12). Used for testing.
+- The split identifies proteins and annotations that appeared between t0 and t1.
+
+**Evaluation scenarios:**
+- **NK (No Knowledge)**: Proteins with zero annotations at t0 that gain annotations by t1. Tests prediction on completely unannotated proteins.
+- **LK (Limited Knowledge)**: Proteins with some annotations at t0 that gain additional annotations by t1. Tests discovery of new functions for partially characterized proteins.
+
+**Output:** Creates `train.txt`, `valid.txt`, `test.txt` containing protein IDs, plus annotation files for evaluation.
+
+#### Three-Way Temporal Split (CAFA5-Style)
+```bash
+profuse create-split temporal \
+--dataset cafa5_t0_filtered \
+--dataset-2 cafa5_t1_filtered \
+--dataset-3 cafa5_t2_filtered
+```
+
+**How it works:**
+- `--dataset` (t0): Oldest GOA release (e.g., 2022-11-17). Used for training.
+- `--dataset-2` (t1): Middle GOA release (e.g., 2023-07-12). Used for validation.
+- `--dataset-3` (t2): Newest GOA release (e.g., 2023-12-04). Used for testing.
+- Each split contains proteins with new annotations that appeared in the respective time window.
+
+**Why three time points:**
+- Enables proper hyperparameter tuning on validation set (t0→t1) without contaminating test set (t0→t2).
+- Mirrors CAFA challenge protocol where validation and test sets are released sequentially.
+- Validation performance guides model selection before final test evaluation.
+
+**Evaluation scenarios (both NK and LK):**
+- Validation proteins: Gained annotations between t0 and t1.
+- Test proteins: Gained annotations between t0 and t2 (or between t1 and t2 for strict temporal splits).
+
+**Output:** Creates `train.txt`, `valid.txt`, `test.txt` with protein IDs, plus ground truth annotations in CAFA5 format for both validation and test sets.
+
+**Recommended for:** CAFA-style benchmarks, publication-ready evaluations, rigorous temporal generalization testing.
 
 Output directory:
-`data/benchmarks/exp_seq_only/temporal_split/`
+`data/benchmarks/cafa5_t0_filtered/temporal_split/`
 
 
 ### 5. Species Split
@@ -114,6 +154,9 @@ The `profuse create-split` command supports these parameters:
 - `--dataset-2`: (optional)
   Name of the second dataset (required for temporal split).
 
+- `--dataset-3`: (optional)
+  Name of the third dataset (for three-way temporal split). When provided with `--dataset` and `--dataset-2`, creates a train/val/test split across three time points.
+
 - `--output`: (optional)
   Output directory for the split. Defaults to `<data_root>/benchmarks/<dataset>/<split_type>_split/`.
 
@@ -138,11 +181,13 @@ The `profuse create-split` command supports these parameters:
 
 ## Notes
 
-- The dataset folder must contain a valid `dataset.json`.  
-- Sequence and structure splits require CD-HIT or Foldseek installed.  
+- The dataset folder must contain a valid `dataset.json` or `dataset.parquet`.  
+- Sequence and structure splits require CD-HIT or Foldseek installed (see [Installation Guide](../installation.md)).  
 - Thresholds define similarity cutoffs — lower means stricter clustering.  
-- Temporal splits require two consistent dataset releases.  
+- Temporal splits require two (`--dataset-2`) or three (`--dataset-3`) consistent dataset releases.  
+- Three-way temporal splits create train/val/test partitions across three time points (CAFA5-style).  
 - If `--output` is not provided, results are saved automatically under the dataset folder.
+- **Implementation Status**: Random, structural_similarity, and species splits are currently under development. Use sequence_similarity or temporal splits for production workflows.
 
 
 ## Troubleshooting
@@ -153,19 +198,20 @@ The `profuse create-split` command supports these parameters:
 
 2. **ValueError: Invalid split_type**: The first argument must be one of: random, sequence_similarity, structural_similarity, temporal, species.
 
-3. **CD-HIT executable not found**: CD-HIT is required for sequence splits. Install it with:
-     ```
-     conda install -c bioconda cd-hit
-     ```
+3. **CD-HIT executable not found**: CD-HIT is required for sequence splits. See the [Installation Guide - Installing CD-HIT](../installation.md) for installation instructions.
 
-4. **Foldseek not found**: Required for structural splits. Install it with:
-     ```
-     conda install -c conda-forge foldseek
-     ```
+4. **Foldseek not found**: Required for structural splits. See the [Installation Guide - Installing Foldseek](../installation.md) for installation instructions.
 
-5. **--dataset-2 missing for temporal split**: Temporal split needs two datasets (old and new). Example:
+5. **--dataset-2 missing for temporal split**: Temporal split needs two or three datasets. Examples:
+     
+     Two-way split:
      ```
      profuse create-split temporal --dataset old_release --dataset-2 new_release
+     ```
+     
+     Three-way split:
+     ```
+     profuse create-split temporal --dataset oldest_release --dataset-2 middle_release --dataset-3 newest_release
      ```
 
 6. **Species not recognized**: The species name is missing in the dataset metadata. Check available species:

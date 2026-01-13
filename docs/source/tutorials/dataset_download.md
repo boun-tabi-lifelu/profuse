@@ -12,7 +12,7 @@ The `profuse download-dataset` command simplifies the process of retrieving prot
 The CAFA5 dataset is a widely used benchmark for protein function prediction. It includes curated protein sequences and annotations for evaluating model performance.
 ```bash
 profuse download-dataset \
-  --cafa5
+  --benchmark cafa5
 ```
 - **Use Case**: Benchmarking models on the CAFA5 challenge dataset.
 - **Output**: The dataset is stored in the specified `--output-dir`.
@@ -21,10 +21,19 @@ profuse download-dataset \
 The BlastKNN dataset provides protein sequences and annotations for evaluating models using sequence similarity-based approaches.
 ```bash
 profuse download-dataset \
-  --blast-knn
+  --benchmark blast_knn
 ```
 - **Use Case**: Evaluating models that rely on sequence similarity metrics.
 - **Output**: The dataset is stored in the specified `--output-dir`.
+
+### 3. Multiple Benchmarks
+You can download multiple benchmark datasets at once by providing a comma-separated list:
+```bash
+profuse download-dataset \
+  --benchmark cafa5,blast_knn
+```
+- **Use Case**: Download multiple standardized datasets for comprehensive model evaluation.
+- **Output**: All specified datasets are stored in the `--output-dir`.
 
 These pre-configured datasets eliminate the need for manual data preparation, allowing researchers to focus on model development and evaluation.
 
@@ -51,6 +60,13 @@ profuse download-dataset \
   --goa-version 2023-12-04
 ```
 
+### 3a. Download SIFTS Mappings
+Retrieve SIFTS mappings that map UniProt entries to PDB structures.
+```bash
+profuse download-dataset \
+  --sifts
+```
+
 ### 4. Download Current UniProt FASTA Dataset
 Retrieve the latest UniProt FASTA sequences.
 ```bash
@@ -65,6 +81,17 @@ profuse download-dataset \
   --dataset-file data/benchmarks/datasets/dataset.json
 ```
 
+### 5a. Download UniProt Data with Structure Filtering
+Retrieve UniProt data and filter by structure source (PDB or AlphaFold) using SIFTS mappings.
+```bash
+profuse download-dataset \
+  --uniprot-version 2024_04 \
+  --sifts \
+  --structure-source pdb \
+  --structure-strategy best_pdb \
+  --dataset-name my_pdb_dataset
+```
+
 ### 6. Filter UniProt Data by Evidence Codes
 Retrieve UniProt data and filter annotations by specific evidence codes.
 ```bash
@@ -72,15 +99,6 @@ profuse download-dataset \
   --uniprot-version 2024_04 \
   --evidence-codes "EXP,IDA" \
   --dataset-name my_dataset
-```
-
-### 7. Download Everything
-Retrieve UniProt, GO, and structure data in one command.
-```bash
-profuse download-dataset \
-  --uniprot-version 2024_04 \
-  --go-version 2024-11-03 \
-  --dataset-file data/benchmarks/datasets/dataset.json
 ```
 
 ## 🔧 Command Parameters
@@ -96,14 +114,14 @@ The `profuse download-dataset` command supports the following parameters:
 - `--goa-version`: (optional)
   Gene Ontology Annotation release version (e.g., `2023-12-04`). Downloads GOA files providing functional annotations for proteins.
 
+- `--sifts`: (flag)
+  If set, downloads SIFTS mappings for UniProt to PDB structures. Useful for mapping proteins to their structural data.
+
 - `--current-fasta`: (flag)
   Downloads the current UniProt FASTA dataset. Useful for obtaining the latest sequences.
 
-- `--cafa5`: (flag)
-  Downloads the CAFA5 benchmark dataset.
-
-- `--blast-knn`: (flag)
-  Downloads the BlastKNN dataset.
+- `--benchmark`: (optional)
+  Download benchmark dataset(s). Accepts a comma-separated list (e.g., `cafa5`, `blast_knn`, or `cafa5,blast_knn`). Available benchmarks can be listed with `profuse benchmark list`.
 
 - `--dataset-file`: (optional)
   Path to an existing protein dataset (JSON or pickle format) containing protein records. Structures will be downloaded for the proteins in this dataset if provided.
@@ -125,6 +143,12 @@ The `profuse download-dataset` command supports the following parameters:
 
 - `--afdb-version`: (optional, default: `4`)
   Version of AlphaFold DB to use.
+
+- `--structure-source`: (optional)
+  If set, keep only structures from the chosen source when filtering datasets. Options: `pdb`, `afdb`. Omit for mixed sources or sequence-only mode. Requires `--sifts` flag when used with UniProt downloads.
+
+- `--structure-strategy`: (optional, default: `best_pdb`)
+  Strategy for selecting structures when multiple are available. Currently only `best_pdb` is supported, which selects the best quality PDB structure.
 
 ## Notes
 
