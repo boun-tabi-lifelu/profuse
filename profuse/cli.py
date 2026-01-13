@@ -1741,54 +1741,178 @@ def list():
 
 @benchmark.command()
 @click.argument("name")
-def show(name):
-    """Show detailed metadata for a specific benchmark dataset.
+@click.option("--refresh", is_flag=True, help="Force recalculation of statistics (ignore cache)")
+def show(name, refresh: bool):
+    """Show detailed metadata and statistics for a specific benchmark dataset.
     
     Displays comprehensive information about a registered benchmark including:
-    - Description and purpose
-    - Data format
-    - Download URL
-    - Expected size
-    - Local download status and path
+    - Basic metadata (description, format, URL, expected size)
+    - Dataset statistics (proteins, annotations, splits)
+    - Structure information (proteins with structures vs sequence-only)
+    - File system information (actual size, directory structure)
+    - GO term diversity per aspect
+    
+    Statistics are cached for efficient retrieval. Use --refresh to force recalculation.
     
     Parameters:
         NAME (argument, required)
             Name of the registered benchmark dataset to display
+        
+        --refresh
+            Force recalculation of statistics, ignoring cached values
     
-    Example:
+    Examples:
+        # Show cached statistics for CAFA5
         profuse benchmark show cafa5
+        
+        # Recalculate and show fresh statistics
+        profuse benchmark show cafa5 --refresh
     """
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
-    from profuse.data.io.loader_registry import get_loader
-    import json
+    from profuse.data.benchmarks.stats_cache import BenchmarkStatsCache, compute_benchmark_stats
+    from datetime import datetime
 
     if not benchmark_registry._reg:
         click.echo("No benchmark datasets are currently registered.")
         return
 
     try:
-        benchmark_spec = benchmark_registry.get(name)  # Validate dataset existence
+        benchmark_spec = benchmark_registry.get(name)
     except ValueError:
         click.echo(f"Benchmark '{name}' not found or benchmarks not yet registered.")
         return
 
-    click.echo(f"Description: {benchmark_spec.description}")
-    click.echo(f"Format: {benchmark_spec.format}")
-    click.echo(f"Download URL: {benchmark_spec.url}")
+    # Display basic metadata
+    click.echo("=" * 80)
+    click.echo(f"Benchmark: {name}")
+    click.echo("=" * 80)
+    click.echo(f"\nBasic Information:")
+    click.echo(f"  Description: {benchmark_spec.description}")
+    click.echo(f"  Format: {benchmark_spec.format}")
+    click.echo(f"  Download URL: {benchmark_spec.url}")
     if benchmark_spec.expected_size:
         size_mb = benchmark_spec.expected_size / (1024 * 1024)
-        click.echo(f"Expected Size: ~{size_mb:.1f} MB")
+        click.echo(f"  Expected Size: ~{size_mb:.1f} MB")
 
-    # Check if dataset is downloaded locally
     benchmarks_dir = _get_data_root() / "benchmarks"
     dataset_dir = benchmarks_dir / name
+    
+    # Check if statistics are already cached
+    stats_cache = BenchmarkStatsCache(benchmarks_dir)
+    stats = None
+    
+    if not refresh:
+        stats = stats_cache.get(name)
+        if stats:
+            calc_time = datetime.fromisoformat(stats.calculation_timestamp)
+            click.echo(f"\nStatus: Statistics cached")
+            click.echo(f"   Last calculated: {calc_time.strftime('%Y-%m-%d %H:%M:%S')}")
+            if dataset_dir.exists():
+                click.echo(f"   Local Path: {dataset_dir}")
+    
+    # If no cached stats or refresh requested, download and compute
+    if stats is None or refresh:
+        # Download dataset if not present
+        is_downloaded = dataset_dir.exists() and any(dataset_dir.iterdir())
+        
+        if not is_downloaded:
+            click.echo(f"\nBenchmark not downloaded locally, downloading now...")
+            try:
+                benchmark_downloader = BenchmarkDownloader(dataset_dir)
+                dataset_path = benchmark_downloader.download(name)
+                click.echo(f"   Downloaded to: {dataset_dir}")
+            except Exception as e:
+                click.echo(f"   Error downloading benchmark: {e}")
+                return
+        else:
+            click.echo(f"\nStatus: Benchmark downloaded locally")
+            click.echo(f"   Local Path: {dataset_dir}")
+        
+        # Compute statistics
+        if refresh:
+            click.echo(f"\nRecalculating statistics...")
+        else:
+            click.echo(f"\nComputing statistics (first time)...")
+        
+        try:
+            stats = compute_benchmark_stats(
+                benchmark_name=name,
+                dataset_dir=dataset_dir,
+                dataset_format=benchmark_spec.format,
+                loader_fn=benchmark_spec.loader_fn
+            )
+            stats_cache.set(name, stats)
+            click.echo(f"   Statistics computed and cached")
+        except Exception as e:
+            click.echo(f"   Error computing statistics: {e}")
+            click.echo(f"   Showing file system information only")
+            # Show basic file system info even if dataset loading fails
+            from profuse.data.benchmarks.stats_cache import get_directory_size, get_file_tree
+            size_bytes = get_directory_size(dataset_dir)
+            size_mb = size_bytes / (1024 * 1024)
+            file_tree = get_file_tree(dataset_dir, max_depth=3)
+            
+            click.echo(f"\nFile System:")
+            click.echo(f"  Actual Size: {size_mb:.1f} MB ({size_bytes:,} bytes)")
+            click.echo(f"\nDirectory Structure:")
+            click.echo(f"  {dataset_dir.name}/")
+            for line in file_tree:
+                click.echo(f"  {line}")
+            return
 
-    if dataset_dir.exists() and any(dataset_dir.iterdir()):
-        click.echo(f"Status: Downloaded locally")
-        click.echo(f"Local Path: {dataset_dir}")
-    else:
-        click.echo(f"Status: Not downloaded on local system")
+    # Display comprehensive statistics
+    click.echo(f"\nDataset Statistics:")
+    click.echo(f"  Total Proteins: {stats.total_proteins:,}")
+    click.echo(f"  Total Annotations: {stats.total_annotations:,}")
+    if stats.total_proteins > 0:
+        click.echo(f"  Avg Annotations/Protein: {stats.avg_annotations_per_protein:.2f}")
+    
+    # Annotations by aspect
+    if stats.annotations_by_aspect:
+        click.echo(f"\n  Annotations by Aspect:")
+        for aspect in ['MFO', 'BPO', 'CCO']:
+            if aspect in stats.annotations_by_aspect:
+                count = stats.annotations_by_aspect[aspect]
+                unique = stats.unique_terms_by_aspect.get(aspect, 0)
+                click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms")
+    
+    # Structure information
+    if stats.proteins_with_structures > 0 or stats.proteins_sequence_only > 0:
+        click.echo(f"\nStructure Information:")
+        click.echo(f"  Proteins with Structures: {stats.proteins_with_structures:,} ({stats.structure_percentage:.1f}%)")
+        click.echo(f"  Sequence-only Proteins: {stats.proteins_sequence_only:,}")
+    
+    # Split information
+    if stats.splits:
+        click.echo(f"\nSplit Distribution:")
+        for split_name in ['train', 'test', 'val', 'validation']:
+            if split_name in stats.splits:
+                split = stats.splits[split_name]
+                click.echo(f"  {split_name.capitalize()}:")
+                click.echo(f"    Proteins: {split.protein_count:,}")
+                click.echo(f"    Annotations: {split.annotation_count:,}")
+                if split.protein_count > 0:
+                    click.echo(f"    Avg Annotations/Protein: {split.avg_annotations_per_protein:.2f}")
+                if split.annotations_by_aspect:
+                    aspects_str = ", ".join([f"{k}: {v:,}" for k, v in split.annotations_by_aspect.items()])
+                    click.echo(f"    By Aspect: {aspects_str}")
+    
+    # File system information
+    click.echo(f"\nFile System:")
+    click.echo(f"  Actual Size: {stats.actual_size_mb:.1f} MB ({stats.actual_size_bytes:,} bytes)")
+    
+    if stats.key_files:
+        click.echo(f"\nKey Files:")
+        for key_file in sorted(stats.key_files):
+            click.echo(f"    {key_file}")
+    
+    click.echo(f"\nDirectory Structure:")
+    click.echo(f"  {dataset_dir.name}/")
+    for line in stats.file_structure:
+        click.echo(f"  {line}")
+    
+    click.echo("\n" + "=" * 80)
 
 
 @cli.command()
