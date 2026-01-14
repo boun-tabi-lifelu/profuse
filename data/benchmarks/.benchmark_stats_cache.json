@@ -447,9 +447,9 @@
       "go-basic.obo"
     ]
   },
-  "profuse-blastknn": {
-    "name": "profuse-blastknn",
-    "calculation_timestamp": "2026-01-14T15:02:04.574682",
+  "profuse-blastknn-unpropagated": {
+    "name": "profuse-blastknn-unpropagated",
+    "calculation_timestamp": "2026-01-14T15:54:02.231934",
     "dataset_format": "blast_knn",
     "total_proteins": 145909,
     "total_annotations": 728997,
@@ -523,7 +523,7 @@
     "actual_size_bytes": 157208436,
     "actual_size_mb": 149.9256477355957,
     "file_structure": [
-      "\u251c\u2500\u2500 profuse-blastknn.zip (51.3 MB)",
+      "\u251c\u2500\u2500 profuse-blastknn-unpropagated.zip (51.3 MB)",
       "\u251c\u2500\u2500 test.txt (305.8 KB)",
       "\u251c\u2500\u2500 test_annotations.tsv (315.8 KB)",
       "\u251c\u2500\u2500 test_sequences.fasta (2.7 MB)",
@@ -532,6 +532,105 @@
       "\u251c\u2500\u2500 train_sequences.fasta (69.4 MB)",
       "\u251c\u2500\u2500 val.txt (225.0 KB)",
       "\u251c\u2500\u2500 val_annotations.tsv (1.6 MB)",
+      "\u2514\u2500\u2500 val_sequences.fasta (7.6 MB)"
+    ],
+    "key_files": [
+      "train.txt",
+      "test.txt",
+      "val.txt",
+      "train_annotations.tsv",
+      "val_annotations.tsv",
+      "test_annotations.tsv",
+      "train_sequences.fasta",
+      "val_sequences.fasta",
+      "test_sequences.fasta"
+    ]
+  },
+  "profuse-blastknn": {
+    "name": "profuse-blastknn",
+    "calculation_timestamp": "2026-01-14T16:00:44.728715",
+    "dataset_format": "blast_knn",
+    "total_proteins": 145909,
+    "total_annotations": 5199942,
+    "annotations_by_aspect": {
+      "BPO": 3461945,
+      "MFO": 604423,
+      "CCO": 1133574
+    },
+    "unique_terms_by_aspect": {
+      "BPO": 21370,
+      "MFO": 7287,
+      "CCO": 2966
+    },
+    "proteins_with_structures": 0,
+    "proteins_sequence_only": 145909,
+    "structure_percentage": 0.0,
+    "avg_annotations_per_protein": 35.63825398022055,
+    "splits": {
+      "train": {
+        "name": "train",
+        "protein_count": 127274,
+        "annotation_count": 4594330,
+        "annotations_by_aspect": {
+          "BPO": 3068017,
+          "MFO": 536058,
+          "CCO": 990255
+        },
+        "unique_terms_by_aspect": {
+          "BPO": 21011,
+          "MFO": 7065,
+          "CCO": 2932
+        },
+        "proteins_with_structures": 0,
+        "avg_annotations_per_protein": 36.097946163395505
+      },
+      "test": {
+        "name": "test",
+        "protein_count": 4493,
+        "annotation_count": 102899,
+        "annotations_by_aspect": {
+          "MFO": 10366,
+          "BPO": 57717,
+          "CCO": 34816
+        },
+        "unique_terms_by_aspect": {
+          "MFO": 1220,
+          "BPO": 5413,
+          "CCO": 648
+        },
+        "proteins_with_structures": 0,
+        "avg_annotations_per_protein": 22.902069886490096
+      },
+      "val": {
+        "name": "val",
+        "protein_count": 14142,
+        "annotation_count": 502713,
+        "annotations_by_aspect": {
+          "MFO": 57999,
+          "BPO": 336211,
+          "CCO": 108503
+        },
+        "unique_terms_by_aspect": {
+          "MFO": 3432,
+          "BPO": 12879,
+          "CCO": 1746
+        },
+        "proteins_with_structures": 0,
+        "avg_annotations_per_protein": 35.54751803139584
+      }
+    },
+    "actual_size_bytes": 278337111,
+    "actual_size_mb": 265.4429540634155,
+    "file_structure": [
+      "\u251c\u2500\u2500 profuse-blastknn.zip (67.8 MB)",
+      "\u251c\u2500\u2500 test.txt (308.9 KB)",
+      "\u251c\u2500\u2500 test_annotations.tsv (2.4 MB)",
+      "\u251c\u2500\u2500 test_sequences.fasta (2.7 MB)",
+      "\u251c\u2500\u2500 train.txt (2.2 MB)",
+      "\u251c\u2500\u2500 train_annotations.tsv (101.7 MB)",
+      "\u251c\u2500\u2500 train_sequences.fasta (69.4 MB)",
+      "\u251c\u2500\u2500 val.txt (225.0 KB)",
+      "\u251c\u2500\u2500 val_annotations.tsv (11.1 MB)",
       "\u2514\u2500\u2500 val_sequences.fasta (7.6 MB)"
     ],
     "key_files": [
