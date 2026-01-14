@@ -86,3 +86,15 @@ benchmark_registry.register(BenchmarkSpec(
     loader_fn=None,  
 ))
 
+
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-blastknn",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-blastknn.zip",
+    expected_size=52 * 1024 * 1024,
+    extracted_dir="profuse-blastknn",
+    description="profuse BlastKNN dataset",
+    format="blast_knn", 
+    loader_fn=None
+))
+
+

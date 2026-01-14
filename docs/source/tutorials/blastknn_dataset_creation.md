@@ -46,6 +46,7 @@ profuse create-dataset \
   --name blastknn_t0 \
   --goa-version 2022-11-17 \
   --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP" \
+  --go-version 2023-01-01 \
   --seq-sources current-swissprot,cafa5
 
 # Time Point 1 (Test reference)
@@ -53,6 +54,7 @@ profuse create-dataset \
   --name blastknn_t1 \
   --goa-version 2023-07-12 \
   --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP" \
+  --go-version 2023-01-01 \
   --seq-sources current-swissprot,cafa5
 ```
 

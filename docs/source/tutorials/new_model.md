@@ -769,21 +769,6 @@ class MultiEncoderModel(HubBaseModel):
         return self.head(fused)
 ```
 
-### Pattern 3: Hierarchical Prediction
-
-Multiple prediction heads for different GO aspects:
-
-```python
-class HierarchicalModel(HubBaseModel):
-    def __init__(self, encoder, heads):
-        self.encoder = encoder
-        self.heads = nn.ModuleDict(heads)  # {"MFO": head1, "BPO": head2, ...}
-    
-    def forward(self, x, aspect="MFO"):
-        emb = self.encoder(x)
-        return self.heads[aspect](emb)
-```
-
 ## Debugging Tips
 
 ### 1. Check Model Output Shapes
@@ -825,66 +810,32 @@ logger:
 
 ## Example Gallery
 
-### Example 1: Attention-Based Model
+For more complex architectures and tested implementations, refer to the models in the ProFuSE codebase:
 
-```python
-@register_model("attention_model")
-class AttentionModel(HubBaseModel):
-    def __init__(self, d_model=512, nhead=8, num_layers=6):
-        super().__init__()
-        self.embedding = nn.Embedding(21, d_model)
-        encoder_layer = nn.TransformerEncoderLayer(d_model, nhead)
-        self.transformer = nn.TransformerEncoder(encoder_layer, num_layers)
-        self.head = FunctionPredictionHead(d_model, output_dim=100)
-    
-    def forward(self, protein_input):
-        # Tokenize sequences
-        tokens = self.tokenize(protein_input.sequences)
-        x = self.embedding(tokens)
-        x = self.transformer(x)
-        pooled = x.mean(dim=1)
-        return self.head(pooled)
-```
+### Example 1: CNN-Based Model (DeepGOPlus)
 
-### Example 2: Residual Network
+See the full implementation in [`profuse/models/sequential/deepgoplus.py`](../../profuse/models/sequential/deepgoplus.py) which demonstrates:
+- Multi-kernel 1D CNN encoder for protein sequences
+- Configurable prediction heads with dropout
+- Integration with the feature extraction pipeline
+- Proper use of `@register_model` decorator
 
-```python
-@register_model("resnet_model")  
-class ResNetModel(HubBaseModel):
-    def __init__(self, hidden_dim=512, num_blocks=4):
-        super().__init__()
-        self.blocks = nn.ModuleList([
-            ResidualBlock(hidden_dim) for _ in range(num_blocks)
-        ])
-        self.head = FunctionPredictionHead(hidden_dim, output_dim=100)
-    
-    def forward(self, protein_input):
-        x = protein_input.features["sequence"]
-        for block in self.blocks:
-            x = block(x) + x  # Residual connection
-        pooled = x.mean(dim=1)
-        return self.head(pooled)
-```
+### Example 2: Transformer-Based Model (ESM-MLP)
 
-### Example 3: Ensemble Model
+See [`profuse/models/sequential/esm_mlp.py`](../../profuse/models/sequential/esm_mlp.py) for:
+- Using pre-trained ESM embeddings
+- Layer selection and merging strategies
+- Fine-tuning vs. frozen encoders
+- Pooling strategies for residue-level features
 
-```python
-@register_model("ensemble_model")
-class EnsembleModel(HubBaseModel):
-    def __init__(self, models, combiner="mean"):
-        super().__init__()
-        self.models = nn.ModuleList(models)
-        self.combiner = combiner
-    
-    def forward(self, protein_input):
-        predictions = [model(protein_input) for model in self.models]
-        logits = torch.stack([p.logits for p in predictions])
-        
-        if self.combiner == "mean":
-            return BatchAnnotationOutput(logits=logits.mean(dim=0))
-        elif self.combiner == "max":
-            return BatchAnnotationOutput(logits=logits.max(dim=0)[0])
-```
+### Example 3: Graph-Based Model (InterLabelGO)
+
+See [`profuse/models/sequential/interlabelgo.py`](../../profuse/models/sequential/interlabelgo.py) for:
+- Graph neural network architectures
+- Label correlation modeling
+- Multi-task learning strategies
+
+For creating your own custom model, you can start with the LSTM example provided earlier in this tutorial and adapt it to your needs.
 
 ## Troubleshooting
 

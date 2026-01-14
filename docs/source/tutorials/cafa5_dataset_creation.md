@@ -6,7 +6,7 @@ This tutorial demonstrates how to recreate the CAFA5 benchmark dataset using Pro
 
 The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the gold standard for evaluating protein function prediction methods. Rather than using the pre-built CAFA5 dataset (available via `profuse download-dataset --benchmark cafa5`), this tutorial shows you how to create your own CAFA5-style benchmark from scratch using ProFuSE's three-way temporal splitting pipeline.
 
-**Important Distinction**: The official CAFA5 dataset provides only a **training set** and a **test superset for inference** (proteins without ground truth annotations). Ground truth for the test superset is released only after the CAFA challenge closes, making iterative model development difficult. ProFuSE solves this by generating temporal benchmarks with **complete ground truth test sets**, enabling continuous evaluation and model improvement without waiting for official challenge results.
+**Important Distinction**: In the CAFA5 setup, participants are provided with a training set and a held-out protein set intended for blind inference, for which ground-truth annotations are released only after the challenge concludes. This design is well-suited for fair community-wide assessment, but it naturally limits iterative benchmarking during model development. ProFuSE complements this framework by constructing temporal benchmarks with fully annotated test sets, allowing continuous evaluation and systematic model refinement alongside rather than in place of the official CAFA evaluation.
 
 **What is CAFA5 methodology?**
 - Train models on historical protein annotations (time point t0)
@@ -20,7 +20,7 @@ The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the 
 - **Flexible filtering**: Apply different evidence codes or taxonomic filters
 - **Reproducible workflow**: Generate datasets with full provenance tracking
 - **Extended evaluation**: Create benchmarks with additional time points for longitudinal studies
-- **Ground truth test sets**: **Critical advantage** - The official CAFA5 dataset only provides a training set and a test superset for inference (without ground truth annotations). ProFuSE generates complete test sets with ground truth annotations, enabling immediate model evaluation without waiting for CAFA challenge results. This allows you to benchmark and iterate on your models continuously.
+- **Ground-truth test sets**: Key distinction - In the CAFA5 framework, participants receive a training set and a held-out protein set intended for blind inference, with ground-truth annotations released only after the challenge concludes. ProFuSE complements CAFA by constructing complete test sets with available ground truth, enabling continuous benchmarking and iterative model refinement without waiting for official challenge outcomes.
 
 This ProFuSE-only approach gives you complete control while maintaining the proven CAFA5 evaluation methodology.
 
