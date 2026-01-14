@@ -846,7 +846,7 @@ class TestBenchmarkCommand(TestCLIBase):
         """Test benchmark help output."""
         result = runner.invoke(cli, ['benchmark', '--help'])
         assert result.exit_code == 0
-        assert "Benchmark integrated datasets" in result.output
+        assert "Benchmark and evaluate models on registered datasets" in result.output
     
     def test_benchmark_list_empty(self, runner):
         """Test benchmark list with empty registry."""
@@ -910,7 +910,7 @@ class TestBenchmarkCommand(TestCLIBase):
         result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
         assert result.exit_code == 0
         assert "Test benchmark" in result.output
-        assert "Downloaded locally" in result.output
+        assert "Benchmark downloaded locally" in result.output
     
     @patch('profuse.evaluation.Evaluator')
     @patch('profuse.data.benchmarks.registry.benchmark_registry')
