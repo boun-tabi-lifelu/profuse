@@ -244,7 +244,7 @@ class Evaluator:
             raise ValueError("ground_truth must be a dataset name or a file path.")
 
         gt_path = Path(ground_truth) if isinstance(ground_truth, (str, Path)) else None
-        if gt_path and gt_path.exists() and gt_path.suffix.lower() in {".tsv", ".csv"}:
+        if gt_path and gt_path.exists() and gt_path.suffix.lower() in {".tsv", ".csv", ".txt"}:
             return self._parse_ground_truth_file(gt_path, filter_protein_ids=filter_protein_ids)
 
         # otherwise treat as dataset name
