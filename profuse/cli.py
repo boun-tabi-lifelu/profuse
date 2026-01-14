@@ -1886,7 +1886,7 @@ def show(name, refresh: bool):
     # Split information
     if stats.splits:
         click.echo(f"\nSplit Distribution:")
-        for split_name in ['train', 'test', 'val', 'validation']:
+        for split_name in ['train', 'val', 'validation', 'test']:
             if split_name in stats.splits:
                 split = stats.splits[split_name]
                 click.echo(f"  {split_name.capitalize()}:")
