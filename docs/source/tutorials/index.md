@@ -19,10 +19,93 @@ evaluation
 - **[Dataset Download](dataset_download.md)**: Learn how to download datasets, including UniProt, GO annotations, and pre-configured benchmarks like CAFA5 and BlastKNN.
 - **[Dataset Creation](dataset_creation.md)**: Step-by-step guide to creating custom datasets with sequences and structures.
 - **[Dataset Splitting](split_creation.md)**: Instructions for splitting datasets into train/validation/test subsets using various strategies.
-- **[BlastKNN Dataset Creation](blastknn_dataset_creation.md)**: Complete tutorial for generating BlastKNN benchmark using only the ProFuSE pipeline.
-- **[CAFA5 Dataset Creation](cafa5_dataset_creation.md)**: Complete tutorial for generating CAFA5 three-way temporal benchmark using ProFuSE's advanced splitting methodology.
+- **[BlastKNN Dataset Creation](blastknn_dataset_creation.md)**: Complete tutorial for generating BlastKNN benchmark using CLI commands or automated Hydra pipeline.
+- **[CAFA5 Dataset Creation](cafa5_dataset_creation.md)**: Complete tutorial for generating CAFA5 three-way temporal benchmark using CLI commands or automated Hydra pipeline.
 - **[Adding a New Model](new_model.md)**: Guidelines for incorporating new models into the ProFuSE framework.
 - **[Evaluation](evaluation.md)**: Advanced evaluation options, parameter tuning, and performance optimization for benchmarking models.
+
+## Pipeline Approaches
+
+ProFuSE offers two approaches for dataset creation:
+
+1. **CLI Approach**: Use individual `profuse` commands for step-by-step control. Ideal for learning the workflow and customizing individual steps.
+
+2. **Hydra Pipeline**: Use `python -m profuse.data_pipeline` for automated end-to-end workflows. Ideal for production use and reproducibility. Pipelines are configuration-driven using Hydra YAML files in `profuse/conf/`.
+
+**Available Pipelines:**
+- `pipeline=blastknn`: Two-way temporal split (training/test)
+- `pipeline=cafa5`: Three-way temporal split (training/validation/test)
+- `pipeline=cafa6`: Future CAFA6 benchmark (when available)
+
+Both approaches produce identical results - choose based on your workflow preferences.
+
+### Creating Custom Pipelines
+
+You can create your own pipelines by defining custom Hydra configuration files in `profuse/conf/`:
+
+1. **Create dataset configuration** (`profuse/conf/dataset_creation/my_custom.yaml`):
+   ```yaml
+   name: my_custom_benchmark
+   description: "My custom benchmark dataset"
+   
+   sources:
+     goa:
+       enabled: true
+       versions:
+         - "2024-01-01"
+         - "2024-06-01"
+     seq_sources:
+       - current-swissprot
+   
+   filtering:
+     evidence_codes:
+       - EXP
+       - IDA
+       - IPI
+   
+   datasets:
+     - name: custom_t0
+       goa_version: "2024-01-01"
+     - name: custom_t1
+       goa_version: "2024-06-01"
+   ```
+
+2. **Create split configuration** (`profuse/conf/split_creation/my_custom_split.yaml`):
+   ```yaml
+   split_name: "my_custom_temporal_split"
+   split_type: temporal
+   
+   split:
+     dataset_names:
+       - custom_t0
+       - custom_t1
+   
+   output:
+     output_name: my-custom-benchmark
+   ```
+
+3. **Create pipeline configuration** (`profuse/conf/pipeline/my_custom.yaml`):
+   ```yaml
+   defaults:
+     - /dataset_creation: my_custom
+     - /split_creation: my_custom_split
+     - _self_
+   
+   name: "my_custom_pipeline"
+   run_dataset_creation: true
+   run_split_creation: true
+   ```
+
+4. **Run your custom pipeline**:
+   ```bash
+   python -m profuse.data_pipeline pipeline=my_custom
+   ```
+
+This modular configuration system allows you to:
+- Define reusable dataset configurations
+- Combine different filtering criteria and time points
+- Create specialized benchmarks for your research
+- Share reproducible pipeline configurations with collaborators
 
 ## Getting Started
 
@@ -37,14 +120,13 @@ If you are new to ProFuSE, follow these steps to get started:
 3. **Split Datasets**:
    Divide your datasets into train, validation, and test subsets for model training and evaluation. Check the [Dataset Splitting Tutorial](split_creation.md).
 
-4. **Generate BlastKNN Benchmark** (Optional):
-   Generate temporal benchmarks following the BlastKNN methodology using the [BlastKNN Dataset Creation Tutorial](blastknn_dataset_creation.md).
+4. **Generate Benchmark Datasets** (Optional):
+   - **BlastKNN**: Generate two-way temporal benchmark using the [BlastKNN Dataset Creation Tutorial](blastknn_dataset_creation.md)
+   - **CAFA5**: Generate three-way temporal benchmark using the [CAFA5 Dataset Creation Tutorial](cafa5_dataset_creation.md)
+   - **Automated Pipeline**: Use `python -m profuse.data_pipeline pipeline=blastknn` or `pipeline=cafa5` for one-command generation
 
-5. **Generate CAFA5 Benchmark** (Optional):
-   Generate three-way temporal benchmarks following the CAFA5 methodology using the [CAFA5 Dataset Creation Tutorial](cafa5_dataset_creation.md).
-
-6. **Train and Evaluate Models**:
+5. **Train and Evaluate Models**:
    Train your models on the curated datasets and evaluate their performance using the [Evaluation Tutorial](evaluation.md).
 
-7. **Extend ProFuSE**:
+6. **Extend ProFuSE**:
    Add new models or customize the framework to suit your needs. Refer to the [Adding a New Model Tutorial](new_model.md).

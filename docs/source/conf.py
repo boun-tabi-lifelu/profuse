@@ -12,13 +12,15 @@ if sys.version_info < (3, 10):
 import unittest.mock
 MOCK_MODULES = [
     'Bio', 'Bio.SeqIO', 'Bio.Seq', 'Bio.SeqRecord',
-    'torch', 'torch.nn', 'torch.utils', 'torch.utils.data',
+    'torch', 'torch.nn', 'torch.nn.functional', 'torch.nn.utils', 'torch.nn.utils.rnn', 
+    'torch.utils', 'torch.utils.data', 'torch.optim',
+    'torch_geometric', 'torch_geometric.data', 'torch_geometric.nn', 'torch_geometric.utils',
     'graphein', 'graphein.protein', 'graphein.protein.config', 'graphein.protein.utils',
     'goatools', 'goatools.base', 'goatools.obo_parser',
     'transformers', 'datasets', 'tokenizers',
-    'pytorch_lightning', 'torch_geometric',
-    'fair_esm', 'accelerate', 'safetensors',
-    'wandb', 'hydra', 'omegaconf',
+    'pytorch_lightning', 'lightning', 'lightning.pytorch',
+    'fair_esm', 'accelerate', 'safetensors', 'safetensors.torch',
+    'wandb', 'hydra', 'hydra.utils', 'hydra.core', 'omegaconf',
     'sklearn', 'sklearn.model_selection', 'scikit-learn'
 ]
 
@@ -90,8 +92,8 @@ autodoc_default_options = {
     'exclude-members': '__weakref__'
 }
 
-# Suppress warnings for missing modules
-suppress_warnings = ['autodoc.import_error']
+# Suppress warnings for missing modules and docstring formatting issues
+suppress_warnings = ['autodoc.import_error', 'docutils']
 
 # MyST settings
 myst_enable_extensions = [

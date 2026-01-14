@@ -220,7 +220,7 @@ class TemporalSplit(BaseSplit):
     * ``val_dataset``: random slice of train (controlled by val_ratio)
     * ``test_dataset``: union of NK + LK proteins from t₁ (new release)
 
-    NK/LK details are stored under:
+    NK/LK details are stored under::
 
         rec.metadata["splits"]["temporal"] = {
             "partition": "train" | "val" | "test",
@@ -231,8 +231,8 @@ class TemporalSplit(BaseSplit):
             "lk_aspects": [...],
         }
 
-    This is compatible with the CSV flattener that creates columns like:
-        temporal, temporal_partition, temporal_is_nk, temporal_nk_aspects_MFO, ...
+    This is compatible with the CSV flattener that creates columns like
+    ``temporal``, ``temporal_partition``, ``temporal_is_nk``, ``temporal_nk_aspects_MFO``, etc.
     """
 
     EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}          # EXP-class evidences
@@ -445,7 +445,7 @@ class ThreeWayTemporalSplit(TemporalSplit):
     - train = proteins from t0 (dataset1) EXCLUDING any protein that becomes
       an NK/LK target in either interval (val or test).
 
-    Metadata is stored under rec.metadata["splits"]["temporal"], e.g.:
+    Metadata is stored under rec.metadata["splits"]["temporal"], e.g.::
 
         {
             "partition": "val" | "test" | "train",
@@ -457,7 +457,7 @@ class ThreeWayTemporalSplit(TemporalSplit):
         }
 
     This class reuses NK/LK classification logic from TemporalSplit via
-    TemporalSplit._classify_interval.
+    ``TemporalSplit._classify_interval``.
     """
 
     def __init__(
