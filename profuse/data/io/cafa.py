@@ -733,15 +733,40 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
     """
     return load_cafa_auto(path, version="6")
 
+def filter_to_cafa5_proteins(train_path: Union[str, Path], test_path: Union[str, Path]) -> set[str]:
+    """
+    Get the set of protein IDs from CAFA5 train and test FASTA files.
+    
+    Args:
+        train_path: Path to the train sequences FASTA file
+        test_path: Path to the test sequences FASTA file
+        
+    Returns:
+        set: Set of UniProt protein IDs from both train and test sets
+    """
+    # Load train sequences
+    train_dataset = load_cafa_fasta(train_path, version="5")
+    
+    # Load test sequences
+    test_dataset = load_cafa_fasta(test_path, version="5")
+    
+    # Get protein IDs from both datasets
+    train_proteins = set(train_dataset.records.keys())
+    test_proteins = set(test_dataset.records.keys())
+    
+    # Combine both sets
+    all_proteins = train_proteins | test_proteins
+    
+    return all_proteins
+
 
 if __name__ == "__main__":
-    print("Testing CAFA loader...")
-    dataset_cafa = load_cafa("/Users/omerozanmart/Desktop/profuse/data/benchmarks/cafa5")
-    dataset_profuse_cafa5 = load_cafa_files(
-        fasta_file="/Users/omerozanmart/Desktop/profuse/data/benchmarks/profuse-cafa5/train_sequences.fasta",
-        go_term_file="/Users/omerozanmart/Desktop/profuse/data/benchmarks/profuse-cafa5/train_terms.tsv",
-        taxonomy_file=None)
+    # Check individual datasets
+    train = load_cafa_fasta("cafa5/Train/train_sequences.fasta")
+    test = load_cafa_fasta("cafa5/Test (Targets)/testsuperset.fasta")
 
-    print(len(dataset_profuse_cafa5.records), len(dataset_cafa.records))
-    
+    print(f"Train proteins: {len(train.records)}")
+    print(f"Test proteins: {len(test.records)}")
+    print(f"Union should be: {len(set(train.records.keys()) | set(test.records.keys()))}")    
+    print(len(filter_to_cafa5_proteins("cafa5/Train/train_sequences.fasta", "cafa5/Test (Targets)/testsuperset.fasta")))
     

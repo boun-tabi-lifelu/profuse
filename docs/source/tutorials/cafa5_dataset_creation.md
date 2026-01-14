@@ -6,6 +6,8 @@ This tutorial demonstrates how to recreate the CAFA5 benchmark dataset using Pro
 
 The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the gold standard for evaluating protein function prediction methods. Rather than using the pre-built CAFA5 dataset (available via `profuse download-dataset --benchmark cafa5`), this tutorial shows you how to create your own CAFA5-style benchmark from scratch using ProFuSE's three-way temporal splitting pipeline.
 
+**Important Distinction**: In the CAFA5 setup, participants are provided with a training set and a held-out protein set intended for blind inference, for which ground-truth annotations are released only after the challenge concludes. This design is well-suited for fair community-wide assessment, but it naturally limits iterative benchmarking during model development. ProFuSE complements this framework by constructing temporal benchmarks with fully annotated test sets, allowing continuous evaluation and systematic model refinement alongside rather than in place of the official CAFA evaluation.
+
 **What is CAFA5 methodology?**
 - Train models on historical protein annotations (time point t0)
 - Validate on intermediate annotations (time point t1)  
@@ -18,48 +20,60 @@ The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the 
 - **Flexible filtering**: Apply different evidence codes or taxonomic filters
 - **Reproducible workflow**: Generate datasets with full provenance tracking
 - **Extended evaluation**: Create benchmarks with additional time points for longitudinal studies
+- **Ground-truth test sets**: Key distinction - In the CAFA5 framework, participants receive a training set and a held-out protein set intended for blind inference, with ground-truth annotations released only after the challenge concludes. ProFuSE complements CAFA by constructing complete test sets with available ground truth, enabling continuous benchmarking and iterative model refinement without waiting for official challenge outcomes.
 
 This ProFuSE-only approach gives you complete control while maintaining the proven CAFA5 evaluation methodology.
 
 ## Complete Pipeline Workflow
 
-### Step 1: Create Three-Way Temporal Datasets
+ProFuSE provides two methods for generating the CAFA5 benchmark:
 
-Create datasets for all three time points using identical filtering criteria to ensure consistency across the temporal progression. ProFuSE will automatically download the required GOA data if not already present.
+1. **CLI Method**: Step-by-step commands for manual control
+2. **Hydra Pipeline**: Automated end-to-end pipeline (recommended)
 
-**CAFA5 Timeline Rationale:**
-- `2022-11-17` (GOA 212): Historical annotations for model training
-- `2023-07-12` (GOA 216): Intermediate annotations for validation and hyperparameter tuning
-- `2023-12-04` (GOA 218): Latest annotations for final evaluation
-- These intervals provide meaningful temporal separation while ensuring sufficient annotation growth
+### Method 1: CLI Approach (Step-by-Step)
 
-#### Time Point 0 (Training Reference)
+#### Step 1: Set Environment
+
 ```bash
+# Set data directory
+export PROFUSE_DATA_DIR=~/profuse/profuse_data
+mkdir -p "$PROFUSE_DATA_DIR"
+```
+
+#### Step 2: Create Three-Way Temporal Datasets
+
+Create datasets for all three time points using identical filtering criteria:
+
+```bash
+# Time Point 0 (Training reference - GOA 2022-11-17)
 profuse create-dataset \
-  --name cafa5_t0 \
+  --name cafa5_t0_filtered \
   --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
+  --go-version 2023-01-01 \
+  --filter-cafa5 \
   --max-workers 8
-```
 
-#### Time Point 1 (Validation Reference)
-```bash
+# Time Point 1 (Validation reference - GOA 2023-07-12)
 profuse create-dataset \
-  --name cafa5_t1 \
+  --name cafa5_t1_filtered \
   --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
+  --go-version 2023-01-01 \
+  --filter-cafa5 \
   --max-workers 8
-```
 
-#### Time Point 2 (Test Reference)
-```bash
+# Time Point 2 (Test reference - GOA 2023-12-04)
 profuse create-dataset \
-  --name cafa5_t2 \
+  --name cafa5_t2_filtered \
   --goa-version 2023-12-04 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
+  --go-version 2023-01-01 \
+  --filter-cafa5 \
   --max-workers 8
 ```
 
@@ -70,16 +84,80 @@ profuse create-dataset \
 - **Computational**: `IC` - Inferred by curator
 - **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria
 
-### Step 2: Create Three-Way Temporal Split
+**CAFA5 Timeline Rationale:**
+- `2022-11-17` (GOA 212): Historical annotations for model training
+- `2023-07-12` (GOA 216): Intermediate annotations for validation and hyperparameter tuning
+- `2023-12-04` (GOA 218): Latest annotations for final evaluation
+- These intervals provide meaningful temporal separation while ensuring sufficient annotation growth
 
-Generate train/validation/test splits using the three-way temporal split methodology:
+**Important Parameters:**
+- `--go-version 2023-01-01`: GO ontology version for consistent term mapping across all time points. Using the same GO version ensures temporal consistency in aspect classification.
+- `--filter-cafa5`: Filters the dataset to only include proteins present in the official CAFA5 training and test supersets. This ensures compatibility with CAFA5 evaluation protocols.
+- `--max-workers 8`: Parallel workers for efficient data processing and sequence retrieval.
+
+#### Step 3: Create Three-Way Temporal Split
 
 ```bash
 profuse create-split temporal \
-  --dataset cafa5_t0 \
-  --dataset-2 cafa5_t1 \
-  --dataset-3 cafa5_t2
+  --dataset cafa5_t0_filtered \
+  --dataset-2 cafa5_t1_filtered \
+  --dataset-3 cafa5_t2_filtered
 ```
+
+### Method 2: Hydra Pipeline (Automated - Recommended)
+
+For streamlined dataset generation, use the Hydra-based pipeline that handles everything automatically:
+
+```bash
+# Set environment
+export PROFUSE_DATA_DIR=~/profuse/profuse_data
+mkdir -p "$PROFUSE_DATA_DIR"
+
+# Run complete CAFA5 pipeline
+python -m profuse.data_pipeline pipeline=cafa5
+```
+
+**What this does:**
+1. Creates `cafa5_t0_filtered` dataset (GOA 2022-11-17, filtered to CAFA5 proteins)
+2. Creates `cafa5_t1_filtered` dataset (GOA 2023-07-12, filtered to CAFA5 proteins)
+3. Creates `cafa5_t2_filtered` dataset (GOA 2023-12-04, filtered to CAFA5 proteins)
+4. Generates three-way temporal split with NK/LK test sets
+5. Saves output as `profuse-cafa5` in benchmarks directory
+6. Applies consistent GO version (2023-01-01) across all time points for temporal consistency
+
+**Override default parameters:**
+
+```bash
+# Custom evidence codes
+python -m profuse.data_pipeline pipeline=cafa5 \
+  dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]"
+
+# Custom output directory
+python -m profuse.data_pipeline pipeline=cafa5 \
+  output.data_dir=/path/to/custom/dir
+
+# Skip dataset creation (use existing datasets)
+python -m profuse.data_pipeline pipeline=cafa5 \
+  run_dataset_creation=false
+
+# Only create datasets, skip splitting
+python -m profuse.data_pipeline pipeline=cafa5 \
+  run_split_creation=false
+```
+
+**Pipeline configuration** (`profuse/conf/pipeline/cafa5.yaml`):
+- Automatically downloads GOA data if not present
+- Uses consistent filtering across all three time points
+- Creates standardized three-way temporal splits
+- Generates metadata and statistics
+- Enables quality control checks
+
+**Advantages of Hydra Pipeline:**
+- **Reproducible**: Configuration-driven approach
+- **Efficient**: Automated workflow reduces errors
+- **Flexible**: Easy parameter customization via config files
+- **Documented**: Configuration files serve as documentation
+- **Validated**: Built-in quality control checks
 
 ## Understanding the Three-Way Temporal Split
 
@@ -150,28 +228,29 @@ data/
 │   ├── goa/
 │   │   ├── release_2022-11-17/
 │   │   ├── release_2023-07-12/
-│   │   └── release_2023-12-04/
+│   └── go/
+│       └── 2023-01-01/
+│           └── go-basic.obo
 ├── benchmarks/
-│   ├── cafa5_t0/
+│   ├── cafa5_t0_filtered/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   ├── statistics.txt
 │   │   └── temporal_split/
-│   │   └── temporal_split/
-│   │       ├── train.txt             # Training protein IDs only
+│   │       ├── train.txt             # Training protein IDs
 │   │       ├── train_annotations.tsv # Training annotations (protein_id, go_term, aspect)
-│   │       ├── train_sequences.fasta # Training sequences (protein_id, sequence)
-│   │       ├── val.txt               # Validation protein IDs only
-│   │       ├── val_annotations.tsv   # Validation annotations (protein_id, go_term, aspect)
-│   │       ├── val_sequences.fasta   # Validation sequences (protein_id, sequence)
-│   │       ├── test.txt              # Test protein IDs only
-│   │       ├── test_annotations.tsv  # Test annotations (protein_id, go_term, aspect)
-│   │       ├── test_sequences.fasta  # Test sequences (protein_id, sequence)
-│   │       └── split_metadata.json   # Split configuration and statistics
-│   ├── cafa5_t1/
+│   │       ├── train_sequences.fasta # Training sequences
+│   │       ├── val.txt               # Validation protein IDs
+│   │       ├── val_annotations.tsv   # Validation annotations (CAFA5 format)
+│   │       ├── val_sequences.fasta   # Validation sequences
+│   │       ├── test.txt              # Test protein IDs
+│   │       ├── test_annotations.tsv  # Test ground truth (CAFA5 format)
+│   │       └── test_sequences.fasta  # Test sequences
+│   ├── cafa5_t1_filtered/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   └── statistics.txt
+│   └── cafa5_t2_filteredistics.txt
 │   └── cafa5_t2/
 │       ├── dataset.json
 │       ├── metadata.json

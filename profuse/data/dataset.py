@@ -115,11 +115,20 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
+    # Handle structures - support both dict and list formats for backward compatibility
+    structures_data = d.get("structures", {})
+    if isinstance(structures_data, list):
+        # Legacy format: list of structures, convert to dict
+        structures = {s.get("structure_id", f"struct_{i}"): StructureInfo(**s) for i, s in enumerate(structures_data)}
+    else:
+        # Current format: dict of structures
+        structures = {k: StructureInfo(**s) for k, s in structures_data.items()}
+    
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
         go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures={k: StructureInfo(**s) for k, s in d.get("structures", {}).items()},
+        structures=structures,
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
@@ -473,7 +482,7 @@ class ProteinDataset:
             return ProteinDataset(process(self.records))
         
     
-    def filter_by_protein_ids(self, protein_ids: List[str], inplace: bool = True) -> "ProteinDataset":
+    def filter_by_protein_ids(self, protein_ids: Union[List[str], set[str]], inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by protein IDs.
         Args:
@@ -1027,7 +1036,7 @@ class ProteinDataset:
                 * <split_type> (bool): record participates in that split.
                 * <split_type>_<field> for each scalar metadata field.
                 * For list/set fields, creates boolean one-hot columns like
-                <split_type>_<field>_<value>.
+                  <split_type>_<field>_<value>.
         """
 
         # detect if any record contains split metadata
@@ -1397,7 +1406,7 @@ class ProteinDataset:
             - Rebuilds GOAnnotation(term_id, aspect, evidence_code) lists.
             - If 'go_aspects' is missing (older files), aspects are set to None.
             - Structures are not reconstructed beyond 'source:structure_id' strings
-            (same limitation as CSV/flat export).
+              (same limitation as CSV/flat export).
         """
         input_path = Path(input_path)
         df = pd.read_parquet(input_path)

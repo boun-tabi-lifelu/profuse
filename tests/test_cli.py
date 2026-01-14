@@ -846,7 +846,7 @@ class TestBenchmarkCommand(TestCLIBase):
         """Test benchmark help output."""
         result = runner.invoke(cli, ['benchmark', '--help'])
         assert result.exit_code == 0
-        assert "Benchmark integrated datasets" in result.output
+        assert "Benchmark and evaluate models on registered datasets" in result.output
     
     def test_benchmark_list_empty(self, runner):
         """Test benchmark list with empty registry."""
@@ -910,7 +910,7 @@ class TestBenchmarkCommand(TestCLIBase):
         result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
         assert result.exit_code == 0
         assert "Test benchmark" in result.output
-        assert "Downloaded locally" in result.output
+        assert "Benchmark downloaded locally" in result.output
     
     @patch('profuse.evaluation.Evaluator')
     @patch('profuse.data.benchmarks.registry.benchmark_registry')
@@ -951,6 +951,267 @@ class TestBenchmarkCommand(TestCLIBase):
         assert result.exit_code == 0
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
+    
+    @patch('profuse.data.benchmarks.stats_cache.compute_benchmark_stats')
+    @patch('profuse.data.benchmarks.downloader.BenchmarkDownloader')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_with_refresh(self, mock_get_root, mock_registry, mock_downloader_cls, mock_compute_stats, runner, tmp_output_dir):
+        """Test benchmark show with --refresh flag."""
+        mock_get_root.return_value = tmp_output_dir
+        
+        # Mock benchmark spec
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = 1024 * 1024
+        mock_spec.loader_fn = None
+        
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+        
+        # Create dataset directory
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+        (dataset_dir / "test.txt").write_text("test")
+        
+        # Mock stats computation
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats
+        mock_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=100,
+            total_annotations=500,
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=["test.txt"],
+            key_files=["test.txt"]
+        )
+        mock_compute_stats.return_value = mock_stats
+        
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa5', '--refresh'])
+        
+        assert result.exit_code == 0
+        assert "Recalculating statistics" in result.output
+        assert "Test benchmark" in result.output
+        mock_compute_stats.assert_called_once()
+    
+    @patch('profuse.data.benchmarks.stats_cache.compute_benchmark_stats')
+    @patch('profuse.data.benchmarks.downloader.BenchmarkDownloader')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_triggers_download(self, mock_get_root, mock_registry, mock_downloader_cls, mock_compute_stats, runner, tmp_output_dir):
+        """Test that benchmark show downloads dataset if not present."""
+        mock_get_root.return_value = tmp_output_dir
+        
+        # Mock benchmark spec
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = 1024 * 1024
+        mock_spec.loader_fn = None
+        
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+        
+        # Dataset directory does NOT exist - should trigger download
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        
+        # Mock downloader
+        mock_downloader = Mock()
+        mock_downloader.download.return_value = dataset_dir
+        mock_downloader_cls.return_value = mock_downloader
+        
+        # After "download", create the directory
+        def side_effect_download(name):
+            dataset_dir.mkdir(parents=True)
+            (dataset_dir / "test.txt").write_text("downloaded")
+            return dataset_dir
+        
+        mock_downloader.download.side_effect = side_effect_download
+        
+        # Mock stats
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats
+        mock_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=100,
+            total_annotations=500,
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=[],
+            key_files=[]
+        )
+        mock_compute_stats.return_value = mock_stats
+        
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
+        
+        assert result.exit_code == 0
+        assert "not downloaded locally, downloading now" in result.output
+        mock_downloader.download.assert_called_once_with('cafa5')
+    
+    @patch('profuse.data.benchmarks.stats_cache.BenchmarkStatsCache')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_uses_cache(self, mock_get_root, mock_registry, mock_cache_cls, runner, tmp_output_dir):
+        """Test that benchmark show uses cached statistics when available."""
+        mock_get_root.return_value = tmp_output_dir
+        
+        # Mock benchmark spec
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = 1024 * 1024
+        
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+        
+        # Create dataset directory
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+        (dataset_dir / "test.txt").write_text("test")
+        
+        # Mock cache with existing stats
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats
+        cached_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=100,
+            total_annotations=500,
+            annotations_by_aspect={"MFO": 200, "BPO": 300},
+            unique_terms_by_aspect={"MFO": 50, "BPO": 75},
+            proteins_with_structures=10,
+            proteins_sequence_only=90,
+            structure_percentage=10.0,
+            avg_annotations_per_protein=5.0,
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=["test.txt"],
+            key_files=["test.txt"]
+        )
+        
+        mock_cache = Mock()
+        mock_cache.get.return_value = cached_stats
+        mock_cache_cls.return_value = mock_cache
+        
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
+        
+        assert result.exit_code == 0
+        assert "Statistics cached" in result.output
+        assert "Last calculated: 2026-01-14 10:00:00" in result.output
+        assert "Total Proteins: 100" in result.output
+        assert "Total Annotations: 500" in result.output
+        mock_cache.get.assert_called_once_with('cafa5')
+    
+    @patch('profuse.data.benchmarks.stats_cache.compute_benchmark_stats')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_computation_failure(self, mock_get_root, mock_registry, mock_compute_stats, runner, tmp_output_dir):
+        """Test benchmark show when statistics computation fails."""
+        mock_get_root.return_value = tmp_output_dir
+        
+        # Mock benchmark spec
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = 1024 * 1024
+        mock_spec.loader_fn = None
+        
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+        
+        # Create dataset directory
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+        (dataset_dir / "test.txt").write_text("test")
+        
+        # Mock stats computation failure
+        mock_compute_stats.side_effect = Exception("Failed to compute stats")
+        
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
+        
+        assert result.exit_code == 0
+        assert "Error computing statistics" in result.output
+        assert "Showing file system information only" in result.output
+        assert "Actual Size:" in result.output
+    
+    @patch('profuse.data.benchmarks.stats_cache.BenchmarkStatsCache')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_with_splits(self, mock_get_root, mock_registry, mock_cache_cls, runner, tmp_output_dir):
+        """Test benchmark show displays split information."""
+        mock_get_root.return_value = tmp_output_dir
+        
+        # Mock benchmark spec
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = None
+        
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+        
+        # Create dataset directory
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+        
+        # Mock cache with split stats
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats, SplitStats
+        
+        train_split = SplitStats(
+            name="train",
+            protein_count=80,
+            annotation_count=400,
+            annotations_by_aspect={"MFO": 160, "BPO": 240},
+            unique_terms_by_aspect={"MFO": 40, "BPO": 60},
+            proteins_with_structures=8,
+            avg_annotations_per_protein=5.0
+        )
+        
+        test_split = SplitStats(
+            name="test",
+            protein_count=20,
+            annotation_count=100,
+            annotations_by_aspect={"MFO": 40, "BPO": 60},
+            unique_terms_by_aspect={"MFO": 10, "BPO": 15},
+            proteins_with_structures=2,
+            avg_annotations_per_protein=5.0
+        )
+        
+        cached_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=100,
+            total_annotations=500,
+            splits={"train": train_split, "test": test_split},
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=[],
+            key_files=[]
+        )
+        
+        mock_cache = Mock()
+        mock_cache.get.return_value = cached_stats
+        mock_cache_cls.return_value = mock_cache
+        
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
+        
+        assert result.exit_code == 0
+        assert "Split Distribution:" in result.output
+        assert "Train:" in result.output
+        assert "Proteins: 80" in result.output
+        assert "Test:" in result.output
+        assert "Proteins: 20" in result.output
+        assert "MFO: 160" in result.output
 
 
 class TestHelperFunctions(TestCLIBase):

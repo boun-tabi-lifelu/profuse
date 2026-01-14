@@ -9,14 +9,6 @@ Evaluator
    :undoc-members:
    :show-inheritance:
 
-GOA Ontology
-------------
-
-.. automodule:: profuse.evaluation.goaontology
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Validator
 ---------
 

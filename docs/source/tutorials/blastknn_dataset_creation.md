@@ -21,45 +21,40 @@ This ProFuSE-only approach gives you complete control while maintaining the prov
 
 ## Complete Pipeline Workflow
 
-### Step 1: Download Required Data
+ProFuSE provides two methods for generating the BlastKNN benchmark:
 
-First, download the necessary GO annotation data for both time points:
+1. **CLI Method**: Step-by-step commands for manual control
+2. **Hydra Pipeline**: Automated end-to-end pipeline (recommended)
+
+### Method 1: CLI Approach (Step-by-Step)
+
+#### Step 1: Set Environment
 
 ```bash
-# Download GOA data for the earlier time point (t0)
-profuse download-dataset \
-  --goa-version 2022-11-17
-
-# Download GOA data for the later time point (t1)  
-profuse download-dataset \
-  --goa-version 2023-07-12
+# Set data directory
+export PROFUSE_DATA_DIR=~/profuse/profuse_data
+mkdir -p "$PROFUSE_DATA_DIR"
 ```
 
-**Why these versions?**
-- `2022-11-17`: Represents the training time point with established annotations
-- `2023-07-12`: Represents the test time point with newer annotations
-- This ~8-month gap provides sufficient temporal separation for meaningful evaluation
+#### Step 2: Create Temporal Datasets
 
-### Step 2: Create Temporal Datasets
+Create datasets for both time points using the same filtering criteria:
 
-Create datasets for both time points using the same filtering criteria to ensure consistency:
-
-#### Time Point 0
 ```bash
+# Time Point 0 (Training reference)
 profuse create-dataset \
-  --name exp_seq_t0 \
+  --name blastknn_t0 \
   --goa-version 2022-11-17 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP" \
+  --go-version 2023-01-01 \
   --seq-sources current-swissprot,cafa5
 
-```
-
-#### Time Point 1
-```bash
+# Time Point 1 (Test reference)
 profuse create-dataset \
-  --name exp_seq_t1 \
+  --name blastknn_t1 \
   --goa-version 2023-07-12 \
-  --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
+  --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP" \
+  --go-version 2023-01-01 \
   --seq-sources current-swissprot,cafa5
 ```
 
@@ -69,15 +64,67 @@ profuse create-dataset \
 - **Computational**: `IC` - Inferred by curator
 - **High-Throughput**: `HTP,HDA,HMP,HGI,HEP` - Large-scale experimental data
 
-### Step 3: Create Temporal Split
+**Why these versions?**
+- `2022-11-17`: Represents the training time point with established annotations
+- `2023-07-12`: Represents the test time point with newer annotations
+- This ~8-month gap provides sufficient temporal separation for meaningful evaluation
+
+#### Step 3: Create Temporal Split
 
 Generate train/validation/test splits using temporal information:
 
 ```bash
 profuse create-split temporal \
-  --dataset exp_seq_t0 \
-  --dataset-2 exp_seq_t1
+  --dataset blastknn_t0 \
+  --dataset-2 blastknn_t1
 ```
+
+### Method 2: Hydra Pipeline (Automated - Recommended)
+
+For streamlined dataset generation, use the Hydra-based pipeline that handles everything automatically:
+
+```bash
+# Set environment
+export PROFUSE_DATA_DIR=~/profuse/profuse_data
+mkdir -p "$PROFUSE_DATA_DIR"
+
+# Run complete BlastKNN pipeline
+python -m profuse.data_pipeline pipeline=blastknn
+```
+
+**What this does:**
+1. Creates `blast_knn_t0` dataset (GOA 2022-11-17)
+2. Creates `blast_knn_t1` dataset (GOA 2023-07-12)
+3. Generates temporal split with NK/LK test sets
+4. Saves output as `profuse-blastknn` in benchmarks directory
+
+**Override default parameters:**
+
+```bash
+# Custom evidence codes
+python -m profuse.data_pipeline pipeline=blastknn \
+  dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]"
+
+# Custom output directory
+python -m profuse.data_pipeline pipeline=blastknn \
+  output.data_dir=/path/to/custom/dir
+
+# Skip dataset creation (use existing datasets)
+python -m profuse.data_pipeline pipeline=blastknn \
+  run_dataset_creation=false
+```
+
+**Pipeline configuration** (`profuse/conf/pipeline/blastknn.yaml`):
+- Automatically downloads GOA data if not present
+- Uses consistent filtering across all time points
+- Creates standardized temporal splits
+- Generates metadata and statistics
+
+**Advantages of Hydra Pipeline:**
+- **Reproducible**: Configuration-driven approach
+- **Efficient**: Automated workflow reduces errors
+- **Flexible**: Easy parameter customization
+- **Documented**: Configuration files serve as documentation
 
 ## Understanding the Temporal Split
 
@@ -151,30 +198,6 @@ data/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   └── statistics.txt
-│   └── exp_seq_t0/
-```
-
-## Quality Control and Validation
-
-### Check Dataset Statistics
-
-Examine the created datasets to ensure quality:
-
-```bash
-# Check t0 dataset statistics
-cat data/benchmarks/exp_seq_t0/statistics.txt
-
-# Check t1 dataset statistics  
-cat data/benchmarks/exp_seq_t1/statistics.txt
-```
-
-### Validate Temporal Split
-
-Verify the temporal split results:
-
-```bash
-# Check split metadata
-cat data/benchmarks/exp_seq_t0/temporal_split/split_metadata.json
 ```
 
 Expected characteristics:
@@ -237,13 +260,45 @@ The ProFuSE pipeline is designed to be **completely customizable and unlimited**
 
 ### Learning Transferable Skills
 
-By mastering this BlastKNN tutorial, you're learning the core ProFuSE workflow that applies to **any dataset creation task**:
+By mastering this BlastKNN tutorial, you're learning the core ProFuSE dataset workflow that applies to **any dataset creation task**:
 
-1. **`download-dataset`** → Get your raw data from any source
+1. **`download-dataset`** → Get your raw data from any source (UniProt, GO, GOA, SIFTS, structures)
 2. **`create-dataset`** → Filter and process according to your criteria  
-3. **`create-split`** → Apply your evaluation methodology
+3. **`create-split`** → Apply your evaluation methodology (temporal, sequence similarity, structural similarity)
 
 These three steps can be combined, customized, and repeated to create exactly the dataset your research requires. The BlastKNN example is just one possibility among infinite research directions.
+
+### Advanced Dataset Customization
+
+ProFuSE's dataset pipeline offers powerful customization options:
+
+**Time-Based Variations**
+- Custom GOA release dates for different temporal gaps
+- Multi-way temporal splits (2-way, 3-way for train/val/test)
+- Flexible time windows for longitudinal studies
+
+**Filtering Options**
+- Evidence code selection: Choose from experimental (EXP, IDA, IPI), computational (IC), high-throughput (HTP, HDA), or author statements (TAS)
+- Sequence sources: Combine current-swissprot, cafa5, or custom protein lists
+- Organism filtering: Focus on specific taxonomic groups
+- Annotation quality thresholds: Filter by support levels or confidence
+
+**Data Formats**
+- JSON format for human-readable datasets
+- Parquet format for large-scale datasets (improved performance)
+- Multiple structure formats: PDB, mmCIF, CIF, BCIF
+
+**Split Strategies**
+- Temporal splits (as shown here): Evaluate generalization to future annotations
+- Sequence similarity splits: Test on dissimilar sequences (CD-HIT clustering)
+- Structural similarity splits: Test on structurally diverse proteins (Foldseek)
+- Species-based splits: Cross-organism evaluation
+
+**GO Processing**
+- Annotation propagation using GO ontology hierarchy
+- Obsolete term handling strategies (remove, replace, keep)
+- Aspect mapping (MFO, BPO, CCO)
+- Support-based term pruning
 
 ### Common Issues
 
