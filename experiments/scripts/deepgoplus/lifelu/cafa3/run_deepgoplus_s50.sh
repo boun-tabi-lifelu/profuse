@@ -8,7 +8,7 @@ cd ~/profuse
 
 # 3. Install/Update dependencies
 python -m pip install -U pip
-pip install -e .
+pip install -e ".[training]"
 
 # 4. SET DATA DIRECTORY (Fixed)
 export PROFUSE_DATA_DIR=~/profuse/profuse_data/
