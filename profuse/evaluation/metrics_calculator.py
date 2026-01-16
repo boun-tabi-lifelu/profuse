@@ -677,6 +677,7 @@ class MetricsCalculator:
             # TODO: add other global metrics if needed (Brier, ECE, GO coherence, etc.)
             results_struct.items.append(ns_eval)
 
+        df_terms = None  # Initialize before save_dir block
         if save_dir:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)

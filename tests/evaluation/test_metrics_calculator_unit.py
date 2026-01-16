@@ -737,10 +737,12 @@ def test_aupr_integration_in_evaluate():
         save_dir=None
     )
     
-    # Verify AUPR is computed
-    assert isinstance(result, EvaluationResults)
-    assert len(result.items) == 1
-    ns_eval = result.items[0]
+    # Verify AUPR is computed - evaluate now returns (EvaluationResults, df_terms)
+    assert isinstance(result, tuple), "evaluate should return a tuple"
+    eval_results, df_terms = result
+    assert isinstance(eval_results, EvaluationResults)
+    assert len(eval_results.items) == 1
+    ns_eval = eval_results.items[0]
     
     # Check that AUPR was computed
     assert ns_eval.aupr is not None, "AUPR should be computed"
