@@ -1,8 +1,9 @@
 import hydra
 import logging
 import copy
+import torch.serialization
 from hydra.core.hydra_config import HydraConfig
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
 from profuse.models.losses.base import BaseObjective
@@ -12,7 +13,9 @@ from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
-from omegaconf import OmegaConf
+
+# Add OmegaConf objects to torch safe globals for checkpoint loading
+torch.serialization.add_safe_globals([DictConfig, OmegaConf])
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
