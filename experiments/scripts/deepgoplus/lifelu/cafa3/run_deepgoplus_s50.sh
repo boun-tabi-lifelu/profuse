@@ -42,7 +42,6 @@ python profuse/train.py \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
     +dataset.support_threshold=50 \
-    dataset.num_classes=203 \
     output_dir=predictions/cafa3/deepgoplus_s50 \
     logger.offline=True
 
