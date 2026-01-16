@@ -85,8 +85,35 @@ def main(cfg: DictConfig):
             return
         predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
 
-        output_dir = Path(trainer.checkpoint_callback.dirpath or ".")
-        csv_path = save_predictions_to_csv(predictions, output_dir, loader.mgr.go_terms_to_ids)
+        # Handle output directory similar to baseline.py
+        output_dir_cfg = cfg.get("output_dir")
+        if output_dir_cfg:
+            output_root = output_dir_cfg
+        else:
+            # Default to checkpoint directory
+            output_root = Path(trainer.checkpoint_callback.dirpath or ".")
+        
+        output_dir = Path(output_root)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Generate filename with incremental numbering if file exists
+        aspect = cfg.dataset.get("aspect", "MFO")
+        model_name = cfg.get("exp_name", "model")
+        base_filename = f"predictions_{aspect}_{model_name}.csv"
+        output_path = output_dir / base_filename
+        
+        if output_path.exists():
+            counter = 1
+            while output_path.exists():
+                output_path = output_dir / f"predictions_{aspect}_{model_name}_{counter}.csv"
+                counter += 1
+        
+        csv_path = save_predictions_to_csv(
+            predictions, 
+            output_dir, 
+            loader.mgr.go_terms_to_ids,
+            filename=output_path.name
+        )
         logger.info(f"Predictions saved to {csv_path}")
     
     if cfg.get("save_model"):

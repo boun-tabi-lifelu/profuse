@@ -18,6 +18,8 @@ test: true
 
 exp_name: profuse_model
 
+output_dir: null  # If provided, predictions will be saved here instead of checkpoint dir
+
 hydra:
   run:
     # e.g. outputs/cafa5/MFO/esm2_8m_mlp_v1/2025-11-18_23-09-30
