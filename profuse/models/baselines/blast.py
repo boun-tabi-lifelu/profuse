@@ -2,7 +2,7 @@ import os
 import shutil
 import tempfile
 import logging 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 
 from profuse.data.dataset import ProteinDataset
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
