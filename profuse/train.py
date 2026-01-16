@@ -38,6 +38,12 @@ def main(cfg: DictConfig):
     loader.setup()
     logger.info("Dataset loaded: %s", loader)
 
+    # Auto-detect num_classes if not provided
+    if cfg.dataset.num_classes is None:
+        num_classes = len(loader.mgr.go_terms_to_ids)
+        logger.info(f"Auto-detected num_classes: {num_classes}")
+        cfg.dataset.num_classes = num_classes
+
     # TODO: revise the following logic for label2id/id2label injection
     if hasattr(cfg.model, "id2label"):
         logger.warning("Overriding cfg.model.label2id from dataset manager")
