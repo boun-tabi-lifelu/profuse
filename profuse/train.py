@@ -1,7 +1,6 @@
 import hydra
 import logging
 import copy
-import torch.serialization
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
 from profuse.models.base_model import BaseModel
@@ -13,9 +12,6 @@ from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
-
-# Add OmegaConf objects to torch safe globals for checkpoint loading
-torch.serialization.add_safe_globals([DictConfig, OmegaConf])
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -69,6 +65,8 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer,
         callbacks=callbacks,
         logger=trainer_logger,
+        # PyTorch 2.6+ compatibility: allow loading checkpoints with configs/callbacks
+        # Safe for internally generated checkpoints
         # limit_train_batches=3,    #  only 10 training batches
         # limit_val_batches=3,       # only 10 validation batches
         # limit_test_batches=10,      # only 10 test batches
@@ -92,7 +90,7 @@ def main(cfg: DictConfig):
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
+        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path, weights_only=False)
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")
