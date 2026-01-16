@@ -53,10 +53,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/diamond/predictions.csv \
+    predictions/cafa3/diamond/predictions_MFO_diamond.csv \
     --n-cpu 8 \
     --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir results/cafa3/diamond/
+    --save-dir results/cafa3/diamond/mfo/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -85,10 +85,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/diamond/predictions.csv \
+    predictions/cafa3/diamond/predictions_BPO_diamond.csv \
     --n-cpu 8 \
     --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir results/cafa3/diamond/
+    --save-dir results/cafa3/diamond/bpo/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -117,10 +117,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/diamond/predictions.csv \
+    predictions/cafa3/diamond/predictions_CCO_diamond.csv \
     --n-cpu 8 \
     --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir results/cafa3/diamond/
+    --save-dir results/cafa3/diamond/cco/
 
 echo "CCO benchmarking completed, date: $(date)"
 
