@@ -37,10 +37,10 @@ python profuse/train.py \
     model=deepgoplus \
     dataset=cafa3 \
     dataset.aspect=MFO \
+    dataset.go_obo_path=go.obo \
     exp_name=deepgoplus_onehot_cafa3_bce_s50_mfo \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
-    +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
     dataset.num_classes=203 \
     output_dir=predictions/cafa3/deepgoplus_s50 \
@@ -70,10 +70,10 @@ python profuse/train.py \
     model=deepgoplus \
     dataset=cafa3 \
     dataset.aspect=BPO \
+    dataset.go_obo_path=go.obo \
     exp_name=deepgoplus_onehot_cafa3_bce_s50_bpo \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
-    +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
     output_dir=predictions/cafa3/deepgoplus_s50 \
     logger.offline=True
@@ -102,10 +102,10 @@ python profuse/train.py \
     model=deepgoplus \
     dataset=cafa3 \
     dataset.aspect=CCO \
+    dataset.go_obo_path=go.obo \
     exp_name=deepgoplus_onehot_cafa3_bce_s50_cco \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
-    +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
     output_dir=predictions/cafa3/deepgoplus_s50 \
     logger.offline=True
