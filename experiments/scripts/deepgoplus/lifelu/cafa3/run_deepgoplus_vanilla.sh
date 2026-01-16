@@ -40,7 +40,8 @@ python profuse/train.py \
     dataset.go_obo_path=go.obo \
     exp_name=deepgoplus_onehot_cafa3_bce_mfo \
     trainer.max_epochs=20 \
-    dataset.batch_size=128
+    dataset.batch_size=128 \
+    output_dir=predictions/cafa3/deepgoplus_vanilla
 
 echo "MFO training completed, date: $(date)"
 
@@ -50,10 +51,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/MFO/deepgoplus_onehot_cafa3_bce_mfo/checkpoints/predictions.csv \
+    predictions/cafa3/deepgoplus_vanilla/predictions_MFO_deepgoplus_onehot_cafa3_bce_mfo.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/MFO/deepgoplus_onehot_cafa3_bce_mfo/
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_vanilla/mfo/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -69,7 +70,8 @@ python profuse/train.py \
     dataset.go_obo_path=go.obo \
     exp_name=deepgoplus_onehot_cafa3_bce_bpo \
     trainer.max_epochs=20 \
-    dataset.batch_size=128
+    dataset.batch_size=128 \
+    output_dir=predictions/cafa3/deepgoplus_vanilla
 
 echo "BPO training completed, date: $(date)"
 
@@ -79,10 +81,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/BPO/deepgoplus_onehot_cafa3_bce_bpo/checkpoints/predictions.csv \
+    predictions/cafa3/deepgoplus_vanilla/predictions_BPO_deepgoplus_onehot_cafa3_bce_bpo.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/BPO/deepgoplus_onehot_cafa3_bce_bpo/
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_vanilla/bpo/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -98,7 +100,8 @@ python profuse/train.py \
     dataset.go_obo_path=go.obo \
     exp_name=deepgoplus_onehot_cafa3_bce_cco \
     trainer.max_epochs=20 \
-    dataset.batch_size=128
+    dataset.batch_size=128 \
+    output_dir=predictions/cafa3/deepgoplus_vanilla
 
 echo "CCO training completed, date: $(date)"
 
@@ -108,10 +111,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/CCO/deepgoplus_onehot_cafa3_bce_cco/checkpoints/predictions.csv \
+    predictions/cafa3/deepgoplus_vanilla/predictions_CCO_deepgoplus_onehot_cafa3_bce_cco.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/CCO/deepgoplus_onehot_cafa3_bce_cco/
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_vanilla/cco/
 
 echo "CCO benchmarking completed, date: $(date)"
 

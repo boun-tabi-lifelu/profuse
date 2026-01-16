@@ -42,7 +42,8 @@ python profuse/train.py \
     dataset.batch_size=128 \
     +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
-    dataset.num_classes=203
+    dataset.num_classes=203 \
+    output_dir=predictions/cafa3/deepgoplus_s50
 
 echo "MFO training completed, date: $(date)"
 
@@ -52,10 +53,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/MFO/deepgoplus_onehot_cafa3_bce_s50_mfo/checkpoints/predictions.csv \
+    predictions/cafa3/deepgoplus_s50/predictions_MFO_deepgoplus_onehot_cafa3_bce_s50_mfo.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/MFO/deepgoplus_onehot_cafa3_bce_s50_mfo/
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_s50/mfo/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -72,7 +73,8 @@ python profuse/train.py \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
     +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
-    +dataset.support_threshold=50
+    +dataset.support_threshold=50 \
+    output_dir=predictions/cafa3/deepgoplus_s50
 
 echo "BPO training completed, date: $(date)"
 
@@ -82,10 +84,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/BPO/deepgoplus_onehot_cafa3_bce_s50_bpo/checkpoints/predictions.csv \
+    predictions/cafa3/deepgoplus_s50/predictions_BPO_deepgoplus_onehot_cafa3_bce_s50_bpo.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/BPO/deepgoplus_onehot_cafa3_bce_s50_bpo/
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_s50/bpo/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -102,7 +104,8 @@ python profuse/train.py \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
     +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
-    +dataset.support_threshold=50
+    +dataset.support_threshold=50 \
+    output_dir=predictions/cafa3/deepgoplus_s50
 
 echo "CCO training completed, date: $(date)"
 
@@ -112,10 +115,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/CCO/deepgoplus_onehot_cafa3_bce_s50_cco/checkpoints/predictions.csv \
+    predictions/cafa3/deepgoplus_s50/predictions_CCO_deepgoplus_onehot_cafa3_bce_s50_cco.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/CCO/deepgoplus_onehot_cafa3_bce_s50_cco/
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_s50/cco/
 
 echo "CCO benchmarking completed, date: $(date)"
 
