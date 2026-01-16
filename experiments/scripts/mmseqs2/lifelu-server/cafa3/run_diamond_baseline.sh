@@ -39,11 +39,11 @@ python profuse/baseline.py \
     dataset.aspect=MFO \
     baseline.num_workers=20 \
     dataset.dataset_name=cafa3 \
-    dataset.go_obo_path=cafa3/go.obo \
+    dataset.go_obo_path=go.obo \
     exp_name=diamond \
     mode=train_eval \
     baseline.work_dir=models/cafa3/MFO/diamond \
-    output_dir=models/cafa3/MFO/diamond
+    output_dir=predictions/cafa3/diamond
 
 echo "MFO completed, date: $(date)"
 
@@ -53,10 +53,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/MFO/diamond/predictions.csv \
+    predictions/cafa3/diamond/predictions.csv \
     --n-cpu 8 \
     --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/MFO/diamond/
+    --save-dir results/cafa3/diamond/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -71,11 +71,11 @@ python profuse/baseline.py \
     dataset.aspect=BPO \
     baseline.num_workers=20 \
     dataset.dataset_name=cafa3 \
-    dataset.go_obo_path=cafa3/go.obo \
+    dataset.go_obo_path=go.obo \
     exp_name=diamond \
     mode=train_eval \
     baseline.work_dir=models/cafa3/BPO/diamond \
-    output_dir=models/cafa3/BPO/diamond
+    output_dir=predictions/cafa3/diamond
 
 echo "BPO completed, date: $(date)"
 
@@ -85,10 +85,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/BPO/diamond/predictions.csv \
+    predictions/cafa3/diamond/predictions.csv \
     --n-cpu 8 \
     --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/BPO/diamond/
+    --save-dir results/cafa3/diamond/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -103,11 +103,11 @@ python profuse/baseline.py \
     dataset.aspect=CCO \
     baseline.num_workers=20 \
     dataset.dataset_name=cafa3 \
-    dataset.go_obo_path=cafa3/go.obo \
+    dataset.go_obo_path=go.obo \
     exp_name=diamond \
     mode=train_eval \
     baseline.work_dir=models/cafa3/CCO/diamond \
-    output_dir=models/cafa3/CCO/diamond
+    output_dir=predictions/cafa3/diamond
 
 echo "CCO completed, date: $(date)"
 
@@ -117,10 +117,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/CCO/diamond/predictions.csv \
+    predictions/cafa3/diamond/predictions.csv \
     --n-cpu 8 \
     --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/CCO/diamond/
+    --save-dir results/cafa3/diamond/
 
 echo "CCO benchmarking completed, date: $(date)"
 
