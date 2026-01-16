@@ -24,12 +24,12 @@ chmod 755 $TMPDIR
 trap "rm -rf $TMPDIR" EXIT
 
 echo "========================================"
-echo "Starting MMseqs2 baseline Train on CAFA3, inference on CAFA3"
+echo "Starting MMseqs2 baseline on CAFA3"
 echo "Date: $(date)"
 echo "========================================"
 
 echo "========================================"
-echo "Starting MMseqs2 baseline - Inference for MFO"
+echo "Running MMseqs2 baseline - MFO"
 echo "Date: $(date)"
 echo "========================================"
 
@@ -44,12 +44,25 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/cafa3/MFO/mmseqs2_bitscore_identity \
     baseline.num_workers=20 \
-    output_dir=predictions/mmseqs2/tcafa3_icafa3
+    output_dir=predictions/cafa3/mmseqs2
 
-echo "MFO inference completed, date: $(date)"
+echo "MFO completed, date: $(date)"
 
 echo "========================================"
-echo "Starting MMseqs2 baseline - Inference for BPO"
+echo "Benchmarking MMseqs2 - MFO"
+echo "Date: $(date)"
+echo "========================================"
+
+profuse benchmark run cafa3 \
+    predictions/cafa3/mmseqs2/predictions_MFO_mmseqs2.csv \
+    --n-cpu 8 \
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/mmseqs2/mfo/
+
+echo "MFO benchmarking completed, date: $(date)"
+
+echo "========================================"
+echo "Running MMseqs2 baseline - BPO"
 echo "Date: $(date)"    
 echo "========================================"
 
@@ -64,12 +77,25 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/cafa3/BPO/mmseqs2_bitscore_identity \
     baseline.num_workers=20 \
-    output_dir=predictions/mmseqs2/tcafa3_icafa3
+    output_dir=predictions/cafa3/mmseqs2
 
-echo "BPO inference completed, date: $(date)"
+echo "BPO completed, date: $(date)"
 
 echo "========================================"
-echo "Starting MMseqs2 baseline - Inference for CCO"
+echo "Benchmarking MMseqs2 - BPO"
+echo "Date: $(date)"
+echo "========================================"
+
+profuse benchmark run cafa3 \
+    predictions/cafa3/mmseqs2/predictions_BPO_mmseqs2.csv \
+    --n-cpu 8 \
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/mmseqs2/bpo/
+
+echo "BPO benchmarking completed, date: $(date)"
+
+echo "========================================"
+echo "Running MMseqs2 baseline - CCO"
 echo "Date: $(date)"    
 echo "========================================"
 
@@ -84,22 +110,24 @@ python profuse/baseline.py \
     baseline.scoring_scheme=bitscore_identity \
     baseline.work_dir=models/cafa3/CCO/mmseqs2_bitscore_identity \
     baseline.num_workers=20 \
-    output_dir=predictions/mmseqs2/tcafa3_icafa3
+    output_dir=predictions/cafa3/mmseqs2
 
-echo "CCO inference completed, date: $(date)"
+echo "CCO completed, date: $(date)"
+
 echo "========================================"
-echo "Collecting predictions for all aspects..."
+echo "Benchmarking MMseqs2 - CCO"
 echo "Date: $(date)"
 echo "========================================"
 
-profuse collect-predictions \
-    --aspects MFO,BPO,CCO \
-    --predictions-dir predictions/mmseqs2/tcafa3_icafa3 \
-    --output-dir predictions/mmseqs2/tcafa3_icafa3 \
-    --baseline-type mmseqs2 \
-    --output tcafa3-icafa3.csv
+profuse benchmark run cafa3 \
+    predictions/cafa3/mmseqs2/predictions_CCO_mmseqs2.csv \
+    --n-cpu 8 \
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/mmseqs2/cco/
+
+echo "CCO benchmarking completed, date: $(date)"
 
 echo "========================================"
-echo "MMseqs2 baseline - Train on CAFA3, inference on CAFA3 completed successfully!"
+echo "MMseqs2 baseline completed successfully!"
 echo "Date: $(date)"
 echo "========================================"
