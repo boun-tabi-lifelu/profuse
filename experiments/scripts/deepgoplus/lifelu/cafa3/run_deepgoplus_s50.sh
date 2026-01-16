@@ -43,7 +43,8 @@ python profuse/train.py \
     +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
     dataset.num_classes=203 \
-    output_dir=predictions/cafa3/deepgoplus_s50
+    output_dir=predictions/cafa3/deepgoplus_s50 \
+    logger.offline=True
 
 echo "MFO training completed, date: $(date)"
 
@@ -74,7 +75,8 @@ python profuse/train.py \
     dataset.batch_size=128 \
     +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
-    output_dir=predictions/cafa3/deepgoplus_s50
+    output_dir=predictions/cafa3/deepgoplus_s50 \
+    logger.offline=True
 
 echo "BPO training completed, date: $(date)"
 
@@ -105,7 +107,8 @@ python profuse/train.py \
     dataset.batch_size=128 \
     +dataset.go_obo_path=data/benchmarks/cafa3/go-basic.obo \
     +dataset.support_threshold=50 \
-    output_dir=predictions/cafa3/deepgoplus_s50
+    output_dir=predictions/cafa3/deepgoplus_s50 \
+    logger.offline=True
 
 echo "CCO training completed, date: $(date)"
 

@@ -41,7 +41,8 @@ python profuse/train.py \
     exp_name=deepgoplus_onehot_cafa3_bce_mfo \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
-    output_dir=predictions/cafa3/deepgoplus_vanilla
+    output_dir=predictions/cafa3/deepgoplus_vanilla \
+    logger.offline=True
 
 echo "MFO training completed, date: $(date)"
 
@@ -71,7 +72,8 @@ python profuse/train.py \
     exp_name=deepgoplus_onehot_cafa3_bce_bpo \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
-    output_dir=predictions/cafa3/deepgoplus_vanilla
+    output_dir=predictions/cafa3/deepgoplus_vanilla \
+    logger.offline=True
 
 echo "BPO training completed, date: $(date)"
 
@@ -101,7 +103,8 @@ python profuse/train.py \
     exp_name=deepgoplus_onehot_cafa3_bce_cco \
     trainer.max_epochs=20 \
     dataset.batch_size=128 \
-    output_dir=predictions/cafa3/deepgoplus_vanilla
+    output_dir=predictions/cafa3/deepgoplus_vanilla \
+    logger.offline=True
 
 echo "CCO training completed, date: $(date)"
 
