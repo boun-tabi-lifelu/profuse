@@ -47,9 +47,10 @@ echo "========================================"
 
 python profuse/ensemble.py \
     exp_name=deepgoplus_diamond_ensemble_cafa3_mfo \
-    ensemble_members=file_dual.yaml \
+    ensemble_members=cafa3_deepgoplus_diamond_mfo \
     dataset=cafa3 \
-    dataset.aspect=MFO
+    dataset.aspect=MFO \
+    hydra.run.dir=predictions/cafa3/deepgoplus_diamond_ensemble_mfo
 
 echo "MFO ensemble completed, date: $(date)"
 
@@ -59,10 +60,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/MFO/deepgoplus_diamond_ensemble_cafa3_mfo/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_diamond_ensemble_mfo/predictions/ensemble_fasta_predictions.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/MFO/deepgoplus_diamond_ensemble_cafa3_mfo
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_diamond_ensemble/mfo/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -77,9 +78,10 @@ echo "========================================"
 
 python profuse/ensemble.py \
     exp_name=deepgoplus_diamond_ensemble_cafa3_bpo \
-    ensemble_members=file_dual.yaml \
+    ensemble_members=cafa3_deepgoplus_diamond_bpo \
     dataset=cafa3 \
-    dataset.aspect=BPO
+    dataset.aspect=BPO \
+    hydra.run.dir=predictions/cafa3/deepgoplus_diamond_ensemble_bpo
 
 echo "BPO ensemble completed, date: $(date)"
 
@@ -89,10 +91,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/BPO/deepgoplus_diamond_ensemble_cafa3_bpo/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_diamond_ensemble_bpo/predictions/ensemble_fasta_predictions.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/BPO/deepgoplus_diamond_ensemble_cafa3_bpo
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_diamond_ensemble/bpo/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -107,9 +109,10 @@ echo "========================================"
 
 python profuse/ensemble.py \
     exp_name=deepgoplus_diamond_ensemble_cafa3_cco \
-    ensemble_members=file_dual.yaml \
+    ensemble_members=cafa3_deepgoplus_diamond_cco \
     dataset=cafa3 \
-    dataset.aspect=CCO
+    dataset.aspect=CCO \
+    hydra.run.dir=predictions/cafa3/deepgoplus_diamond_ensemble_cco
 
 echo "CCO ensemble completed, date: $(date)"
 
@@ -119,10 +122,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/CCO/deepgoplus_diamond_ensemble_cafa3_cco/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_diamond_ensemble_cco/predictions/ensemble_fasta_predictions.csv \
     --n-cpu 8 \
-    --go-obo data/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/CCO/deepgoplus_diamond_ensemble_cafa3_cco
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/deepgoplus_diamond_ensemble/cco/
 
 echo "CCO benchmarking completed, date: $(date)"
 
