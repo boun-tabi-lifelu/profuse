@@ -39,10 +39,11 @@ echo "========================================"
 
 python profuse/ensemble.py \
     exp_name=deepgoplus_s50_mmseqs2_ensemble_cafa3_mfo \
-    ensemble_members=file_dual.yaml \
+    ensemble_members=cafa3_deepgoplus_mmseqs2_s50_mfo \
     dataset=cafa3 \
     dataset.aspect=MFO \
-    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    output_dir=predictions/cafa3/deepgoplus_mmseqs2_ensemble_s50
 
 echo "MFO ensemble completed, date: $(date)"
 
@@ -52,10 +53,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/MFO/deepgoplus_s50_mmseqs2_ensemble_cafa3_mfo/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_mmseqs2_ensemble_s50/predictions_MFO_deepgoplus_s50_mmseqs2_ensemble_cafa3_mfo.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/MFO/deepgoplus_s50_mmseqs2_ensemble_cafa3_mfo
+    --save-dir results/cafa3/deepgoplus_mmseqs2_ensemble_s50/mfo/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -66,10 +67,11 @@ echo "========================================"
 
 python profuse/ensemble.py \
     exp_name=deepgoplus_s50_mmseqs2_ensemble_cafa3_bpo \
-    ensemble_members=file_dual.yaml \
+    ensemble_members=cafa3_deepgoplus_mmseqs2_s50_bpo \
     dataset=cafa3 \
     dataset.aspect=BPO \
-    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    output_dir=predictions/cafa3/deepgoplus_mmseqs2_ensemble_s50
 
 echo "BPO ensemble completed, date: $(date)"
 
@@ -79,10 +81,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/BPO/deepgoplus_s50_mmseqs2_ensemble_cafa3_bpo/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_mmseqs2_ensemble_s50/predictions_BPO_deepgoplus_s50_mmseqs2_ensemble_cafa3_bpo.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/BPO/deepgoplus_s50_mmseqs2_ensemble_cafa3_bpo
+    --save-dir results/cafa3/deepgoplus_mmseqs2_ensemble_s50/bpo/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -93,10 +95,11 @@ echo "========================================"
 
 python profuse/ensemble.py \
     exp_name=deepgoplus_s50_mmseqs2_ensemble_cafa3_cco \
-    ensemble_members=file_dual.yaml \
+    ensemble_members=cafa3_deepgoplus_mmseqs2_s50_cco \
     dataset=cafa3 \
     dataset.aspect=CCO \
-    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    output_dir=predictions/cafa3/deepgoplus_mmseqs2_ensemble_s50
 
 echo "CCO ensemble completed, date: $(date)"
 
@@ -106,10 +109,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    models/cafa3/CCO/deepgoplus_s50_mmseqs2_ensemble_cafa3_cco/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_mmseqs2_ensemble_s50/predictions_CCO_deepgoplus_s50_mmseqs2_ensemble_cafa3_cco.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    --save-dir models/cafa3/CCO/deepgoplus_s50_mmseqs2_ensemble_cafa3_cco
+    --save-dir results/cafa3/deepgoplus_mmseqs2_ensemble_s50/cco/
 
 echo "CCO benchmarking completed, date: $(date)"
 
