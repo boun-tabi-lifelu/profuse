@@ -50,7 +50,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_mfo \
     dataset=cafa3 \
     dataset.aspect=MFO \
-    hydra.run.dir=predictions/cafa3/deepgoplus_diamond_ensemble_mfo
+    output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_mfo
 
 echo "MFO ensemble completed, date: $(date)"
 
@@ -60,7 +60,7 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/deepgoplus_diamond_ensemble_mfo/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_diamond_ensemble_mfo/predictions_MFO_deepgoplus_diamond_ensemble_cafa3_mfo.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     --save-dir results/cafa3/deepgoplus_diamond_ensemble/mfo/
@@ -81,7 +81,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_bpo \
     dataset=cafa3 \
     dataset.aspect=BPO \
-    hydra.run.dir=predictions/cafa3/deepgoplus_diamond_ensemble_bpo
+    output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_bpo
 
 echo "BPO ensemble completed, date: $(date)"
 
@@ -91,7 +91,7 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/deepgoplus_diamond_ensemble_bpo/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_diamond_ensemble_bpo/predictions_BPO_deepgoplus_diamond_ensemble_cafa3_bpo.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     --save-dir results/cafa3/deepgoplus_diamond_ensemble/bpo/
@@ -112,7 +112,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_cco \
     dataset=cafa3 \
     dataset.aspect=CCO \
-    hydra.run.dir=predictions/cafa3/deepgoplus_diamond_ensemble_cco
+    output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_cco
 
 echo "CCO ensemble completed, date: $(date)"
 
@@ -122,7 +122,7 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/deepgoplus_diamond_ensemble_cco/predictions/ensemble_fasta_predictions.csv \
+    predictions/cafa3/deepgoplus_diamond_ensemble_cco/predictions_CCO_deepgoplus_diamond_ensemble_cafa3_cco.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     --save-dir results/cafa3/deepgoplus_diamond_ensemble/cco/
