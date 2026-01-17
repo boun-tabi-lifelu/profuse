@@ -41,7 +41,8 @@ python profuse/ensemble.py \
     exp_name=deepgoplus_s50_mmseqs2_ensemble_cafa3_mfo \
     ensemble_members=file_dual.yaml \
     dataset=cafa3 \
-    dataset.aspect=MFO
+    dataset.aspect=MFO \
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo
 
 echo "MFO ensemble completed, date: $(date)"
 
@@ -67,7 +68,8 @@ python profuse/ensemble.py \
     exp_name=deepgoplus_s50_mmseqs2_ensemble_cafa3_bpo \
     ensemble_members=file_dual.yaml \
     dataset=cafa3 \
-    dataset.aspect=BPO
+    dataset.aspect=BPO \
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo
 
 echo "BPO ensemble completed, date: $(date)"
 
@@ -93,7 +95,8 @@ python profuse/ensemble.py \
     exp_name=deepgoplus_s50_mmseqs2_ensemble_cafa3_cco \
     ensemble_members=file_dual.yaml \
     dataset=cafa3 \
-    dataset.aspect=CCO
+    dataset.aspect=CCO \
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo
 
 echo "CCO ensemble completed, date: $(date)"
 

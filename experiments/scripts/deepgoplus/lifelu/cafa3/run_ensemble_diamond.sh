@@ -50,6 +50,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_mfo \
     dataset=cafa3 \
     dataset.aspect=MFO \
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_mfo
 
 echo "MFO ensemble completed, date: $(date)"
@@ -81,6 +82,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_bpo \
     dataset=cafa3 \
     dataset.aspect=BPO \
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_bpo
 
 echo "BPO ensemble completed, date: $(date)"
@@ -112,6 +114,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_cco \
     dataset=cafa3 \
     dataset.aspect=CCO \
+    dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_cco
 
 echo "CCO ensemble completed, date: $(date)"
