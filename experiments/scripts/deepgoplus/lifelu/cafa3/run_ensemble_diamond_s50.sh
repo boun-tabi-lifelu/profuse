@@ -50,6 +50,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_s50_mfo \
     dataset=cafa3 \
     dataset.aspect=MFO \
+    +dataset.support_threshold=50 \
     dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_s50
 
@@ -82,6 +83,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_s50_bpo \
     dataset=cafa3 \
     dataset.aspect=BPO \
+    +dataset.support_threshold=50 \
     dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_s50
 
@@ -114,6 +116,7 @@ python profuse/ensemble.py \
     ensemble_members=cafa3_deepgoplus_diamond_s50_cco \
     dataset=cafa3 \
     dataset.aspect=CCO \
+    +dataset.support_threshold=50 \
     dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     output_dir=predictions/cafa3/deepgoplus_diamond_ensemble_s50
 
