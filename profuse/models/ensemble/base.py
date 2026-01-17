@@ -378,6 +378,7 @@ class EnsembleMember(nn.Module, abc.ABC):
 
     def __init__(self, name: str, weight: float = 1.0):
         super().__init__()
+        self.name = name
         self.weight = float(weight)
 
     @abc.abstractmethod
