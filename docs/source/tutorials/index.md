@@ -10,19 +10,44 @@ dataset_creation
 split_creation
 blastknn_dataset_creation
 cafa5_dataset_creation
+baseline_training
+neural_model_training
+ensemble_training
 new_model
 evaluation
 ```
 
 ## Tutorial Overview
 
+### Dataset Preparation
 - **[Dataset Download](dataset_download.md)**: Learn how to download datasets, including UniProt, GO annotations, and pre-configured benchmarks like CAFA5 and BlastKNN.
 - **[Dataset Creation](dataset_creation.md)**: Step-by-step guide to creating custom datasets with sequences and structures.
 - **[Dataset Splitting](split_creation.md)**: Instructions for splitting datasets into train/validation/test subsets using various strategies.
 - **[BlastKNN Dataset Creation](blastknn_dataset_creation.md)**: Complete tutorial for generating BlastKNN benchmark using CLI commands or automated Hydra pipeline.
 - **[CAFA5 Dataset Creation](cafa5_dataset_creation.md)**: Complete tutorial for generating CAFA5 three-way temporal benchmark using CLI commands or automated Hydra pipeline.
+
+### Model Training
+- **[Training Alignment-Based Baselines](baseline_training.md)**: Comprehensive guide to training BLAST, Diamond, and MMseqs2 baselines. Covers pipeline architecture, database creation, scoring schemes, and performance optimization.
+- **[Training Neural Models](neural_model_training.md)**: In-depth tutorial on training DeepGOPlus and other neural models. Explains support threshold mechanism, label space pruning, training loops, and configuration options.
+- **[Training Ensemble Models](ensemble_training.md)**: Complete guide to creating ensembles that combine neural and alignment-based methods. Covers auto-detection, weight tuning, multi-member ensembles, and advanced techniques.
+
+### Advanced Topics
 - **[Adding a New Model](new_model.md)**: Guidelines for incorporating new models into the ProFuSE framework.
 - **[Evaluation](evaluation.md)**: Advanced evaluation options, parameter tuning, and performance optimization for benchmarking models.
+
+```{note}
+**Additional Scripts and Examples**
+
+The `experiments/scripts/` directory contains many production-ready scripts for dataset creation, training and evaluation. While this tutorial section covers the most common workflows (Diamond, MMseqs2, DeepGOPlus, and ensemble training), you'll find additional scripts for:
+
+- Different baseline methods
+- Alternative neural architectures
+- Various ensemble combinations
+- Multi-aspect training pipelines
+- Hyperparameter sweep configurations
+
+Feel free to explore and adapt these scripts for your research. They follow the same patterns explained in the tutorials and provide practical examples of advanced configurations.
+```
 
 ## Pipeline Approaches
 
@@ -125,8 +150,14 @@ If you are new to ProFuSE, follow these steps to get started:
    - **CAFA5**: Generate three-way temporal benchmark using the [CAFA5 Dataset Creation Tutorial](cafa5_dataset_creation.md)
    - **Automated Pipeline**: Use `python -m profuse.data_pipeline pipeline=blastknn` or `pipeline=cafa5` for one-command generation
 
-5. **Train and Evaluate Models**:
-   Train your models on the curated datasets and evaluate their performance using the [Evaluation Tutorial](evaluation.md).
+5. **Train Models**:
+   Choose the appropriate training approach for your research:
+   - **Alignment-Based Baselines**: Train Diamond or MMseqs2 baselines using the [Baseline Training Tutorial](baseline_training.md). These methods transfer annotations from homologous proteins.
+   - **Neural Models**: Train DeepGOPlus or other deep learning models using the [Neural Model Training Tutorial](neural_model_training.md). Learn about support threshold filtering and label space pruning.
+   - **Ensemble Models**: Combine neural and alignment-based predictions using the [Ensemble Training Tutorial](ensemble_training.md) to achieve superior performance.
 
-6. **Extend ProFuSE**:
+6. **Evaluate Performance**:
+   Benchmark your trained models against standard metrics (Fmax, Smin, AUPR) using the [Evaluation Tutorial](evaluation.md).
+
+7. **Extend ProFuSE**:
    Add new models or customize the framework to suit your needs. Refer to the [Adding a New Model Tutorial](new_model.md).
