@@ -3,7 +3,6 @@ members:
     name: deepgoplus_s50
     weight: 0.54  # 1 - 0.46
     use_probabilities: true
-    id2label: ${dataset.label_map_path}
     model:
       _target_: profuse.models.base_model.BaseModel.load_from_dir
       load_dir: models/cafa3/CCO/deepgoplus_onehot_cafa3_bce_s50_cco/checkpoints
