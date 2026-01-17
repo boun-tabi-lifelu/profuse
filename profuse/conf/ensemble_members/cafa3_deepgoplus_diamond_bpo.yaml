@@ -8,6 +8,8 @@ members:
       _target_: profuse.models.base_model.BaseModel.load_from_dir
       load_dir: models/cafa3/BPO/deepgoplus_onehot_cafa3_bce_bpo/checkpoints
       filename: best_model.ckpt
+      config_override:
+        _convert_: all
 
   - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
     name: diamond
