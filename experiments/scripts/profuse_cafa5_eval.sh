@@ -38,7 +38,7 @@ profuse benchmark run cafa5 submission-tcafa5-icafa5.csv \
   --go-obo "$PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo" \
   --filter-by-predictions true \
   --plot \
-  --save-dir results/total_submission-tcafa5-icafa5.csv \
+  --save-dir results/total_submission-tcafa5-icafa5 \
 
 echo "========================================"
 echo "Evaluation completed successfully!"
