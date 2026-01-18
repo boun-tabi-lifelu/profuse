@@ -9,6 +9,7 @@ dataset:
   download_if_missing: true
   # Used in inference mode (if not null → inference on this FASTA)
   fasta_path: null
+  go_obo_path: null
 
 
 exp_name: mmseqs2_baseline

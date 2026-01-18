@@ -19,6 +19,8 @@ noise_std: null
 
 mode: inference # inference, meta_train, meta_test, meta_full
 
+output_dir: null  # If provided, predictions will be saved here instead of run dir
+
 inference:
   source: dataset # options: fasta, dataset
   fasta_path: data/queries.fasta

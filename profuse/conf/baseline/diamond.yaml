@@ -10,5 +10,5 @@ diamond_exe: diamond
 work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ 
 db_basename: database
 hub_repo_prefix: ${env.HF_HUB_REPO_PREFIX}
-num_workers: 1
+num_workers: 20
 
