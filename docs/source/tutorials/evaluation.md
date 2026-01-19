@@ -94,6 +94,147 @@ Important: `profuse evaluate` requires a filesystem path and does not accept reg
 - `profuse benchmark run <name>` — Registry-driven. Uses the benchmark's registered dataset (via the dataset manager) and will use bundled ontology/IA values if the benchmark supplies them. Ideal for packaged, standardized benchmark runs with fewer arguments.
 - `profuse evaluate <dataset_path_or_file> <predictions>` — Path-based. The first positional argument must be either a dataset directory path (local dataset or a filesystem path to a registered benchmark) or an explicit ground-truth file (TSV/CSV). `profuse evaluate` does not accept registry names and will not automatically use any `go-basic.obo` or `IA.txt` files that happen to be next to the dataset — pass `--go-obo` and `--ia-file` to point to the exact ontology and IA files you want used.
 
+## Understanding Evaluation Metrics
+
+ProFuSE computes two categories of metrics: **threshold-based metrics** that evaluate predictions at various score thresholds, and **grade metrics** that provide a single-number assessment of model quality without threshold dependency.
+
+### Threshold-Based Metrics
+
+These metrics evaluate predictions at multiple score thresholds to find optimal performance points. They use **propagated matrices** where predictions are propagated up the GO DAG hierarchy (children automatically activate parents).
+
+#### F-max (Maximum F1-Score)
+- **Description**: Best F1-score across all thresholds, balancing precision and recall
+- **Range**: [0, 1], higher is better
+- **Usage**: Primary metric for comparing models in CAFA challenges
+- **Computation**: For each threshold τ, compute F1 = 2×(precision×recall)/(precision+recall), then take maximum
+
+#### AUPR (Area Under Precision-Recall Curve)
+- **Description**: Area under the precision-recall curve across all thresholds
+- **Range**: [0, 1], higher is better
+- **Usage**: Measures overall ranking quality; robust to threshold selection
+- **Computation**: Integrate precision with respect to recall across all thresholds
+
+#### AUC-ROC (Area Under ROC Curve)
+- **Description**: Area under the receiver operating characteristic curve
+- **Range**: [0, 1], higher is better
+- **Usage**: Measures discrimination ability; less sensitive to class imbalance than AUPR
+
+#### S-min (Minimum Semantic Distance)
+- **Description**: Minimum semantic distance between predictions and ground truth
+- **Range**: [0, ∞), lower is better
+- **Usage**: Measures prediction error considering GO DAG structure
+- **Computation**: Combines false positive and false negative rates with semantic similarity
+
+### Grade Metrics
+
+Grade metrics provide single-number assessments that enable direct model comparison without threshold selection. These are particularly useful for comparing models across different evaluation scenarios.
+
+#### Brier Score
+- **Description**: Mean squared error between predicted probabilities and binary ground truth labels
+- **Range**: [0, 1], lower is better
+- **Formula**: Brier = mean((pred - gt)²) where pred and gt are unpropagated matrices
+- **Matrix Type**: Uses **unpropagated (raw) matrices** — evaluates calibration of base predictions
+- **Interpretation**: 
+  - 0.0 = perfect calibration
+  - 0.25 = random classifier performance
+  - 1.0 = worst possible calibration
+- **Usage**: Measures prediction calibration quality; sensitive to both discrimination and calibration
+
+#### Expected Calibration Error (ECE)
+- **Description**: Average absolute difference between predicted confidence and empirical accuracy
+- **Range**: [0, 1], lower is better
+- **Matrix Type**: Uses **unpropagated (raw) matrices** — evaluates calibration of base predictions
+- **Computation**: 
+  1. Bin predictions by confidence level (e.g., [0-0.1], [0.1-0.2], ..., [0.9-1.0])
+  2. For each bin, compute |average_confidence - accuracy|
+  3. Weight by bin size and average across bins
+- **Interpretation**:
+  - 0.0 = perfect calibration (confidence matches accuracy)
+  - Low ECE (< 0.1) = well-calibrated predictions
+  - High ECE (> 0.2) = poorly calibrated; overconfident or underconfident
+- **Usage**: Diagnoses calibration quality; useful for identifying need for recalibration
+
+#### GO Coherence (Jaccard Similarity)
+- **Description**: Semantic consistency of predictions using Jaccard similarity between predicted and ground truth GO term sets
+- **Range**: [0, 1], higher is better
+- **Matrix Type**: Uses **propagated matrices** at the optimal F-max threshold
+- **Computation**:
+  1. Threshold predictions at optimal F-max threshold
+  2. For each protein: Jaccard(pred, gt) = |intersection(pred, gt)| / |union(pred, gt)|
+  3. Average across all proteins
+- **Interpretation**:
+  - 1.0 = perfect overlap between predicted and true GO terms
+  - 0.5 = 50% overlap (moderate agreement)
+  - 0.0 = no overlap (complete disagreement)
+- **Usage**: Measures semantic correctness at the optimal operating point; complements F-max by focusing on set overlap
+
+#### Hierarchy Violation Rate
+- **Description**: Proportion of proteins where child term predictions violate GO DAG hierarchy (child score > parent score)
+- **Range**: [0, 1], lower is better
+- **Matrix Type**: Uses **unpropagated (raw) matrices** — checks base prediction consistency
+- **Computation**:
+  1. For each protein and each GO term with parents:
+     - Check if P(child) ≤ P(all parents)
+     - Violation occurs when any P(child) > P(parent)
+  2. Count violations and normalize by total proteins
+- **Interpretation**:
+  - 0.0 = no violations, fully hierarchy-consistent
+  - Low rate (< 0.1) = mostly consistent with few violations
+  - High rate (> 0.5) = many structural inconsistencies
+- **Usage**: Diagnoses structural problems in predictions; useful for identifying need for post-processing propagation
+
+### Matrix Types: Raw vs Propagated
+
+ProFuSE uses different matrix representations for different metrics:
+
+- **Unpropagated (Raw) Matrices**: Base predictions without hierarchy propagation
+  - Used by: Brier Score, ECE, Hierarchy Violation
+  - Purpose: Evaluate calibration and base prediction quality
+  - Characteristic: May violate hierarchy (child score > parent score)
+
+- **Propagated Matrices**: Predictions after propagating scores up the GO DAG
+  - Used by: F-max, AUPR, AUC-ROC, S-min, GO Coherence, Coverage
+  - Purpose: Evaluate predictions under true annotation principles (children imply parents)
+  - Characteristic: Always hierarchy-consistent (parent ≥ max of children)
+
+This dual representation allows ProFuSE to evaluate both the raw model outputs (for calibration diagnostics) and the biologically-correct propagated predictions (for functional accuracy).
+
+### Weighted Metrics
+
+When an Information Accretion (IA) file is provided via `--ia-file`, ProFuSE computes weighted versions of all metrics (e.g., `fmax_w`, `brier_w`). Weighted metrics give more importance to informative (rare/specific) GO terms and less to generic terms, following CAFA evaluation protocols. See the "Information Accretion" section for details.
+
+### Namespace Aggregation and Total Scores
+
+ProFuSE evaluates each GO namespace (MFO, BPO, CCO) separately and computes an aggregate "Total" score following CAFA-5 evaluation protocols:
+
+- **Per-Namespace Metrics**: Metrics are computed independently for each namespace (MFO, BPO, CCO)
+- **Total Calculation**: Arithmetic mean of available namespace metrics
+  - Requires **at least 2 out of 3** namespaces to compute Total
+  - If a protein has annotations in only 1 namespace, no Total is calculated
+  - Example: If MFO and BPO are available, Total = (MFO + BPO) / 2
+- **Missing Namespaces**: If a namespace has no predictions or ground truth, it is excluded from Total calculation
+
+For details on CAFA-5 aggregation methodology, see the [CAFA-5 evaluation discussion on Kaggle](https://www.kaggle.com/competitions/cafa-5-protein-function-prediction/discussion/405237).
+
+### CSV Output Format
+
+Evaluation results are saved to three CSV files:
+
+#### metrics_full.csv
+Contains metrics at all evaluated thresholds:
+- **Threshold-based metrics**: Columns include `ns` (namespace), `tau` (threshold), `n` (sample size), `f`, `p`, `r`, `s`, `pr_auc`, `rc_auc`, `cov`
+- **Grade metrics**: Single row per namespace with columns `ns`, metric value, `best_metric`
+- Grade metrics (Brier, ECE, GO Coherence, Hierarchy Violation) do not have `tau`, `n`, or `cov` columns
+
+#### metrics_best.csv
+Contains best performance for each metric:
+- **Threshold-based metrics**: Best threshold with corresponding `tau`, `n`, `cov`
+- **Grade metrics**: Single value per namespace (no `tau`, `n`, `cov` columns)
+- **Total row**: Aggregate metric (mean of 2+ namespaces) for comparing models with a single number
+
+#### metrics_terms_best.csv
+Per-term metrics at optimal thresholds for detailed analysis.
+
 ## Evaluate (flexible, path-based input)
 
 Use `profuse evaluate` with a filesystem path: either a dataset directory/path or an explicit ground-truth file. The command accepts two kinds of inputs for the ground truth (first positional argument):

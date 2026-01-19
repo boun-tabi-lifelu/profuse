@@ -758,8 +758,8 @@ def create_pdf_report(
     # Default order if not provided
     default_order = [
         'pr_curves_MFO.png', 'pr_curves_BPO.png', 'pr_curves_CCO.png',
-        'pr_curves.png', 'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png',
-        'grade_metrics.png'
+        'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png',
+        'pr_curves_combined.png', 'grade_metrics.png'
     ]
 
     chosen = []
