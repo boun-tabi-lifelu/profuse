@@ -807,30 +807,34 @@ class MetricsCalculator:
                 gt_idx = [gt_ns.idx_topo[tid] for tid in term_ids]
                 pred_idx = [pred_ns.idx_topo[tid] for tid in term_ids]
                 
-                gt_matrix = gt_ns.propagated_matrix[:, gt_idx]
-                pred_matrix = pred_ns.propagated_matrix[:, pred_idx]
+                # Use RAW (unpropagated) matrices for Brier, ECE, Hierarchy Violation
+                gt_matrix_raw = gt_ns.matrix[:, gt_idx]
+                pred_matrix_raw = pred_ns.matrix[:, pred_idx]
+                
+                # Use PROPAGATED matrices for GO Coherence
+                pred_matrix_prop = pred_ns.propagated_matrix[:, pred_idx]
                 
                 # Store grade metrics for this namespace
                 grade_metrics_by_ns[namespace] = {}
                 
-                # Unweighted Brier and ECE
-                ns_eval.brier = self._compute_brier(gt_matrix, pred_matrix, ic_arr=None)
-                ns_eval.ece = self._compute_ece(gt_matrix, pred_matrix, ic_arr=None)
+                # Unweighted Brier and ECE (from RAW matrix)
+                ns_eval.brier = self._compute_brier(gt_matrix_raw, pred_matrix_raw, ic_arr=None)
+                ns_eval.ece = self._compute_ece(gt_matrix_raw, pred_matrix_raw, ic_arr=None)
                 grade_metrics_by_ns[namespace]['brier'] = ns_eval.brier
                 grade_metrics_by_ns[namespace]['ece'] = ns_eval.ece
                 
-                # Weighted Brier and ECE if IC available
+                # Weighted Brier and ECE if IC available (from RAW matrix)
                 if ont.ic_arr is not None:
                     ic_arr_aligned = np.array([ont.get_ic(tid) for tid in term_ids])
-                    ns_eval.brier_w = self._compute_brier(gt_matrix, pred_matrix, ic_arr=ic_arr_aligned)
-                    ns_eval.ece_w = self._compute_ece(gt_matrix, pred_matrix, ic_arr=ic_arr_aligned)
+                    ns_eval.brier_w = self._compute_brier(gt_matrix_raw, pred_matrix_raw, ic_arr=ic_arr_aligned)
+                    ns_eval.ece_w = self._compute_ece(gt_matrix_raw, pred_matrix_raw, ic_arr=ic_arr_aligned)
                     grade_metrics_by_ns[namespace]['brier_w'] = ns_eval.brier_w
                     grade_metrics_by_ns[namespace]['ece_w'] = ns_eval.ece_w
                 
-                # GO Coherence (use best F-max threshold if available)
+                # GO Coherence (use best F-max threshold with PROPAGATED matrix)
                 if 'f' in ns_eval.best_taus:
                     best_tau = ns_eval.best_taus['f']
-                    bin_pred_matrix = pred_matrix >= best_tau
+                    bin_pred_matrix = pred_matrix_prop >= best_tau
                     try:
                         ns_eval.go_coherence = self._compute_go_coherence_for_matrix(
                             bin_pred_matrix, term_ids, ont
@@ -840,10 +844,10 @@ class MetricsCalculator:
                         logger.warning(f"Could not compute GO coherence for {namespace}: {e}")
                         ns_eval.go_coherence = None
                 
-                # Hierarchy Violation Rate (on raw probabilities)
+                # Hierarchy Violation Rate (on RAW probabilities)
                 try:
                     ns_eval.hierarchy_violation = self._hierarchy_violation_rate(
-                        pred_matrix, term_ids, ont
+                        pred_matrix_raw, term_ids, ont
                     )
                     grade_metrics_by_ns[namespace]['hierarchy_violation'] = ns_eval.hierarchy_violation
                 except Exception as e:
@@ -878,39 +882,46 @@ class MetricsCalculator:
                 if metric not in dfs.columns:
                     continue
                 try:
+                    is_grade_metric = metric in ["brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]
+                    
                     # For S-score, lower is better (min); for F-scores, higher is better (max)
-                    if metric in ["s", "s_w"]:
+                    if metric in ["s", "s_w", "brier", "brier_w", "ece", "ece_w", "hierarchy_violation"]:
                         best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmin()].reset_index(drop=True)
                     else:
                         best_rows = dfs.loc[dfs.groupby('ns')[metric].idxmax()].reset_index(drop=True)
                     
-                    # Add a column to indicate which metric this is the best for
-                    best_rows = best_rows.copy()
-                    best_rows['best_metric'] = metric
+                    # For grade metrics, create a clean dataframe with only relevant columns
+                    if is_grade_metric:
+                        # Only keep ns and the metric value itself
+                        clean_data = {
+                            'ns': best_rows['ns'].values,
+                            metric: best_rows[metric].values,
+                            'best_metric': metric
+                        }
+                        best_rows = pd.DataFrame(clean_data)
+                    else:
+                        # For threshold-based metrics, keep all columns
+                        best_rows = best_rows.copy()
+                        best_rows['best_metric'] = metric
+                    
                     all_best_rows.append(best_rows)
                     
-                    # Immediately add Total row for this metric if we have all 3 ontologies
-                    if len(best_per_ns) >= 3 and all(ns in best_per_ns for ns in ["BPO", "MFO", "CCO"]):
-                        if metric in best_per_ns["BPO"] and metric in best_per_ns["MFO"] and metric in best_per_ns["CCO"]:
-                            # Collect values from BPO, MFO, CCO
-                            scores = [best_per_ns[ns][metric]["best_score"] for ns in ["BPO", "MFO", "CCO"]]
-                            taus = [best_per_ns[ns][metric]["best_tau"] for ns in ["BPO", "MFO", "CCO"]]
-                            covs = [best_per_ns[ns][metric]["cov_max"] for ns in ["BPO", "MFO", "CCO"]]
-                            
-                            # Create Total row
-                            total_row_data = {
-                                'best_metric': metric,
-                                'ns': 'Total',
-                                metric: np.mean(scores)
-                            }
-                            
-                            # Only add tau and cov for threshold-based metrics
-                            if metric not in ["brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]:
-                                total_row_data['tau'] = np.mean(taus)
-                                total_row_data['cov' if not metric.endswith('_w') else 'cov_w'] = np.mean(covs)
-                            
-                            total_row = pd.DataFrame([total_row_data])
-                            all_best_rows.append(total_row)
+                    # Add Total row for this metric if we have at least 2 ontologies
+                    available_ontologies = [ns for ns in ["BPO", "MFO", "CCO"] if ns in best_per_ns and metric in best_per_ns[ns]]
+                    
+                    if len(available_ontologies) >= 2:
+                        # Collect values from available ontologies
+                        scores = [best_per_ns[ns][metric]["best_score"] for ns in available_ontologies]
+                        
+                        # Create Total row - only metric value and ns, no tau/cov/n
+                        total_row_data = {
+                            'ns': 'Total',
+                            metric: np.mean(scores),
+                            'best_metric': metric
+                        }
+                        
+                        total_row = pd.DataFrame([total_row_data])
+                        all_best_rows.append(total_row)
                     
                 except Exception:
                     # Skip this metric if extraction fails
