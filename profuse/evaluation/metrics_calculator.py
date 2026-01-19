@@ -15,7 +15,7 @@ from profuse.evaluation.schema import Prediction, GroundTruth, ThresholdMetrics,
 logger = logging.getLogger(__name__)
 
 
-BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w"]
+BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w", "brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]
 
 class MetricsCalculator:
     """
@@ -42,6 +42,7 @@ class MetricsCalculator:
     def _compute_s(ru: np.ndarray, mi: np.ndarray) -> np.ndarray:
         """Smin score."""
         return np.sqrt(ru**2 + mi**2)
+    
     @staticmethod
     def _compute_aupr(pr: np.ndarray, rc: np.ndarray) -> float:
         """
@@ -555,7 +556,19 @@ class MetricsCalculator:
             for metric in BEST_METRICS:
                 if metric not in group.columns:
                     continue
-                if metric == "s":
+                # Grade metrics are global (not threshold-dependent), so just use first value
+                if metric in ["brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]:
+                    # These are computed once per namespace, not per threshold
+                    non_nan = group[metric].dropna()
+                    if len(non_nan) > 0:
+                        results[ns][metric] = {
+                            "best_score": non_nan.iloc[0],
+                            "best_tau": np.nan,  # N/A for global metrics
+                            "cov_max": np.nan
+                        }
+                    continue
+                # Threshold-based metrics
+                if metric in ["s", "s_w"]:
                     idx = group[metric].idxmin()
                 else:
                     idx = group[metric].idxmax()
@@ -621,6 +634,9 @@ class MetricsCalculator:
         # Remove rows with no coverage
         dfs = dfs[dfs['cov'] > 0].reset_index(drop=True)
        
+        # Store grade metrics temporarily to add to dfs later
+        grade_metrics_by_ns = {}
+        
         # Build structured results
         best_per_ns = self._best_scores(dfs)
         for namespace in dfs['ns'].unique():
@@ -674,7 +690,64 @@ class MetricsCalculator:
                 if valid_mask_w.sum() > 1:
                     ns_eval.auc_roc_w = self._compute_auc(fpr_w_vals[valid_mask_w], tpr_w_vals[valid_mask_w])
             
-            # TODO: add other global metrics if needed (Brier, ECE, GO coherence, etc.)
+            # Compute Brier Score and ECE
+            try:
+                ont = go_ontology.get_ontology(namespace)
+                gt_ns = ground_truth[namespace]
+                pred_ns = predictions[namespace]
+                
+                # Get aligned matrices
+                term_ids = ont.ids
+                gt_idx = [gt_ns.idx_topo[tid] for tid in term_ids]
+                pred_idx = [pred_ns.idx_topo[tid] for tid in term_ids]
+                
+                gt_matrix = gt_ns.propagated_matrix[:, gt_idx]
+                pred_matrix = pred_ns.propagated_matrix[:, pred_idx]
+                
+                # Store grade metrics for this namespace
+                grade_metrics_by_ns[namespace] = {}
+                
+                # Unweighted Brier and ECE
+                ns_eval.brier = self._compute_brier(gt_matrix, pred_matrix, ic_arr=None)
+                ns_eval.ece = self._compute_ece(gt_matrix, pred_matrix, ic_arr=None)
+                grade_metrics_by_ns[namespace]['brier'] = ns_eval.brier
+                grade_metrics_by_ns[namespace]['ece'] = ns_eval.ece
+                
+                # Weighted Brier and ECE if IC available
+                if ont.ic_arr is not None:
+                    ic_arr_aligned = np.array([ont.get_ic(tid) for tid in term_ids])
+                    ns_eval.brier_w = self._compute_brier(gt_matrix, pred_matrix, ic_arr=ic_arr_aligned)
+                    ns_eval.ece_w = self._compute_ece(gt_matrix, pred_matrix, ic_arr=ic_arr_aligned)
+                    grade_metrics_by_ns[namespace]['brier_w'] = ns_eval.brier_w
+                    grade_metrics_by_ns[namespace]['ece_w'] = ns_eval.ece_w
+                
+                # GO Coherence (use best F-max threshold if available)
+                if 'f' in ns_eval.best_taus:
+                    best_tau = ns_eval.best_taus['f']
+                    bin_pred_matrix = pred_matrix >= best_tau
+                    try:
+                        ns_eval.go_coherence = self._compute_go_coherence_for_matrix(
+                            bin_pred_matrix, term_ids, ont
+                        )
+                        grade_metrics_by_ns[namespace]['go_coherence'] = ns_eval.go_coherence
+                    except Exception as e:
+                        logger.warning(f"Could not compute GO coherence for {namespace}: {e}")
+                        ns_eval.go_coherence = None
+                
+                # Hierarchy Violation Rate (on raw probabilities)
+                try:
+                    ns_eval.hierarchy_violation = self._hierarchy_violation_rate(
+                        pred_matrix, term_ids, ont
+                    )
+                    grade_metrics_by_ns[namespace]['hierarchy_violation'] = ns_eval.hierarchy_violation
+                except Exception as e:
+                    logger.warning(f"Could not compute hierarchy violation for {namespace}: {e}")
+                    ns_eval.hierarchy_violation = None
+                    
+            except Exception as e:
+                logger.warning(f"Could not compute additional metrics for {namespace}: {e}")
+                grade_metrics_by_ns[namespace] = {}
+            
             results_struct.items.append(ns_eval)
 
         df_terms = None  # Initialize before save_dir block
@@ -682,6 +755,15 @@ class MetricsCalculator:
             save_dir = Path(save_dir)
             save_dir.mkdir(parents=True, exist_ok=True)
             prefix = f"{file_prefix}_" if file_prefix else ""
+            
+            # Add grade metrics columns to dfs (broadcast to all rows of each namespace)
+            for ns, metrics in grade_metrics_by_ns.items():
+                ns_mask = dfs['ns'] == ns
+                for metric_name, metric_value in metrics.items():
+                    if metric_name not in dfs.columns:
+                        dfs[metric_name] = np.nan
+                    dfs.loc[ns_mask, metric_name] = metric_value
+            
             dfs.to_csv(save_dir / f"{prefix}metrics_full.csv", index=False, float_format='%.4f')
             
             # Save best rows for all metrics in a single file
@@ -710,13 +792,18 @@ class MetricsCalculator:
                             covs = [best_per_ns[ns][metric]["cov_max"] for ns in ["BPO", "MFO", "CCO"]]
                             
                             # Create Total row
-                            total_row = pd.DataFrame([{
+                            total_row_data = {
                                 'best_metric': metric,
                                 'ns': 'Total',
-                                'tau': np.mean(taus),
-                                metric: np.mean(scores),
-                                'cov' if not metric.endswith('_w') else 'cov_w': np.mean(covs)
-                            }])
+                                metric: np.mean(scores)
+                            }
+                            
+                            # Only add tau and cov for threshold-based metrics
+                            if metric not in ["brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]:
+                                total_row_data['tau'] = np.mean(taus)
+                                total_row_data['cov' if not metric.endswith('_w') else 'cov_w'] = np.mean(covs)
+                            
+                            total_row = pd.DataFrame([total_row_data])
                             all_best_rows.append(total_row)
                     
                 except Exception:

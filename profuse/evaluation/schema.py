@@ -58,6 +58,12 @@ class NamespaceEvaluation:
     auc_roc: Optional[float] = None # Area Under ROC Curve
     aupr_w: Optional[float] = None # Weighted Area Under Precision-Recall Curve
     auc_roc_w: Optional[float] = None # Weighted Area Under ROC Curve
+    brier: Optional[float] = None # Brier Score (lower is better)
+    brier_w: Optional[float] = None # Weighted Brier Score
+    ece: Optional[float] = None # Expected Calibration Error (lower is better)
+    ece_w: Optional[float] = None # Weighted Expected Calibration Error
+    go_coherence: Optional[float] = None # GO Coherence (higher is better)
+    hierarchy_violation: Optional[float] = None # Hierarchy Violation Rate (lower is better)
 
 
 @dataclass
