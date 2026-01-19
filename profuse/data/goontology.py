@@ -1,9 +1,9 @@
 # profuse/ontology/go_ontology.py
 
-from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Literal, Mapping, TYPE_CHECKING
 from pathlib import Path
+from functools import lru_cache
 import logging
 import re
 import numpy as np
@@ -87,6 +87,35 @@ class _OntologyNS:
 
     def get_ic(self, term_id: str) -> float:
         return self.ic.get(term_id, 0.0)
+    
+    def get_parent_ids(self, term_id: str) -> List[str]:
+        """Direct parent GO IDs (within-namespace) for term_id."""
+        idx = self.id_to_index.get(term_id)
+        if idx is None:
+            return []
+        return [self.ids[p] for p in self.parents[idx]]
+
+    @lru_cache(maxsize=None)
+    def get_ancestor_ids(self, term_id: str) -> Set[str]:
+        """
+        All ancestor GO IDs (transitive closure) within this namespace.
+        Includes parents, grandparents, ... (does NOT include term itself).
+        Uses DFS over parents list. Cached for speed.
+        """
+        idx = self.id_to_index.get(term_id)
+        if idx is None:
+            return set()
+
+        visited: Set[int] = set()
+        stack = list(self.parents[idx])
+        while stack:
+            p = stack.pop()
+            if p in visited:
+                continue
+            visited.add(p)
+            stack.extend(self.parents[p])
+
+        return {self.ids[i] for i in visited}
 
 def _build_ontologies_from_goatools(
     obo_file: Path | str,

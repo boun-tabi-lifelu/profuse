@@ -231,8 +231,7 @@ class MetricsCalculator:
         Args:
             bin_matrix: (n_proteins, n_terms) boolean, True if protein has term.
             term_ids: ordered list of GO term IDs matching columns of bin_matrix.
-            ontology: ontology namespace, must support get_ancestors(term_id)
-                     or equivalent; adapt that call as needed.
+            ontology: ontology namespace, must expose ancestor retrieval.
 
         Returns:
             Scalar coherence in [0, 1]. Higher = more coherent (terms closer in GO).
@@ -242,16 +241,9 @@ class MetricsCalculator:
             return 0.0
 
         # Precompute ancestor sets per term (including the term itself)
-        # Replace `ontology.get_ancestors(tid)` with your actual API if needed.
         ancestors: Dict[str, set] = {}
         for tid in term_ids:
-            try:
-                anc = set(ontology.get_ancestors(tid))  # <-- adapt this method name if different
-            except AttributeError:
-                # Fallback: if you have ontology.parents or ancestors dict, adjust here.
-                raise RuntimeError(
-                    "Ontology must provide a way to get ancestors for GO coherence metric."
-                )
+            anc = set(ontology.get_ancestor_ids(tid))  
             anc.add(tid)
             ancestors[tid] = anc
 
@@ -262,7 +254,7 @@ class MetricsCalculator:
             n = len(cols)
             if n <= 1:
                 # With 0 or 1 term, there is no pairwise structure; we skip.
-                # You could also treat as coherence=1.0 if you prefer.
+                # It is also possible to treat as coherence=1.0 if desired.
                 continue
 
             sims: List[float] = []
@@ -303,7 +295,6 @@ class MetricsCalculator:
             prob_matrix: (n_proteins, n_terms) probabilities for each GO term.
             term_ids: ordered list of GO term IDs matching columns of prob_matrix.
             ontology: ontology namespace, must expose parent/child relationships.
-                      Adapt parent retrieval logic as needed.
             eps: small tolerance for numerical noise.
 
         Returns:
@@ -316,20 +307,12 @@ class MetricsCalculator:
         idx_map = {tid: i for i, tid in enumerate(term_ids)}
         parent_child_pairs: List[tuple] = []
 
-        # ---- ADAPT THIS PART TO YOUR ONTOLOGY API ----
-        # We assume a method ontology.get_parents(child_tid) returning a list of parent IDs
-        # restricted to is_a (or you can filter by relation type).
+        # restricted to is_a 
         for child_tid in term_ids:
-            try:
-                parents = ontology.get_parents(child_tid)  # <-- adapt here
-            except AttributeError:
-                raise RuntimeError(
-                    "Ontology must provide a way to get parents for GO consistency metric."
-                )
+            parents = ontology.get_parent_ids(child_tid) 
             for parent_tid in parents:
                 if parent_tid in idx_map:
                     parent_child_pairs.append((idx_map[parent_tid], idx_map[child_tid]))
-        # ----------------------------------------------
 
         if not parent_child_pairs:
             return 0.0
