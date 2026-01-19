@@ -413,6 +413,93 @@ def plot_metric_distribution(
     return fig
 
 
+def plot_grade_metrics(
+    results_dir: Union[str, Path],
+    output_path: Optional[Path] = None,
+    figsize: tuple = (12, 8)
+) -> plt.Figure:
+    """
+    Plot grade metrics (Brier, ECE, GO Coherence, Hierarchy Violation) for all models.
+    Creates a 2x2 subplot showing each metric across models.
+    """
+    results_dir = Path(results_dir)
+    best_files = _find_metrics_files(results_dir, "metrics_best.csv")
+    
+    if not best_files:
+        raise ValueError(f"No metrics_best.csv files found in {results_dir}")
+    
+    # Collect grade metrics for each model
+    grade_metrics = ['brier', 'ece', 'go_coherence', 'hierarchy_violation']
+    model_data = {metric: {} for metric in grade_metrics}
+    
+    for model_name, csv_file in best_files.items():
+        df = pd.read_csv(csv_file)
+        for metric in grade_metrics:
+            if metric in df.columns:
+                # Average across ontologies (excluding 'Total' if present)
+                vals = df[df['ns'] != 'Total'][metric].dropna().tolist()
+                if vals:
+                    model_data[metric][model_name] = np.nanmean(vals)
+    
+    # Create 2x2 subplot
+    fig, axes = plt.subplots(2, 2, figsize=figsize)
+    axes = axes.flatten()
+    
+    metric_labels = {
+        'brier': 'Brier Score (↓)',
+        'ece': 'Expected Calibration Error (↓)',
+        'go_coherence': 'GO Coherence (↑)',
+        'hierarchy_violation': 'Hierarchy Violation Rate (↓)'
+    }
+    
+    for idx, metric in enumerate(grade_metrics):
+        ax = axes[idx]
+        data = model_data[metric]
+        
+        if not data:
+            ax.text(0.5, 0.5, f'No {metric} data', ha='center', va='center', transform=ax.transAxes)
+            ax.set_title(metric_labels[metric], fontsize=12, fontweight='bold')
+            continue
+        
+        models = list(data.keys())
+        values = [data[m] for m in models]
+        
+        # Choose color palette
+        n_models = len(models)
+        if n_models <= 10:
+            palette = sns.color_palette('tab10', n_models)
+        elif n_models <= 20:
+            palette = sns.color_palette('tab20', n_models)
+        else:
+            palette = sns.color_palette('hls', n_models)
+        
+        # Create bars
+        x = np.arange(n_models)
+        bars = ax.bar(x, values, width=0.7, color=palette, edgecolor='black', linewidth=0.6, alpha=0.9)
+        
+        # Add value labels
+        for bar, val in zip(bars, values):
+            height = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width() / 2, height + 0.01 * max(values),
+                   f'{val:.3f}', ha='center', va='bottom', fontsize=8)
+        
+        ax.set_xticks(x)
+        ax.set_xticklabels(models, rotation=45, ha='right', fontsize=8)
+        ax.set_ylabel('Score', fontsize=10, fontweight='bold')
+        ax.set_title(metric_labels[metric], fontsize=12, fontweight='bold')
+        ax.grid(True, alpha=0.3, axis='y')
+    
+    plt.tight_layout()
+    
+    if output_path:
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output_path, dpi=300, bbox_inches='tight')
+        print(f"✓ Saved grade metrics plot to: {output_path}")
+    
+    return fig
+
+
 def plot_metric_comparison(
     results_dir: Union[str, Path],
     metric: str = "f",
@@ -615,7 +702,15 @@ def _generate_plots_for_bin(
     except Exception as e:
         print(f"  Warning: Could not generate combined PR curves: {e}")
     
-    # 6. PDF Report
+    # 6. Grade Metrics (Brier, ECE, GO Coherence, Hierarchy Violation)
+    output_path = output_dir / "grade_metrics.png"
+    try:
+        plot_grade_metrics(bin_dir, output_path=output_path)
+        saved_files[f'{prefix}grade_metrics'] = output_path
+    except Exception as e:
+        print(f"  Warning: Could not generate grade metrics plot: {e}")
+    
+    # 7. PDF Report
     pdf_path = output_dir / "report.pdf"
     try:
         create_pdf_report(output_dir, output_pdf=pdf_path)
@@ -663,7 +758,8 @@ def create_pdf_report(
     # Default order if not provided
     default_order = [
         'pr_curves_MFO.png', 'pr_curves_BPO.png', 'pr_curves_CCO.png',
-        'pr_curves.png', 'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png'
+        'pr_curves.png', 'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png',
+        'grade_metrics.png'
     ]
 
     chosen = []
