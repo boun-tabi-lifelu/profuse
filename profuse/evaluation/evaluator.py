@@ -483,26 +483,9 @@ class Evaluator:
 
             # No term slicing requested
             if not term_filters:
-                # Add "Total" key to trigger aggregation in metrics_calculator
-                preds_with_total = {**preds_view, "Total": None}  # None value, just key presence matters
-                gts_with_total = {**gts_view, "Total": None}
-                
-                # Evaluate all aspects including Total (aggregated)
                 results_struct, _ = self.metrics_calculator.evaluate(
-                    preds_with_total, gts_with_total, self.go, pred_file.name, save_dir=save_path, file_prefix=file_prefix
+                    preds_view, gts_view, self.go, pred_file.name, save_dir=save_path, file_prefix=file_prefix
                 )
-                
-                out[pred_file] = results_struct
-                continue
-                # Add "Total" key to trigger aggregation in metrics_calculator
-                preds_with_total = {**preds_view, "Total": None}  # None value, just key presence matters
-                gts_with_total = {**gts_view, "Total": None}
-                
-                # Evaluate all aspects including Total (aggregated)
-                results_struct, _ = self.metrics_calculator.evaluate(
-                    preds_with_total, gts_with_total, self.go, pred_file.name, save_dir=save_path, file_prefix=file_prefix
-                )
-                
                 out[pred_file] = results_struct
                 continue
 

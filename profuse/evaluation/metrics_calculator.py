@@ -583,19 +583,9 @@ class MetricsCalculator:
         dfs = []
         dfs_w = []
         results_struct = EvaluationResults()
-        
-        # Track sub-ontology dataframes for Total aggregation
-        sub_ontology_dfs = []
-        sub_ontology_dfs_w = []
 
         for idx_ns, namespace in enumerate(predictions, 1):
-            # Skip "Total" in first pass - we'll compute it from aggregated results
-            if namespace == "Total":
-                continue
-                
             logger.info(f"[{idx_ns}/{len(predictions)}] Evaluating aspect: {namespace}")
-            
-            # Normal processing for BPO, MFO, CCO
             ont = go_ontology.get_ontology(namespace)
             # ontolgoy ids and ground truth ids are different. 
             gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids] 
@@ -607,9 +597,6 @@ class MetricsCalculator:
             
             # Compute UNWEIGHTED metrics (use all terms)
             df_unw = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=False)
-            # Store RAW values before normalization for Total aggregation
-            sub_ontology_dfs.append(df_unw.copy())
-            # Now normalize for this namespace
             df_unw = self._normalize(df_unw, namespace, ne, n_proteins, n_terms)
             dfs.append(df_unw)
 
@@ -617,120 +604,8 @@ class MetricsCalculator:
             if ont.ic_arr is not None:
                 ne_w = np.full(len(self.tau_arr), n_proteins)
                 df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
-                # Store RAW values before normalization for Total aggregation
-                sub_ontology_dfs_w.append(df_w.copy())
-                # Now normalize for this namespace
                 df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
-        
-        # Compute "Total" by aggregating sub-ontology confusion matrices
-        if "Total" in predictions and sub_ontology_dfs:
-            logger.info(f"Computing Total metrics by aggregating {len(sub_ontology_dfs)} sub-ontologies")
-            
-            # Get the union of all protein IDs across all ground truth ontologies
-            all_protein_ids = set()
-            for ns, gt in ground_truth.items():
-                if ns != "Total":
-                    all_protein_ids.update(gt.ids.keys())
-            
-            n_proteins_total = len(all_protein_ids)
-            
-            # Calculate total terms by summing across all sub-ontologies
-            n_terms_total = sum(gt.propagated_matrix.shape[1] for ns, gt in ground_truth.items() if ns != "Total")
-            
-            logger.info(f"  Total: {n_proteins_total} unique proteins, {n_terms_total} total terms")
-            
-            ne_total = np.full(len(self.tau_arr), n_proteins_total)
-            
-            # Aggregate ONLY TP/FP/FN (these are additive across ontologies)
-            agg_cols = ["tp", "fp", "fn"]
-            df_total_raw = pd.DataFrame(0.0, index=range(len(self.tau_arr)), columns=agg_cols)
-            
-            for df_sub_raw in sub_ontology_dfs:
-                # Sum raw confusion values across ontologies
-                for col in agg_cols:
-                    df_total_raw[col] += df_sub_raw[col].values
-            
-            # Compute exact n: count unique proteins making predictions >= tau in ANY ontology
-            n_exact = np.zeros(len(self.tau_arr), dtype=int)
-            
-            for tau_idx, tau in enumerate(self.tau_arr):
-                proteins_with_predictions = set()
-                for ns, pred in predictions.items():
-                    if ns == "Total":
-                        continue
-                    # Check which proteins have at least one prediction >= tau
-                    max_pred_per_protein = pred.propagated_matrix.max(axis=1)
-                    proteins_above_tau = np.where(max_pred_per_protein >= tau)[0]
-                    # Add protein indices to the set
-                    proteins_with_predictions.update(proteins_above_tau)
-                
-                n_exact[tau_idx] = len(proteins_with_predictions)
-            
-            df_total_raw["n"] = n_exact
-            
-            # For Total, compute pr and rc as micro-averages
-            # After CAFA normalization (pr/n, rc/ne), they should equal tp/(tp+fp) and tp/(tp+fn)
-            n_vals = df_total_raw["n"].values
-            tp_vals = df_total_raw["tp"].values
-            fp_vals = df_total_raw["fp"].values
-            fn_vals = df_total_raw["fn"].values
-            
-            # Set pr = n * tp/(tp+fp), so after normalization: pr/n = tp/(tp+fp)
-            df_total_raw["pr"] = np.divide(
-                n_vals * tp_vals, 
-                tp_vals + fp_vals,
-                out=np.zeros_like(tp_vals, dtype=float),
-                where=(tp_vals + fp_vals) > 0
-            )
-            # Set rc = ne * tp/(tp+fn), so after normalization: rc/ne = tp/(tp+fn)
-            df_total_raw["rc"] = np.divide(
-                ne_total * tp_vals,
-                tp_vals + fn_vals,
-                out=np.zeros_like(tp_vals, dtype=float),
-                where=(tp_vals + fn_vals) > 0
-            )
-            
-            # Now normalize the aggregated values
-            df_total = self._normalize(df_total_raw, "Total", ne_total, n_proteins_total, n_terms_total)
-            dfs.append(df_total)
-            
-            # Aggregate WEIGHTED metrics if available
-            if sub_ontology_dfs_w:
-                df_total_w_raw = pd.DataFrame(0.0, index=range(len(self.tau_arr)), columns=agg_cols)
-                
-                for df_sub_w_raw in sub_ontology_dfs_w:
-                    # Sum raw weighted confusion values
-                    for col in agg_cols:
-                        df_total_w_raw[col] += df_sub_w_raw[col].values
-                
-                # Use same n as unweighted (same proteins, just weighted metrics)
-                df_total_w_raw["n"] = n_exact
-                
-                # Compute weighted pr/rc using micro-averaging
-                n_vals_w = df_total_w_raw["n"].values
-                tp_vals_w = df_total_w_raw["tp"].values
-                fp_vals_w = df_total_w_raw["fp"].values
-                fn_vals_w = df_total_w_raw["fn"].values
-                
-                df_total_w_raw["pr"] = np.divide(
-                    n_vals_w * tp_vals_w,
-                    tp_vals_w + fp_vals_w,
-                    out=np.zeros_like(tp_vals_w, dtype=float),
-                    where=(tp_vals_w + fp_vals_w) > 0
-                )
-                df_total_w_raw["rc"] = np.divide(
-                    ne_total * tp_vals_w,
-                    tp_vals_w + fn_vals_w,
-                    out=np.zeros_like(tp_vals_w, dtype=float),
-                    where=(tp_vals_w + fn_vals_w) > 0
-                )
-                
-                # Normalize the aggregated weighted values (no suffix yet - merge will add it)
-                df_total_w = self._normalize(df_total_w_raw, "Total", ne_total, n_proteins_total, n_terms_total, compute_tn=False)
-                dfs_w.append(df_total_w)
-            
-            logger.info(f"  Aggregated Total metrics from sub-ontologies (no union matrix needed)")
 
         # Handle empty results (no aspects or no terms after filtering)
         if not dfs:
@@ -825,6 +700,25 @@ class MetricsCalculator:
                     best_rows = best_rows.copy()
                     best_rows['best_metric'] = metric
                     all_best_rows.append(best_rows)
+                    
+                    # Immediately add Total row for this metric if we have all 3 ontologies
+                    if len(best_per_ns) >= 3 and all(ns in best_per_ns for ns in ["BPO", "MFO", "CCO"]):
+                        if metric in best_per_ns["BPO"] and metric in best_per_ns["MFO"] and metric in best_per_ns["CCO"]:
+                            # Collect values from BPO, MFO, CCO
+                            scores = [best_per_ns[ns][metric]["best_score"] for ns in ["BPO", "MFO", "CCO"]]
+                            taus = [best_per_ns[ns][metric]["best_tau"] for ns in ["BPO", "MFO", "CCO"]]
+                            covs = [best_per_ns[ns][metric]["cov_max"] for ns in ["BPO", "MFO", "CCO"]]
+                            
+                            # Create Total row
+                            total_row = pd.DataFrame([{
+                                'best_metric': metric,
+                                'ns': 'Total',
+                                'tau': np.mean(taus),
+                                metric: np.mean(scores),
+                                'cov' if not metric.endswith('_w') else 'cov_w': np.mean(covs)
+                            }])
+                            all_best_rows.append(total_row)
+                    
                 except Exception:
                     # Skip this metric if extraction fails
                     pass
@@ -848,11 +742,6 @@ class MetricsCalculator:
             term_depths = self._compute_term_depths(go_ontology)
 
             for idx_ns, (namespace, ns_best) in enumerate(best_per_ns.items(), 1):
-                # Skip per-term metrics for Total (no single ontology object)
-                if namespace == "Total":
-                    logger.info(f"Skipping per-term metrics for {namespace} (combined namespace)")
-                    continue
-                
                 ont = go_ontology.get_ontology(namespace)
                 gt_ns = ground_truth[namespace]
                 pred_ns = predictions[namespace]
