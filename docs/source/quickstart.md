@@ -4,12 +4,15 @@ This guide will help you get started with ProFuSE CLI for protein function predi
 
 ## Overview
 
-ProFuSE provides a command-line interface (CLI) for:
-- Downloading protein datasets and annotations
-- Creating custom protein datasets
-- Splitting datasets for machine learning
-- Evaluating protein function predictions
-- Running benchmark evaluations
+ProFuSE provides a comprehensive command-line interface (CLI) for:
+- **Downloading datasets**: UniProt, GO, GOA, SIFTS, PDB structures, and registered benchmarks (CAFA5, BlastKNN, etc.)
+- **Creating custom datasets**: Build sequence-only or structure-based protein datasets with filtering options
+- **Dataset splitting**: Create train/val/test splits using sequence similarity, structural similarity, temporal, or random strategies
+- **Training baselines**: Train and evaluate alignment-based baselines (BLAST, DIAMOND, MMseqs2, Naive)
+- **Training Neural Models**: Build advanced neural architectures with CNNs, Transformers, PLMs (ESM, ProtBERT), GNNs, multimodal fusion, and ensemble methods
+- **Evaluating predictions**: Comprehensive evaluation with CAFA metrics, precision-recall curves, and Fmax scoring
+- **Benchmark management**: List, view details, and run evaluations on registered benchmark datasets
+- **Collecting predictions**: Combine multi-aspect predictions into submission-ready files
 
 ## Installation
 
@@ -50,10 +53,28 @@ profuse download-dataset --goa-version 2023-12-04
 #### Download Benchmark Datasets
 ```bash
 # Download CAFA5 benchmark
-profuse download-dataset --cafa5
+profuse download-dataset --benchmark cafa5
 
 # Download BlastKNN dataset  
-profuse download-dataset --blast-knn
+profuse download-dataset --benchmark blast_knn
+
+# Download multiple benchmarks at once
+profuse download-dataset --benchmark cafa5,blast_knn
+```
+
+#### Download SIFTS Mappings
+```bash
+# Download SIFTS mappings for UniProt-PDB structure mapping
+profuse download-dataset --sifts
+
+# Combine with UniProt download for structure-aware datasets
+profuse download-dataset --uniprot-version 2024_04 --sifts
+```
+
+#### Download Current UniProt FASTA
+```bash
+# Download the latest UniProt SwissProt FASTA file
+profuse download-dataset --current-fasta
 ```
 
 #### Download Structures for Existing Dataset
@@ -68,7 +89,6 @@ profuse download-dataset --dataset-file data/benchmarks/dataset.json --structure
 profuse download-dataset \
   --uniprot-version 2024_04 \
   --go-version 2024-11-03 \
-  --dataset-file data/benchmarks/dataset.json \
   --evidence-codes "EXP,IDA" \
   --max-workers 16
 ```
@@ -127,6 +147,59 @@ profuse create-dataset \
   --protein-ids-file protein_list.txt
 ```
 
+#### Dataset from GOA Annotations
+```bash
+# Create dataset from current SwissProt with GOA annotations
+profuse create-dataset \
+  --name swissprot_exp \
+  --goa-version 2023-12-04 \
+  --evidence-codes "EXP,IDA" \
+  --seq-sources current-swissprot
+
+# Create dataset from CAFA5 sequences with GOA annotations
+profuse create-dataset \
+  --name cafa5_goa \
+  --goa-version 2023-12-04 \
+  --seq-sources cafa5 \
+  --evidence-codes "EXP,IDA,IPI"
+
+# Filter GOA to CAFA5 proteins only
+profuse create-dataset \
+  --name cafa5_filtered \
+  --goa-version 2023-12-04 \
+  --filter-cafa5
+```
+
+#### Advanced Dataset Options
+```bash
+# Control GO term propagation
+profuse create-dataset \
+  --name no_propagation \
+  --uniprot-version 2024_04 \
+  --go-version 2024-11-03 \
+  --disable-propagation
+
+# Handle obsolete GO terms
+profuse create-dataset \
+  --name with_replacements \
+  --uniprot-version 2024_04 \
+  --go-version 2024-11-03 \
+  --go-strategy replace  # Options: remove (default), replace, keep
+
+# Prune low-support GO terms
+profuse create-dataset \
+  --name high_support \
+  --uniprot-version 2024_04 \
+  --go-version 2024-11-03 \
+  --support-threshold 10
+
+# Save as Parquet format for large datasets
+profuse create-dataset \
+  --name large_dataset \
+  --uniprot-version 2024_04 \
+  --output-format parquet
+```
+
 For advanced dataset options and parameter details, see the [Dataset Tutorial](tutorials/dataset_creation.md).
 
 ### 3. Create Dataset Splits (`create-split`)
@@ -167,9 +240,68 @@ profuse create-split sequence_similarity \
   --seed 123 \
   --output custom_split_dir/
 ```
+
+#### Three-Way Temporal Split
+```bash
+# Split using three dataset releases (t0, t1, t2)
+profuse create-split temporal \
+  --dataset dataset_t0 \
+  --dataset-2 dataset_t1 \
+  --dataset-3 dataset_t2
+```
+
 For advanced splitting options and parameter details, see the [Split Tutorial](tutorials/split_creation.md).
 
-### 4. Evaluate Predictions (`evaluate`)
+### 4. Train Baseline Models
+
+Train and evaluate alignment-based baseline models using the baseline training script.
+
+#### Available Baselines
+- `naive`: Naive baseline (most frequent terms)
+- `blast`: BLAST-based k-NN prediction
+- `diamond`: DIAMOND-based k-NN prediction (faster than BLAST)
+- `mmseqs2`: MMseqs2-based k-NN prediction (fastest, recommended)
+
+#### Train and Evaluate MMseqs2 Baseline
+```bash
+# Train and evaluate on the same dataset (train_eval mode)
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=train_eval \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/cafa5
+```
+
+#### Inference on New Sequences
+```bash
+# Run inference on external FASTA file (inference mode)
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=inference \
+    dataset.fasta_path="$PROFUSE_DATA_DIR/benchmarks/testsuperset.fasta" \
+    exp_name=mmseqs2_bitscore_identity \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore_identity \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_bitscore_identity \
+    baseline.num_workers=20 \
+    output_dir=predictions/mmseqs2/inference
+```
+
+#### Key Parameters
+- `mode`: `train_eval` (train and evaluate) or `inference` (predict on new data)
+- `baseline.baseline_type`: `mmseqs2`, `diamond`, `blast`, or `naive`
+- `baseline.scoring_scheme`: `bitscore_identity`, `bitscore`, or `best_hit`
+- `baseline.work_dir`: Directory for database files and intermediate outputs
+- `baseline.num_workers`: Number of parallel workers for alignment
+- `output_dir`: Directory for prediction outputs
+
+### 5. Evaluate Predictions (`evaluate`)
 
 Evaluate protein function predictions against ground truth.
 
@@ -191,11 +323,43 @@ profuse evaluate ground_truth.tsv predictions.tsv \
 # Use custom GO file
 profuse evaluate ground_truth.tsv predictions.tsv \
   --go-obo custom-go.obo
+
+# Provide custom IA (Information Accretion) file
+profuse evaluate ground_truth.tsv predictions.tsv \
+  --go-obo-version 2024-01-01 \
+  --ia-file custom_ia.txt
+```
+
+#### Advanced Evaluation Options
+```bash
+# Custom propagation and filtering
+profuse evaluate ground_truth.tsv predictions.tsv \
+  --valid-rel "is_a,part_of,regulates" \
+  --propagate-mode max \
+  --exclude-generic
+
+# High-precision evaluation with fine threshold steps
+profuse evaluate ground_truth.tsv predictions.tsv \
+  --th-step 0.0001 \
+  --n-cpu 8
+
+# Memory-efficient evaluation (filters ground truth to predictions)
+profuse evaluate ground_truth.tsv predictions.tsv \
+  --filter-by-predictions \
+  --save-dir results/
+```
+
+#### Evaluate with Dataset as Ground Truth
+```bash
+# Use dataset.json file as ground truth
+profuse evaluate data/benchmarks/cafa5/dataset.json predictions.tsv \
+  --go-obo-version 2024-01-01 \
+  --save-dir evaluation_results/
 ```
 
 For advanced evaluation options, parameter details, and performance tuning, see the [Evaluation Tutorial](tutorials/evaluation.md).
 
-### 5. Benchmark Commands (`benchmark`)
+### 6. Benchmark Commands (`benchmark`)
 
 Work with registered benchmark datasets.
 
@@ -214,57 +378,64 @@ profuse benchmark show blast_knn
 
 #### Run Benchmark Evaluation
 ```bash
-# Evaluate predictions on CAFA5 benchmark
-profuse benchmark run cafa5 predictions.tsv \
-  --go-obo-version 2024-01-01 \
-  --save-dir cafa5_results/
+# Evaluate predictions on CAFA5 benchmark (uses bundled GO and IA files)
+profuse benchmark run cafa5 predictions/cafa5_predictions.tsv \
+  --split test \
+  --save-dir results/cafa5_evaluation
+
+# Override with custom GO version from another benchmark
+profuse benchmark run profuse-cafa5 predictions/mmseqs2/predictions.csv \
+  --split test \
+  --go-obo data/benchmarks/cafa5/go-basic.obo \
+  --n-cpu 8 \
+  --th-step 0.001 \
+  --save-dir results/mmseqs2_evaluation
 
 # Evaluate with visualization plots
-profuse benchmark run cafa5 predictions.tsv \
-  --go-obo-version 2024-01-01 \
-  --save-dir cafa5_results/ \
+profuse benchmark run cafa5 predictions/baseline_predictions.tsv \
+  --split test \
+  --save-dir results/cafa5_with_plots \
   --plot
 
-# Advanced benchmark evaluation
-profuse benchmark run cafa5 predictions.tsv \
-  --ia-file information_accretion.txt \
+# Advanced benchmark evaluation with custom parameters
+profuse benchmark run cafa5 predictions/model_predictions.tsv \
+  --split test \
+  --ia-file data/benchmarks/cafa5/IA.txt \
   --valid-rel "is_a,part_of" \
   --propagate-mode fill \
   --th-step 0.001 \
-  --n-cpu 8
+  --n-cpu 8 \
+  --save-dir results/advanced_evaluation
 ```
 
-## File Formats
+### 7. Collect Predictions (`collect-predictions`)
 
-### Ground Truth Format (TSV/CSV)
-```
-protein_id	go_term_id
-P12345	GO:0008150
-P12345	GO:0003674
-P67890	GO:0005575
-```
+Combine prediction files for multiple GO aspects into a single submission file.
 
-### Predictions Format (TSV)
-```
-protein_id	go_term_id	confidence_score
-P12345	GO:0008150	0.95
-P12345	GO:0003674	0.87
-P67890	GO:0005575	0.72
-```
+#### Combine Multi-Aspect Predictions
+```bash
+# Collect predictions for all three aspects
+profuse collect-predictions \
+  --aspects MFO,BPO,CCO \
+  --predictions-dir predictions/mmseqs2/tcafa5_icafa5 \
+  --baseline-type mmseqs2 \
+  --output tcafa5-icafa5.csv \
+  --output-dir predictions/mmseqs2/tcafa5_icafa5
 
-### Protein IDs File (TXT)
-```
-P12345
-P67890
-Q99999
+# Specify custom output for DIAMOND predictions
+profuse collect-predictions \
+  --aspects MFO,BPO,CCO \
+  --predictions-dir predictions/diamond/cafa5 \
+  --baseline-type diamond \
+  --output cafa5_submission.csv \
+  --output-dir submissions/
 ```
 
-### Protein IDs File (CSV)
-```text
-uid,species,length
-P12345,human,350
-P67890,mouse,420
-```
+This command searches for files matching the pattern:
+- `predictions_{aspect}_{baseline_type}.csv` or
+- `predictions_{aspect}_{baseline_type}_{counter}.csv`
+
+If multiple files exist, it selects the one with the highest counter.
 
 ## Environment Variables
 
@@ -275,83 +446,170 @@ export PROFUSE_DATA_DIR=/path/to/your/data
 
 Default data location: `./data/` in current directory
 
-## Common Workflows
-
-### 1. Create and Evaluate a Custom Dataset
-```bash
-# Step 1: Create dataset
-profuse create-dataset \
-  --name my_benchmark \
-  --uniprot-version 2024_04 \
-  --evidence-codes "EXP,IDA" \
-  --download-structures
-
-# Step 2: Create splits
-profuse create-split sequence_similarity \
-  --dataset my_benchmark \
-  --thresholds "0.7,0.95"
-
-# Step 3: Evaluate predictions
-profuse evaluate \
-  data/benchmarks/my_benchmark/sequence_similarity_split/test.tsv \
-  my_predictions.tsv \
-  --save-dir my_results/
-```
-
-### 2. Work with CAFA5 Benchmark
-```bash
-# Download CAFA5 data
-profuse download-dataset --cafa5
-
-# Run evaluation
-profuse benchmark run cafa5 predictions.tsv \
-  --go-obo-version 2024-01-01 \
-  --save-dir cafa5_evaluation/
-```
-
-### 3. Structure-Based Pipeline
-```bash
-# Create structure dataset
-profuse create-dataset \
-  --name structure_benchmark \
-  --uniprot-version 2024_04 \
-  --structure-source pdb \
-  --download-structures \
-  --extract-pdb-chains
-
-# Split by structural similarity
-profuse create-split structural_similarity \
-  --dataset structure_benchmark \
-  --thresholds "0.6,0.8"
-```
-
 ## Tips and Best Practices
 
-1. **Start Small**: Begin with a small dataset to test your pipeline
-2. **Use Evidence Codes**: Filter annotations by evidence codes (EXP, IDA, IPI) for high-quality data
-3. **Parallel Downloads**: Use `--max-workers` to speed up structure downloads
-4. **Version Control**: Always specify versions for reproducibility
-5. **Save Results**: Use `--save-dir` to organize evaluation outputs
-6. **Check Disk Space**: Structure downloads can be large; monitor disk usage
+### Dataset Creation
+1. **Start Small**: Begin with a subset of proteins to test your pipeline before scaling up
+2. **Use Evidence Codes**: Filter by experimental evidence codes (EXP, IDA, IPI, IMP, IGI, IEP) for high-quality annotations
+3. **Version Consistency**: Always specify and document versions (UniProt, GO, GOA) for reproducibility
+4. **GO Propagation**: Enable propagation (default) to include ancestor terms in annotations
+5. **Handle Obsolete Terms**: Use `--go-strategy replace` to handle obsolete GO terms automatically
+6. **Parquet Format**: Use `--output-format parquet` for large datasets (>100K proteins) for better performance
+
+### Structure Downloads
+1. **Parallel Downloads**: Use `--max-workers 16` or higher for faster downloads (adjust based on network)
+2. **Check Disk Space**: PDB structures can require significant disk space (plan for ~1-2 GB per 1000 proteins)
+3. **Structure Source**: Choose `pdb` for experimental structures or `afdb` for AlphaFold predictions
+4. **Format Selection**: Use `mmcif` format for better metadata, `pdb` for compatibility
+
+### Dataset Splitting
+1. **Similarity Thresholds**: Use 0.3-0.4 for highly dissimilar splits, 0.7-0.95 for moderate similarity
+2. **Test Size**: Reserve 10-20% for testing (adjust `--test-ratio` based on dataset size)
+3. **Temporal Splits**: Most realistic for simulating real-world deployment scenarios
+4. **Structural Splits**: Require Foldseek installation and pre-downloaded structures
+
+### Baseline Training
+1. **Algorithm Selection**: 
+   - **BLAST**: Gold standard seed-and-extend with Smith-Waterman gapped alignment for maximum sensitivity
+   - **DIAMOND**: Double-indexed search with reduced amino acid alphabet for balanced speed/sensitivity trade-offs
+   - **MMseqs2**: Cascaded ungapped alignment with iterative profile searches optimized for large-scale database searches
+   - **Naive**: Frequency-based baseline using most common GO terms from training data
+2. **Sensitivity Settings**: Higher sensitivity = slower but potentially better results
+3. **k Parameter**: Increase k (25-500) for MMseqs2, keep smaller (5-25) for BLAST/DIAMOND
+4. **E-value Threshold**: Use 1e-3 for MMseqs2/DIAMOND, 1e-5 or stricter for BLAST
+
+### Evaluation
+1. **Save Results**: Always use `--save-dir` to organize and preserve evaluation outputs
+2. **Visualization**: Add `--plot` flag to generate precision-recall curves and other plots
+3. **IA Files**: Provide custom IA files for benchmark-specific weighted metrics
+4. **CPU Usage**: Set `--n-cpu 0` for auto-detection or specify cores for parallel processing
+5. **Memory Management**: Use `--filter-by-predictions` to reduce memory usage on large datasets
+
+### Benchmark Evaluations
+1. **Bundled Files**: Registered benchmarks include bundled GO ontology and IA files
+2. **Override Options**: Use `--go-obo-version` or `--ia-file` to override defaults if needed
+3. **Split Selection**: Use `--split test` explicitly to ensure correct evaluation split
+4. **Consistency**: Use the same GO version for training and evaluation
 
 ## Troubleshooting
 
 ### Common Issues
 
-1. **Missing Foldseek**: Install Foldseek for structural similarity splits
-2. **Network Timeouts**: Reduce `--max-workers` for unstable connections
-3. **Disk Space**: Ensure sufficient space for structure downloads
-4. **Memory Usage**: Large datasets may require substantial RAM
+**Missing Foldseek**
+```bash
+# Install Foldseek for structural similarity splits
+# macOS
+brew install foldseek
+
+# Linux
+wget https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz
+tar xvzf foldseek-linux-avx2.tar.gz
+export PATH=$(pwd)/foldseek/bin/:$PATH
+```
+
+**Missing BLAST/DIAMOND/MMseqs2**
+```bash
+# macOS
+brew install blast diamond mmseqs2
+
+# Ubuntu/Debian
+sudo apt-get install ncbi-blast+ diamond mmseqs2
+
+# Or use conda
+conda install -c bioconda blast diamond mmseqs2
+```
+
+**Network Timeouts During Downloads**
+- Reduce `--max-workers` to 4 or lower for unstable connections
+- Use a stable network connection for large downloads
+- Consider downloading in stages (UniProt first, then structures)
+
+**Disk Space Issues**
+- Check available space before structure downloads: `df -h`
+- Use `--structure-source pdb` to limit to experimental structures only
+- Consider downloading structures incrementally or for subsets
+
+**Memory Usage**
+- Large datasets (>100K proteins) may require 16+ GB RAM
+- Use `--output-format parquet` for better memory efficiency
+- Use `--filter-by-predictions` during evaluation to reduce memory
+- Process splits separately or use a machine with more RAM
+
+**GO Ontology Version Mismatches**
+- Always use the same GO version for dataset creation and evaluation
+- Specify explicit versions: `--go-version 2024-11-03` and `--go-obo-version 2024-11-03`
+- Check compatibility between UniProt release and GO version dates
+
+**CAFA5 Filtering Issues**
+- Ensure CAFA5 benchmark is downloaded: `profuse download-dataset --benchmark cafa5`
+- Check that CAFA5 train and test FASTA files exist in `data/benchmarks/cafa5/`
+
+**Permission Errors**
+- Ensure write permissions in output directories
+- Check `PROFUSE_DATA_DIR` environment variable is writable
+- Use absolute paths to avoid permission issues
+
+### Performance Optimization
+
+**Faster Downloads**
+```bash
+# Use maximum workers for good connections
+profuse download-dataset --dataset-file dataset.json --max-workers 32
+
+# Download structures separately after dataset creation
+profuse create-dataset --name dataset --uniprot-version 2024_04  # Fast
+# Then download structures later
+profuse download-dataset --dataset-file data/benchmarks/dataset/dataset.json
+```
+
+**Faster Baseline Training**
+```bash
+# Use MMseqs2 for fast training and evaluation
+python profuse/baseline.py \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    mode=train_eval \
+    baseline.baseline_type=mmseqs2 \
+    baseline.scoring_scheme=bitscore \
+    baseline.work_dir=models/cafa5/MFO/mmseqs2_fast \
+    baseline.num_workers=32 \
+    output_dir=predictions/mmseqs2/fast
+```
+
+**Faster Evaluation**
+```bash
+# Use larger threshold steps and fewer CPUs for memory-bound systems
+profuse evaluate ground_truth.tsv predictions.tsv \
+  --th-step 0.01 \
+  --n-cpu 4 \
+  --filter-by-predictions
+```
 
 ### Getting Help
 
 ```bash
 # Get command-specific help
+profuse --help
 profuse download-dataset --help
 profuse create-dataset --help
 profuse create-split --help
+profuse train-baseline --help
 profuse evaluate --help
 profuse benchmark --help
+profuse collect-predictions --help
+
+# Get help for benchmark subcommands
+profuse benchmark list --help
+profuse benchmark run --help
+profuse benchmark show --help
 ```
+
+### Additional Resources
+
+- **Tutorials**: Detailed guides in the [Tutorials](tutorials/index.md) section
+- **API Documentation**: Full module documentation in the [Modules](modules/data.rst) section
+- **Dataset Creation**: See [Dataset Creation Tutorial](tutorials/dataset_creation.md)
+- **Evaluation Guide**: See [Evaluation Tutorial](tutorials/evaluation.md)
+- **Split Strategies**: See [Split Creation Tutorial](tutorials/split_creation.md)
 
 For more detailed information, see the full documentation and tutorials.

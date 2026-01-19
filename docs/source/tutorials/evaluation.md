@@ -171,7 +171,7 @@ For more information about IA computation and its role in CAFA evaluation, see t
 For benchmark datasets, IA values can be computed automatically from training annotations using `IACalculator`:
 
 ```python
-from profuse.evaluation.goaontology import IACalculator
+from profuse.data.goontology import IACalculator
 
 # Automatically loads training data via ProteinDatasetManager and saves to IA.txt
 ia_map = IACalculator.from_benchmark(

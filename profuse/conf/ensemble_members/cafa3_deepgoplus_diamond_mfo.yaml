@@ -1,0 +1,17 @@
+members:
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: deepgoplus
+    weight: 0.45  # 1 - 0.55
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: models/cafa3/MFO/deepgoplus_onehot_cafa3_bce_mfo/checkpoints
+      filename: best_model.ckpt
+      config_override:
+        _convert_: all
+
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: diamond
+    filepath: predictions/cafa3/diamond/predictions_MFO_diamond.csv
+    weight: 0.55

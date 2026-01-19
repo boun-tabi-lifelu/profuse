@@ -96,6 +96,7 @@ def main(cfg: DictConfig):
                 aspect=aspect,
                 dataset_name=dataset_name,
                 download_if_missing=cfg.dataset.get("download_if_missing", True),
+                go_obo_path=cfg.dataset.get("go_obo_path", None),
             )
             mgr.ensure_ready()
             
@@ -133,18 +134,29 @@ def main(cfg: DictConfig):
         # Output path
         dataset_name = cfg.dataset.get("dataset_name", "inference")
         exp_name = cfg.get("exp_name", baseline_cfg.baseline_type)
-        output_root = cfg.baseline.get(
-            "work_dir",
-            f"models/{dataset_name}/{aspect}/{exp_name}",
-        )
+        
+        # Check if output_dir is provided and is not a placeholder
+        output_dir_cfg = cfg.get("output_dir")
+        if output_dir_cfg and output_dir_cfg != "/path/to/custom/output":
+            output_root = output_dir_cfg
+        else:
+            output_root = cfg.baseline.get(
+                "work_dir",
+                f"models/{dataset_name}/{aspect}/{exp_name}",
+            )
 
         output_dir = Path(output_root)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Generate filename with timestamp
-        from datetime import datetime
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_path = output_dir / f"predictions_{timestamp}.csv"
+        # Generate filename with incremental numbering if file exists
+        base_filename = f"predictions_{aspect}_{baseline_cfg.baseline_type}.csv"
+        output_path = output_dir / base_filename
+        
+        if output_path.exists():
+            counter = 1
+            while output_path.exists():
+                output_path = output_dir / f"predictions_{aspect}_{baseline_cfg.baseline_type}_{counter}.csv"
+                counter += 1
 
         df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
         df.to_csv(output_path, index=False)
@@ -166,6 +178,7 @@ def main(cfg: DictConfig):
         aspect=aspect,
         dataset_name=cfg.dataset.get("dataset_name", None),
         download_if_missing=cfg.dataset.get("download_if_missing", True),
+        go_obo_path=cfg.dataset.get("go_obo_path", None),
     )
     mgr.ensure_ready()
     logger.info("Dataset loaded and ready.")
@@ -221,18 +234,29 @@ def main(cfg: DictConfig):
 
     dataset_name = cfg.dataset.get("dataset_name", "dataset")
     exp_name = cfg.get("exp_name", baseline_cfg.baseline_type)
-    output_root = cfg.baseline.get(
-        "work_dir",
-        f"models/{dataset_name}/{aspect}/{exp_name}",
-    )
+    
+    # Check if output_dir is provided and is not a placeholder
+    output_dir_cfg = cfg.get("output_dir")
+    if output_dir_cfg and output_dir_cfg != "/path/to/custom/output":
+        output_root = output_dir_cfg
+    else:
+        output_root = cfg.baseline.get(
+            "work_dir",
+            f"models/{dataset_name}/{aspect}/{exp_name}",
+        )
 
     output_dir = Path(output_root)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Generate filename with timestamp
-    from datetime import datetime
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_path = output_dir / f"predictions_{timestamp}.csv"
+    # Generate filename with incremental numbering if file exists
+    base_filename = f"predictions_{aspect}_{baseline_cfg.baseline_type}.csv"
+    output_path = output_dir / base_filename
+    
+    if output_path.exists():
+        counter = 1
+        while output_path.exists():
+            output_path = output_dir / f"predictions_{aspect}_{baseline_cfg.baseline_type}_{counter}.csv"
+            counter += 1
     df.to_csv(output_path, index=False)
 
     logger.info(

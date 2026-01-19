@@ -5,10 +5,11 @@ dataset_name: cafa3
 download_if_missing: True
 transform_labels: True
 report_stats: True
-num_classes: 6019 #train+test 5966 train only (MFO)
+num_classes: null  # Auto-detect from label space
 dataset_type: sequence
 batch_size: 16
 num_workers: 4
 pin_memory: True
 shuffle_train: True
 label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json
+go_obo_path: null
