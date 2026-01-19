@@ -96,6 +96,7 @@ def main(cfg: DictConfig):
                 aspect=aspect,
                 dataset_name=dataset_name,
                 download_if_missing=cfg.dataset.get("download_if_missing", True),
+                go_obo_path=cfg.dataset.get("go_obo_path", None),
             )
             mgr.ensure_ready()
             
@@ -177,6 +178,7 @@ def main(cfg: DictConfig):
         aspect=aspect,
         dataset_name=cfg.dataset.get("dataset_name", None),
         download_if_missing=cfg.dataset.get("download_if_missing", True),
+        go_obo_path=cfg.dataset.get("go_obo_path", None),
     )
     mgr.ensure_ready()
     logger.info("Dataset loaded and ready.")
