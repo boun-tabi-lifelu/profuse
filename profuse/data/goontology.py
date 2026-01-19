@@ -69,6 +69,8 @@ class _OntologyNS:
     ic: Dict[str, float] = field(default_factory=dict)                       # information content per term id
     ic_arr: Optional[np.ndarray] = None             # information content per term index
     toi_ia: Optional[np.ndarray] = None             # indices with IA>0
+    _ancestor_cache: Dict[str, Set[str]] = field(default_factory=dict, init=False, repr=False)
+
 
     @property
     def N(self) -> int:
@@ -95,16 +97,16 @@ class _OntologyNS:
             return []
         return [self.ids[p] for p in self.parents[idx]]
 
-    @lru_cache(maxsize=None)
+
     def get_ancestor_ids(self, term_id: str) -> Set[str]:
-        """
-        All ancestor GO IDs (transitive closure) within this namespace.
-        Includes parents, grandparents, ... (does NOT include term itself).
-        Uses DFS over parents list. Cached for speed.
-        """
+        cached = self._ancestor_cache.get(term_id)
+        if cached is not None:
+            return cached
+
         idx = self.id_to_index.get(term_id)
         if idx is None:
-            return set()
+            self._ancestor_cache[term_id] = set()
+            return self._ancestor_cache[term_id]
 
         visited: Set[int] = set()
         stack = list(self.parents[idx])
@@ -115,7 +117,9 @@ class _OntologyNS:
             visited.add(p)
             stack.extend(self.parents[p])
 
-        return {self.ids[i] for i in visited}
+        out = {self.ids[i] for i in visited}
+        self._ancestor_cache[term_id] = out
+        return out
 
 def _build_ontologies_from_goatools(
     obo_file: Path | str,
@@ -285,7 +289,7 @@ class GOOntology:
     def load(self, obo_file: Path | str, ia_file: Optional[Path | str] = None,
              ia_map: Optional[Mapping[str, float]] = None,
              optional_attrs: Optional[set[str]] = None,
-             load_obsolete: bool = False) -> GOOntology:
+             load_obsolete: bool = False) -> "GOOntology":
         """
         Parse OBO (+ optional IA) and build per-aspect structures.
         Either provide ia_map (GO->float) directly or ia_file to be parsed.
