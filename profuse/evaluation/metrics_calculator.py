@@ -485,6 +485,129 @@ class MetricsCalculator:
        
         return pd.DataFrame(metrics, columns=columns)
 
+    def _compute_metrics_fast(self, pred: Prediction, gt: GroundTruth, ontology: _OntologyNS, use_weighted: bool = False) -> pd.DataFrame:
+        """
+        Fast version (drop-in) of metrics over all tau thresholds for one namespace.
+
+        Returns same columns as before: ["n","tp","fp","fn","pr","rc"]
+        and matches the same definitions used in _confusion_for_tau.
+        """
+        metric_type = "weighted" if use_weighted else "unweighted"
+        logger.info(f"  Computing {metric_type} metrics over {len(self.tau_arr)} thresholds (FAST)")
+
+        # Select terms based on metric type
+        if use_weighted and ontology.toi_ia is not None:
+            terms_of_interest = [ontology.ids[idx] for idx in ontology.toi_ia]
+        else:
+            terms_of_interest = ontology.ids
+
+        logger.info(f"  Using {len(terms_of_interest)} terms for {metric_type} evaluation")
+
+        # Align by term IDs
+        gt_toi = [gt.idx_topo[tid] for tid in terms_of_interest]
+        pred_toi = [pred.idx_topo[tid] for tid in terms_of_interest]
+        assert gt_toi == pred_toi, "Ground truth and prediction indices must match"
+
+        # Extract matrices in aligned order
+        ground_truth_matrix = gt.propagated_matrix[:, gt_toi]
+        pred_matrix = pred.propagated_matrix[:, pred_toi]
+
+        # IC values in same order (weighted only)
+        if use_weighted and ontology.ic_arr is not None:
+            ic_arr = np.array([ontology.get_ic(tid) for tid in terms_of_interest], dtype=np.float32)
+        else:
+            ic_arr = None
+
+        # ---- FAST CORE ----
+        # Use float32 to reduce memory bandwidth and speed up cumsums
+        pred = np.asarray(pred_matrix, dtype=np.float32)
+        gt_bool = np.asarray(ground_truth_matrix, dtype=bool)
+
+        P, T = pred.shape
+        tau = np.asarray(self.tau_arr, dtype=np.float32)
+        K = tau.shape[0]
+
+        # weights per term
+        if ic_arr is None:
+            # unweighted
+            gt_w = gt_bool.astype(np.float32)                # (P,T)
+            gt_total = gt_w.sum(axis=1)                      # (P,)
+            pred_total = np.float32(T)                       # scalar
+        else:
+            w = np.asarray(ic_arr, dtype=np.float32)         # (T,)
+            gt_w = gt_bool.astype(np.float32) * w[None, :]   # (P,T)
+            gt_total = gt_w.sum(axis=1)                      # (P,)
+
+        # Sort predictions ascending per protein
+        order = np.argsort(pred, axis=1)                     # (P,T)
+        pred_sorted = np.take_along_axis(pred, order, axis=1)
+
+        # Prefix sums for predicted-weight and TP-weight in sorted order
+        tp_sorted = np.take_along_axis(gt_w, order, axis=1)  # (P,T)
+
+        if ic_arr is None:
+            # predicted weight is just count -> prefix is [0..T] for every row
+            # we avoid building a huge (P,T+1) array for pred_prefix in the unweighted case
+            tp_prefix = np.concatenate(
+                [np.zeros((P, 1), dtype=np.float32),
+                np.cumsum(tp_sorted, axis=1, dtype=np.float32)],
+                axis=1
+            )                                                # (P, T+1)
+            tp_total = gt_total                               # (P,)
+        else:
+            w = np.asarray(ic_arr, dtype=np.float32)
+            w_sorted = w[order]                               # (P,T)
+            pred_prefix = np.concatenate(
+                [np.zeros((P, 1), dtype=np.float32),
+                np.cumsum(w_sorted, axis=1, dtype=np.float32)],
+                axis=1
+            )                                                # (P, T+1)
+            tp_prefix = np.concatenate(
+                [np.zeros((P, 1), dtype=np.float32),
+                np.cumsum(tp_sorted, axis=1, dtype=np.float32)],
+                axis=1
+            )                                                # (P, T+1)
+            pred_total = pred_prefix[:, -1]                  # (P,)
+            tp_total = tp_prefix[:, -1]                      # (P,)
+
+        # Outputs
+        n_out  = np.empty(K, dtype=np.float32)
+        tp_out = np.empty(K, dtype=np.float32)
+        fp_out = np.empty(K, dtype=np.float32)
+        fn_out = np.empty(K, dtype=np.float32)
+        pr_out = np.empty(K, dtype=np.float32)
+        rc_out = np.empty(K, dtype=np.float32)
+
+        # Main loop over tau: O(K*P*logT) for searchsorted + O(K*P) arithmetic
+        for k, tval in enumerate(tau):
+            idx = np.sum(pred_sorted < tval, axis=1)
+
+
+            # suffix TP weight per protein:
+            # tp_w = tp_total - tp_prefix[idx]
+            tp_w = tp_total - np.take_along_axis(tp_prefix, idx[:, None], axis=1).ravel()
+
+            if ic_arr is None:
+                # suffix predicted weight per protein is count
+                pred_w = (T - idx).astype(np.float32)
+            else:
+                pred_w = pred_total - np.take_along_axis(pred_prefix, idx[:, None], axis=1).ravel()
+
+            fp_w = pred_w - tp_w
+            fn_w = gt_total - tp_w
+
+            n_out[k]  = (pred_w > 0).sum(dtype=np.float32)
+            tp_out[k] = tp_w.sum(dtype=np.float32)
+            fp_out[k] = fp_w.sum(dtype=np.float32)
+            fn_out[k] = fn_w.sum(dtype=np.float32)
+
+            pr_out[k] = np.divide(tp_w, pred_w, out=np.zeros_like(tp_w), where=pred_w > 0).sum(dtype=np.float32)
+            rc_out[k] = np.divide(tp_w, gt_total, out=np.zeros_like(tp_w), where=gt_total > 0).sum(dtype=np.float32)
+
+        metrics = np.stack([n_out, tp_out, fp_out, fn_out, pr_out, rc_out], axis=1)
+        return pd.DataFrame(metrics, columns=["n", "tp", "fp", "fn", "pr", "rc"])
+
+
     def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray, n_proteins: int = None, n_terms: int = None, compute_tn: bool = True) -> pd.DataFrame:
         """Normalize metrics per CAFA convention and compute additional metrics like TN and FPR."""
         for column in metrics.columns:
@@ -592,14 +715,14 @@ class MetricsCalculator:
             ne = np.full(len(self.tau_arr), n_proteins)
             
             # Compute UNWEIGHTED metrics (use all terms)
-            df_unw = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=False)
+            df_unw = self._compute_metrics_fast(predictions[namespace], ground_truth[namespace], ont, use_weighted=False)
             df_unw = self._normalize(df_unw, namespace, ne, n_proteins, n_terms)
             dfs.append(df_unw)
 
             # Compute WEIGHTED metrics (use only terms with IA > 0)
             if ont.ic_arr is not None:
                 ne_w = np.full(len(self.tau_arr), n_proteins)
-                df_w = self._compute_metrics(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
+                df_w = self._compute_metrics_fast(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
                 df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
 
