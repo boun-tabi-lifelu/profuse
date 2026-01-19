@@ -627,25 +627,23 @@ class MetricsCalculator:
         if "Total" in predictions and sub_ontology_dfs:
             logger.info(f"Computing Total metrics by aggregating {len(sub_ontology_dfs)} sub-ontologies")
             
-            # Get number of proteins from first sub-ontology (they should all have same after union)
-            # We don't need GT Total matrix, just use any sub-ontology's n_proteins
-            first_ns = list(ground_truth.keys())[0]
-            if first_ns != "Total":
-                n_proteins_total = ground_truth[first_ns].propagated_matrix.shape[0]
-                # Calculate total terms by summing across all sub-ontologies
-                n_terms_total = sum(gt.propagated_matrix.shape[1] for ns, gt in ground_truth.items() if ns != "Total")
-            else:
-                # Fallback: use any non-Total namespace
-                for ns, gt in ground_truth.items():
-                    if ns != "Total":
-                        n_proteins_total = gt.propagated_matrix.shape[0]
-                        break
-                n_terms_total = sum(gt.propagated_matrix.shape[1] for ns, gt in ground_truth.items() if ns != "Total")
+            # Get the union of all protein IDs across all ground truth ontologies
+            all_protein_ids = set()
+            for ns, gt in ground_truth.items():
+                if ns != "Total":
+                    all_protein_ids.update(gt.ids.keys())
+            
+            n_proteins_total = len(all_protein_ids)
+            
+            # Calculate total terms by summing across all sub-ontologies
+            n_terms_total = sum(gt.propagated_matrix.shape[1] for ns, gt in ground_truth.items() if ns != "Total")
+            
+            logger.info(f"  Total: {n_proteins_total} unique proteins, {n_terms_total} total terms")
             
             ne_total = np.full(len(self.tau_arr), n_proteins_total)
             
-            # Aggregate ONLY raw confusion matrix entries (NOT pr/rc which are already per-protein sums)
-            agg_cols = ["n", "tp", "fp", "fn"]
+            # Aggregate ONLY TP/FP/FN (these are additive across ontologies)
+            agg_cols = ["tp", "fp", "fn"]
             df_total_raw = pd.DataFrame(0.0, index=range(len(self.tau_arr)), columns=agg_cols)
             
             for df_sub_raw in sub_ontology_dfs:
@@ -653,27 +651,41 @@ class MetricsCalculator:
                 for col in agg_cols:
                     df_total_raw[col] += df_sub_raw[col].values
             
-            # For Total, use micro-averaging (macro-averaging doesn't make sense across ontologies)
-            # Compute pr/rc such that after CAFA normalization, they equal micro-averages:
-            # pr_micro = tp/(tp+fp), rc_micro = tp/(tp+fn)
-            # After normalization: pr -> pr/n, rc -> rc/ne
-            # So we need: pr = n * tp/(tp+fp), rc = ne * tp/(tp+fn)
+            # Compute exact n: count unique proteins making predictions >= tau in ANY ontology
+            n_exact = np.zeros(len(self.tau_arr), dtype=int)
+            
+            for tau_idx, tau in enumerate(self.tau_arr):
+                proteins_with_predictions = set()
+                for ns, pred in predictions.items():
+                    if ns == "Total":
+                        continue
+                    # Check which proteins have at least one prediction >= tau
+                    max_pred_per_protein = pred.propagated_matrix.max(axis=1)
+                    proteins_above_tau = np.where(max_pred_per_protein >= tau)[0]
+                    # Add protein indices to the set
+                    proteins_with_predictions.update(proteins_above_tau)
+                
+                n_exact[tau_idx] = len(proteins_with_predictions)
+            
+            df_total_raw["n"] = n_exact
+            
+            # For Total, compute pr and rc as micro-averages
+            # After CAFA normalization (pr/n, rc/ne), they should equal tp/(tp+fp) and tp/(tp+fn)
             n_vals = df_total_raw["n"].values
-            ne_vals = ne_total
             tp_vals = df_total_raw["tp"].values
             fp_vals = df_total_raw["fp"].values
             fn_vals = df_total_raw["fn"].values
             
-            # Compute pr such that pr/n = tp/(tp+fp)
+            # Set pr = n * tp/(tp+fp), so after normalization: pr/n = tp/(tp+fp)
             df_total_raw["pr"] = np.divide(
                 n_vals * tp_vals, 
                 tp_vals + fp_vals,
                 out=np.zeros_like(tp_vals, dtype=float),
                 where=(tp_vals + fp_vals) > 0
             )
-            # Compute rc such that rc/ne = tp/(tp+fn)  
+            # Set rc = ne * tp/(tp+fn), so after normalization: rc/ne = tp/(tp+fn)
             df_total_raw["rc"] = np.divide(
-                ne_vals * tp_vals,
+                ne_total * tp_vals,
                 tp_vals + fn_vals,
                 out=np.zeros_like(tp_vals, dtype=float),
                 where=(tp_vals + fn_vals) > 0
@@ -691,6 +703,9 @@ class MetricsCalculator:
                     # Sum raw weighted confusion values
                     for col in agg_cols:
                         df_total_w_raw[col] += df_sub_w_raw[col].values
+                
+                # Use same n as unweighted (same proteins, just weighted metrics)
+                df_total_w_raw["n"] = n_exact
                 
                 # Compute weighted pr/rc using micro-averaging
                 n_vals_w = df_total_w_raw["n"].values
