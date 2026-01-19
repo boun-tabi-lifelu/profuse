@@ -644,14 +644,40 @@ class MetricsCalculator:
             
             ne_total = np.full(len(self.tau_arr), n_proteins_total)
             
-            # Aggregate RAW confusion values (BEFORE normalization)
-            agg_cols = ["n", "tp", "fp", "fn", "pr", "rc"]
+            # Aggregate ONLY raw confusion matrix entries (NOT pr/rc which are already per-protein sums)
+            agg_cols = ["n", "tp", "fp", "fn"]
             df_total_raw = pd.DataFrame(0.0, index=range(len(self.tau_arr)), columns=agg_cols)
             
             for df_sub_raw in sub_ontology_dfs:
                 # Sum raw confusion values across ontologies
                 for col in agg_cols:
                     df_total_raw[col] += df_sub_raw[col].values
+            
+            # For Total, use micro-averaging (macro-averaging doesn't make sense across ontologies)
+            # Compute pr/rc such that after CAFA normalization, they equal micro-averages:
+            # pr_micro = tp/(tp+fp), rc_micro = tp/(tp+fn)
+            # After normalization: pr -> pr/n, rc -> rc/ne
+            # So we need: pr = n * tp/(tp+fp), rc = ne * tp/(tp+fn)
+            n_vals = df_total_raw["n"].values
+            ne_vals = ne_total
+            tp_vals = df_total_raw["tp"].values
+            fp_vals = df_total_raw["fp"].values
+            fn_vals = df_total_raw["fn"].values
+            
+            # Compute pr such that pr/n = tp/(tp+fp)
+            df_total_raw["pr"] = np.divide(
+                n_vals * tp_vals, 
+                tp_vals + fp_vals,
+                out=np.zeros_like(tp_vals, dtype=float),
+                where=(tp_vals + fp_vals) > 0
+            )
+            # Compute rc such that rc/ne = tp/(tp+fn)  
+            df_total_raw["rc"] = np.divide(
+                ne_vals * tp_vals,
+                tp_vals + fn_vals,
+                out=np.zeros_like(tp_vals, dtype=float),
+                where=(tp_vals + fn_vals) > 0
+            )
             
             # Now normalize the aggregated values
             df_total = self._normalize(df_total_raw, "Total", ne_total, n_proteins_total, n_terms_total)
@@ -665,6 +691,25 @@ class MetricsCalculator:
                     # Sum raw weighted confusion values
                     for col in agg_cols:
                         df_total_w_raw[col] += df_sub_w_raw[col].values
+                
+                # Compute weighted pr/rc using micro-averaging
+                n_vals_w = df_total_w_raw["n"].values
+                tp_vals_w = df_total_w_raw["tp"].values
+                fp_vals_w = df_total_w_raw["fp"].values
+                fn_vals_w = df_total_w_raw["fn"].values
+                
+                df_total_w_raw["pr"] = np.divide(
+                    n_vals_w * tp_vals_w,
+                    tp_vals_w + fp_vals_w,
+                    out=np.zeros_like(tp_vals_w, dtype=float),
+                    where=(tp_vals_w + fp_vals_w) > 0
+                )
+                df_total_w_raw["rc"] = np.divide(
+                    ne_total * tp_vals_w,
+                    tp_vals_w + fn_vals_w,
+                    out=np.zeros_like(tp_vals_w, dtype=float),
+                    where=(tp_vals_w + fn_vals_w) > 0
+                )
                 
                 # Normalize the aggregated weighted values (no suffix yet - merge will add it)
                 df_total_w = self._normalize(df_total_w_raw, "Total", ne_total, n_proteins_total, n_terms_total, compute_tn=False)
