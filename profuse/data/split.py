@@ -1,6 +1,4 @@
 # profuse/data/splitting/splits.py
-from __future__ import annotations
-
 import copy
 import json
 import logging
@@ -946,21 +944,68 @@ class SplitArtifactWriter:
         for subset_name, subset_ds in (result.test_subsets or {}).items():
             cls.save_part(subset_ds, outdir, f"test_{subset_name}", opts)
 
+from profuse.data.dataset import ProteinDataset, OntologyAspect
+from profuse.data.benchmarks.registry import benchmark_registry
+from profuse.data.dataset_manager import ProteinDatasetManager  # adjust to your actual module
 
-# -----------------------------
-# Dataset loading utilities (for CLI)
-# -----------------------------
-def load_dataset(path: str | Path) -> ProteinDataset:
-    path = Path(path)
-    
-    if str(path).endswith(".parquet"):
-        # Use specialized parquet loader
-        return ProteinDataset.load_parquet(path)
-    else:
-        # Use generic JSON loader
-        ds = ProteinDataset()
-        ds.load(path, format="json")
-        return ds
+
+DatasetFormat = Literal[
+    "cafa3", "cafa4", "cafa5", "cafa6",
+    "pdbch", "blast_knn",
+    "json", "parquet",
+    "profuse-cafa5",
+]
+
+
+def load_dataset_any(
+    src: str | Path,
+    *,
+    aspect: Optional[OntologyAspect] = None,
+    go_obo_path: Optional[str | Path] = None,
+    support_threshold: Optional[int] = None,
+    transform_labels: bool = False,
+    prepared: bool = False,
+    download_if_missing: bool = True,
+    fmt: Optional[DatasetFormat] = None,
+) -> ProteinDataset:
+    # If src is a registered benchmark key, use manager
+    if isinstance(src, str) and benchmark_registry.has(src):
+        mgr = ProteinDatasetManager(
+            dataset_name=src,
+            format=fmt,  # optional override; usually None
+            aspect=aspect,
+            go_obo_path=Path(go_obo_path) if go_obo_path else None,
+            support_threshold=support_threshold,
+            transform_labels=transform_labels,
+            download_if_missing=download_if_missing,
+        )
+        mgr.ensure_ready(prepared=prepared)
+        return mgr.dataset.get_split("test")
+
+    # Otherwise treat as filesystem path
+    p = Path(src)
+
+    if p.is_file():
+        if p.suffix == ".parquet":
+            return ProteinDataset.load_parquet(p)
+        if p.suffix == ".json":
+            ds = ProteinDataset()
+            ds.load(str(p), format="json")
+            return ds
+        raise ValueError(f"Unsupported dataset file: {p}")
+
+    if p.is_dir():
+        # prefer dataset.json
+        dj = p / "dataset.json"
+        if dj.exists():
+            ds = ProteinDataset()
+            ds.load(str(dj), format="json")
+            return ds
+        # fallback to split layout
+        return ProteinDataset.load_proteins(p, "test")
+
+    raise FileNotFoundError(f"Dataset not found: {p}")
+
 
 
 # -----------------------------
@@ -968,16 +1013,15 @@ def load_dataset(path: str | Path) -> ProteinDataset:
 # -----------------------------
 @dataclass
 class RunnerConfig:
-    """
-    Minimal config object you can map to Hydra.
-
-    strategy: instantiate with Hydra (e.g. RandomSplit, TemporalSplit, etc.)
-    """
-    dataset_path: str
+    dataset: str                    # can be path OR dataset key
     output_path: str
-    dataset_path_t1: Optional[str] = None
-    dataset_path_t2: Optional[str] = None
+    dataset_t1: Optional[str] = None
+    dataset_t2: Optional[str] = None
     structures_dir: Optional[str] = None
+
+    # manager options (optional)
+    go_obo_path: Optional[str] = None
+    support_threshold: Optional[int] = None
 
     # save opts
     protein_ids: bool = True
@@ -985,26 +1029,37 @@ class RunnerConfig:
     sequences: bool = False
     annotation_format: Literal["json", "cafa5", "pdbch"] = "json"
 
-
-def run_split_from_paths(
-    strategy: BaseSplitStrategy,
-    cfg: RunnerConfig,
-) -> SplitResult:
-    # load datasets
-    ds0 = load_dataset(cfg.dataset_path)
+def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> SplitResult:
+    ds0 = load_dataset_any(
+        cfg.dataset,
+        go_obo_path=cfg.go_obo_path,
+        support_threshold=cfg.support_threshold,
+        transform_labels=False,
+        prepared=False,
+    )
 
     ctx = SplitContext()
-    if cfg.dataset_path_t1:
-        ctx.dataset_t1 = load_dataset(cfg.dataset_path_t1)
-    if cfg.dataset_path_t2:
-        ctx.dataset_t2 = load_dataset(cfg.dataset_path_t2)
+    if cfg.dataset_t1:
+        ctx.dataset_t1 = load_dataset_any(
+            cfg.dataset_t1,
+            go_obo_path=cfg.go_obo_path,
+            support_threshold=cfg.support_threshold,
+            transform_labels=False,
+            prepared=False,
+        )
+    if cfg.dataset_t2:
+        ctx.dataset_t2 = load_dataset_any(
+            cfg.dataset_t2,
+            go_obo_path=cfg.go_obo_path,
+            support_threshold=cfg.support_threshold,
+            transform_labels=False,
+            prepared=False,
+        )
     if cfg.structures_dir:
         ctx.structures_dir = Path(cfg.structures_dir)
 
-    # run
     result = strategy.split(ds0, ctx)
 
-    # save artifacts
     save_opts = SplitSaveOptions(
         output_path=Path(cfg.output_path),
         protein_ids=cfg.protein_ids,
@@ -1013,8 +1068,8 @@ def run_split_from_paths(
         annotation_format=cfg.annotation_format,
     )
     SplitArtifactWriter.save(result, save_opts)
-
     return result
+
 
 
 # -----------------------------

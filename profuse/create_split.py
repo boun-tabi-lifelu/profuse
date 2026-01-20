@@ -61,18 +61,12 @@ class SplitCreator:
         strategy: BaseSplitStrategy = instantiate(self.cfg.split.strategy)
 
         # Datasets: accept cfg.datasets.paths as list[str]
-        dataset_paths = [Path(p) for p in self.cfg.datasets.paths]
-        for p in dataset_paths:
-            if not p.exists():
-                raise FileNotFoundError(f"Dataset not found: {p}")
-
+        dataset_names = [Path(p) for p in self.cfg.datasets_names]
+       
         # Map dataset_paths -> RunnerConfig fields
         # - Random / similarity: typically 1 dataset
         # - Temporal 2-way: 2 datasets
         # - Temporal 3-way: 3 datasets
-        dataset_path = str(dataset_paths[0])
-        dataset_path_t1 = str(dataset_paths[1]) if len(dataset_paths) >= 2 else None
-        dataset_path_t2 = str(dataset_paths[2]) if len(dataset_paths) >= 3 else None
 
         # Optional structures dir for structural splits / temporal stratified
         structures_dir = None
@@ -82,17 +76,18 @@ class SplitCreator:
             structures_dir = str(self.cfg.split.structures_dir)
 
         runner_cfg = RunnerConfig(
-            dataset_path=dataset_path,
-            dataset_path_t1=dataset_path_t1,
-            dataset_path_t2=dataset_path_t2,
-            structures_dir=structures_dir,
+            dataset=dataset_names[0],                 
+            dataset_t1=dataset_names[1],             # <-- pass key
+            dataset_t2=dataset_names[2],             # <-- pass key
             output_path=str(self.output_dir),
-            protein_ids=bool(self.cfg.split.protein_ids),
-            annotations=bool(self.cfg.split.annotations),
-            sequences=bool(self.cfg.split.sequences),
-            annotation_format=str(self.cfg.split.annotation_format),
+            structures_dir=structures_dir,
+            protein_ids=True,
+            annotations=True,
+            annotation_format="cafa5",
+            sequences=True,
+            go_obo_path=None,                # or expose a CLI flag for this
+            support_threshold=None,           # or expose a CLI flag for this
         )
-
         # Execute
         result = run_split_from_paths(strategy, runner_cfg)
 

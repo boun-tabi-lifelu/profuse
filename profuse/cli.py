@@ -996,13 +996,7 @@ def create_split(
             protein_dataset = load_pdbch(root_path)
             protein_dataset.save(root_path / "dataset.json", fmt="json")
             dataset_file_path = root_path / "dataset.json"
-    else:
-        dataset_file_path = root_path / "dataset.json"
-        if not dataset_file_path.exists():
-            dataset_file_path = root_path / "dataset.parquet"
-            if not dataset_file_path.exists():
-                raise click.UsageError(f"Dataset file not found: {root_path / 'dataset.json'} or {root_path / 'dataset.parquet'}")
-
+    dataset_file_path = root_path
     if output_path is None:
         output_dir = root_path / f"{split_type}_split"
     else:
@@ -1021,17 +1015,18 @@ def create_split(
 
     # Build runner config (loads datasets, writes artifacts)
     runner_cfg = RunnerConfig(
-        dataset_path=str(dataset_file_path),
+        dataset=dataset,                 
+        dataset_t1=dataset2,             
+        dataset_t2=dataset3,             
         output_path=str(output_dir),
-        dataset_path_t1=None,
-        dataset_path_t2=None,
         structures_dir=structures_dir,
         protein_ids=True,
         annotations=True,
         annotation_format="cafa5",
         sequences=True,
+        go_obo_path=None,                # or expose a CLI flag for this
+        support_threshold=None,           # or expose a CLI flag for this
     )
-
     # Strategy selection
     if split_type == "random":
         strategy = RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
