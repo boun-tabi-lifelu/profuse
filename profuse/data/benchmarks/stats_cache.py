@@ -23,6 +23,7 @@ class SplitStats:
     annotation_count: int
     annotations_by_aspect: Dict[str, int] = field(default_factory=dict)
     unique_terms_by_aspect: Dict[str, int] = field(default_factory=dict)
+    proteins_by_aspect: Dict[str, int] = field(default_factory=dict)
     proteins_with_structures: int = 0
     avg_annotations_per_protein: float = 0.0
 
@@ -351,6 +352,7 @@ def _compute_split_stats(split_name: str, records: Dict) -> SplitStats:
     total_annotations = 0
     annotations_by_aspect = {}
     unique_terms_by_aspect = {}
+    proteins_by_aspect = {}  # Track unique proteins per aspect
     proteins_with_structures = 0
     
     for record in records.values():
@@ -365,6 +367,11 @@ def _compute_split_stats(split_name: str, records: Dict) -> SplitStats:
                 if aspect not in unique_terms_by_aspect:
                     unique_terms_by_aspect[aspect] = set()
                 unique_terms_by_aspect[aspect].add(ann.term_id)
+                
+                # Track unique proteins per aspect
+                if aspect not in proteins_by_aspect:
+                    proteins_by_aspect[aspect] = set()
+                proteins_by_aspect[aspect].add(record.uid)
         
         # Count structures
         if record.structures:
@@ -377,6 +384,7 @@ def _compute_split_stats(split_name: str, records: Dict) -> SplitStats:
         annotation_count=total_annotations,
         annotations_by_aspect=annotations_by_aspect,
         unique_terms_by_aspect={k: len(v) for k, v in unique_terms_by_aspect.items()},
+        proteins_by_aspect={k: len(v) for k, v in proteins_by_aspect.items()},
         proteins_with_structures=proteins_with_structures,
         avg_annotations_per_protein=total_annotations / protein_count if protein_count > 0 else 0.0
     )

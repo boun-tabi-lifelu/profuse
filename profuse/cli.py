@@ -1742,7 +1742,10 @@ def list():
 @benchmark.command()
 @click.argument("name")
 @click.option("--refresh", is_flag=True, help="Force recalculation of statistics (ignore cache)")
-def show(name, refresh: bool):
+@click.option("--propagate", is_flag=True, help="Apply GO term propagation and show propagated statistics")
+@click.option("--go-obo", help="Path to GO OBO file for propagation (default: uses bundled file)")
+@click.option("--go-obo-version", help="GO OBO version to download (e.g., 2024-01-01)")
+def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str):
     """Show detailed metadata and statistics for a specific benchmark dataset.
     
     Displays comprehensive information about a registered benchmark including:
@@ -1760,6 +1763,15 @@ def show(name, refresh: bool):
         
         --refresh
             Force recalculation of statistics, ignoring cached values
+        
+        --propagate
+            Apply GO term propagation and show both original and propagated statistics
+        
+        --go-obo TEXT
+            Path to GO OBO file for propagation (default: uses bundled file)
+        
+        --go-obo-version TEXT
+            GO OBO version to download (e.g., '2024-01-01')
     
     Examples:
         # Show cached statistics for CAFA5
@@ -1767,10 +1779,14 @@ def show(name, refresh: bool):
         
         # Recalculate and show fresh statistics
         profuse benchmark show cafa5 --refresh
+        
+        # Show statistics with GO propagation
+        profuse benchmark show cafa5 --propagate
     """
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
     from profuse.data.benchmarks.stats_cache import BenchmarkStatsCache, compute_benchmark_stats
+    from profuse.evaluation.downloader import EvaluationDownloader
     from datetime import datetime
 
     if not benchmark_registry._reg:
@@ -1862,7 +1878,7 @@ def show(name, refresh: bool):
             return
 
     # Display comprehensive statistics
-    click.echo(f"\nDataset Statistics:")
+    click.echo(f"\nDataset Statistics (Original):")
     click.echo(f"  Total Proteins: {stats.total_proteins:,}")
     click.echo(f"  Total Annotations: {stats.total_annotations:,}")
     if stats.total_proteins > 0:
@@ -1876,6 +1892,155 @@ def show(name, refresh: bool):
                 count = stats.annotations_by_aspect[aspect]
                 unique = stats.unique_terms_by_aspect.get(aspect, 0)
                 click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms")
+    
+    # Apply GO propagation if requested
+    if propagate:
+        click.echo(f"\n{'=' * 80}")
+        click.echo("Applying GO Propagation...")
+        click.echo(f"{'=' * 80}")
+        
+        # Resolve GO OBO file
+        resolved_go_obo = EvaluationDownloader.download_go_obo(
+            go_obo=go_obo,
+            go_obo_version=go_obo_version
+        )
+        
+        # If no GO OBO provided, check for bundled file
+        if resolved_go_obo is None:
+            bundled_obo = dataset_dir / "go-basic.obo"
+            if bundled_obo.exists():
+                resolved_go_obo = str(bundled_obo)
+                click.echo(f"Using bundled GO OBO: {bundled_obo}")
+            else:
+                click.echo("Error: No GO OBO file found. Provide --go-obo or --go-obo-version")
+                click.echo("Skipping propagation analysis.")
+                resolved_go_obo = None
+        
+        if resolved_go_obo:
+            try:
+                from profuse.data.dataset_manager import ProteinDatasetManager
+                from profuse.data.goontology import GOOntology
+                
+                # Store original stats before propagation
+                original_annotation_count = stats.total_annotations
+                original_annotations_by_aspect = stats.annotations_by_aspect.copy()
+                
+                # Use ProteinDatasetManager to load dataset with GO propagation
+                click.echo(f"Loading dataset with GO propagation using DatasetManager...")
+                mgr = ProteinDatasetManager(
+                    source=dataset_dir,
+                    dataset_name=name,
+                    transform_labels=False,  # Don't transform labels, we just need statistics
+                    go_obo_path=resolved_go_obo,
+                    download_if_missing=False
+                )
+                mgr.ensure_ready()
+                dataset = mgr.dataset
+                
+                # Calculate propagated statistics by aspect
+                propagated_annotation_count = sum(len(r.go_annotations) for r in dataset.records.values())
+                propagated_by_aspect = {'MFO': 0, 'BPO': 0, 'CCO': 0}
+                unique_terms_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
+                propagated_proteins_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
+                
+                for record in dataset.records.values():
+                    for ann in record.go_annotations:
+                        aspect = ann.aspect
+                        if aspect in propagated_by_aspect:
+                            propagated_by_aspect[aspect] += 1
+                            unique_terms_by_aspect[aspect].add(ann.term_id)
+                            propagated_proteins_by_aspect[aspect].add(record.uid)
+                
+                # Display propagated statistics
+                click.echo(f"\nDataset Statistics (After Propagation):")
+                click.echo(f"  Total Proteins: {stats.total_proteins:,}")
+                click.echo(f"  Total Annotations: {propagated_annotation_count:,}")
+                if stats.total_proteins > 0:
+                    avg_prop = propagated_annotation_count / stats.total_proteins
+                    click.echo(f"  Avg Annotations/Protein: {avg_prop:.2f}")
+                
+                click.echo(f"\n  Annotations by Aspect:")
+                for aspect in ['MFO', 'BPO', 'CCO']:
+                    count = propagated_by_aspect[aspect]
+                    unique = len(unique_terms_by_aspect[aspect])
+                    prots = len(propagated_proteins_by_aspect[aspect])
+                    click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms, {prots:,} proteins")
+                
+                # Show comparison
+                click.echo(f"\n  Propagation Impact:")
+                increase = propagated_annotation_count - original_annotation_count
+                increase_pct = (increase / original_annotation_count * 100) if original_annotation_count > 0 else 0
+                click.echo(f"    Total increase: +{increase:,} annotations ({increase_pct:.1f}%)")
+                
+                for aspect in ['MFO', 'BPO', 'CCO']:
+                    if aspect in original_annotations_by_aspect:
+                        orig = original_annotations_by_aspect[aspect]
+                        prop = propagated_by_aspect[aspect]
+                        inc = prop - orig
+                        inc_pct = (inc / orig * 100) if orig > 0 else 0
+                        click.echo(f"    {aspect} increase: +{inc:,} annotations ({inc_pct:.1f}%)")
+                
+                # Split information by aspect (if dataset has splits)
+                splits_meta = dataset.metadata.get('splits')
+                if splits_meta:
+                    click.echo(f"\n  Split Distribution:")
+                    for split_name in ['train', 'val', 'validation', 'test']:
+                        if split_name in splits_meta:
+                            split_proteins = splits_meta[split_name]
+                            click.echo(f"  {split_name.capitalize()}:")
+                            click.echo(f"    Proteins: {len(split_proteins):,}")
+                            
+                            # Calculate aspect-specific stats
+                            aspect_stats = {
+                                'MFO': {'proteins': set(), 'annotations': 0},
+                                'BPO': {'proteins': set(), 'annotations': 0},
+                                'CCO': {'proteins': set(), 'annotations': 0}
+                            }
+                            
+                            total_split_annotations = 0
+                            for uid in split_proteins:
+                                if uid in dataset.records:
+                                    record = dataset.records[uid]
+                                    for ann in record.go_annotations:
+                                        aspect = ann.aspect
+                                        if aspect in aspect_stats:
+                                            aspect_stats[aspect]['annotations'] += 1
+                                            aspect_stats[aspect]['proteins'].add(uid)
+                                            total_split_annotations += 1
+                            
+                            # Display total annotations and average
+                            click.echo(f"    Annotations: {total_split_annotations:,}")
+                            if len(split_proteins) > 0:
+                                avg_ann = total_split_annotations / len(split_proteins)
+                                click.echo(f"    Avg Annotations/Protein: {avg_ann:.2f}")
+                            
+                            # Display aspect breakdown with proteins AND annotations
+                            aspects_output = []
+                            for aspect in ['BPO', 'MFO', 'CCO']:
+                                prot_count = len(aspect_stats[aspect]['proteins'])
+                                ann_count = aspect_stats[aspect]['annotations']
+                                if prot_count > 0 or ann_count > 0:
+                                    aspects_output.append(f"{aspect}: {prot_count:,} proteins/{ann_count:,} annots")
+                            
+                            if aspects_output:
+                                click.echo(f"    By Aspect: {', '.join(aspects_output)}")
+                
+                # Update stats with propagated values and save to cache
+                click.echo(f"\n  Saving propagated statistics to cache...")
+                stats.total_annotations = propagated_annotation_count
+                stats.avg_annotations_per_protein = propagated_annotation_count / stats.total_proteins if stats.total_proteins > 0 else 0
+                stats.annotations_by_aspect = propagated_by_aspect
+                stats.unique_terms_by_aspect = {aspect: len(terms) for aspect, terms in unique_terms_by_aspect.items()}
+                stats.proteins_by_aspect = {aspect: len(proteins) for aspect, proteins in propagated_proteins_by_aspect.items()}
+                
+                # Save updated stats to cache
+                stats_cache.set(name, stats)
+                click.echo(f"  - Propagated statistics saved to cache")
+                
+            except Exception as e:
+                click.echo(f"Error during propagation: {e}")
+                import traceback
+                traceback.print_exc()
     
     # Structure information
     if stats.proteins_with_structures > 0 or stats.proteins_sequence_only > 0:
@@ -1894,7 +2059,20 @@ def show(name, refresh: bool):
                 click.echo(f"    Annotations: {split.annotation_count:,}")
                 if split.protein_count > 0:
                     click.echo(f"    Avg Annotations/Protein: {split.avg_annotations_per_protein:.2f}")
-                if split.annotations_by_aspect:
+                
+                # Display aspect breakdown with proteins AND annotations from cached stats
+                if split.proteins_by_aspect and split.annotations_by_aspect:
+                    aspects_output = []
+                    for aspect in ['BPO', 'MFO', 'CCO']:
+                        prot_count = split.proteins_by_aspect.get(aspect, 0)
+                        ann_count = split.annotations_by_aspect.get(aspect, 0)
+                        if prot_count > 0 or ann_count > 0:
+                            aspects_output.append(f"{aspect}: {prot_count:,} proteins/{ann_count:,} annots")
+                    
+                    if aspects_output:
+                        click.echo(f"    By Aspect: {', '.join(aspects_output)}")
+                elif split.annotations_by_aspect:
+                    # Fallback to old format if only annotations are available
                     aspects_str = ", ".join([f"{k}: {v:,}" for k, v in split.annotations_by_aspect.items()])
                     click.echo(f"    By Aspect: {aspects_str}")
     
