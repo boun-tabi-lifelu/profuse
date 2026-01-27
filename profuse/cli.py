@@ -1937,101 +1937,66 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 mgr.ensure_ready()
                 dataset = mgr.dataset
                 
-                # Calculate propagated statistics by aspect
-                propagated_annotation_count = sum(len(r.go_annotations) for r in dataset.records.values())
-                propagated_by_aspect = {'MFO': 0, 'BPO': 0, 'CCO': 0}
-                unique_terms_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
-                propagated_proteins_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
+                # Compute propagated statistics using helper function
+                from profuse.data.benchmarks.stats_cache import compute_propagated_stats, format_aspect_distribution
                 
-                for record in dataset.records.values():
-                    for ann in record.go_annotations:
-                        aspect = ann.aspect
-                        if aspect in propagated_by_aspect:
-                            propagated_by_aspect[aspect] += 1
-                            unique_terms_by_aspect[aspect].add(ann.term_id)
-                            propagated_proteins_by_aspect[aspect].add(record.uid)
+                prop_stats = compute_propagated_stats(dataset)
                 
                 # Display propagated statistics
                 click.echo(f"\nDataset Statistics (After Propagation):")
                 click.echo(f"  Total Proteins: {stats.total_proteins:,}")
-                click.echo(f"  Total Annotations: {propagated_annotation_count:,}")
+                click.echo(f"  Total Annotations: {prop_stats.total_annotations:,}")
                 if stats.total_proteins > 0:
-                    avg_prop = propagated_annotation_count / stats.total_proteins
-                    click.echo(f"  Avg Annotations/Protein: {avg_prop:.2f}")
+                    click.echo(f"  Avg Annotations/Protein: {prop_stats.avg_annotations_per_protein:.2f}")
                 
                 click.echo(f"\n  Annotations by Aspect:")
                 for aspect in ['MFO', 'BPO', 'CCO']:
-                    count = propagated_by_aspect[aspect]
-                    unique = len(unique_terms_by_aspect[aspect])
-                    prots = len(propagated_proteins_by_aspect[aspect])
+                    count = prop_stats.annotations_by_aspect[aspect]
+                    unique = prop_stats.unique_terms_by_aspect[aspect]
+                    prots = prop_stats.proteins_by_aspect[aspect]
                     click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms, {prots:,} proteins")
                 
                 # Show comparison
                 click.echo(f"\n  Propagation Impact:")
-                increase = propagated_annotation_count - original_annotation_count
+                increase = prop_stats.total_annotations - original_annotation_count
                 increase_pct = (increase / original_annotation_count * 100) if original_annotation_count > 0 else 0
                 click.echo(f"    Total increase: +{increase:,} annotations ({increase_pct:.1f}%)")
                 
                 for aspect in ['MFO', 'BPO', 'CCO']:
                     if aspect in original_annotations_by_aspect:
                         orig = original_annotations_by_aspect[aspect]
-                        prop = propagated_by_aspect[aspect]
+                        prop = prop_stats.annotations_by_aspect[aspect]
                         inc = prop - orig
                         inc_pct = (inc / orig * 100) if orig > 0 else 0
                         click.echo(f"    {aspect} increase: +{inc:,} annotations ({inc_pct:.1f}%)")
                 
-                # Split information by aspect (if dataset has splits)
-                splits_meta = dataset.metadata.get('splits')
-                if splits_meta:
+                # Split information using pre-computed split stats
+                if prop_stats.split_stats:
                     click.echo(f"\n  Split Distribution:")
                     for split_name in ['train', 'val', 'validation', 'test']:
-                        if split_name in splits_meta:
-                            split_proteins = splits_meta[split_name]
-                            click.echo(f"  {split_name.capitalize()}:")
-                            click.echo(f"    Proteins: {len(split_proteins):,}")
+                        if split_name in prop_stats.split_stats:
+                            split = prop_stats.split_stats[split_name]
+                            click.echo(f"  {split.name.capitalize()}:")
+                            click.echo(f"    Proteins: {split.protein_count:,}")
+                            click.echo(f"    Annotations: {split.annotation_count:,}")
+                            click.echo(f"    Avg Annotations/Protein: {split.avg_annotations_per_protein:.2f}")
                             
-                            # Calculate aspect-specific stats
-                            aspect_stats = {
-                                'MFO': {'proteins': set(), 'annotations': 0},
-                                'BPO': {'proteins': set(), 'annotations': 0},
-                                'CCO': {'proteins': set(), 'annotations': 0}
-                            }
-                            
-                            total_split_annotations = 0
-                            for uid in split_proteins:
-                                if uid in dataset.records:
-                                    record = dataset.records[uid]
-                                    for ann in record.go_annotations:
-                                        aspect = ann.aspect
-                                        if aspect in aspect_stats:
-                                            aspect_stats[aspect]['annotations'] += 1
-                                            aspect_stats[aspect]['proteins'].add(uid)
-                                            total_split_annotations += 1
-                            
-                            # Display total annotations and average
-                            click.echo(f"    Annotations: {total_split_annotations:,}")
-                            if len(split_proteins) > 0:
-                                avg_ann = total_split_annotations / len(split_proteins)
-                                click.echo(f"    Avg Annotations/Protein: {avg_ann:.2f}")
-                            
-                            # Display aspect breakdown with proteins AND annotations
-                            aspects_output = []
-                            for aspect in ['BPO', 'MFO', 'CCO']:
-                                prot_count = len(aspect_stats[aspect]['proteins'])
-                                ann_count = aspect_stats[aspect]['annotations']
-                                if prot_count > 0 or ann_count > 0:
-                                    aspects_output.append(f"{aspect}: {prot_count:,} proteins/{ann_count:,} annots")
-                            
-                            if aspects_output:
-                                click.echo(f"    By Aspect: {', '.join(aspects_output)}")
+                            # Format and display aspect breakdown
+                            aspect_dist = format_aspect_distribution(
+                                split.proteins_by_aspect,
+                                split.annotations_by_aspect,
+                                aspect_order=['MFO', 'BPO', 'CCO']
+                            )
+                            if aspect_dist:
+                                click.echo(f"    By Aspect: {aspect_dist}")
                 
                 # Update stats with propagated values and save to cache
                 click.echo(f"\n  Saving propagated statistics to cache...")
-                stats.total_annotations = propagated_annotation_count
-                stats.avg_annotations_per_protein = propagated_annotation_count / stats.total_proteins if stats.total_proteins > 0 else 0
-                stats.annotations_by_aspect = propagated_by_aspect
-                stats.unique_terms_by_aspect = {aspect: len(terms) for aspect, terms in unique_terms_by_aspect.items()}
-                stats.proteins_by_aspect = {aspect: len(proteins) for aspect, proteins in propagated_proteins_by_aspect.items()}
+                stats.total_annotations = prop_stats.total_annotations
+                stats.avg_annotations_per_protein = prop_stats.avg_annotations_per_protein
+                stats.annotations_by_aspect = prop_stats.annotations_by_aspect
+                stats.unique_terms_by_aspect = prop_stats.unique_terms_by_aspect
+                stats.proteins_by_aspect = prop_stats.proteins_by_aspect
                 
                 # Save updated stats to cache
                 stats_cache.set(name, stats)
@@ -2049,7 +2014,9 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         click.echo(f"  Sequence-only Proteins: {stats.proteins_sequence_only:,}")
     
     # Split information
-    if stats.splits:
+    if stats.splits and not propagate:
+        from profuse.data.benchmarks.stats_cache import format_aspect_distribution
+        
         click.echo(f"\nSplit Distribution:")
         for split_name in ['train', 'val', 'validation', 'test']:
             if split_name in stats.splits:
@@ -2060,17 +2027,15 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 if split.protein_count > 0:
                     click.echo(f"    Avg Annotations/Protein: {split.avg_annotations_per_protein:.2f}")
                 
-                # Display aspect breakdown with proteins AND annotations from cached stats
+                # Display aspect breakdown using helper function
                 if split.proteins_by_aspect and split.annotations_by_aspect:
-                    aspects_output = []
-                    for aspect in ['BPO', 'MFO', 'CCO']:
-                        prot_count = split.proteins_by_aspect.get(aspect, 0)
-                        ann_count = split.annotations_by_aspect.get(aspect, 0)
-                        if prot_count > 0 or ann_count > 0:
-                            aspects_output.append(f"{aspect}: {prot_count:,} proteins/{ann_count:,} annots")
-                    
-                    if aspects_output:
-                        click.echo(f"    By Aspect: {', '.join(aspects_output)}")
+                    aspect_dist = format_aspect_distribution(
+                        split.proteins_by_aspect,
+                        split.annotations_by_aspect,
+                        aspect_order=['MFO', 'BPO', 'CCO']
+                    )
+                    if aspect_dist:
+                        click.echo(f"    By Aspect: {aspect_dist}")
                 elif split.annotations_by_aspect:
                     # Fallback to old format if only annotations are available
                     aspects_str = ", ".join([f"{k}: {v:,}" for k, v in split.annotations_by_aspect.items()])
