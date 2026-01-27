@@ -16,176 +16,39 @@ plt.rcParams['axes.titlesize'] = 12
 plt.rcParams['legend.fontsize'] = 9
 
 
-def plot_overall_fmax(
-    results_dir: Union[str, Path],
-    output_path: Optional[Path] = None,
-    figsize: tuple = (10, 6)
-) -> plt.Figure:
+def _find_metrics_files(results_dir: Path, filename: str) -> Dict[str, Path]:
     """
-    Plot overall F-max scores (averaged across all ontologies) for each model.
+    Find metrics files for different models in a results directory.
+    
+    Expects structure like:
+    - results_dir/model1_metrics_full.csv
+    - results_dir/model2_metrics_full.csv
+    OR for single model:
+    - results_dir/metrics_full.csv
     
     Args:
-        results_dir: Directory containing model results (best/ subdir)
-        output_path: Where to save the figure (optional)
-        figsize: Figure size (width, height)
+        results_dir: Directory containing metrics files
+        filename: Name of metrics file to find (e.g., "metrics_full.csv")
     
     Returns:
-        matplotlib Figure object
+        Dictionary mapping model name -> full path to metrics file
     """
     results_dir = Path(results_dir)
-    best_dir = results_dir / "best"
+    metrics_files = {}
     
-    if not best_dir.exists():
-        raise ValueError(f"Results directory not found: {best_dir}")
+    # Look for model-specific files (e.g., model1_metrics_full.csv)
+    for csv_file in results_dir.glob(f"*_{filename}"):
+        # Extract model name from filename
+        model_name = csv_file.stem.replace(f"_{filename.replace('.csv', '')}", "")
+        metrics_files[model_name] = csv_file
     
-    # Load all model best metrics
-    model_fmax = {}
-    for csv_file in best_dir.glob("*_metrics_best.csv"):
-        model_name = csv_file.stem.replace("_metrics_best", "")
-        df = pd.read_csv(csv_file)
-        
-        # Calculate overall F-max as average across ontologies
-        fmax_values = df[df['best_metric'] == 'f']['f'].values
-        if len(fmax_values) > 0:
-            model_fmax[model_name] = np.mean(fmax_values)
+    # If no model-specific files found, look for single file
+    if not metrics_files:
+        single_file = results_dir / filename
+        if single_file.exists():
+            metrics_files["model"] = single_file
     
-    if not model_fmax:
-        raise ValueError("No F-max data found")
-    
-    # Sort models by F-max
-    sorted_models = sorted(model_fmax.items(), key=lambda x: x[1], reverse=True)
-    models, fmax_scores = zip(*sorted_models)
-    
-    # Use a large color palette for unique model colors
-    n = len(models)
-    if n <= 20:
-        palette = sns.color_palette('tab20', n)
-    else:
-        palette = sns.color_palette('hls', n)
-    bar_height = 0.6  # slightly thinner bars for more spacing
-    y_pos = np.arange(n)
-    fig, ax = plt.subplots(figsize=figsize)
-    bars = ax.barh(y_pos, fmax_scores, color=palette, alpha=0.85, height=bar_height)
-    # Add value labels
-    for i, (bar, score) in enumerate(zip(bars, fmax_scores)):
-        ax.text(score + 0.005, bar.get_y() + bar.get_height()/2, f'{score:.3f}', 
-                va='center', fontsize=10, fontweight='bold')
-    ax.set_yticks(y_pos)
-    ax.set_yticklabels(models, fontsize=10)
-    ax.set_xlabel('Overall F-max (averaged across ontologies)', fontsize=12, fontweight='bold')
-    ax.set_title('Overall Model Performance', fontsize=13, fontweight='bold', pad=15)
-    ax.set_xlim([0, max(fmax_scores) * 1.15])
-    ax.grid(True, alpha=0.3, axis='x')
-    # Add legend for model colors
-    from matplotlib.patches import Patch
-    legend_elements = [Patch(facecolor=palette[i], edgecolor='black', label=f'Model {i+1}') for i in range(n)]
-    ax.legend(handles=legend_elements, title='Model', bbox_to_anchor=(1.01, 1), loc='upper left', fontsize=9)
-    plt.tight_layout(rect=[0, 0, 0.85, 1])
-    if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved overall F-max plot to: {output_path}")
-    
-    return fig
-
-
-def plot_combined_pr_curve(
-    results_dir: Union[str, Path],
-    output_path: Optional[Path] = None,
-    figsize: tuple = (8, 8)
-) -> plt.Figure:
-    """
-    Plot combined PR curve (all ontologies together) with F-score isolines.
-    
-    Args:
-        results_dir: Directory containing model results (all/ subdir)
-        output_path: Where to save the figure (optional)
-        figsize: Figure size (width, height)
-    
-    Returns:
-        matplotlib Figure object
-    """
-    results_dir = Path(results_dir)
-    all_dir = results_dir / "all"
-    
-    if not all_dir.exists():
-        raise ValueError(f"Results directory not found: {all_dir}")
-    
-    # Load all model metrics
-    model_data = {}
-    for csv_file in all_dir.glob("*_metrics_full.csv"):
-        model_name = csv_file.stem.replace("_metrics_full", "")
-        df = pd.read_csv(csv_file)
-        
-        # Average metrics across ontologies for each threshold
-        avg_df = df.groupby('th')[['pr', 'rc', 'f']].mean().reset_index()
-        model_data[model_name] = avg_df
-    
-    if not model_data:
-        raise ValueError(f"No metrics files found in {all_dir}")
-    
-    # Create plot
-    fig, ax = plt.subplots(figsize=figsize)
-    
-    colors = plt.cm.tab20(np.linspace(0, 1, len(model_data)))
-    linestyles = ['-', '--', '-.', ':'] * 3
-    
-    # Draw F-score isolines
-    recall_vals = np.linspace(0.01, 1, 100)
-    for f_val in [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]:
-        precision_vals = (f_val * recall_vals) / (2 * recall_vals - f_val)
-        valid_mask = (precision_vals >= 0) & (precision_vals <= 1)
-        ax.plot(recall_vals[valid_mask], precision_vals[valid_mask], 
-               'gray', linewidth=0.5, linestyle='--', alpha=0.4, zorder=1)
-        
-        valid_recall = recall_vals[valid_mask]
-        valid_precision = precision_vals[valid_mask]
-        if len(valid_recall) > 0:
-            label_r = valid_recall[-1]
-            label_p = valid_precision[-1]
-            if label_r < 0.95:
-                ax.text(label_r, label_p, f'{f_val:.1f}', 
-                       fontsize=8, color='gray', alpha=0.6)
-    
-    # Plot model curves
-    for i, (model_name, df) in enumerate(sorted(model_data.items())):
-        df = df.sort_values('rc')
-        
-        ax.plot(df['rc'], df['pr'], 
-               label=model_name, color=colors[i], 
-               linewidth=2.5, alpha=0.9,
-               linestyle=linestyles[i % len(linestyles)],
-               zorder=3)
-        
-        # Mark F-max point
-        fmax_idx = df['f'].idxmax()
-        if pd.notna(fmax_idx):
-            fmax_row = df.loc[fmax_idx]
-            # No F-max point marker (removed for cleaner look)
-    
-    ax.set_xlabel('Recall', fontsize=13, fontweight='bold')
-    ax.set_ylabel('Precision', fontsize=13, fontweight='bold')
-    ax.set_title('Combined Precision-Recall Curves\n(Averaged Across All Ontologies)', 
-                fontsize=14, fontweight='bold', pad=20)
-    ax.set_xlim([0, 1])
-    ax.set_ylim([0, 1])
-    ax.set_aspect('equal', adjustable='box')
-    
-    ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), 
-             framealpha=0.9, fontsize=10)
-    ax.grid(True, alpha=0.3, linewidth=0.8, zorder=2)
-    ax.tick_params(labelsize=11)
-    
-    plt.tight_layout(rect=[0, 0, 0.80, 1])
-    
-    if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved combined PR curve to: {output_path}")
-    
-    return fig
+    return metrics_files
 
 
 def plot_combined_pr_curves_with_isolines(
@@ -359,20 +222,33 @@ def plot_pr_curves(
         matplotlib Figure object
     """
     results_dir = Path(results_dir)
-    all_dir = results_dir / "all"
+    # Find metrics files (handles both old and new structures)
+
+    metrics_files = _find_metrics_files(results_dir, "metrics_full.csv")
+
     
-    if not all_dir.exists():
-        raise ValueError(f"Results directory not found: {all_dir}")
+
+    if not metrics_files:
+
+        raise ValueError(f"No metrics_full.csv files found in {results_dir}")
+
     
+
     # Load all model results
+
     model_data = {}
-    for csv_file in all_dir.glob("*_metrics_full.csv"):
-        model_name = csv_file.stem.replace("_metrics_full", "")
+
+    for model_name, csv_file in metrics_files.items():
+
         df = pd.read_csv(csv_file)
+
         model_data[model_name] = df
+
     
+
     if not model_data:
-        raise ValueError(f"No metrics files found in {all_dir}")
+
+        raise ValueError(f"No metrics files found")
     
     colors = plt.cm.tab20(np.linspace(0, 1, len(model_data)))
     linestyles = ['-', '--', '-.', ':'] * 3
@@ -427,116 +303,16 @@ def plot_pr_curves(
         ax.tick_params(labelsize=11)
         plt.tight_layout(rect=[0, 0, 0.85, 1])
         # Save each ontology plot as a separate PNG
-        out_path = Path(results_dir) / 'plots' / f'pr_curves_{ont}.png'
+        # Use output_path if provided, otherwise default to results_dir/plots/
+        if output_path:
+            out_path = output_path
+        else:
+            out_path = Path(results_dir) / 'plots' / f'pr_curves_{ont}.png'
         out_path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out_path, dpi=300, bbox_inches='tight')
         print(f"✓ Saved PR curve for {ont} to: {out_path}")
         plt.close(fig)
     return None
-
-
-def plot_pr_curves_polar(
-    results_dir: Union[str, Path],
-    ontologies: List[str] = ["MFO", "BPO", "CCO"],
-    output_path: Optional[Path] = None,
-    figsize: tuple = (10, 8)
-) -> plt.Figure:
-    """
-    Plot PR curves with curved precision isolines (like CAFA papers), for each ontology separately.
-    Shows precision values as curved background lines.
-    Color mapping: Each model is assigned a color from matplotlib's tab20 colormap, consistent across ontologies.
-    
-    Args:
-        results_dir: Directory containing model results (all/ subdir)
-        ontologies: List of ontologies to plot
-        output_path: Where to save the figure (optional, ignored: saves 1 file per ontology)
-        figsize: Figure size (width, height)
-    
-    Returns:
-        None (saves one PNG per ontology)
-    """
-    results_dir = Path(results_dir)
-    all_dir = results_dir / "all"
-    
-    if not all_dir.exists():
-        raise ValueError(f"Results directory not found: {all_dir}")
-    
-    # Load all model metrics
-    model_data = {}
-    for csv_file in all_dir.glob("*_metrics_full.csv"):
-        model_name = csv_file.stem.replace("_metrics_full", "")
-        df = pd.read_csv(csv_file)
-        model_data[model_name] = df
-    
-    if not model_data:
-        raise ValueError(f"No metrics files found in {all_dir}")
-    
-    # Create vertical subplots
-    fig, axes = plt.subplots(len(ontologies), 1, figsize=figsize)
-    if len(ontologies) == 1:
-        axes = [axes]
-    
-    colors = plt.cm.tab20(np.linspace(0, 1, len(model_data)))
-    
-    
-    plot_df = pd.DataFrame(plot_data)
-    
-    if plot_df.empty:
-        raise ValueError(f"No data found for metric '{metric}'")
-    
-    # Create plot with more space for legend
-    fig, ax = plt.subplots(figsize=figsize)
-    
-    # Bar plot with increased spacing
-    x = np.arange(len(ontologies))
-    width = 0.7 / len(model_data)  # Slightly narrower bars for more spacing
-    n = len(model_data)
-    if n <= 20:
-        palette = sns.color_palette('tab20', n)
-    else:
-        palette = sns.color_palette('hls', n)
-    for i, model_name in enumerate(sorted(model_data.keys())):
-        model_df = plot_df[plot_df['Model'] == model_name]
-        values = [model_df[model_df['Ontology'] == ont]['Value'].values[0] 
-                 if ont in model_df['Ontology'].values else 0 
-                 for ont in ontologies]
-        color = palette[i]
-        ax.bar(x + i * width, values, width, label=model_name, alpha=0.85, color=color)
-        # Add value labels on bars
-        for j, (pos, val) in enumerate(zip(x + i * width, values)):
-            if val > 0:
-                ax.text(pos, val + 0.01, f'{val:.3f}', 
-                        ha='center', va='bottom', fontsize=7, rotation=0, color=color)
-    # Custom legend for model colors
-    from matplotlib.patches import Patch
-    legend_elements = [Patch(facecolor=palette[i], edgecolor='black', label=f'Model {i+1}') for i in range(n)]
-    ax.legend(handles=legend_elements, title='Model', loc='upper center', bbox_to_anchor=(0.5, -0.12), 
-             ncol=min(4, n), framealpha=0.9, fontsize=8)
-    ax.set_xticks(x + width * (len(model_data) - 1) / 2)
-    ax.set_xticklabels(ontologies, fontsize=10)
-    
-    ax.set_xlabel('Ontology', fontsize=11, fontweight='bold')
-    ax.set_ylabel(f'{metric.upper()}', fontsize=11, fontweight='bold')
-    ax.set_title(f'{metric.upper()} Comparison Across Models', fontsize=12, fontweight='bold', pad=15)
-    ax.set_xticks(x + width * (len(model_data) - 1) / 2)
-    ax.set_xticklabels(ontologies, fontsize=10)
-    
-    # Legend below the plot
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.12), 
-             ncol=min(4, len(model_data)), framealpha=0.9, fontsize=8)
-    
-    ax.set_ylim([0, max(plot_df['Value']) * 1.15])
-    ax.grid(True, alpha=0.3, axis='y')
-    
-    plt.tight_layout(rect=[0, 0.05, 1, 1])  # Leave space at bottom for legend
-    
-    if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved {metric} comparison to: {output_path}")
-    
-    return fig
 
 
 def plot_metric_distribution(
@@ -562,20 +338,33 @@ def plot_metric_distribution(
         matplotlib Figure object
     """
     results_dir = Path(results_dir)
-    all_dir = results_dir / "all"
+    # Find metrics files (handles both old and new structures)
+
+    metrics_files = _find_metrics_files(results_dir, "metrics_full.csv")
+
     
-    if not all_dir.exists():
-        raise ValueError(f"Results directory not found: {all_dir}")
+
+    if not metrics_files:
+
+        raise ValueError(f"No metrics_full.csv files found in {results_dir}")
+
     
+
     # Load all model results
+
     model_data = {}
-    for csv_file in all_dir.glob("*_metrics_full.csv"):
-        model_name = csv_file.stem.replace("_metrics_full", "")
+
+    for model_name, csv_file in metrics_files.items():
+
         df = pd.read_csv(csv_file)
+
         model_data[model_name] = df
+
     
+
     if not model_data:
-        raise ValueError(f"No metrics files found in {all_dir}")
+
+        raise ValueError(f"No metrics files found")
     
     # Create subplots
     fig, axes = plt.subplots(1, len(ontologies), figsize=figsize)
@@ -624,6 +413,93 @@ def plot_metric_distribution(
     return fig
 
 
+def plot_grade_metrics(
+    results_dir: Union[str, Path],
+    output_path: Optional[Path] = None,
+    figsize: tuple = (12, 8)
+) -> plt.Figure:
+    """
+    Plot grade metrics (Brier, ECE, GO Coherence, Hierarchy Violation) for all models.
+    Creates a 2x2 subplot showing each metric across models.
+    """
+    results_dir = Path(results_dir)
+    best_files = _find_metrics_files(results_dir, "metrics_best.csv")
+    
+    if not best_files:
+        raise ValueError(f"No metrics_best.csv files found in {results_dir}")
+    
+    # Collect grade metrics for each model
+    grade_metrics = ['brier', 'ece', 'go_coherence', 'hierarchy_violation']
+    model_data = {metric: {} for metric in grade_metrics}
+    
+    for model_name, csv_file in best_files.items():
+        df = pd.read_csv(csv_file)
+        for metric in grade_metrics:
+            if metric in df.columns:
+                # Average across ontologies (excluding 'Total' if present)
+                vals = df[df['ns'] != 'Total'][metric].dropna().tolist()
+                if vals:
+                    model_data[metric][model_name] = np.nanmean(vals)
+    
+    # Create 2x2 subplot
+    fig, axes = plt.subplots(2, 2, figsize=figsize)
+    axes = axes.flatten()
+    
+    metric_labels = {
+        'brier': 'Brier Score (↓)',
+        'ece': 'Expected Calibration Error (↓)',
+        'go_coherence': 'GO Coherence (↑)',
+        'hierarchy_violation': 'Hierarchy Violation Rate (↓)'
+    }
+    
+    for idx, metric in enumerate(grade_metrics):
+        ax = axes[idx]
+        data = model_data[metric]
+        
+        if not data:
+            ax.text(0.5, 0.5, f'No {metric} data', ha='center', va='center', transform=ax.transAxes)
+            ax.set_title(metric_labels[metric], fontsize=12, fontweight='bold')
+            continue
+        
+        models = list(data.keys())
+        values = [data[m] for m in models]
+        
+        # Choose color palette
+        n_models = len(models)
+        if n_models <= 10:
+            palette = sns.color_palette('tab10', n_models)
+        elif n_models <= 20:
+            palette = sns.color_palette('tab20', n_models)
+        else:
+            palette = sns.color_palette('hls', n_models)
+        
+        # Create bars
+        x = np.arange(n_models)
+        bars = ax.bar(x, values, width=0.7, color=palette, edgecolor='black', linewidth=0.6, alpha=0.9)
+        
+        # Add value labels
+        for bar, val in zip(bars, values):
+            height = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width() / 2, height + 0.01 * max(values),
+                   f'{val:.3f}', ha='center', va='bottom', fontsize=8)
+        
+        ax.set_xticks(x)
+        ax.set_xticklabels(models, rotation=45, ha='right', fontsize=8)
+        ax.set_ylabel('Score', fontsize=10, fontweight='bold')
+        ax.set_title(metric_labels[metric], fontsize=12, fontweight='bold')
+        ax.grid(True, alpha=0.3, axis='y')
+    
+    plt.tight_layout()
+    
+    if output_path:
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(output_path, dpi=300, bbox_inches='tight')
+        print(f"✓ Saved grade metrics plot to: {output_path}")
+    
+    return fig
+
+
 def plot_metric_comparison(
     results_dir: Union[str, Path],
     metric: str = "f",
@@ -636,13 +512,21 @@ def plot_metric_comparison(
     and plot a bar chart. This restores the missing function expected by generate_all_plots.
     """
     results_dir = Path(results_dir)
-    best_dir = results_dir / "best"
-    if not best_dir.exists():
-        raise ValueError(f"Results directory not found: {best_dir}")
+    # Find metrics files (handles both old and new structures)
+
+    best_files = _find_metrics_files(results_dir, "metrics_best.csv")
+
+    
+
+    if not best_files:
+
+        raise ValueError(f"No metrics_best.csv files found in {results_dir}")
+
+    
 
     model_vals = {}
-    for csv_file in best_dir.glob("*_metrics_best.csv"):
-        model_name = csv_file.stem.replace("_metrics_best", "")
+
+    for model_name, csv_file in best_files.items():
         df = pd.read_csv(csv_file)
         vals = []
         for ont in ontologies:
@@ -659,7 +543,7 @@ def plot_metric_comparison(
             model_vals[model_name] = np.nanmean(vals)
 
     if not model_vals:
-        raise ValueError(f"No {metric} data found in {best_dir}")
+        raise ValueError(f"No {metric} data found in results directory")
 
     models = list(model_vals.keys())
     values = [model_vals[m] for m in models]
@@ -724,72 +608,130 @@ def generate_all_plots(
     else:
         output_dir = Path(output_dir)
     
-    output_dir.mkdir(parents=True, exist_ok=True)
-    
     saved_files = {}
     
     print(f"\n{'='*60}")
     print("Generating visualization plots...")
     print(f"{'='*60}\n")
     
+    # Check if this is a term-filtered evaluation
+    term_filtered_dir = results_dir / "term_filtered"
+    if term_filtered_dir.exists() and term_filtered_dir.is_dir():
+        # Generate separate plots for each bin
+        bins = sorted([d for d in term_filtered_dir.iterdir() if d.is_dir()])
+        print(f"Found {len(bins)} term-filtered bins: {[b.name for b in bins]}")
+        
+        for bin_dir in bins:
+            bin_name = bin_dir.name
+            print(f"\nGenerating plots for bin: {bin_name}")
+            
+            # Create output directory for this bin
+            bin_output_dir = output_dir / bin_name
+            bin_output_dir.mkdir(parents=True, exist_ok=True)
+            
+            # Generate plots for this bin (models compared within this bin)
+            try:
+                _generate_plots_for_bin(bin_dir, bin_output_dir, saved_files, bin_name)
+            except Exception as e:
+                print(f"Warning: Failed to generate plots for {bin_name}: {e}")
+        
+        print(f"\n{'='*60}")
+        print(f"✓ All plots saved to: {output_dir}")
+        print(f"{'='*60}\n")
+        
+    else:
+        # Old structure: single evaluation, no term filtering
+        output_dir.mkdir(parents=True, exist_ok=True)
+        _generate_plots_for_bin(results_dir, output_dir, saved_files, "")
+        
+        print(f"\n{'='*60}")
+        print(f"✓ All plots saved to: {output_dir}")
+        print(f"{'='*60}\n")
+    
+    return saved_files
+
+
+def _generate_plots_for_bin(
+    bin_dir: Path,
+    output_dir: Path,
+    saved_files: Dict[str, Path],
+    bin_name: str
+) -> None:
+    """Generate all plots for a single bin (or for non-filtered evaluation)."""
+    prefix = f"{bin_name}_" if bin_name else ""
+    
     # 1. PR Curves (one per ontology)
     for ont in ["MFO", "BPO", "CCO"]:
         output_path = output_dir / f"pr_curves_{ont}.png"
-        plot_pr_curves(results_dir, ontologies=[ont], output_path=output_path)
-        if output_path.exists():
-            saved_files[f'pr_curves_{ont}'] = output_path
+        try:
+            plot_pr_curves(bin_dir, ontologies=[ont], output_path=output_path)
+            if output_path.exists():
+                saved_files[f'{prefix}pr_curves_{ont}'] = output_path
+        except Exception as e:
+            print(f"  Warning: Could not generate PR curves for {ont}: {e}")
     
     # 2. F-max comparison
     output_path = output_dir / "fmax_comparison.png"
-    plot_metric_comparison(results_dir, metric='f', output_path=output_path)
-    saved_files['fmax_comparison'] = output_path
+    try:
+        plot_metric_comparison(bin_dir, metric='f', output_path=output_path)
+        saved_files[f'{prefix}fmax_comparison'] = output_path
+    except Exception as e:
+        print(f"  Warning: Could not generate F-max comparison: {e}")
     
     # 3. F-max distribution (violin plot)
     output_path = output_dir / "fmax_distribution.png"
-    plot_metric_distribution(results_dir, metric='f', output_path=output_path)
-    saved_files['fmax_distribution'] = output_path
+    try:
+        plot_metric_distribution(bin_dir, metric='f', output_path=output_path)
+        saved_files[f'{prefix}fmax_distribution'] = output_path
+    except Exception as e:
+        print(f"  Warning: Could not generate F-max distribution: {e}")
     
     # 4. Fmax and AUPR bar plot
     output_path = output_dir / "fmax_aupr_bar_plot.png"
-    plot_fmax_aupr_bar(results_dir, output_path=output_path)
-    saved_files['fmax_aupr_bar_plot'] = output_path
+    try:
+        plot_fmax_aupr_bar(bin_dir, output_path=output_path)
+        saved_files[f'{prefix}fmax_aupr_bar_plot'] = output_path
+    except Exception as e:
+        print(f"  Warning: Could not generate Fmax/AUPR bar plot: {e}")
 
-    # 5. Overall F-max
-    output_path = output_dir / "overall_fmax.png"
-    plot_overall_fmax(results_dir, output_path=output_path)
-    saved_files['overall_fmax'] = output_path
-
-    # 6. Combined PR Curve
+    # 5. Combined PR Curve
     output_path = output_dir / "pr_curves_combined.png"
-    plot_combined_pr_curves_with_isolines(results_dir, output_path=output_path)
-    saved_files['pr_curves_combined'] = output_path
+    try:
+        plot_combined_pr_curves_with_isolines(bin_dir, output_path=output_path)
+        saved_files[f'{prefix}pr_curves_combined'] = output_path
+    except Exception as e:
+        print(f"  Warning: Could not generate combined PR curves: {e}")
+    
+    # 6. Grade Metrics (Brier, ECE, GO Coherence, Hierarchy Violation)
+    output_path = output_dir / "grade_metrics.png"
+    try:
+        plot_grade_metrics(bin_dir, output_path=output_path)
+        saved_files[f'{prefix}grade_metrics'] = output_path
+    except Exception as e:
+        print(f"  Warning: Could not generate grade metrics plot: {e}")
     
     # 7. PDF Report
-    pdf_path = output_dir.parent / "report.pdf"
+    pdf_path = output_dir / "report.pdf"
     try:
-        create_pdf_report(results_dir, output_pdf=pdf_path)
-        saved_files['report_pdf'] = pdf_path
+        create_pdf_report(output_dir, output_pdf=pdf_path)
+        saved_files[f'{prefix}report_pdf'] = pdf_path
     except Exception as e:
-        print(f"Warning: Could not create PDF report: {e}")
-    
-    print(f"\n{'='*60}")
-    print(f"✓ All plots saved to: {output_dir}")
-    print(f"{'='*60}\n")
+        print(f"  Warning: Could not create PDF report: {e}")
 
 
 def create_pdf_report(
-    results_dir: Union[str, Path],
+    plots_dir: Union[str, Path],
     output_pdf: Optional[Union[str, Path]] = None,
     order: Optional[List[str]] = None,
     quality: int = 95,
 ) -> Path:
     """
-    Create a multi-page PDF from PNGs found under `results_dir/plots`.
+    Create a multi-page PDF from PNGs found in plots_dir.
 
     Args:
-        results_dir: path to the results folder (expects a `plots/` subfolder)
+        plots_dir: path to the directory containing plot PNG files
         output_pdf: optional path for the output PDF. If None, defaults to
-            `results_dir/report/report.pdf`.
+            `plots_dir/report.pdf`.
         order: optional list of filenames (just names, e.g. 'pr_curves_MFO.png')
             specifying the order of pages. Missing files from the order are
             skipped. Any other PNGs found will be appended after the ordered
@@ -801,10 +743,9 @@ def create_pdf_report(
     """
     from PIL import Image
 
-    results_dir = Path(results_dir)
-    plots_dir = results_dir / "plots"
+    plots_dir = Path(plots_dir)
     if output_pdf is None:
-        output_pdf = results_dir / "report.pdf"
+        output_pdf = plots_dir / "report.pdf"
     else:
         output_pdf = Path(output_pdf)
 
@@ -817,7 +758,8 @@ def create_pdf_report(
     # Default order if not provided
     default_order = [
         'pr_curves_MFO.png', 'pr_curves_BPO.png', 'pr_curves_CCO.png',
-        'pr_curves.png', 'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png'
+        'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png',
+        'pr_curves_combined.png', 'grade_metrics.png'
     ]
 
     chosen = []

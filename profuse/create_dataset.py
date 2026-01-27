@@ -262,7 +262,7 @@ class DatasetCreator:
                 # Handle obsolete terms if strategy is provided
                 if go_strategy and load_obsolete:
                     logger.info(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
-                    dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                    dataset, obsolete_stats = dataset.manage_obsolete_terms(
                         go_ontology=go_ontology,
                         strategy=go_strategy,
                         inplace=True
@@ -286,7 +286,7 @@ class DatasetCreator:
                     logger.info(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
                 else:
                     logger.info("  - Mapping GO annotations to aspects without propagation...")
-                    dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                    dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)
                     logger.info(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
                 
                 unique_final = len(dataset.get_go_terms())

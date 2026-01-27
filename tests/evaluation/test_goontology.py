@@ -257,7 +257,7 @@ class TestGOOntologyPropagation:
             
         # Propagate a single term (disable generic exclusion to include root)
         original = {"GO:0005515"}
-        propagated = go_ontology.propagate_set(aspect, original, exclude_generic=False)
+        propagated = go_ontology.propagate_set(aspect, original)
         
         # Should include original term
         assert "GO:0005515" in propagated
@@ -274,7 +274,7 @@ class TestGOOntologyPropagation:
     def test_propagate_set_root_only(self, go_ontology):
         """Test propagating root term."""
         root = "GO:0003674"
-        propagated = go_ontology.propagate_set("MFO", {root}, exclude_generic=False)
+        propagated = go_ontology.propagate_set("MFO", {root})
         # Root has no parents, should return just the root
         assert propagated == {root}
         
