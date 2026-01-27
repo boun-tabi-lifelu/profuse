@@ -26,7 +26,7 @@ ensuring adherence to established architecture patterns and best practices.
 ## Core Architecture Principles
 
 ### 1. Dataset Management
-- **ALWAYS** use `ProteinDatasetManager` for dataset loading operations
+- **GENERALLY** use `ProteinDatasetManager` for dataset loading operations
 - **Store splits in `dataset.metadata['splits']`**, NOT as a separate `dataset.splits` attribute
 - Register loaders using `@register_loader` decorator in `profuse/data/io/__init__.py`
 - Loader functions should return `ProteinDataset` with populated metadata
@@ -49,7 +49,6 @@ ensuring adherence to established architecture patterns and best practices.
 - CLI code should **delegate** to domain modules, NOT implement business logic
 - Use `click` for all CLI commands with proper help text and examples
 - Standard aspect order: `['MFO', 'BPO', 'CCO']`
-- Display format: `"MFO: {proteins:,} proteins/{annotations:,} annots"`
 - Keep CLI focused on user interaction and formatting
 
 **Main CLI Commands**:
@@ -98,7 +97,7 @@ prof use/conf/
   - **Baselines**: BLAST, DIAMOND, MMseqs2, DeepGOPlus
 
 **Key Files**:
-- `profuse/mo dels/encoders/` - ESM, structure encoders
+- `profuse/models/encoders/` - ESM, structure encoders
 - `profuse/models/fusion/` - Multi-modal fusion
 - `profuse/models/baselines/` - Traditional baselines
 - `profuse/models/prediction_heads/` - Classification heads
@@ -253,8 +252,7 @@ CLI/training code delegates to domain modules:
 
 ## Constraints
 
-- **NEVER** calculate statistics inline in CLI code
-- **ALWAYS** use `dataset.metadata['splits']`, not `dataset.splits`
+- **NEVER** calculate heavy operations in CLI code, use specific functions from other files or generate
 - **DO NOT** load datasets multiple times in the same command
 - **ALWAYS** use helper functions from `stats_cache.py` for formatting
 - **DO NOT** modify `.benchmark_stats_cache.json` manually
@@ -265,7 +263,7 @@ CLI/training code delegates to domain modules:
 ## After Completing Work
 
 When finishing a development task:
-1. Run relevant tests: `pytest tests/test_<module>.py`
+1. Run relevant tests if there is a test file or add the required tests: `pytest tests/test_<module>.py`
 2. Check code style if you added Python code
 3. Invoke the `git-commit-helper` skill to generate a commit message
 4. Ensure commit message references profuse-specific components
@@ -278,7 +276,6 @@ When finishing a development task:
 # Benchmarks
 profuse benchmark list
 profuse benchmark show <name>
-profuse benchmark download <name>
 
 # Training
 profuse train model=<model> dataset=<dataset>
