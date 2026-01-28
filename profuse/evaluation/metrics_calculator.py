@@ -809,8 +809,7 @@ class MetricsCalculator:
                             "cov_max": np.nan
                         }
                     continue
-                # Threshold-based metrics
-                if metric in ["s", "s_w"]:
+
                 # Grade metrics are global (not threshold-dependent), so just use first value
                 if metric in ["brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]:
                     # These are computed once per namespace, not per threshold
@@ -842,8 +841,6 @@ class MetricsCalculator:
         ground_truth: Dict[OntologyAspect, GroundTruth],
         go_ontology: GOOntology,
         filename: str,
-        save_dir: Optional[Path] = None,
-        file_prefix: str = ""
         save_dir: Optional[Path] = None,
         file_prefix: str = ""
     ) -> EvaluationResults:
@@ -1290,8 +1287,7 @@ class MetricsCalculator:
                 df_terms = None
                 logger.warning("  No per-term metrics generated")
 
-        logger.info("Evaluation complete")
-        return results_struct, df_terms
+
             # ------------------------------------------------------------------
             # per-GO-term metrics at the best thresholds (per namespace).
             # This gives term-level performance: tp, fp, fn, precision, recall, f1.
