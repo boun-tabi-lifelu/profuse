@@ -29,7 +29,7 @@ def _build_dataset_from_cafa(
     """
     records: Dict[str, ProteinRecord] = {}
 
-    for uid, seq in tqdm(sequences.items(), desc=f"Building {split} records"):
+    for uid, seq in tqdm(sequences.items(), desc=f"Building {split} records", miniters=int(len(sequences)*0.05)):
         go_annots = uid_to_go.get(uid, [])
         taxon_id = uid_to_taxon.get(uid) if uid_to_taxon is not None else None
 
@@ -109,7 +109,7 @@ def load_cafa(path: Union[str, Path], version: Optional[Literal["5", "6"]] = Non
     aspect_mapping = _get_aspect_mapping(version)
 
     uid_to_go: Dict[str, List[GOAnnotation]] = defaultdict(list)
-    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations"):
+    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations", miniters=int(len(terms_df)*0.05)):
         uid = row["EntryID"]
         term = row["term"]
         aspect_raw = row.get("aspect")
@@ -222,7 +222,7 @@ def load_cafa_files(
     aspect_mapping = _get_aspect_mapping(version)
     
     uid_to_go: Dict[str, List[GOAnnotation]] = defaultdict(list)
-    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations"):
+    for _, row in tqdm(terms_df.iterrows(), total=len(terms_df), desc="Building GO annotations", miniters=int(len(terms_df)*0.05)):
         uid = row["EntryID"]
         term = row["term"]
         aspect_raw = row.get("aspect")
@@ -285,7 +285,7 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
 
 
     uid_to_go_train: Dict[str, List[GOAnnotation]] = defaultdict(list)
-    for _, row in tqdm(train_df.iterrows(), total=len(train_df), desc="Building GO annotations (train)"):
+    for _, row in tqdm(train_df.iterrows(), total=len(train_df), desc="Building GO annotations (train)", miniters=int(len(train_df)*0.05)):
         uid = row["EntryID"]
         term = row["term"]
         aspect = aspect_mapping.get(row["aspect"], None)
@@ -320,7 +320,7 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
     test_df = pd.read_csv(test_terms, sep="\t", header=None, dtype=str)
     test_df.columns = ["EntryID", "term"]
     uid_to_go_test: Dict[str, List[GOAnnotation]] = defaultdict(list)
-    for _, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Building GO annotations (test)"):
+    for _, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Building GO annotations (test)", miniters=int(len(test_df)*0.05)):
         uid = row["EntryID"]
         term = row["term"]
         if isinstance(term, str) and term.startswith("GO:"):

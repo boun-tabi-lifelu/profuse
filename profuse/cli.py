@@ -1,7 +1,7 @@
 from __future__ import annotations
 from email.policy import default
 import click
-from typing import List, Optional
+from typing import List, Optional, Tuple, Sequence
 from pathlib import Path
 
 
@@ -751,7 +751,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 
                 # Handle obsolete terms first
                 click.echo(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
-                dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                dataset, obsolete_stats = dataset.manage_obsolete_terms(
                     go_ontology=go_ontology,
                     strategy=go_strategy,
                     inplace=True
@@ -775,7 +775,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 click.echo(f"  - Propagated {sum(len(r.go_annotations) for r in dataset.records.values())} new GO annotations")
             else:
                 click.echo("  - Mapping GO annotations to aspects without propagation...")
-                dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)
                 click.echo(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
 
             unique_final = len(dataset.get_go_terms())
@@ -1392,10 +1392,12 @@ def evaluate():
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
+@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], plot: bool):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: Optional[str], plot: bool):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1437,6 +1439,18 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             --propagate-mode max \\
             --th-step 0.01 \\
             --exclude-generic
+            
+        # Evaluation with term filtering by IC ranges
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --term-filters "ic:0-5;ic:5-max" --save-dir results/
+            
+        # Evaluation with term filtering by depth ranges
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --term-filters "depth:0-3;depth:3-max"
+            
+        # Evaluation with term filtering by frequency ranges  
+        profuse evaluate ground_truth.tsv predictions.tsv \\
+            --term-filters "frequency:0-100;frequency:100-max"
     """
 
     from profuse.evaluation import Evaluator, EvaluationValidator
@@ -1475,8 +1489,9 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
+        exclude_terms=exclude_terms.split(",") if exclude_terms else None,
         filter_by_predictions=filter_by_predictions)
-    results = eval.evaluate(save_dir=save_dir, plot=plot)
+    results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
     print(results)
 
 
@@ -1511,11 +1526,13 @@ def benchmark():
 @click.option("--th-step", type=float, default=0.001, help="Threshold step for CAFA metrics (default: 0.001)")
 @click.option("--norm", type=str, default="cafa", help="Normalization method for CAFA metrics (default: cafa)")
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
-@click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
+@click.option("--exclude-generic", type=bool, default=True, help="Exclude generic terms (default: False)")
+@click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
 @click.option("--save-dir", help="Path to save evaluation results")
+@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: str, plot: bool):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1570,6 +1587,9 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --exclude-generic BOOL
             Exclude generic GO terms from evaluation (default: False)
 
+        --exclude-terms TEXT
+            Comma-separated list of GO terms to exclude from evaluation
+
         --filter-by-predictions BOOL
             Filter ground truth to only proteins present in predictions (default: False)
             Note: Reduces memory but may bias metrics
@@ -1577,18 +1597,33 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         --save-dir TEXT
             Directory path to save evaluation results and plots
 
+        --term-filters TEXT
+            Filter terms by property ranges (ic, depth, or frequency)
+            Format: 'property:min-max' separated by semicolons
+            Use 'max' for open upper bound (infinity)
+            Examples: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'
+
         --plot
             Generate visualization plots after evaluation
 
-    Example:
+    Examples:
         # Run a registered benchmark; if present, the benchmark's bundled `go-basic.obo` and `IA.txt` will be used by default.
         profuse benchmark run cafa5 predictions.tsv --save-dir results/
+        
+        # Run with IC filtering to evaluate easy vs hard terms separately
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
+            --term-filters "ic:0-5;ic:5-max"
+            
+        # Run with depth filtering
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
+            --term-filters "depth:0-3;depth:3-6;depth:6-max"
+            
+        # Run with frequency filtering  
+        profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
+            --term-filters "frequency:0-100;frequency:100-max"
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
-    from profuse.evaluation.downloader import EvaluationDownloader
     from profuse.data.benchmarks.registry import benchmark_registry
-    from profuse.data.benchmarks.downloader import BenchmarkDownloader
-    from profuse.data.io.loader_registry import get_loader
 
     if not benchmark_registry._reg:
         click.echo("No benchmark datasets are currently registered.")
@@ -1604,111 +1639,53 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         output_file=save_dir
     )
 
-    resolved_go_obo = EvaluationDownloader.download_go_obo(
-        go_obo=go_obo,
-        go_obo_version=go_obo_version
-    )
-
+   
     # Validate and parse valid relations
     valid_rel = EvaluationValidator.validate_relations(valid_rel)
 
-    # This already validates the dataset existence in the registry
-    try:
-        benchmark_spec = benchmark_registry.get(name)
-    except ValueError:
-        click.echo(f"Error: Benchmark '{name}' not found.")
-        return
+    benchmark_root, name, split, resolved_go_obo, ia_file = _resolve_benchmark_resources(
+        name=name,
+        split=split,
+        go_obo=go_obo,
+        go_obo_version=go_obo_version,
+        ia_file=ia_file,
+        valid_rel=valid_rel,
+        allow_orphans=allow_orphans,
+    )
 
-    benchmarks_dir = _get_data_root() / "benchmarks"
-    benchmark_downloader = BenchmarkDownloader(benchmarks_dir / name)
-    dataset_path = benchmark_downloader.download(name)
-    
-    # Get benchmark root directory (parent of dataset_path)
-    benchmark_root = benchmarks_dir / name
-
-    # If go_obo not provided, check for bundled go-basic.obo in benchmark root directory
-    if resolved_go_obo is None:
-        bundled_obo = benchmark_root / "go-basic.obo"
-        if bundled_obo.exists():
-            resolved_go_obo = str(bundled_obo)
-            click.echo(f"Using bundled GO OBO from benchmark: {resolved_go_obo}")
-        else:
-            raise click.BadParameter(f"No GO OBO file found. Please provide --go-obo or --go-obo-version manually.")
-    
-    # If ia_file not provided, check for bundled IA.txt in benchmark root directory
-    if ia_file is None:
-        bundled_ia = benchmark_root / "IA.txt"
-        if bundled_ia.exists():
-            ia_file = str(bundled_ia)
-            click.echo(f"Using bundled IA file from benchmark: {ia_file}")
-        else:
-            # Compute IA automatically from training data
-            click.echo(f"No IA file found. Computing Information Accretion from training data...")
-            try:
-                from profuse.data.goontology import GOOntology, IACalculator
-                from profuse.data.dataset import ProteinDataset
-                from profuse.data.dataset_manager import ProteinDatasetManager
-                
-                # Load GO ontology
-                go_ontology = GOOntology(valid_rel=valid_rel, allow_orphans=allow_orphans).load(
-                    obo_file=resolved_go_obo
-                )
-                # Fix GO aspects in dataset
-                
-                # Load training data (without transforming labels to save memory)
-                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False, go_obo_path=resolved_go_obo)
-                train_records = mgr.get_split_records("train")
-                train_dataset = ProteinDataset(records={r.uid: r for r in train_records})
-                train_dataset, stats = train_dataset.fix_go_aspects(go_ontology)
-
-                click.echo(f"Fixed {stats['aspect_updates']} annotation aspects")
-
-                # Compute IA
-                calculator = IACalculator(ontology=go_ontology)
-                computed_ia_map = calculator.compute_ia(train_dataset, propagate=True)
-                
-                # Free memory after IA computation
-                del train_dataset
-                del train_records
-                del mgr
-                import gc
-                gc.collect()
-                click.echo(f"✓ Computed IA for training data now deleting training dataset from memory.")
-                
-                # Save to file in benchmark root directory
-                computed_ia_file = benchmark_root / "IA_computed.txt"
-                with open(computed_ia_file, "w") as f:
-                    for term_id, ia_value in sorted(computed_ia_map.items()):
-                        f.write(f"{term_id}\t{ia_value}\n")
-                
-                # Use the computed file path
-                ia_file = str(computed_ia_file)
-                
-                click.echo(f"✓ Computed IA for {len(computed_ia_map)} terms")
-                click.echo(f"✓ Saved to: {computed_ia_file}")
-                
-            except Exception as e:
-                click.echo(f"Warning: Failed to compute IA automatically: {e}")
-                click.echo(f"Continuing without weighted metrics.")
-                ia_file = None
-
-    eval = Evaluator(
+    # Construct evaluator (core can accept Path objects; paths only at CLI boundary)
+    evaluator = Evaluator(
         obo_file=resolved_go_obo,
         predictions=predictions,
-        ground_truth=name,  # Pass dataset name for benchmark evaluation
+        ground_truth=name,
         ia_file=ia_file,
         valid_rel=valid_rel,
         allow_orphans=allow_orphans,
         max_terms=max_terms,
         propagate_mode=propagate_mode,
-        th_step=th_step, norm=norm,
+        th_step=th_step,
+        norm=norm,
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
+        exclude_terms=exclude_terms.split(",") if exclude_terms else None,
         filter_by_predictions=filter_by_predictions,
-        split=split)
+        split=split,
+    )
 
-    results = eval.evaluate(save_dir=save_dir, plot=plot)
-   
+    results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
+
+    # Print a compact, human-readable summary (don’t dump giant dicts)
+    # (Assumes MetricsCalculator already writes readable CSVs; otherwise tweak there.)
+    click.echo("✓ Evaluation complete.")
+    click.echo(f"  Benchmark: {name}  Split: {split}")
+    click.echo(f"  GO: {resolved_go_obo}")
+    click.echo(f"  IA: {ia_file}")
+    click.echo(f"  Output: {save_dir}")
+
+    # Optional: print top-level metrics if structure has them
+
+    # if single file, results is dict[pred_file]->metrics
+    # if multi file, results dict[pred_file]->metrics
 
 
 @benchmark.command()
@@ -2032,6 +2009,95 @@ def _get_data_root():
     from profuse.data.utils import get_data_root
 
     return get_data_root()
+
+def _resolve_benchmark_resources(
+    *,
+    name: str,
+    split: str,
+    go_obo: Optional[str],
+    go_obo_version: Optional[str],
+    ia_file: Optional[str],
+    valid_rel: Sequence[str],
+    allow_orphans: bool,
+) -> Tuple[Path, str, str, Path, Optional[Path]]:
+    """
+    Resolve benchmark dataset + GO + IA inputs.
+    - Prefers explicit CLI inputs.
+    - Falls back to benchmark-bundled files.
+    - If IA is missing, optionally compute IA from train split (as a local artifact).
+    """
+    from profuse.evaluation.downloader import EvaluationDownloader
+    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+    from profuse.data.benchmarks.registry import benchmark_registry
+    from profuse.data.dataset_manager import ProteinDatasetManager
+    from profuse.data.dataset import ProteinDataset
+    from profuse.data.goontology import GOOntology, IACalculator
+
+    # validate benchmark exists
+    _ = benchmark_registry.get(name)
+
+    benchmarks_dir = _get_data_root() / "benchmarks"
+    benchmark_root = benchmarks_dir / name
+    benchmark_root.mkdir(parents=True, exist_ok=True)
+
+    # ensure dataset is present
+    downloader = BenchmarkDownloader(benchmark_root)
+    _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
+
+    # GO OBO: explicit path > download by version > bundled file
+    resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)
+    if resolved_go_obo is None:
+        bundled = benchmark_root / "go-basic.obo"
+        if not bundled.exists():
+            raise click.BadParameter(
+                "No GO OBO provided and no bundled go-basic.obo found in the benchmark. "
+                "Provide --go-obo or --go-obo-version."
+            )
+        resolved_go_obo = str(bundled)
+        click.echo(f"✓ Using bundled GO OBO: {bundled}")
+
+    go_obo_path = Path(resolved_go_obo)
+
+    # IA: explicit path > bundled IA.txt or IA_computed.txt > compute from train
+    ia_path: Optional[Path] = Path(ia_file) if ia_file else None
+    if ia_path is None:
+        # Check for both IA.txt and IA_computed.txt
+        bundled_ia = benchmark_root / "IA.txt"
+        computed_ia = benchmark_root / "IA_computed.txt"
+        
+        if bundled_ia.exists():
+            ia_path = bundled_ia
+            click.echo(f"✓ Using bundled IA: {ia_path}")
+        elif computed_ia.exists():
+            ia_path = computed_ia
+            click.echo(f"✓ Using computed IA: {ia_path}")
+        else:
+            # compute IA from train split
+            click.echo("ℹ️  No IA file found. Computing IA from benchmark train split...")
+            try:
+                ontology = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(obo_file=go_obo_path)
+
+                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False, go_obo_path=str(go_obo_path))
+                train_records = mgr.get_split_records("train")
+                train_ds = ProteinDataset.from_records(train_records)
+
+                ia_map = IACalculator(ontology=ontology).compute_ia(train_ds, propagate=True)
+
+                ia_path = benchmark_root / "IA_computed.txt"
+                with ia_path.open("w", encoding="utf-8") as f:
+                    for term_id, v in sorted(ia_map.items()):
+                        f.write(f"{term_id}\t{v}\n")
+
+                click.echo(f"✓ Computed IA for {len(ia_map)} terms → {ia_path}")
+
+            except Exception as e:
+                click.echo(f"⚠️  IA computation failed: {e}")
+                click.echo("   Continuing without IA (weighted metrics may be unavailable).")
+                ia_path = None
+
+    return benchmark_root, name, split, go_obo_path, ia_path,
+
+
 
 
 if __name__ == "__main__":

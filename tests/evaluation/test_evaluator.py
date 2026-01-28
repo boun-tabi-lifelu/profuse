@@ -136,7 +136,7 @@ P12345	GO:NONEXISTENT	0.50
         evaluator = evaluator_with_real_obo
         
         # Test the parsing method
-        result = evaluator._parse_ground_truth(sample_ground_truth_file)
+        result = evaluator._parse_ground_truth_file(sample_ground_truth_file, filter_protein_ids=None)
         
         # Should return dict with ontology aspects as keys
         assert isinstance(result, dict)
@@ -160,7 +160,7 @@ P12345	GO:NONEXISTENT	0.50
         evaluator = evaluator_with_real_obo
         
         # Should not raise exception despite invalid lines
-        result = evaluator._parse_ground_truth(sample_ground_truth_file) 
+        result = evaluator._parse_ground_truth_file(sample_ground_truth_file, filter_protein_ids=None) 
         
         # Should still parse valid entries
         assert isinstance(result, dict)
@@ -353,7 +353,7 @@ P77777	GO:0005575	0.75
             empty_file = Path(f.name)
         
         try:
-            result = evaluator._parse_ground_truth(empty_file)
+            result = evaluator._parse_ground_truth_file(empty_file, filter_protein_ids=None)
             
             # Should return empty dict or dict with empty aspects
             assert isinstance(result, dict)

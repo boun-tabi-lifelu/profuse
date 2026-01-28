@@ -609,10 +609,10 @@ class ProteinDataset:
         # Convert Counters to plain dicts for a stable, JSON-serializable return
         return {a: dict(support[a]) for a in aspects}
     
-    def handle_obsolete_terms(
+    def manage_obsolete_terms(
         self,
         go_ontology: 'GOOntology',
-        strategy: Literal["remove", "replace", "keep"] = "remove",
+        strategy: Literal["remove", "replace", "keep"] = "replace",
         inplace: bool = True
     ) -> Tuple["ProteinDataset", Dict[str, int]]:
         """
@@ -704,7 +704,7 @@ class ProteinDataset:
     
         return ds, stats
     
-    def fix_go_aspects(
+    def align_go_aspects(
         self,
         go_ontology: GOOntology,
         *,
@@ -781,13 +781,12 @@ class ProteinDataset:
         """
 
         #  Fix aspects and collect propagation seeds (honors `inplace`)
-        ds, fix_stats, seeds_by_aspect = self.fix_go_aspects(
+        ds, fix_stats, seeds_by_aspect = self.align_go_aspects(
             go_ontology=go_ontology,
             aspects=aspects,
             inplace=inplace,
             return_seeds=True,
         )
-
 
 
         aspects = tuple(aspects)
@@ -888,6 +887,42 @@ class ProteinDataset:
                 new_ds.records[uid] = new_rec
             # you can choose to return new_ds and stats; here we return stats only
             return new_ds, {"removed_terms": len(removed_terms), "kept_terms": len(kept_terms)}
+
+    def filter_go_terms(self, exclude_go_terms: List[str], exclude_generic: bool = False, inplace: bool = True) -> "ProteinDataset":
+        """
+        Filter the dataset by GO terms to exclude.
+        Args:
+            exclude_go_terms (List[str]): List of GO terms to exclude.
+            exclude_generic (bool): Whether to exclude generic GO terms (e.g., "GO:0008150").
+            inplace (bool): Whether to filter the dataset in place.
+        Returns:
+            ProteinDataset: Filtered dataset.
+        """        
+        excluded_set = set(exclude_go_terms) 
+        if exclude_generic:
+            generic_terms = {"GO:0008150", "GO:0003674", "GO:0005575"}  # BPO, MFO, CCO root terms
+            excluded_set.update(generic_terms)
+        def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
+            out = {}
+            for uid, record in records.items():
+                kept = [a for a in record.go_annotations or [] if a.term_id not in excluded_set]
+
+                if not kept:
+                    continue  # drop this protein
+                if inplace:
+                    record.go_annotations = kept
+                    out[uid] = record
+                else:
+                    r = copy.deepcopy(record)
+                    r.go_annotations = kept
+                    out[uid] = r
+            return out
+
+        if inplace:
+            self.records = process(self.records)
+            return self
+        else:
+            return ProteinDataset(process(self.records))
 
 
     def from_records(records: List[ProteinRecord]) -> "ProteinDataset":
