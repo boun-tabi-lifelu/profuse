@@ -7,7 +7,7 @@ class BasePredictionHead(nn.Module, ABC):
     """Base class for all prediction heads."""
     
     @abstractmethod
-    def forward(self, embeddings: BatchEmbeddingOutput) -> BatchAnnotationOutput:
+    def forward(self, embeddings: BatchEmbeddingOutput, go_embeddings: Optional[BatchEmbeddingOutput] = None) -> BatchAnnotationOutput:
         """Forward pass."""
         pass
 

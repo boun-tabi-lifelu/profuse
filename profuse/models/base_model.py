@@ -213,7 +213,7 @@ class BaseModel(nn.Module, abc.ABC):
 
         annotations = []
         for head in self.heads:
-            annotations.append(head(protein_repr))
+            annotations.append(head(protein_repr, go_repr))
 
         return BatchAnnotationOutput(
             logits=torch.cat([annotation.logits for annotation in annotations], dim=1),
