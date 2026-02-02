@@ -1973,7 +1973,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 # Split information using pre-computed split stats
                 if prop_stats.split_stats:
                     click.echo(f"\n  Split Distribution:")
-                    for split_name in ['train', 'val', 'validation', 'test']:
+                    for split_name in ['train', 'val', 'test']:
                         if split_name in prop_stats.split_stats:
                             split = prop_stats.split_stats[split_name]
                             click.echo(f"  {split.name.capitalize()}:")
@@ -2018,7 +2018,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         from profuse.data.benchmarks.stats_cache import format_aspect_distribution
         
         click.echo(f"\nSplit Distribution:")
-        for split_name in ['train', 'val', 'validation', 'test']:
+        for split_name in ['train', 'val', 'test']:
             if split_name in stats.splits:
                 split = stats.splits[split_name]
                 click.echo(f"  {split_name.capitalize()}:")

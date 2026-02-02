@@ -259,7 +259,7 @@ def compute_benchmark_stats(
     stats.file_structure = get_file_tree(dataset_dir, max_depth=3)
     
     # Identify key files
-    key_patterns = ['train.txt', 'test.txt', 'val.txt', 'validation.txt', 
+    key_patterns = ['train.txt', 'test.txt', 'val.txt', 
                     'train_annotations.tsv', 'val_annotations.tsv','test_annotations.tsv',
                     'dataset.json', 'dataset.parquet', "train_sequences.fasta", "val_sequences.fasta", "test_sequences.fasta", 
                     'go-basic.obo', 'IA.txt', 'metadata.json']
@@ -319,7 +319,7 @@ def compute_benchmark_stats(
             stats.avg_annotations_per_protein = total_annotations / stats.total_proteins if stats.total_proteins > 0 else 0.0
             
             # Compute split statistics
-            split_names = ['train', 'test', 'val', 'validation']
+            split_names = ['train', 'test', 'val']
             for split_name in split_names:
                 split_records = {}
                 
@@ -398,8 +398,7 @@ def _compute_split_stats_from_files(dataset_dir: Path, dataset) -> Dict[str, Spl
     split_files = {
         'train': 'train.txt',
         'test': 'test.txt',
-        'val': 'val.txt',
-        'validation': 'validation.txt'
+        'val': 'val.txt'
     }
     
     for split_name, filename in split_files.items():
@@ -446,7 +445,13 @@ def _compute_split_stats_from_files(dataset_dir: Path, dataset) -> Dict[str, Spl
 
 @dataclass
 class PropagatedStats:
-    """Statistics for a dataset after GO propagation."""
+    """
+    Statistics for GO annotations in a dataset.
+    
+    While this can be computed for any dataset, it is primarily intended for
+    and most meaningful after GO term propagation, as propagation ensures
+    complete annotation coverage including all ancestor terms.
+    """
     total_annotations: int
     annotations_by_aspect: Dict[str, int]
     unique_terms_by_aspect: Dict[str, int]
@@ -457,10 +462,15 @@ class PropagatedStats:
 
 def compute_propagated_stats(dataset) -> PropagatedStats:
     """
-    Compute statistics for a dataset after GO propagation.
+    Compute GO annotation statistics for a dataset.
+    
+    This function is designed to be called after GO propagation to get
+    comprehensive statistics that include both direct and inferred annotations.
+    While it works on non-propagated datasets, the statistics are most meaningful
+    post-propagation when all ancestor terms are included.
     
     Args:
-        dataset: ProteinDataset with propagated GO annotations
+        dataset: ProteinDataset with GO annotations (ideally propagated)
         
     Returns:
         PropagatedStats object with computed statistics
@@ -510,7 +520,7 @@ def compute_split_stats_from_dataset(dataset, splits_meta: Dict[str, set]) -> Di
     """
     split_stats_dict = {}
     
-    for split_name in ['train', 'val', 'validation', 'test']:
+    for split_name in ['train', 'val', 'test']:
         if split_name in splits_meta:
             split_protein_ids = splits_meta[split_name]
             
