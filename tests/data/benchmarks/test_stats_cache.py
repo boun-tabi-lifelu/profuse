@@ -831,20 +831,20 @@ class TestComputeSplitStatsFromDataset:
         assert split_stats["train"].proteins_by_aspect["MFO"] == 2  # But only 2 proteins with MFO
         assert split_stats["train"].proteins_by_aspect["BPO"] == 1  # 1 protein with BPO
 
-    def test_compute_split_stats_validation_split(self):
-        """Test handling of 'validation' split name."""
+    def test_compute_split_stats_val_split(self):
+        """Test handling of 'val' split name."""
         from profuse.data.benchmarks.stats_cache import compute_split_stats_from_dataset
         from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
         
         records = {"P1": ProteinRecord(uid="P1", sequence="ABC", go_annotations=[])}
         dataset = ProteinDataset(records=records)
         
-        # Test both 'val' and 'validation'
-        splits_meta = {'validation': {"P1"}}
+        # Test 'val' split
+        splits_meta = {'val': {"P1"}}
         split_stats = compute_split_stats_from_dataset(dataset, splits_meta)
         
-        assert "validation" in split_stats
-        assert split_stats["validation"].protein_count == 1
+        assert "val" in split_stats
+        assert split_stats["val"].protein_count == 1
     
     def test_compute_split_stats_empty_split(self):
         """Test with empty split."""
