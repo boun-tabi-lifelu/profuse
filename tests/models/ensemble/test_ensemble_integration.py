@@ -1,0 +1,256 @@
+"""
+End-to-end integration tests for the ensemble system.
+"""
+
+import pytest
+import torch
+from pathlib import Path
+from profuse.models.ensemble.base import (
+    EnsembleModel,
+    FilePredictionEnsembleMember,
+    GlobalFixedLabelSpace,
+    WeightedSumCombiner,
+    MemberPrediction,
+)
+from profuse.models.schema.inputs import BatchProteinInput
+
+
+class TestEnsembleIntegration:
+    """Integration tests for complete ensemble workflows."""
+    
+    def test_file_baseline_with_fixed_label_space(self, tmp_path):
+        """
+        End-to-end test: file-based baseline with fixed label space.
+        Verifies predictions load correctly and label space mapping works.
+        """
+        # Setup label space
+        label_map = {"GO:0001": 0, "GO:0002": 1, "GO:0003": 2}
+        
+        # Create baseline predictions file
+        baseline_csv = tmp_path / "baseline.csv"
+        baseline_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.95\n"
+            "P1,GO:0002,0.50\n"
+            "P2,GO:0003,0.80\n"
+        )
+        
+        # Create ensemble with single file member
+        file_member = FilePredictionEnsembleMember("baseline", str(baseline_csv))
+        label_space = GlobalFixedLabelSpace(label_map, unknown_label_policy="error")
+        combiner = WeightedSumCombiner(normalize_weights=True)
+        
+        ensemble = EnsembleModel(
+            members=[file_member],
+            label_space=label_space,
+            combiner=combiner,
+        )
+        
+        # Create input batch
+        protein_input = BatchProteinInput(
+            protein_ids=["P1", "P2"],
+            sequences=["AAA", "CCC"],
+        )
+        
+        # Run prediction
+        output = ensemble.forward(protein_input, go_input=None)
+        
+        # Verify output shape
+        assert output.shape == (2, 3)  # [2 proteins, 3 labels]
+        
+        # Verify specific scores
+        # P1 should have high score for GO:0001 (index 0) and medium for GO:0002 (index 1)
+        assert output[0, 0].item() == pytest.approx(0.95, abs=1e-5)
+        assert output[0, 1].item() == pytest.approx(0.50, abs=1e-5)
+        assert output[0, 2].item() == pytest.approx(0.0, abs=1e-5)
+        
+        # P2 should have high score for GO:0003 (index 2)
+        assert output[1, 0].item() == pytest.approx(0.0, abs=1e-5)
+        assert output[1, 1].item() == pytest.approx(0.0, abs=1e-5)
+        assert output[1, 2].item() == pytest.approx(0.80, abs=1e-5)
+    
+    def test_two_file_members_weighted_combination(self, tmp_path):
+        """
+        Test ensemble combining two file-based members with different weights.
+        """
+        label_map = {"GO:0001": 0, "GO:0002": 1}
+        
+        # Create first baseline
+        baseline1_csv = tmp_path / "baseline1.csv"
+        baseline1_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,1.0\n"
+            "P1,GO:0002,0.0\n"
+        )
+        
+        # Create second baseline
+        baseline2_csv = tmp_path / "baseline2.csv"
+        baseline2_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.0\n"
+            "P1,GO:0002,1.0\n"
+        )
+        
+        # Create ensemble with both members
+        member1 = FilePredictionEnsembleMember("baseline1", str(baseline1_csv), weight=0.7)
+        member2 = FilePredictionEnsembleMember("baseline2", str(baseline2_csv), weight=0.3)
+        
+        label_space = GlobalFixedLabelSpace(label_map)
+        combiner = WeightedSumCombiner(normalize_weights=True)
+        
+        ensemble = EnsembleModel(
+            members=[member1, member2],
+            label_space=label_space,
+            combiner=combiner,
+        )
+        
+        protein_input = BatchProteinInput(
+            protein_ids=["P1"],
+            sequences=["AAA"],
+        )
+        
+        output = ensemble.forward(protein_input, go_input=None)
+        
+        # Verify weighted combination: 0.7*[1,0] + 0.3*[0,1] = [0.7, 0.3]
+        assert output[0, 0].item() == pytest.approx(0.7, abs=1e-5)
+        assert output[0, 1].item() == pytest.approx(0.3, abs=1e-5)
+    
+    def test_ensemble_with_unknown_labels_error_policy(self, tmp_path):
+        """
+        Verify ensemble fails loudly when file contains unknown labels with error policy.
+        """
+        label_map = {"GO:0001": 0}  # Only one known label
+        
+        baseline_csv = tmp_path / "baseline.csv"
+        baseline_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.9\n"
+            "P1,GO:9999,0.5\n"  # Unknown label
+        )
+        
+        member = FilePredictionEnsembleMember("baseline", str(baseline_csv))
+        label_space = GlobalFixedLabelSpace(label_map, unknown_label_policy="error")
+        combiner = WeightedSumCombiner()
+        
+        ensemble = EnsembleModel(
+            members=[member],
+            label_space=label_space,
+            combiner=combiner,
+        )
+        
+        protein_input = BatchProteinInput(
+            protein_ids=["P1"],
+            sequences=["AAA"],
+        )
+        
+        # Should raise error due to unknown label
+        with pytest.raises(ValueError, match="Unknown label.*GO:9999"):
+            ensemble.predict(protein_input, go_input=None)
+    
+    def test_ensemble_with_unknown_labels_drop_policy(self, tmp_path):
+        """
+        Verify ensemble silently drops unknown labels with drop policy.
+        """
+        label_map = {"GO:0001": 0}
+        
+        baseline_csv = tmp_path / "baseline.csv"
+        baseline_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.9\n"
+            "P1,GO:9999,0.5\n"  # Unknown, should be dropped
+        )
+        
+        member = FilePredictionEnsembleMember("baseline", str(baseline_csv))
+        label_space = GlobalFixedLabelSpace(label_map, unknown_label_policy="drop")
+        combiner = WeightedSumCombiner()
+        
+        ensemble = EnsembleModel(
+            members=[member],
+            label_space=label_space,
+            combiner=combiner,
+        )
+        
+        protein_input = BatchProteinInput(
+            protein_ids=["P1"],
+            sequences=["AAA"],
+        )
+        
+        output = ensemble.forward(protein_input, go_input=None)
+        
+        # Should only have GO:0001 prediction
+        assert output[0, 0].item() == pytest.approx(0.9)
+    
+    def test_ensemble_empty_predictions(self, tmp_path):
+        """
+        Verify ensemble handles case where file has no matching proteins.
+        """
+        label_map = {"GO:0001": 0}
+        
+        baseline_csv = tmp_path / "baseline.csv"
+        baseline_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P_OTHER,GO:0001,0.9\n"  # Different protein
+        )
+        
+        member = FilePredictionEnsembleMember("baseline", str(baseline_csv))
+        label_space = GlobalFixedLabelSpace(label_map)
+        combiner = WeightedSumCombiner()
+        
+        ensemble = EnsembleModel(
+            members=[member],
+            label_space=label_space,
+            combiner=combiner,
+        )
+        
+        protein_input = BatchProteinInput(
+            protein_ids=["P1"],  # Protein not in baseline file
+            sequences=["AAA"],
+        )
+        
+        output = ensemble.forward(protein_input, go_input=None)
+        
+        # Should return all zeros for P1
+        assert torch.all(output == 0.0)
+    
+    def test_ensemble_protein_order_independence(self, tmp_path):
+        """
+        Verify predictions are correct regardless of protein order in batch.
+        """
+        label_map = {"GO:0001": 0, "GO:0002": 1}
+        
+        baseline_csv = tmp_path / "baseline.csv"
+        baseline_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.9\n"
+            "P2,GO:0002,0.8\n"
+        )
+        
+        member = FilePredictionEnsembleMember("baseline", str(baseline_csv))
+        label_space = GlobalFixedLabelSpace(label_map)
+        combiner = WeightedSumCombiner()
+        
+        ensemble = EnsembleModel(
+            members=[member],
+            label_space=label_space,
+            combiner=combiner,
+        )
+        
+        # Test with P1, P2 order
+        protein_input_12 = BatchProteinInput(
+            protein_ids=["P1", "P2"],
+            sequences=["AAA", "CCC"],
+        )
+        output_12 = ensemble.forward(protein_input_12, go_input=None)
+        
+        # Test with P2, P1 order
+        protein_input_21 = BatchProteinInput(
+            protein_ids=["P2", "P1"],
+            sequences=["CCC", "AAA"],
+        )
+        output_21 = ensemble.forward(protein_input_21, go_input=None)
+        
+        # Verify P1 predictions are same (but at different indices)
+        torch.testing.assert_close(output_12[0], output_21[1])
+        
+        # Verify P2 predictions are same
+        torch.testing.assert_close(output_12[1], output_21[0])
