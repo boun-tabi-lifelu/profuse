@@ -220,7 +220,7 @@ def main(cfg: DictConfig) -> None:
         out_path = run_dir / out_path
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(all_rows, columns=["protein_id", "go_term", "score"])
+    df = pd.DataFrame(all_rows, columns=["protein_id", "go_term_id", "score"])
     df.to_csv(out_path, index=False)
 
     logger.info("Predictions saved to %s", out_path)
