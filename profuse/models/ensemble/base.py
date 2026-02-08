@@ -658,7 +658,7 @@ class FilePredictionEnsembleMember(EnsembleMember):
                 f"Failed to read prediction file '{filepath}' with pandas: {e}"
             )
 
-        required_cols = {"protein_id", "go_term", "score"}
+        required_cols = {"protein_id", "go_term_id", "score"}
         missing = required_cols - set(df.columns)
         if missing:
             raise ValueError(
@@ -693,7 +693,7 @@ class FilePredictionEnsembleMember(EnsembleMember):
         return [
             MemberPrediction(
                 protein_id=row.protein_id,
-                go_term_id=row.go_term,
+                go_term_id=row.go_term_id,
                 score=float(row.score),
             )
             for row in df_subset.itertuples(index=False)

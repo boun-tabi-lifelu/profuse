@@ -90,7 +90,7 @@ def save_predictions_to_csv(
         for c in range(C):
             rows.append((pid, idx_to_go[c], float(probs_np[i, c])))
 
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame(rows, columns=["protein_id", "go_term_id", "score"])
 
     # Save
     out_path = output_dir / filename
