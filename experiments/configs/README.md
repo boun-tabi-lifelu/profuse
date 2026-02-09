@@ -20,6 +20,10 @@ experiments/configs/
 ├── ensemble_members/        # Experiment-specific ensemble member configs
 │   ├── cafa3_deepgoplus_diamond_*.yaml
 │   └── cafa3_deepgoplus_mmseqs2_*.yaml
+├── pipeline/                # Experiment-specific data pipeline configs
+│   ├── blastknn.yaml
+│   ├── cafa5.yaml
+│   └── cafa6.yaml
 ├── split_creation/          # Experiment-specific split configs
 │   ├── blastknn_split.yaml
 │   ├── cafa5_split.yaml
@@ -78,4 +82,5 @@ Example: `cafa5_split.yaml`
 | `profuse/conf/dataset/` | `default.yaml` |
 | `profuse/conf/dataset_creation/` | `custom.yaml` |
 | `profuse/conf/split_creation/` | `default.yaml` |
+| `profuse/conf/pipeline/` | `default.yaml` |
 | `profuse/conf/ensemble_members/` | `file_neural.yaml` |

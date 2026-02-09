@@ -61,6 +61,22 @@ class TestConfigStructure:
         # Should contain at least file_neural.yaml
         assert "file_neural.yaml" in yaml_files, "Missing generic template file_neural.yaml"
 
+    def test_library_pipeline_has_only_default(self):
+        """Library pipeline/ should only contain default.yaml."""
+        dir_path = LIBRARY_CONF / "pipeline"
+        yaml_files = list(dir_path.glob("*.yaml"))
+        
+        assert len(yaml_files) == 1, f"Expected only default.yaml, found: {[f.name for f in yaml_files]}"
+        assert yaml_files[0].name == "default.yaml"
+
+    def test_experiments_pipeline_exist(self):
+        """Experiment configs should contain pipeline configs."""
+        dir_path = EXPERIMENTS_CONF / "pipeline"
+        assert dir_path.exists(), "experiments/configs/pipeline/ does not exist"
+        
+        yaml_files = [f.name for f in dir_path.glob("*.yaml")]
+        assert "cafa5.yaml" in yaml_files, "Missing cafa5.yaml pipeline"
+
     def test_experiments_ensemble_members_exist(self):
         """Experiment configs should contain cafa3 ensemble members."""
         dir_path = EXPERIMENTS_CONF / "ensemble_members"
