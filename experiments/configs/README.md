@@ -6,9 +6,24 @@ This directory contains experiment-specific Hydra configurations that extend the
 
 ```
 experiments/configs/
+├── dataset/                 # Experiment-specific dataset configs
+│   ├── cafa3.yaml
+│   ├── cafa5.yaml
+│   ├── profuse-cafa5.yaml
+│   ├── pdb.yaml
+│   ├── pdb_af.yaml
+│   └── blast_knn.yaml
+├── dataset_creation/        # Experiment-specific dataset creation configs
+│   ├── blastknn.yaml
+│   ├── cafa5.yaml
+│   └── cafa6.yaml
 ├── ensemble_members/        # Experiment-specific ensemble member configs
 │   ├── cafa3_deepgoplus_diamond_*.yaml
 │   └── cafa3_deepgoplus_mmseqs2_*.yaml
+├── split_creation/          # Experiment-specific split configs
+│   ├── blastknn_split.yaml
+│   ├── cafa5_split.yaml
+│   └── cafa6_split.yaml
 └── README.md
 ```
 
@@ -21,27 +36,46 @@ python -m profuse.ensemble \
     ensemble_members=cafa3_deepgoplus_diamond_mfo
 ```
 
-### Option 2: Use searchpath in CLI (if configured)
+### Option 2: Use searchpath plugin (automatic)
+The SearchPathPlugin in `profuse/utils/hydra_plugins.py` automatically adds 
+`experiments/configs/` to Hydra's search path when importing `profuse.ensemble`.
+
 ```bash
-python -m profuse.cli ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
+python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 ```
 
-## Config Naming Convention
+## Config Naming Conventions
 
-Experiment configs follow the pattern:
+### Ensemble Members
 ```
 {dataset}_{model}_{baseline}_{aspect}.yaml
 ```
-
 Example: `cafa3_deepgoplus_diamond_mfo.yaml`
-- Dataset: cafa3
-- Model: deepgoplus
-- Baseline: diamond
-- Aspect: MFO (Molecular Function Ontology)
+
+### Dataset Configs
+```
+{dataset_name}.yaml
+```
+Example: `cafa3.yaml`, `profuse-cafa5.yaml`
+
+### Split Creation
+```
+{dataset}_split.yaml
+```
+Example: `cafa5_split.yaml`
 
 ## Library vs Experiment Configs
 
-| Location | Purpose | Example |
-|----------|---------|---------|
-| `profuse/conf/` | Reusable library defaults | `file_neural.yaml` |
-| `experiments/configs/` | Experiment-specific overrides | `cafa3_deepgoplus_diamond_mfo.yaml` |
+| Location | Purpose | Examples |
+|----------|---------|----------|
+| `profuse/conf/` | Reusable library defaults | `default.yaml`, `custom.yaml` |
+| `experiments/configs/` | Experiment-specific configs | `cafa3.yaml`, `cafa5_split.yaml` |
+
+## Library Default Templates
+
+| Directory | Template |
+|-----------|----------|
+| `profuse/conf/dataset/` | `default.yaml` |
+| `profuse/conf/dataset_creation/` | `custom.yaml` |
+| `profuse/conf/split_creation/` | `default.yaml` |
+| `profuse/conf/ensemble_members/` | `file_neural.yaml` |
