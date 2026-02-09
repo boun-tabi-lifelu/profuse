@@ -23,6 +23,10 @@ import logging
 
 from profuse.data.split import TemporalSplit, ThreeWayTemporalSplit, RandomSplit
 
+# Register experiments/configs searchpath for Hydra
+from profuse.utils.hydra_plugins import register_experiments_searchpath
+register_experiments_searchpath()
+
 logger = logging.getLogger(__name__)
 
 

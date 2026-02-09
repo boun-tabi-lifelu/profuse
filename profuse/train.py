@@ -13,6 +13,10 @@ from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
 
+# Register experiments/configs searchpath for Hydra
+from profuse.utils.hydra_plugins import register_experiments_searchpath
+register_experiments_searchpath()
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
