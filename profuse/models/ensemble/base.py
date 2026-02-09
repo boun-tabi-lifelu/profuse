@@ -1186,21 +1186,30 @@ class MaxCombiner(EnsembleCombiner):
 class PrimaryFirstCombiner(EnsembleCombiner):
     """
     Primary-first combiner (also known as Diamond-First).
-    
-    Uses the primary member's predictions when available (score > presence_eps),
-    and falls back to secondary member(s) only when primary is missing.
-    
+
+    Uses the primary member's predictions when available and falls back to
+    secondary member(s) only when primary is missing.
+
     This is designed to preserve high-precision predictions from a primary model
     (e.g., Diamond homology-based) while using a secondary model (e.g., DeepGOPlus)
     only to fill gaps for proteins without primary predictions.
-    
+
     For M members, member[0] is treated as PRIMARY, and member[1:] are secondary.
-    
-    Logic for each (batch, label):
-        if primary_score > presence_eps:
-            combined = primary_score  (ignore secondary)
-        else:
-            combined = max/weighted_mean of secondary members
+
+    Logic is applied at the protein (batch element) level:
+
+        For each batch element b (i.e., protein):
+            if any_l primary_scores[b, l] > presence_eps:
+                # primary is considered "present" for this protein
+                combined[b, :] = primary_scores[b, :]  # ignore all secondary members
+            else:
+                # primary is "missing" for this protein
+                combined[b, :] = max/mean over secondary members (optionally
+                    filtered by secondary_threshold, depending on mode)
+
+    Note: this is *not* per-(batch, label) gating; the presence of any primary
+    label above presence_eps for a protein causes the full primary prediction
+    vector for that protein to be used.
     """
 
     def __init__(
