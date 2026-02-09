@@ -1,0 +1,20 @@
+# Diamond + DeepGOPlus Ensemble Members for BPO (Diamond-First Order)
+members:
+  # PRIMARY: Diamond (homology-based, high precision)
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: diamond
+    filepath: predictions/cafa3/diamond/predictions_BPO_diamond.csv
+    weight: 1.0
+
+  # SECONDARY: DeepGOPlus (neural network, used for gaps)
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: deepgoplus
+    weight: 1.0
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: models/cafa3/BPO/deepgoplus_onehot_cafa3_bce_bpo/checkpoints
+      filename: best_model.ckpt
+      config_override:
+        _convert_: all

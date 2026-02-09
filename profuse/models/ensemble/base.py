@@ -1183,6 +1183,108 @@ class MaxCombiner(EnsembleCombiner):
         }
 
 
+class PrimaryFirstCombiner(EnsembleCombiner):
+    """
+    Primary-first combiner (also known as Diamond-First).
+    
+    Uses the primary member's predictions when available (score > presence_eps),
+    and falls back to secondary member(s) only when primary is missing.
+    
+    This is designed to preserve high-precision predictions from a primary model
+    (e.g., Diamond homology-based) while using a secondary model (e.g., DeepGOPlus)
+    only to fill gaps for proteins without primary predictions.
+    
+    For M members, member[0] is treated as PRIMARY, and member[1:] are secondary.
+    
+    Logic for each (batch, label):
+        if primary_score > presence_eps:
+            combined = primary_score  (ignore secondary)
+        else:
+            combined = max/weighted_mean of secondary members
+    """
+
+    def __init__(
+        self,
+        presence_eps: float = 0.01,
+        secondary_threshold: float = 0.1,
+        secondary_mode: str = "max",  # "max" or "mean"
+    ):
+        """
+        Args:
+            presence_eps: Threshold for considering primary prediction as "present".
+                          If primary score > presence_eps, use primary; else use secondary.
+            secondary_threshold: Minimum score threshold for secondary predictions.
+                                 Secondary scores below this are treated as 0.
+            secondary_mode: How to combine multiple secondary members: "max" or "mean".
+        """
+        super().__init__()
+        self.presence_eps = presence_eps
+        self.secondary_threshold = secondary_threshold
+        self.secondary_mode = secondary_mode
+
+    def forward(
+        self,
+        member_scores: List[torch.Tensor],
+        member_weights: List[float],
+    ) -> torch.Tensor:
+        if not member_scores:
+            raise ValueError("PrimaryFirstCombiner: no member_scores provided.")
+        
+        if len(member_scores) < 2:
+            # Only one member, just return it
+            return member_scores[0]
+        
+        device = member_scores[0].device
+        
+        # Primary is first member (e.g., Diamond)
+        primary = member_scores[0].to(device)  # [B, L]
+        
+        # Secondary members (e.g., DeepGOPlus)
+        secondary_list = [s.to(device) for s in member_scores[1:]]
+        
+        # Apply threshold to secondary predictions
+        secondary_thresholded = []
+        for s in secondary_list:
+            s_thresh = torch.where(s > self.secondary_threshold, s, torch.zeros_like(s))
+            secondary_thresholded.append(s_thresh)
+        
+        # Combine secondary members
+        if len(secondary_thresholded) == 1:
+            secondary = secondary_thresholded[0]
+        else:
+            stacked_secondary = torch.stack(secondary_thresholded, dim=0)  # [M-1, B, L]
+            if self.secondary_mode == "max":
+                secondary = stacked_secondary.max(dim=0).values
+            else:  # mean
+                secondary = stacked_secondary.mean(dim=0)
+        
+        # Primary-first logic:
+        # Check presence at PROTEIN level (max score across all labels)
+        # If primary has ANY prediction > eps for a protein, use primary for ALL labels
+        # (meaning missing labels = 0).
+        # Only fall back to secondary if primary is completely silent for the protein.
+        
+        # [B, L] -> [B, 1]
+        primary_max_per_protein = primary.max(dim=1, keepdim=True).values
+        primary_present_protein = primary_max_per_protein > self.presence_eps
+        
+        # Broadcast [B, 1] -> [B, L]
+        combined = torch.where(primary_present_protein, primary, secondary)
+        
+        return combined
+
+    def to_config(self):
+        return {
+            "_target_": f"{self.__class__.__module__}.{self.__class__.__name__}",
+            "presence_eps": self.presence_eps,
+            "secondary_threshold": self.secondary_threshold,
+            "secondary_mode": self.secondary_mode,
+        }
+
+
+# Alias for clarity when using with Diamond + DeepGOPlus
+DiamondFirstCombiner = PrimaryFirstCombiner
+
 class EnsembleModel(nn.Module):
     """
     Ensemble model that:
