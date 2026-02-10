@@ -134,7 +134,7 @@ class BaseLightningModule(pl.LightningModule):
         logger.info(f"Map location: {map_location}")
 
         module = cls(cfg)
-        checkpoint = torch.load(ckpt_path, map_location=map_location)
+        checkpoint = torch.load(ckpt_path, map_location=map_location, weights_only=False)
         module.load_state_dict(checkpoint["state_dict"])
         module.cfg = cfg
         return module

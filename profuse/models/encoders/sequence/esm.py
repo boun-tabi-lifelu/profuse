@@ -24,18 +24,25 @@ logger = logging.getLogger(__name__)
 
 # Add new imports for faster downloading
 import requests
-try:
-    from tqdm import tqdm
-    TQDM_AVAILABLE = True
-except ImportError:
-    TQDM_AVAILABLE = False
-    logger.warning("tqdm not available, progress bar will be disabled")
+from tqdm import tqdm
 
 from ...architectures.base import BaseArchitecture
 from ..base import BaseProteinEncoder
 from ...schema.inputs import ProteinInput, BatchProteinInput
 from ...schema.outputs import ResidueEmbeddingOutput, BatchResidueEmbeddingOutput
 
+
+import re
+
+AA_ALLOWED = set("ACDEFGHIKLMNPQRSTVWYUXBOZJUO")  # X ok; B/Z/J ambiguous; U/O rare
+def clean_longest_fragment(seq: str) -> str:
+    seq = re.sub(r"\s+", "", seq)  # remove whitespace/newlines
+    frags = [f for f in seq.split("*")]
+    if not frags:
+        return ""  # drop it
+    # optionally strip weird chars
+    frags = ["".join([aa if aa in AA_ALLOWED else "X" for aa in f]) for f in frags]
+    return max(frags, key=len)
 
 class ESMArchitecture(BaseArchitecture):
     """ESM architecture for protein language modeling.
@@ -169,25 +176,19 @@ class ESMArchitecture(BaseArchitecture):
             # Get total file size for progress bar
             total_size = int(response.headers.get('content-length', 0))
             
-            if TQDM_AVAILABLE:
-                with open(filepath, 'wb') as f, tqdm(
-                    desc=f"Downloading {self.model_name}",
-                    total=total_size,
-                    unit='B',
-                    unit_scale=True,
-                    unit_divisor=1024,
-                    ncols=80,
-                ) as pbar:
-                    for chunk in response.iter_content(chunk_size=32768):  # Larger chunk size
-                        if chunk:
-                            f.write(chunk)
-                            pbar.update(len(chunk))
-            else:
-                # Fallback without progress bar
-                with open(filepath, 'wb') as f:
-                    for chunk in response.iter_content(chunk_size=32768):  # Larger chunk size
-                        if chunk:
-                            f.write(chunk)
+         
+            with open(filepath, 'wb') as f, tqdm(
+                desc=f"Downloading {self.model_name}",
+                total=total_size,
+                unit='B',
+                unit_scale=True,
+                unit_divisor=1024,
+                ncols=80,
+            ) as pbar:
+                for chunk in response.iter_content(chunk_size=32768):  # Larger chunk size
+                    if chunk:
+                        f.write(chunk)
+                        pbar.update(len(chunk))
             
             logger.info(f"Downloaded {self.model_name} model to {filepath}")
             
@@ -344,8 +345,9 @@ class ESMProteinEncoder(BaseProteinEncoder):
             source = [f"{self.architecture.model_name}-L{layer}" for layer in repr_layers]
         
         max_length = self.architecture.MAX_SEQUENCE_LENGTH
+        
         # Convert sequences to ESM format
-        data = [(f"protein_{i}", seq[:max_length]) for i, seq in enumerate(sequences)]
+        data = [(f"protein_{i}", clean_longest_fragment(seq)[:max_length]) for i, seq in enumerate(sequences)]
         
         # Convert to batch format
         _, _, batch_tokens = self.architecture.batch_converter(data)
