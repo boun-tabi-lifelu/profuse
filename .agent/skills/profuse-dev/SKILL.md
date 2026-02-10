@@ -104,26 +104,26 @@ When finishing a development task:
 
 For detailed information, refer to the official documentation in `docs/source/`:
 
-- **[Architectural Overview](../../docs/source/architectural_overview.md)** - Complete system architecture, data schemas, model components, evaluation framework
-- **[Quickstart Guide](../../docs/source/quickstart.md)** - Getting started, installation, basic usage
-- **[Contributing Guide](../../docs/source/contributing.md)** - Development workflow, testing, code style
+- **[Architectural Overview](../../../docs/source/architectural_overview.md)** - Complete system architecture, data schemas, model components, evaluation framework
+- **[Quickstart Guide](../../../docs/source/quickstart.md)** - Getting started, installation, basic usage
+- **[Contributing Guide](../../../docs/source/contributing.md)** - Development workflow, testing, code style
 
 ### Tutorials (`docs/source/tutorials/`)
 
 - **Dataset Management**:
-  - [Dataset Download](../../docs/source/tutorials/dataset_download.md)
-  - [Dataset Creation](../../docs/source/tutorials/dataset_creation.md)
-  - [Split Creation](../../docs/source/tutorials/split_creation.md)
-  - [CAFA5 Dataset Creation](../../docs/source/tutorials/cafa5_dataset_creation.md)
-  - [BlastKNN Dataset Creation](../../docs/source/tutorials/blastknn_dataset_creation.md)
+  - [Dataset Download](../../../docs/source/tutorials/dataset_download.md)
+  - [Dataset Creation](../../../docs/source/tutorials/dataset_creation.md)
+  - [Split Creation](../../../docs/source/tutorials/split_creation.md)
+  - [CAFA5 Dataset Creation](../../../docs/source/tutorials/cafa5_dataset_creation.md)
+  - [BlastKNN Dataset Creation](../../../docs/source/tutorials/blastknn_dataset_creation.md)
 
 - **Model Training**:
-  - [Baseline Training](../../docs/source/tutorials/baseline_training.md)
-  - [Neural Model Training](../../docs/source/tutorials/neural_model_training.md)
-  - [Ensemble Training](../../docs/source/tutorials/ensemble_training.md)
-  - [Adding New Models](../../docs/source/tutorials/new_model.md)
+  - [Baseline Training](../../../docs/source/tutorials/baseline_training.md)
+  - [Neural Model Training](../../../docs/source/tutorials/neural_model_training.md)
+  - [Ensemble Training](../../../docs/source/tutorials/ensemble_training.md)
+  - [Adding New Models](../../../docs/source/tutorials/new_model.md)
 
 - **Evaluation**:
-  - [Evaluation Guide](../../docs/source/tutorials/evaluation.md)
+  - [Evaluation Guide](../../../docs/source/tutorials/evaluation.md)
 
 When working on specific tasks, consult these tutorials for detailed workflows and examples.
