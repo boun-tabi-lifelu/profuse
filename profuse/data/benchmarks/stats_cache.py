@@ -40,6 +40,7 @@ class BenchmarkStats:
     total_annotations: int
     annotations_by_aspect: Dict[str, int] = field(default_factory=dict)
     unique_terms_by_aspect: Dict[str, int] = field(default_factory=dict)
+    proteins_by_aspect: Dict[str, int] = field(default_factory=dict)
     
     # Structure statistics
     proteins_with_structures: int = 0

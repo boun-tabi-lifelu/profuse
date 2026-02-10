@@ -678,7 +678,7 @@ class TestComputePropagatedStats:
                     GOAnnotation(term_id="GO:0003", aspect="CCO"),
                 ]
             ),
-            " P00003": ProteinRecord(
+            "P00003": ProteinRecord(
                 uid="P00003",
                 sequence="NOPQRS",
                 go_annotations=[

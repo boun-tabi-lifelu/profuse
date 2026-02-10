@@ -30,11 +30,11 @@ def _load_blastknn(path: str) -> ProteinDataset:
 
 @register_loader("blastknn_training")
 def _load_blastknn_training(path: str) -> ProteinDataset:
-    return load_blastknn(path, split="training")
+    return load_blastknn(path, split="train")
 
 @register_loader("blastknn_validation")
 def _load_blastknn_validation(path: str) -> ProteinDataset:
-    return load_blastknn(path, split="validation")
+    return load_blastknn(path, split="val")
 
 def _load_cafa5_split_dataset(path: str, name: str, additional_metadata: dict = None) -> ProteinDataset:
     """Helper function to load datasets with CAFA5-style train/val/test splits.
