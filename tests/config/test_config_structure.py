@@ -25,12 +25,12 @@ class TestConfigStructure:
     """Test that config directories have the expected structure."""
 
     def test_library_dataset_has_only_default(self):
-        """Library dataset/ should only contain default.yaml."""
+        """Library dataset/ should contain default.yaml and benchmark configs."""
         dataset_dir = LIBRARY_CONF / "dataset"
-        yaml_files = list(dataset_dir.glob("*.yaml"))
+        yaml_files = [f.name for f in dataset_dir.glob("*.yaml")]
         
-        assert len(yaml_files) == 1, f"Expected only default.yaml, found: {[f.name for f in yaml_files]}"
-        assert yaml_files[0].name == "default.yaml"
+        assert "default.yaml" in yaml_files, "Missing default.yaml in library dataset config"
+        # We now allow other files (benchmark configs), so we don't enforce only default.yaml
 
     def test_library_dataset_creation_has_only_custom(self):
         """Library dataset_creation/ should only contain custom.yaml."""
@@ -86,13 +86,13 @@ class TestConfigStructure:
         assert len(yaml_files) >= 1, "No cafa3 experiment configs found"
 
     def test_experiments_dataset_exist(self):
-        """Experiment configs should contain dataset configs."""
+        """Experiment configs should contain dataset example."""
         dir_path = EXPERIMENTS_CONF / "dataset"
         assert dir_path.exists(), "experiments/configs/dataset/ does not exist"
         
         yaml_files = [f.name for f in dir_path.glob("*.yaml")]
-        assert "cafa3.yaml" in yaml_files, "Missing cafa3.yaml"
-        assert "cafa5.yaml" in yaml_files, "Missing cafa5.yaml"
+        # cafa3/cafa5 moved to library, we now check for example.yaml
+        assert "example.yaml" in yaml_files, "Missing example.yaml"
 
     def test_experiments_split_creation_exist(self):
         """Experiment configs should contain split creation configs."""
