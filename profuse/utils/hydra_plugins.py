@@ -20,11 +20,19 @@ class ExperimentsConfigPlugin(SearchPathPlugin):
     """
 
     def manipulate_search_path(self, search_path: ConfigSearchPath) -> None:
-        # Find the experiments/configs directory relative to project root
-        # This works whether running from project root or profuse/ directory
+        # Find the experiments/configs directory
+        # Priority:
+        # 1. PROFUSE_EXPERIMENTS_CONFIG_PATH environment variable
+        # 2. default relative path: project_root/experiments/configs
         
-        project_root = Path(__file__).parent.parent.parent  # profuse/utils -> profuse -> project
-        experiments_configs = project_root / "experiments" / "configs"
+        import os
+        env_config_path = os.environ.get("PROFUSE_EXPERIMENTS_CONFIG_PATH")
+        
+        if env_config_path:
+            experiments_configs = Path(env_config_path)
+        else:
+            project_root = Path(__file__).parent.parent.parent  # profuse/utils -> profuse -> project
+            experiments_configs = project_root / "experiments" / "configs"
         
         if experiments_configs.exists():
             search_path.append(

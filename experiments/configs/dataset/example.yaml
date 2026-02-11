@@ -1,0 +1,19 @@
+# Example experiment-specific dataset configuration
+# Copy this file to a new name (e.g., my_dataset.yaml) to add a new dataset.
+# The following keys are standard for ProFuSE datasets.
+
+# source: ${env.paths.benchmarks_dir}/my_dataset
+# format: cafa3  # or other supported formats
+# aspect: MFO
+# dataset_name: my_dataset
+# download_if_missing: True
+# transform_labels: True
+# report_stats: True
+# num_classes: null  # Auto-detect from label space
+# dataset_type: sequence
+# batch_size: 16
+# num_workers: 4
+# pin_memory: True
+# shuffle_train: True
+# label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json
+# go_obo_path: null

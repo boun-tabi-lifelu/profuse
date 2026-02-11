@@ -6,13 +6,8 @@ This directory contains experiment-specific Hydra configurations that extend the
 
 ```
 experiments/configs/
-├── dataset/                 # Experiment-specific dataset configs
-│   ├── cafa3.yaml
-│   ├── cafa5.yaml
-│   ├── profuse-cafa5.yaml
-│   ├── pdb.yaml
-│   ├── pdb_af.yaml
-│   └── blast_knn.yaml
+├── dataset/                 # Experiment-specific dataset overrides
+│   └── example.yaml         # Template for custom dataset configs
 ├── dataset_creation/        # Experiment-specific dataset creation configs
 │   ├── blastknn.yaml
 │   ├── cafa5.yaml
@@ -43,6 +38,7 @@ python -m profuse.ensemble \
 ### Option 2: Use searchpath plugin (automatic)
 The SearchPathPlugin in `profuse/utils/hydra_plugins.py` automatically adds 
 `experiments/configs/` to Hydra's search path when importing `profuse.ensemble`.
+You can override this path by setting the `PROFUSE_EXPERIMENTS_CONFIG_PATH` environment variable.
 
 ```bash
 python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
@@ -57,10 +53,14 @@ python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 Example: `cafa3_deepgoplus_diamond_mfo.yaml`
 
 ### Dataset Configs
+
+The library provides standard benchmark configs in `profuse/conf/dataset/` (e.g., `cafa3.yaml`).
+To add a custom dataset or override a default, copy `experiments/configs/dataset/example.yaml`:
+
 ```
 {dataset_name}.yaml
 ```
-Example: `cafa3.yaml`, `profuse-cafa5.yaml`
+Example: `my_custom_dataset.yaml`
 
 ### Split Creation
 ```
