@@ -37,11 +37,19 @@ class ExperimentsConfigPlugin(SearchPathPlugin):
         if experiments_configs.exists():
             search_path.append(
                 provider="experiments-configs",
-                path=f"file://{experiments_configs.absolute()}"
+                path=experiments_configs.resolve().as_uri()
             )
+
+
+_REGISTERED = False
 
 
 def register_experiments_searchpath():
     """Register the experiments config search path plugin."""
+    global _REGISTERED
+    if _REGISTERED:
+        return
+
     # Only register if not already registered
     Plugins.instance().register(ExperimentsConfigPlugin)
+    _REGISTERED = True
