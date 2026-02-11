@@ -13,9 +13,7 @@ from profuse.data.dataset import ProteinDataset
 from profuse.models.baselines.factory import BaselineConfig, create_baseline
 from profuse.models.baselines.base import Baseline
 
-# Register experiments/configs searchpath for Hydra
-from profuse.utils.hydra_plugins import register_experiments_searchpath
-register_experiments_searchpath()
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -281,4 +279,6 @@ def main(cfg: DictConfig):
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

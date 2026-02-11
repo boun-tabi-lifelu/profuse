@@ -13,9 +13,7 @@ from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
 
-# Register experiments/configs searchpath for Hydra
-from profuse.utils.hydra_plugins import register_experiments_searchpath
-register_experiments_searchpath()
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -147,4 +145,6 @@ def main(cfg: DictConfig):
         logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()
