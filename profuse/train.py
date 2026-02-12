@@ -92,7 +92,7 @@ def main(cfg: DictConfig):
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path, weights_only=False)
+        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")
