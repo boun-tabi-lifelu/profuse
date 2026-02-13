@@ -1,192 +1,371 @@
 """
-Tests for ensemble combiners (WeightedSumCombiner, etc.).
+Tests for ensemble combiners and weight resolvers.
 """
 
 import pytest
 import torch
-from profuse.models.ensemble.base import WeightedSumCombiner
+from profuse.models.ensemble.base import (
+    WeightedSumCombiner,
+    LogitMeanCombiner,
+    NoisyORCombiner,
+    MaxCombiner,
+    DefaultWeightResolver,
+    AlphaWeightResolver,
+)
+
+
+# ============================================================
+# WeightedSumCombiner Tests (preserved from original)
+# ============================================================
 
 
 class TestWeightedSumCombiner:
     """Test suite for WeightedSumCombiner class."""
-    
+
     def test_single_member_identity(self):
         """Single member with weight=1.0 should return input unchanged."""
         combiner = WeightedSumCombiner(normalize_weights=True)
-        
+
         scores = [torch.tensor([[0.1, 0.9, 0.5]])]  # [1 batch, 3 labels]
         weights = [1.0]
-        
+
         result = combiner(scores, weights)
-        
+
         torch.testing.assert_close(result, scores[0])
-    
+
     def test_identical_members(self):
         """Two identical members with equal weights should produce identical output."""
         combiner = WeightedSumCombiner(normalize_weights=True)
-        
+
         scores_a = torch.tensor([[0.1, 0.9, 0.5]])
         scores = [scores_a, scores_a.clone()]  # Two identical members
         weights = [1.0, 1.0]
-        
+
         result = combiner(scores, weights)
-        
+
         # Average of two identical tensors should be the same tensor
         torch.testing.assert_close(result, scores_a)
-    
+
     def test_weighted_sum_correctness(self):
         """Verify correct weighted combination calculation."""
         combiner = WeightedSumCombiner(normalize_weights=True)
-        
+
         scores = [
             torch.tensor([[1.0, 0.0]]),  # Member 1: strong on label 0
             torch.tensor([[0.0, 1.0]]),  # Member 2: strong on label 1
         ]
         weights = [0.7, 0.3]  # 70% member1, 30% member2
-        
+
         result = combiner(scores, weights)
-        
+
         expected = torch.tensor([[0.7, 0.3]])
         torch.testing.assert_close(result, expected)
-    
+
     def test_weighted_sum_no_normalization(self):
         """Verify weights are not normalized when normalize_weights=False."""
         combiner = WeightedSumCombiner(normalize_weights=False)
-        
+
         scores = [
             torch.tensor([[1.0, 0.0]]),
             torch.tensor([[0.0, 1.0]]),
         ]
         weights = [2.0, 1.0]  # Non-normalized weights
-        
+
         result = combiner(scores, weights)
-        
+
         # With normalize_weights=False: result = 2*[1,0] + 1*[0,1] = [2,1]
         expected = torch.tensor([[2.0, 1.0]])
         torch.testing.assert_close(result, expected)
-    
+
     def test_three_members_weighted_combination(self):
         """Test weighted combination with three members."""
         combiner = WeightedSumCombiner(normalize_weights=True)
-        
+
         scores = [
             torch.tensor([[0.9, 0.1, 0.0]]),  # Strong on label 0
             torch.tensor([[0.0, 0.9, 0.1]]),  # Strong on label 1
             torch.tensor([[0.1, 0.0, 0.9]]),  # Strong on label 2
         ]
         weights = [0.5, 0.3, 0.2]  # Different weights
-        
+
         result = combiner(scores, weights)
-        
+
         # Manual calculation:
         # Label 0: 0.5*0.9 + 0.3*0.0 + 0.2*0.1 = 0.45 + 0 + 0.02 = 0.47
         # Label 1: 0.5*0.1 + 0.3*0.9 + 0.2*0.0 = 0.05 + 0.27 + 0 = 0.32
         # Label 2: 0.5*0.0 + 0.3*0.1 + 0.2*0.9 = 0 + 0.03 + 0.18 = 0.21
         expected = torch.tensor([[0.47, 0.32, 0.21]])
         torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-5)
-    
+
     def test_batch_size_preservation(self):
         """Verify batch size is preserved in output."""
         combiner = WeightedSumCombiner()
-        
+
         batch_size = 5
         num_labels = 10
         scores = [torch.rand(batch_size, num_labels) for _ in range(3)]
         weights = [1.0, 1.0, 1.0]
-        
+
         result = combiner(scores, weights)
-        
+
         assert result.shape == (batch_size, num_labels)
-    
+
     def test_output_dtype(self):
         """Verify output dtype is float32."""
         combiner = WeightedSumCombiner()
-        
+
         scores = [torch.rand(2, 5) for _ in range(2)]
         weights = [1.0, 1.0]
-        
+
         result = combiner(scores, weights)
-        
+
         assert result.dtype == torch.float32
-    
+
     def test_nan_safety_zero_scores(self):
         """Verify no NaN in output even with all-zero scores."""
         combiner = WeightedSumCombiner()
-        
+
         scores = [torch.zeros(1, 5) for _ in range(2)]
         weights = [1.0, 1.0]
-        
+
         result = combiner(scores, weights)
-        
+
         assert not torch.isnan(result).any()
         torch.testing.assert_close(result, torch.zeros(1, 5))
-    
+
     def test_equal_weights_averaging(self):
         """Verify equal weights produce averaging behavior."""
         combiner = WeightedSumCombiner(normalize_weights=True)
-        
+
         scores = [
             torch.tensor([[0.8, 0.2]]),
             torch.tensor([[0.4, 0.6]]),
         ]
         weights = [1.0, 1.0]  # Equal weights
-        
+
         result = combiner(scores, weights)
-        
+
         # Should be average: (0.8+0.4)/2=0.6, (0.2+0.6)/2=0.4
         expected = torch.tensor([[0.6, 0.4]])
         torch.testing.assert_close(result, expected)
-    
+
     def test_zero_weight_member_ignored(self):
         """Verify members with zero weight are effectively ignored."""
         combiner = WeightedSumCombiner(normalize_weights=True)
-        
+
         scores = [
             torch.tensor([[1.0, 0.0]]),
             torch.tensor([[0.0, 1.0]]),  # This should be ignored
         ]
         weights = [1.0, 0.0]  # Second member has zero weight
-        
+
         result = combiner(scores, weights)
-        
+
         # Should only use first member
         torch.testing.assert_close(result, scores[0])
-    
+
     def test_mismatched_shapes_error(self):
         """Verify error when score tensors have mismatched shapes."""
         combiner = WeightedSumCombiner()
-        
+
         scores = [
             torch.tensor([[0.1, 0.9]]),      # 2 labels
             torch.tensor([[0.5, 0.3, 0.2]]),  # 3 labels - mismatch!
         ]
         weights = [1.0, 1.0]
-        
+
         with pytest.raises(RuntimeError):  # PyTorch will raise RuntimeError for size mismatch
             combiner(scores, weights)
-    
+
     def test_device_consistency(self):
         """Verify output is on same device as input."""
         combiner = WeightedSumCombiner()
-        
+
         device = torch.device("cpu")
         scores = [torch.rand(1, 3, device=device) for _ in range(2)]
         weights = [1.0, 1.0]
-        
+
         result = combiner(scores, weights)
-        
+
         assert result.device == device
-    
+
     def test_large_batch_performance(self):
         """Verify combiner works with large batches."""
         combiner = WeightedSumCombiner()
-        
+
         batch_size = 1000
         num_labels = 500
         scores = [torch.rand(batch_size, num_labels) for _ in range(5)]
         weights = [0.2, 0.2, 0.2, 0.2, 0.2]
-        
+
         result = combiner(scores, weights)
-        
+
         assert result.shape == (batch_size, num_labels)
         assert not torch.isnan(result).any()
+
+
+# ============================================================
+# DefaultWeightResolver Tests
+# ============================================================
+
+
+class TestDefaultWeightResolver:
+    """Test suite for DefaultWeightResolver."""
+
+    def test_passthrough_no_normalize(self):
+        """Without normalization, returns base weights unchanged."""
+        resolver = DefaultWeightResolver(normalize=False)
+        scores = [torch.rand(2, 3) for _ in range(3)]
+        w = resolver.resolve(["a", "b", "c"], [2.0, 3.0, 5.0], scores)
+        torch.testing.assert_close(w, torch.tensor([2.0, 3.0, 5.0]))
+
+    def test_normalize(self):
+        """With normalization, weights sum to 1."""
+        resolver = DefaultWeightResolver(normalize=True)
+        scores = [torch.rand(2, 3) for _ in range(3)]
+        w = resolver.resolve(["a", "b", "c"], [2.0, 3.0, 5.0], scores)
+        torch.testing.assert_close(w, torch.tensor([0.2, 0.3, 0.5]))
+
+    def test_zero_weights_no_crash(self):
+        """All-zero weights with normalize should not crash."""
+        resolver = DefaultWeightResolver(normalize=True)
+        scores = [torch.rand(1, 2)]
+        w = resolver.resolve(["a"], [0.0], scores)
+        torch.testing.assert_close(w, torch.tensor([0.0]))
+
+
+# ============================================================
+# AlphaWeightResolver Tests
+# ============================================================
+
+
+class TestAlphaWeightResolver:
+    """Test suite for AlphaWeightResolver."""
+
+    def test_alpha_lookup(self):
+        """Weights are looked up by member name."""
+        resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6, "cnn": 0.4})
+        scores = [torch.rand(2, 3) for _ in range(2)]
+        w = resolver.resolve(["diamond", "cnn"], [1.0, 1.0], scores)
+        torch.testing.assert_close(w, torch.tensor([0.6, 0.4]))
+
+    def test_fallback_to_base_weight(self):
+        """Members not in alpha_map fall back to their base weight."""
+        resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6})
+        scores = [torch.rand(2, 3) for _ in range(2)]
+        w = resolver.resolve(["diamond", "unknown_model"], [1.0, 0.5], scores)
+        torch.testing.assert_close(w, torch.tensor([0.6, 0.5]))
+
+    def test_empty_alpha_map_raises(self):
+        """Empty alpha_map should raise ValueError."""
+        with pytest.raises(ValueError, match="alpha_map must be a non-empty dict"):
+            AlphaWeightResolver(alpha_map={})
+
+    def test_with_weighted_sum_combiner(self):
+        """End-to-end: AlphaWeightResolver + WeightedSumCombiner."""
+        resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6, "deepgoplus": 0.4})
+        combiner = WeightedSumCombiner(
+            normalize_weights=False,
+            weight_resolver=resolver,
+        )
+
+        scores = [
+            torch.tensor([[1.0, 0.0]]),  # diamond
+            torch.tensor([[0.0, 1.0]]),  # deepgoplus
+        ]
+        weights = [1.0, 1.0]  # base weights (overridden by alpha_map)
+        names = ["diamond", "deepgoplus"]
+
+        result = combiner(scores, weights, member_names=names)
+        expected = torch.tensor([[0.6, 0.4]])
+        torch.testing.assert_close(result, expected)
+
+
+# ============================================================
+# Scenario Tests
+# ============================================================
+
+
+class TestScenarios:
+    """Test the recommended scenario configurations from the docs."""
+
+    def test_independent_evidence_noisy_or(self):
+        """Independent Evidence: NoisyORCombiner with ignore_missing."""
+        combiner = NoisyORCombiner(ignore_missing=True, presence_eps=1e-8)
+        # 3 models on different features, all have predictions
+        scores = [
+            torch.tensor([[0.7, 0.3]]),  # Sequence model
+            torch.tensor([[0.5, 0.6]]),  # PPI model
+            torch.tensor([[0.3, 0.8]]),  # Structure model
+        ]
+        weights = [1.0, 1.0, 1.0]
+
+        result = combiner(scores, weights)
+        assert result.shape == (1, 2)
+        # NoisyOR should be >= max of individual probabilities
+        assert result[0, 0].item() >= 0.7
+        assert result[0, 1].item() >= 0.8
+
+    def test_expert_voting_weighted_sum(self):
+        """Expert Voting: WeightedSumCombiner with normalize_weights=True."""
+        combiner = WeightedSumCombiner(normalize_weights=True)
+        # 3 versions of same model
+        scores = [
+            torch.tensor([[0.7, 0.3]]),
+            torch.tensor([[0.8, 0.2]]),
+            torch.tensor([[0.6, 0.4]]),
+        ]
+        weights = [1.0, 1.0, 1.0]
+
+        result = combiner(scores, weights)
+        # Should be average
+        expected = torch.tensor([[(0.7 + 0.8 + 0.6) / 3, (0.3 + 0.2 + 0.4) / 3]])
+        torch.testing.assert_close(result, expected, atol=1e-5, rtol=1e-5)
+
+    def test_conflict_resolution_logit_mean(self):
+        """Conflict Resolution: LogitMeanCombiner lets strong opinions win."""
+        combiner = LogitMeanCombiner(normalize_weights=True)
+        # Two models disagree: 0.9 vs 0.1
+        scores = [
+            torch.tensor([[0.9]]),
+            torch.tensor([[0.1]]),
+        ]
+        weights = [1.0, 1.0]
+
+        result = combiner(scores, weights)
+        # In logit space: logit(0.9)=2.2, logit(0.1)=-2.2, mean=0, sigmoid(0)=0.5
+        assert result[0, 0].item() == pytest.approx(0.5, abs=0.05)
+
+    def test_discovery_recall_max(self):
+        """Discovery/Recall: MaxCombiner with ignore_missing."""
+        combiner = MaxCombiner(ignore_missing=True, presence_eps=1e-8)
+        scores = [
+            torch.tensor([[0.0, 0.9]]),  # Model A sees label 1
+            torch.tensor([[0.8, 0.0]]),  # Model B sees label 0
+        ]
+        weights = [1.0, 1.0]
+
+        result = combiner(scores, weights)
+        # Should find both labels
+        expected = torch.tensor([[0.8, 0.9]])
+        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-5)
+
+    def test_alpha_weighting_deepgoplus(self):
+        """Alpha-Weighting: AlphaWeightResolver for DeepGOPlus-style trade-off."""
+        resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6, "cnn": 0.4})
+        combiner = WeightedSumCombiner(
+            normalize_weights=False,
+            weight_resolver=resolver,
+        )
+
+        scores = [
+            torch.tensor([[0.8, 0.2]]),  # diamond
+            torch.tensor([[0.3, 0.9]]),  # cnn
+        ]
+        weights = [1.0, 1.0]
+        names = ["diamond", "cnn"]
+
+        result = combiner(scores, weights, member_names=names)
+        # 0.6*[0.8,0.2] + 0.4*[0.3,0.9] = [0.48+0.12, 0.12+0.36] = [0.6, 0.48]
+        expected = torch.tensor([[0.6, 0.48]])
+        torch.testing.assert_close(result, expected, atol=1e-5, rtol=1e-5)
