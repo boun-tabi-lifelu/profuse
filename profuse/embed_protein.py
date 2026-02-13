@@ -21,6 +21,8 @@ from profuse.models.schema.outputs import (
     BatchResidueEmbeddingOutput,
 )
 
+
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -634,4 +636,6 @@ def main(cfg: DictConfig) -> None:
 
 if __name__ == "__main__":
     init_mp()
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

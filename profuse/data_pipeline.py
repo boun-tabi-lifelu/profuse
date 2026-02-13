@@ -23,6 +23,8 @@ import logging
 from profuse.create_dataset import DatasetCreator
 from profuse.create_split import SplitCreator
 
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -116,4 +118,6 @@ def main(cfg: DictConfig):
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()
