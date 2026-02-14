@@ -69,6 +69,7 @@ class Evaluator:
         exclude_generic: bool = False,
         split: str = "test",
         filter_by_predictions: bool = False,
+        threshold_split: Optional[str] = None,
     ):
         """
         Initialize the evaluator.
@@ -89,6 +90,8 @@ class Evaluator:
             split: Dataset split to use when loading from manager ("train", "test", "val").
             filter_by_predictions: If True (default), only load ground truth for proteins that appear in predictions.
                 This dramatically reduces memory usage for sparse predictions but requires pre-scanning prediction files.
+            threshold_split: Optional split to determine best thresholds from (e.g., "val").
+                When set and different from split, thresholds for "best" metrics are determined from this split.
         """
         self.obo_file = obo_file
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
@@ -105,6 +108,7 @@ class Evaluator:
         self.exclude_generic = exclude_generic
         self.split = split
         self.filter_by_predictions = filter_by_predictions 
+        self.threshold_split = threshold_split
 
         # Cached state
         self._label_space_terms: Dict[OntologyAspect, List[str]] = {}  # columns actually used in GT
@@ -141,6 +145,30 @@ class Evaluator:
                 raise ValueError(f"Error getting ground truth from manager: {e}")
 
         self.predictions: Dict[Path, Dict[OntologyAspect, Prediction]] = self.parse_all_predictions()
+        
+        # Load threshold split GT & predictions if specified and different from main split
+        self.threshold_ground_truth: Optional[Dict[OntologyAspect, GroundTruth]] = None
+        self.threshold_predictions: Optional[Dict[Path, Dict[OntologyAspect, Prediction]]] = None
+        if self.threshold_split and self.threshold_split != self.split:
+            logger.info(f"Loading ground truth for threshold split '{self.threshold_split}' to determine best thresholds")
+            try:
+                self.threshold_ground_truth = self._get_ground_truth_from_manager(
+                    ground_truth,
+                    split=self.threshold_split,
+                    filter_protein_ids=predicted_protein_ids
+                )
+                # Parse predictions for threshold split
+                self.threshold_predictions = {
+                    p: self._parse_prediction_file(p, self.threshold_ground_truth) 
+                    for p in self.pred_files
+                }
+                logger.info(f"Ground Truth for threshold split '{self.threshold_split}' loaded successfully")
+            except Exception as e:
+                logger.warning(f"Could not load ground truth for threshold split '{self.threshold_split}': {e}. Using main split for thresholds.")
+                self.threshold_split = None
+        elif self.threshold_split and self.threshold_split == self.split:
+            logger.info(f"Given threshold split '{self.threshold_split}' is the same as evaluation split '{self.split}'. Best thresholds will be determined from the same data regularly.")
+        
         self.metrics_calculator = MetricsCalculator(tau_step=self.th_step, normalization=self.norm, n_cpu=self.n_cpu)
 
 
@@ -399,9 +427,41 @@ class Evaluator:
             )
 
         replaced: Dict[OntologyAspect, int] = {"MFO": 0, "BPO": 0, "CCO": 0}
+        
+        # Track skipped predictions to avoid excessive logging
+        skipped_unknown_proteins = {}  # protein_id -> count
+        skipped_unknown_terms = {}      # term_id -> count
+        skipped_unknown_aspects = {}    # term_id -> count
+        
         logger.info("Reading prediction file %s", pred_file)
         with pred_file.open("r", encoding="utf-8") as f:
-            for raw in f:
+            # Check if first line is a header
+            first_line = f.readline()
+            if not first_line:
+                return preds  # Empty file
+            
+            # Parse first line to check if it's a header
+            if ',' in first_line:
+                parts = first_line.strip().split(',')
+            else:
+                parts = first_line.strip().split()
+            
+            # Check if it looks like a header (common patterns)
+            is_header = False
+            if len(parts) >= 3:
+                is_header = (parts[0].strip() in ['0', 'protein', 'protein_id', 'id'] or
+                             parts[1].strip() in ['1', 'term', 'go_term', 'go'] or
+                             parts[2].strip() in ['2', 'score', 'confidence', 'prob'])
+            
+            if is_header:
+                logger.info("Skipped header row: %s", first_line.strip())
+                lines_to_process = f
+            else:
+                # Not a header - process it along with the rest of the file
+                import itertools
+                lines_to_process = itertools.chain([first_line], f)
+            
+            for raw in lines_to_process:
                 # Support both comma and whitespace-separated formats
                 if ',' in raw:
                     parts = raw.strip().split(',')
@@ -424,16 +484,14 @@ class Evaluator:
                 primary = self.go.primary_id(term_in)
                 aspect = self.go.aspect_of(primary)
                 if aspect is None or aspect not in gts:
-                    logger.warning(
-                        "Skipping prediction with unknown or unsupported aspect: %s", term_in
-                    )
+                    # Track for summary logging instead of logging each line
+                    skipped_unknown_aspects[term_in] = skipped_unknown_aspects.get(term_in, 0) + 1
                     continue
 
                 row_map = ids_map[aspect]
                 if pid not in row_map:
-                    logger.warning(
-                        "Skipping prediction for unknown protein ID in GT: %s", pid
-                    )
+                    # Track for summary logging instead of logging each line
+                    skipped_unknown_proteins[pid] = skipped_unknown_proteins.get(pid, 0) + 1
                     continue
                 i = row_map[pid]
 
@@ -441,9 +499,8 @@ class Evaluator:
                 if j is None:
                     if primary != term_in:
                         replaced[aspect] += 1
-                    logger.warning(
-                        "Skipping prediction for unknown GO term in GT: %s", term_in
-                    )
+                    # Track for summary logging instead of logging each line
+                    skipped_unknown_terms[term_in] = skipped_unknown_terms.get(term_in, 0) + 1
                     continue
 
                 # logger.info(f"Max terms: {self.max_terms} Non-zero: {np.count_nonzero(matrices[aspect][i])}")
@@ -454,6 +511,44 @@ class Evaluator:
 
 
         logger.info("Finished reading prediction file %s", pred_file)
+        
+        # Log summary of skipped predictions
+        if skipped_unknown_proteins:
+            total_skipped_protein_predictions = sum(skipped_unknown_proteins.values())
+            logger.warning(
+                "Skipped %d predictions for %d proteins not in ground truth",
+                total_skipped_protein_predictions,
+                len(skipped_unknown_proteins)
+            )
+            # Log all proteins sorted by count
+            sorted_proteins = sorted(skipped_unknown_proteins.items(), key=lambda x: x[1], reverse=True)
+            for pid, count in sorted_proteins:
+                logger.warning("  %s: %d predictions skipped", pid, count)
+        
+        if skipped_unknown_terms:
+            total_skipped_term_predictions = sum(skipped_unknown_terms.values())
+            logger.warning(
+                "Skipped %d predictions for %d GO terms not in ground truth",
+                total_skipped_term_predictions,
+                len(skipped_unknown_terms)
+            )
+            # Log all terms sorted by count
+            sorted_terms = sorted(skipped_unknown_terms.items(), key=lambda x: x[1], reverse=True)
+            for term, count in sorted_terms:
+                logger.warning("  %s: %d predictions skipped", term, count)
+        
+        if skipped_unknown_aspects:
+            total_skipped_aspect_predictions = sum(skipped_unknown_aspects.values())
+            logger.warning(
+                "Skipped %d predictions for %d GO terms with unknown/unsupported aspects",
+                total_skipped_aspect_predictions,
+                len(skipped_unknown_aspects)
+            )
+            # Log all terms sorted by count
+            sorted_aspects = sorted(skipped_unknown_aspects.items(), key=lambda x: x[1], reverse=True)
+            for term, count in sorted_aspects:
+                logger.warning("  %s: %d predictions skipped", term, count)
+        
         logger.info("Replaced alternative GO IDs in predictions: %s", replaced)
         
         preds: Dict[OntologyAspect, Prediction] = {}
@@ -478,12 +573,90 @@ class Evaluator:
             logger.warning("Empty predictions for %s (no overlap with GT?)", pred_file)
 
         return preds
+    
+    def _format_metrics_dataframe(self, df):
+        """
+        Format metrics dataframe for output:
+        - n column: integer
+        - all other numeric columns: 4 decimal places (always displayed)
+        
+        Args:
+            df: pandas DataFrame with metrics
+            
+        Returns:
+            Formatted DataFrame
+        """
+        import pandas as pd
+        import numpy as np
+        
+        df = df.copy()
+        
+        # Columns that should remain as integers
+        integer_columns = ['n', 'n_w']
+        
+        # Columns that should not be formatted (typically non-numeric or special columns)
+        exclude_columns = ['ns', 'best_metric']
+        
+        # Format the integer columns
+        for col in integer_columns:
+            if col in df.columns:
+                df[col] = df[col].astype(int)
+        
+        # Format all other numeric columns to always show 4 decimal places
+        for col in df.columns:
+            if col not in integer_columns and col not in exclude_columns and pd.api.types.is_numeric_dtype(df[col]):
+                # Use string formatting to ensure 4 decimal places are always shown
+                df[col] = df[col].apply(lambda x: f'{x:.4f}' if pd.notna(x) else x)
+        
+        return df
 
     def evaluate(self, save_dir: Optional[Path] = None, plot: bool = False):
         self.results = {}
         
-        # Check if we have multiple prediction files or if plotting is requested
-        # Plotting requires the structured output format (all/ and best/ folders)
+        # STEP 1: Get best thresholds from threshold split if specified
+        threshold_taus: Optional[Dict[Path, Dict[str, Dict[str, float]]]] = None
+        if self.threshold_split and self.threshold_ground_truth and self.threshold_predictions:
+            logger.info(f"Computing best thresholds from '{self.threshold_split}' split for threshold-split evaluation")
+            threshold_taus = {}
+            for pred_file, preds in self.threshold_predictions.items():
+                # Run evaluation on threshold split to get best taus
+                # Save to temporary directory to capture metrics_full for threshold split to enable double check 
+                import tempfile
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tmp_path = Path(tmpdir)
+                    thresh_results = self.metrics_calculator.evaluate(
+                        preds, self.threshold_ground_truth, self.go, pred_file.name, save_dir=tmp_path
+                    )
+                    
+                    # Save metrics_full_{threshold-split}.csv if save_dir is specified
+                    if save_dir is not None and (tmp_path / "metrics_full.csv").exists():
+                        import pandas as pd
+                        base_save_dir = Path(save_dir)
+                        
+                        # Determine output directory based on multi-file mode
+                        if len(self.predictions) > 1 or plot:
+                            all_dir = base_save_dir / "all"
+                            all_dir.mkdir(parents=True, exist_ok=True)
+                            output_path = all_dir / f"{pred_file.stem}_metrics_full_{self.threshold_split}.csv"
+                        else:
+                            # Create base directory for single-file mode
+                            base_save_dir.mkdir(parents=True, exist_ok=True)
+                            output_path = base_save_dir / f"metrics_full_{self.threshold_split}.csv"
+                        
+                        # Copy and format the metrics file
+                        df = pd.read_csv(tmp_path / "metrics_full.csv")
+                        df = self._format_metrics_dataframe(df)
+                        df.to_csv(output_path, index=False)
+                        logger.info(f"Saved metrics_full_{self.threshold_split}.csv for debugging")
+                    
+                    # Extract best_taus per namespace
+                    best_taus_per_ns = {}
+                    for ns_eval in thresh_results.items:
+                        best_taus_per_ns[ns_eval.ns] = ns_eval.best_taus
+                    threshold_taus[pred_file] = best_taus_per_ns
+                    logger.info(f"Extracted best thresholds from '{self.threshold_split}' for {pred_file.name}")
+        
+        # STEP 2: Evaluate main split
         multi_file = len(self.predictions) > 1
         use_structured_output = multi_file or plot
         
@@ -497,6 +670,7 @@ class Evaluator:
                 
                 # Use a temporary directory for metrics_calculator
                 import tempfile
+                import pandas as pd
                 with tempfile.TemporaryDirectory() as tmpdir:
                     tmp_path = Path(tmpdir)
                     
@@ -512,21 +686,128 @@ class Evaluator:
                     
                     import shutil
                     if (tmp_path / "metrics_full.csv").exists():
-                        shutil.move(
-                            str(tmp_path / "metrics_full.csv"),
-                            str(all_dir / f"{model_name}_metrics_full.csv")
-                        )
+                        # Format and save metrics_full
+                        df_full = pd.read_csv(tmp_path / "metrics_full.csv")
+                        df_full = self._format_metrics_dataframe(df_full)
+                        df_full.to_csv(all_dir / f"{model_name}_metrics_full.csv", index=False)
+                    
+                    # Save original best metrics first (test metrics at test thresholds)
                     if (tmp_path / "metrics_best.csv").exists():
-                        shutil.move(
-                            str(tmp_path / "metrics_best.csv"),
-                            str(best_dir / f"{model_name}_metrics_best.csv")
-                        )
+                        # Format and save metrics_best
+                        df_best = pd.read_csv(tmp_path / "metrics_best.csv")
+                        df_best = self._format_metrics_dataframe(df_best)
+                        df_best.to_csv(best_dir / f"{model_name}_metrics_best.csv", index=False)
+                    
+                    # If threshold split is different, create additional best file with val thresholds
+                    if threshold_taus and pred_file in threshold_taus:
+                        logger.info(f"Creating best metrics file using thresholds from '{self.threshold_split}' split")
+                        
+                        # Read the full metrics to extract rows at specific thresholds
+                        metrics_full_path = all_dir / f"{model_name}_metrics_full.csv"
+                        if metrics_full_path.exists():
+                            dfs = pd.read_csv(metrics_full_path)
+                            # Convert tau back to float for comparison (it may be string after formatting)
+                            if dfs['tau'].dtype == 'object':
+                                dfs['tau'] = dfs['tau'].astype(float)
+                            
+                            all_best_rows = []
+                            
+                            for ns, ns_taus in threshold_taus[pred_file].items():
+                                ns_data = dfs[dfs['ns'] == ns]
+                                for metric, best_tau in ns_taus.items():
+                                    if metric in dfs.columns:
+                                        # Find row with this tau value (use approximate matching for float comparison)
+                                        tau_row = ns_data[abs(ns_data['tau'] - best_tau) < 0.0001]
+                                        if not tau_row.empty:
+                                            tau_row = tau_row.copy()
+                                            tau_row['best_metric'] = metric
+                                            all_best_rows.append(tau_row)
+                            
+                            if all_best_rows:
+                                best_df = pd.concat(all_best_rows, ignore_index=True)
+                                # Reorder columns to put best_metric first
+                                cols = best_df.columns.tolist()
+                                cols.remove('best_metric')
+                                best_df = best_df[['best_metric'] + cols]
+                                # Format before saving
+                                best_df = self._format_metrics_dataframe(best_df)
+                                # Save to separate file with threshold_split name
+                                best_df.to_csv(
+                                    best_dir / f"{model_name}_metrics_best_tau_{self.threshold_split}.csv",
+                                    index=False
+                                )
+                                logger.info(f"Saved best metrics using '{self.threshold_split}' thresholds to metrics_best_tau_{self.threshold_split}.csv")
+                        
+                        # Also update results_struct for consistency
+                        for ns_eval in results_struct.items:
+                            if ns_eval.ns in threshold_taus[pred_file]:
+                                ns_eval.best_taus = threshold_taus[pred_file][ns_eval.ns]
             else:
                 # Single file mode: use original behavior
+                import pandas as pd
+                effective_save_dir = pred_file.parent if save_dir is None else save_dir
+                
                 results_struct = self.metrics_calculator.evaluate(
                     preds, self.ground_truth, self.go, pred_file.name, 
-                    save_dir=pred_file.parent if save_dir is None else save_dir
+                    save_dir=effective_save_dir
                 )
+                
+                # Apply formatting to metrics_full.csv and metrics_best.csv
+                metrics_full_path = Path(effective_save_dir) / "metrics_full.csv"
+                metrics_best_path = Path(effective_save_dir) / "metrics_best.csv"
+                
+                if metrics_full_path.exists():
+                    df_full = pd.read_csv(metrics_full_path)
+                    df_full = self._format_metrics_dataframe(df_full)
+                    df_full.to_csv(metrics_full_path, index=False)
+                
+                if metrics_best_path.exists():
+                    df_best = pd.read_csv(metrics_best_path)
+                    df_best = self._format_metrics_dataframe(df_best)
+                    df_best.to_csv(metrics_best_path, index=False)
+                
+                # If threshold split is different, create additional best file with val thresholds
+                if threshold_taus and pred_file in threshold_taus:
+                    logger.info(f"Creating best metrics file using thresholds from '{self.threshold_split}' split")
+                    
+                    if metrics_full_path.exists():
+                        dfs = pd.read_csv(metrics_full_path)
+                        # Convert tau back to float for comparison (it may be string after formatting)
+                        if dfs['tau'].dtype == 'object':
+                            dfs['tau'] = dfs['tau'].astype(float)
+                        
+                        all_best_rows = []
+                        
+                        for ns, ns_taus in threshold_taus[pred_file].items():
+                            ns_data = dfs[dfs['ns'] == ns]
+                            for metric, best_tau in ns_taus.items():
+                                if metric in dfs.columns:
+                                    # Find row with this tau value (use approximate matching for float comparison)
+                                    tau_row = ns_data[abs(ns_data['tau'] - best_tau) < 0.0001]
+                                    if not tau_row.empty:
+                                        tau_row = tau_row.copy()
+                                        tau_row['best_metric'] = metric
+                                        all_best_rows.append(tau_row)
+                        
+                        if all_best_rows:
+                            best_df = pd.concat(all_best_rows, ignore_index=True)
+                            # Reorder columns to put best_metric first
+                            cols = best_df.columns.tolist()
+                            cols.remove('best_metric')
+                            best_df = best_df[['best_metric'] + cols]
+                            # Format before saving
+                            best_df = self._format_metrics_dataframe(best_df)
+                            # Save to separate file with threshold_split name
+                            best_df.to_csv(
+                                Path(effective_save_dir) / f"metrics_best_tau_{self.threshold_split}.csv",
+                                index=False
+                            )
+                            logger.info(f"Saved best metrics using '{self.threshold_split}' thresholds to metrics_best_tau_{self.threshold_split}.csv")
+                    
+                    # Also update results_struct for consistency
+                    for ns_eval in results_struct.items:
+                        if ns_eval.ns in threshold_taus[pred_file]:
+                            ns_eval.best_taus = threshold_taus[pred_file][ns_eval.ns]
             
             self.results[pred_file] = results_struct
         

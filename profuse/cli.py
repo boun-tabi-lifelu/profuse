@@ -1393,9 +1393,10 @@ def evaluate():
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Additional split to compute best thresholds from (e.g., 'val'). Results for both splits are saved when different from main evaluation split.")
 @click.option("--save-dir", help="Path to save evaluation results")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], plot: bool):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], plot: bool):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1442,6 +1443,15 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
 
+    # Log start time immediately when command is invoked
+    from datetime import datetime
+    
+    start_time = datetime.now()
+    click.echo("="*80)
+    click.echo(f"Starting evaluation at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    click.echo(f"Ground truth: {ground_truth} | Predictions: {predictions}")
+    click.echo("="*80)
+
     # Validate parameters first
     EvaluationValidator.validate_evaluate_param(
         ground_truth=ground_truth,
@@ -1475,8 +1485,18 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
-        filter_by_predictions=filter_by_predictions)
+        filter_by_predictions=filter_by_predictions,
+        threshold_split=threshold_split)
     results = eval.evaluate(save_dir=save_dir, plot=plot)
+    
+    # Log completion with duration
+    end_time = datetime.now()
+    duration = end_time - start_time
+    click.echo("="*80)
+    click.echo(f"Evaluation completed at {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    click.echo(f"Total time: {str(duration).split('.')[0]}")
+    click.echo("="*80)
+    
     print(results)
 
 
@@ -1513,9 +1533,10 @@ def benchmark():
 @click.option("--n-cpu", type=int, default=0, help="Number of CPU cores to use (default: 0)")
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Additional split to compute best thresholds from (e.g., 'val'). Results for both splits are saved when different from --split.")
 @click.option("--save-dir", help="Path to save evaluation results")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, save_dir: Optional[str], plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], plot: bool):
     """
     Run evaluation for a registered benchmark dataset.
 
@@ -1594,6 +1615,15 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         click.echo("No benchmark datasets are currently registered.")
         return
 
+    # Log start time immediately when command is invoked
+    from datetime import datetime
+    
+    start_time = datetime.now()
+    click.echo("="*80)
+    click.echo(f"Starting benchmark evaluation at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    click.echo(f"Benchmark: {name} | Split: {split} | Predictions: {predictions}")
+    click.echo("="*80)
+
     EvaluationValidator.validate_benchmark_param(
         ia_file=ia_file,
         go_obo=go_obo,
@@ -1631,16 +1661,21 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         bundled_obo = benchmark_root / "go-basic.obo"
         if bundled_obo.exists():
             resolved_go_obo = str(bundled_obo)
-            click.echo(f"Using bundled GO OBO from benchmark: {resolved_go_obo}")
         else:
             raise click.BadParameter(f"No GO OBO file found. Please provide --go-obo or --go-obo-version manually.")
     
-    # If ia_file not provided, check for bundled IA.txt in benchmark root directory
+    # If ia_file not provided, check for bundled IA.txt or IA_computed.txt in benchmark root directory
     if ia_file is None:
         bundled_ia = benchmark_root / "IA.txt"
+        computed_ia = benchmark_root / "IA_computed.txt"
+        
+        # Check for IA.txt first, then IA_computed.txt
         if bundled_ia.exists():
             ia_file = str(bundled_ia)
             click.echo(f"Using bundled IA file from benchmark: {ia_file}")
+        elif computed_ia.exists():
+            ia_file = str(computed_ia)
+            click.echo(f"Using previously computed IA file from benchmark: {ia_file}")
         else:
             # Compute IA automatically from training data
             click.echo(f"No IA file found. Computing Information Accretion from training data...")
@@ -1705,9 +1740,17 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
         filter_by_predictions=filter_by_predictions,
-        split=split)
-
+        split=split,
+        threshold_split=threshold_split)
     results = eval.evaluate(save_dir=save_dir, plot=plot)
+    
+    # Log completion with duration
+    end_time = datetime.now()
+    duration = end_time - start_time
+    click.echo("="*80)
+    click.echo(f"Benchmark evaluation completed at {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    click.echo(f"Total time: {str(duration).split('.')[0]}")
+    click.echo("="*80)
    
 
 
