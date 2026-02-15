@@ -12,6 +12,11 @@ from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.schema import Prediction, GroundTruth
 from profuse.evaluation.plotting import generate_all_plots
+from datetime import datetime
+import pandas as pd
+import tempfile
+import shutil
+import gc
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -610,208 +615,256 @@ class Evaluator:
         
         return df
 
-    def evaluate(self, save_dir: Optional[Path] = None, plot: bool = False):
-        self.results = {}
+    def _get_model_name(self, pred_file: Path) -> str:
+        """Get stable model name from prediction file path."""
+        return pred_file.stem
+
+    def _plan_output_paths(
+        self, 
+        save_dir: Path, 
+        model_name: str, 
+        is_structured: bool, 
+        threshold_split: Optional[str] = None
+    ) -> Dict[str, Optional[Path]]:
+        """
+        Plan all output file paths for a single model.
         
-        # STEP 1: Get best thresholds from threshold split if specified
-        threshold_taus: Optional[Dict[Path, Dict[str, Dict[str, float]]]] = None
-        if self.threshold_split and self.threshold_ground_truth and self.threshold_predictions:
-            logger.info(f"Computing best thresholds from '{self.threshold_split}' split for threshold-split evaluation")
-            threshold_taus = {}
-            for pred_file, preds in self.threshold_predictions.items():
-                # Run evaluation on threshold split to get best taus
-                # Save to temporary directory to capture metrics_full for threshold split to enable double check 
-                import tempfile
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    tmp_path = Path(tmpdir)
-                    thresh_results = self.metrics_calculator.evaluate(
-                        preds, self.threshold_ground_truth, self.go, pred_file.name, save_dir=tmp_path
-                    )
-                    
-                    # Save metrics_full_{threshold-split}.csv if save_dir is specified
-                    if save_dir is not None and (tmp_path / "metrics_full.csv").exists():
-                        import pandas as pd
-                        base_save_dir = Path(save_dir)
-                        
-                        # Determine output directory based on multi-file mode
-                        if len(self.predictions) > 1 or plot:
-                            all_dir = base_save_dir / "all"
-                            all_dir.mkdir(parents=True, exist_ok=True)
-                            output_path = all_dir / f"{pred_file.stem}_metrics_full_{self.threshold_split}.csv"
-                        else:
-                            # Create base directory for single-file mode
-                            base_save_dir.mkdir(parents=True, exist_ok=True)
-                            output_path = base_save_dir / f"metrics_full_{self.threshold_split}.csv"
-                        
-                        # Copy and format the metrics file
-                        df = pd.read_csv(tmp_path / "metrics_full.csv")
-                        df = self._format_metrics_dataframe(df)
-                        df.to_csv(output_path, index=False)
-                        logger.info(f"Saved metrics_full_{self.threshold_split}.csv for debugging")
-                    
-                    # Extract best_taus per namespace
-                    best_taus_per_ns = {}
-                    for ns_eval in thresh_results.items:
-                        best_taus_per_ns[ns_eval.ns] = ns_eval.best_taus
-                    threshold_taus[pred_file] = best_taus_per_ns
-                    logger.info(f"Extracted best thresholds from '{self.threshold_split}' for {pred_file.name}")
-        
-        # STEP 2: Evaluate main split
-        multi_file = len(self.predictions) > 1
-        use_structured_output = multi_file or plot
-        
-        for pred_file, preds in self.predictions.items():
-            # For multi-file mode or plotting, create subdirectories for organization
-            if use_structured_output and save_dir is not None:
-                base_save_dir = Path(save_dir)
-                # Create all/ and best/ subdirectories
-                all_dir = base_save_dir / "all"
-                best_dir = base_save_dir / "best"
-                
-                # Use a temporary directory for metrics_calculator
-                import tempfile
-                import pandas as pd
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    tmp_path = Path(tmpdir)
-                    
-                    # Evaluate to temp directory
-                    results_struct = self.metrics_calculator.evaluate(
-                        preds, self.ground_truth, self.go, pred_file.name, save_dir=tmp_path
-                    )
-                    
-                    # Move files with model name prefix
-                    model_name = pred_file.stem
-                    all_dir.mkdir(parents=True, exist_ok=True)
-                    best_dir.mkdir(parents=True, exist_ok=True)
-                    
-                    import shutil
-                    if (tmp_path / "metrics_full.csv").exists():
-                        # Format and save metrics_full
-                        df_full = pd.read_csv(tmp_path / "metrics_full.csv")
-                        df_full = self._format_metrics_dataframe(df_full)
-                        df_full.to_csv(all_dir / f"{model_name}_metrics_full.csv", index=False)
-                    
-                    # Save original best metrics first (test metrics at test thresholds)
-                    if (tmp_path / "metrics_best.csv").exists():
-                        # Format and save metrics_best
-                        df_best = pd.read_csv(tmp_path / "metrics_best.csv")
-                        df_best = self._format_metrics_dataframe(df_best)
-                        df_best.to_csv(best_dir / f"{model_name}_metrics_best.csv", index=False)
-                    
-                    # If threshold split is different, create additional best file with val thresholds
-                    if threshold_taus and pred_file in threshold_taus:
-                        logger.info(f"Creating best metrics file using thresholds from '{self.threshold_split}' split")
-                        
-                        # Read the full metrics to extract rows at specific thresholds
-                        metrics_full_path = all_dir / f"{model_name}_metrics_full.csv"
-                        if metrics_full_path.exists():
-                            dfs = pd.read_csv(metrics_full_path)
-                            # Convert tau back to float for comparison (it may be string after formatting)
-                            if dfs['tau'].dtype == 'object':
-                                dfs['tau'] = dfs['tau'].astype(float)
-                            
-                            all_best_rows = []
-                            
-                            for ns, ns_taus in threshold_taus[pred_file].items():
-                                ns_data = dfs[dfs['ns'] == ns]
-                                for metric, best_tau in ns_taus.items():
-                                    if metric in dfs.columns:
-                                        # Find row with this tau value (use approximate matching for float comparison)
-                                        tau_row = ns_data[abs(ns_data['tau'] - best_tau) < 0.0001]
-                                        if not tau_row.empty:
-                                            tau_row = tau_row.copy()
-                                            tau_row['best_metric'] = metric
-                                            all_best_rows.append(tau_row)
-                            
-                            if all_best_rows:
-                                best_df = pd.concat(all_best_rows, ignore_index=True)
-                                # Reorder columns to put best_metric first
-                                cols = best_df.columns.tolist()
-                                cols.remove('best_metric')
-                                best_df = best_df[['best_metric'] + cols]
-                                # Format before saving
-                                best_df = self._format_metrics_dataframe(best_df)
-                                # Save to separate file with threshold_split name
-                                best_df.to_csv(
-                                    best_dir / f"{model_name}_metrics_best_tau_{self.threshold_split}.csv",
-                                    index=False
-                                )
-                                logger.info(f"Saved best metrics using '{self.threshold_split}' thresholds to metrics_best_tau_{self.threshold_split}.csv")
-                        
-                        # Also update results_struct for consistency
-                        for ns_eval in results_struct.items:
-                            if ns_eval.ns in threshold_taus[pred_file]:
-                                ns_eval.best_taus = threshold_taus[pred_file][ns_eval.ns]
-            else:
-                # Single file mode: use original behavior
-                import pandas as pd
-                effective_save_dir = pred_file.parent if save_dir is None else save_dir
-                
-                results_struct = self.metrics_calculator.evaluate(
-                    preds, self.ground_truth, self.go, pred_file.name, 
-                    save_dir=effective_save_dir
-                )
-                
-                # Apply formatting to metrics_full.csv and metrics_best.csv
-                metrics_full_path = Path(effective_save_dir) / "metrics_full.csv"
-                metrics_best_path = Path(effective_save_dir) / "metrics_best.csv"
-                
-                if metrics_full_path.exists():
-                    df_full = pd.read_csv(metrics_full_path)
-                    df_full = self._format_metrics_dataframe(df_full)
-                    df_full.to_csv(metrics_full_path, index=False)
-                
-                if metrics_best_path.exists():
-                    df_best = pd.read_csv(metrics_best_path)
-                    df_best = self._format_metrics_dataframe(df_best)
-                    df_best.to_csv(metrics_best_path, index=False)
-                
-                # If threshold split is different, create additional best file with val thresholds
-                if threshold_taus and pred_file in threshold_taus:
-                    logger.info(f"Creating best metrics file using thresholds from '{self.threshold_split}' split")
-                    
-                    if metrics_full_path.exists():
-                        dfs = pd.read_csv(metrics_full_path)
-                        # Convert tau back to float for comparison (it may be string after formatting)
-                        if dfs['tau'].dtype == 'object':
-                            dfs['tau'] = dfs['tau'].astype(float)
-                        
-                        all_best_rows = []
-                        
-                        for ns, ns_taus in threshold_taus[pred_file].items():
-                            ns_data = dfs[dfs['ns'] == ns]
-                            for metric, best_tau in ns_taus.items():
-                                if metric in dfs.columns:
-                                    # Find row with this tau value (use approximate matching for float comparison)
-                                    tau_row = ns_data[abs(ns_data['tau'] - best_tau) < 0.0001]
-                                    if not tau_row.empty:
-                                        tau_row = tau_row.copy()
-                                        tau_row['best_metric'] = metric
-                                        all_best_rows.append(tau_row)
-                        
-                        if all_best_rows:
-                            best_df = pd.concat(all_best_rows, ignore_index=True)
-                            # Reorder columns to put best_metric first
-                            cols = best_df.columns.tolist()
-                            cols.remove('best_metric')
-                            best_df = best_df[['best_metric'] + cols]
-                            # Format before saving
-                            best_df = self._format_metrics_dataframe(best_df)
-                            # Save to separate file with threshold_split name
-                            best_df.to_csv(
-                                Path(effective_save_dir) / f"metrics_best_tau_{self.threshold_split}.csv",
-                                index=False
-                            )
-                            logger.info(f"Saved best metrics using '{self.threshold_split}' thresholds to metrics_best_tau_{self.threshold_split}.csv")
-                    
-                    # Also update results_struct for consistency
-                    for ns_eval in results_struct.items:
-                        if ns_eval.ns in threshold_taus[pred_file]:
-                            ns_eval.best_taus = threshold_taus[pred_file][ns_eval.ns]
+        Args:
+            save_dir: Base output directory (Path or str)
+            model_name: Model identifier (stable, from pred_file.stem)
+            is_structured: True if using all/ and best/ subdirectories
+            threshold_split: Optional threshold split name for threshold-specific files
             
-            self.results[pred_file] = results_struct
+        Returns:
+            Dict with keys: all_dir, best_dir, metrics_full, metrics_best, 
+                           metrics_best_tau, metrics_full_threshold
+        """
+        save_dir = Path(save_dir)
+        if is_structured:
+            all_dir = save_dir / "all"
+            best_dir = save_dir / "best"
+            return {
+                "all_dir": all_dir,
+                "best_dir": best_dir,
+                "metrics_full": all_dir / f"{model_name}_metrics_full.csv",
+                "metrics_best": best_dir / f"{model_name}_metrics_best.csv",
+                "metrics_best_tau": best_dir / f"{model_name}_metrics_best_tau_{threshold_split}.csv" if threshold_split else None,
+                "metrics_full_threshold": all_dir / f"{model_name}_metrics_full_{threshold_split}.csv" if threshold_split else None,
+            }
+        else:
+            return {
+                "all_dir": save_dir,
+                "best_dir": save_dir,
+                "metrics_full": save_dir / "metrics_full.csv",
+                "metrics_best": save_dir / "metrics_best.csv",
+                "metrics_best_tau": save_dir / f"metrics_best_tau_{threshold_split}.csv" if threshold_split else None,
+                "metrics_full_threshold": save_dir / f"metrics_full_{threshold_split}.csv" if threshold_split else None,
+            }
+
+    def _format_and_save_metrics(self, df: "pd.DataFrame", output_path: Path) -> None:
+        """Format metrics DataFrame and save to CSV."""
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        formatted_df = self._format_metrics_dataframe(df)
+        formatted_df.to_csv(output_path, index=False)
+
+    def _extract_best_tau_metrics(
+        self, 
+        metrics_full_df: "pd.DataFrame", 
+        threshold_taus: Dict[str, Dict[str, float]]
+    ) -> "pd.DataFrame":
+        """
+        Extract rows from full metrics at specified tau values (NO CSV roundtrip).
         
+        Args:
+            metrics_full_df: Unformatted metrics DataFrame with numeric tau column
+            threshold_taus: Dict[aspect, Dict[metric, tau_value]]
+        
+        Returns:
+            DataFrame with best metrics, 'best_metric' column added
+        """
+        import pandas as pd
+        
+        all_best_rows = []
+        
+        for ns, ns_taus in threshold_taus.items():
+            ns_data = metrics_full_df[metrics_full_df['ns'] == ns]
+            for metric, best_tau in ns_taus.items():
+                if metric in metrics_full_df.columns:
+                    # Direct numeric comparison (no epsilon needed!)
+                    tau_row = ns_data[ns_data['tau'] == best_tau]
+                    if not tau_row.empty:
+                        tau_row = tau_row.copy()
+                        tau_row['best_metric'] = metric
+                        all_best_rows.append(tau_row)
+        
+        if all_best_rows:
+            best_df = pd.concat(all_best_rows, ignore_index=True)
+            # Reorder columns to put best_metric first
+            cols = best_df.columns.tolist()
+            cols.remove('best_metric')
+            return best_df[['best_metric'] + cols]
+        return pd.DataFrame()
+
+
+    def _compute_threshold_taus(
+        self,
+        save_dir: Optional[Path],
+        is_structured: bool,
+    ) -> Dict[str, Dict[str, Dict[str, float]]]:
+        """
+        Phase 1: Compute best thresholds from the threshold split.
+
+        Returns:
+            Dict keyed by *model_name* (str), not Path:
+                { model_name: { aspect: { metric: tau } } }
+        """
+        logger.info(
+            "Computing best thresholds from '%s' split for threshold-split evaluation",
+            self.threshold_split,
+        )
+        threshold_taus: Dict[str, Dict[str, Dict[str, float]]] = {}
+
+        for pred_file, preds in self.threshold_predictions.items():
+            model_name = self._get_model_name(pred_file)
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                thresh_results, thresh_metrics_df = self.metrics_calculator.evaluate(
+                    preds, self.threshold_ground_truth, self.go,
+                    pred_file.name, save_dir=Path(tmpdir),
+                )
+
+                # Persist the threshold-split full metrics for debugging
+                if save_dir is not None:
+                    paths = self._plan_output_paths(
+                        save_dir, model_name, is_structured, self.threshold_split,
+                    )
+                    if paths["metrics_full_threshold"]:
+                        self._format_and_save_metrics(
+                            thresh_metrics_df, paths["metrics_full_threshold"],
+                        )
+                        logger.info(
+                            "Saved metrics_full_%s.csv for debugging", self.threshold_split,
+                        )
+
+            # Extract best_taus per namespace — keyed by model_name (stable)
+            threshold_taus[model_name] = {
+                ns_eval.ns: ns_eval.best_taus for ns_eval in thresh_results.items
+            }
+            logger.info(
+                "Extracted best thresholds from '%s' for %s",
+                self.threshold_split, pred_file.name,
+            )
+
+        return threshold_taus
+
+    def _evaluate_single_model(
+        self,
+        pred_file: Path,
+        preds: Dict,
+        save_dir: Optional[Path],
+        is_structured: bool,
+        threshold_taus: Optional[Dict[str, Dict[str, float]]],
+    ) -> "EvaluationResults":
+        """
+        Phase 2: Evaluate one prediction file and write all outputs.
+
+        Args:
+            threshold_taus: Per-aspect taus for this model (already looked up
+                            by model_name by the caller), or None.
+        """
+        model_name = self._get_model_name(pred_file)
+
+        # Decide where to save
+        if save_dir is None:
+            effective_save_dir = pred_file.parent
+        else:
+            effective_save_dir = save_dir
+
+        paths = self._plan_output_paths(
+            effective_save_dir, model_name, is_structured, self.threshold_split,
+        )
+
+        # --- run evaluation ---
+        if is_structured and save_dir is not None:
+            # Evaluate into a temp dir, then move with model-name prefix
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir)
+                results_struct, metrics_full_df = self.metrics_calculator.evaluate(
+                    preds, self.ground_truth, self.go,
+                    pred_file.name, save_dir=tmp_path,
+                )
+
+                # metrics_full  →  all/<model>_metrics_full.csv
+                self._format_and_save_metrics(metrics_full_df, paths["metrics_full"])
+
+                # metrics_best  →  best/<model>_metrics_best.csv
+                tmp_best = tmp_path / "metrics_best.csv"
+                if tmp_best.exists():
+                    best_df = pd.read_csv(tmp_best)
+                    self._format_and_save_metrics(best_df, paths["metrics_best"])
+        else:
+            # Single-file: evaluate directly into the target directory
+            results_struct, metrics_full_df = self.metrics_calculator.evaluate(
+                preds, self.ground_truth, self.go,
+                pred_file.name, save_dir=effective_save_dir,
+            )
+            # Format in-place
+            if paths:
+                self._format_and_save_metrics(metrics_full_df, paths["metrics_full"])
+                best_path = paths["metrics_best"]
+                if best_path.exists():
+                    best_df = pd.read_csv(best_path)
+                    self._format_and_save_metrics(best_df, best_path)
+
+        # --- threshold-based best metrics ---
+        if threshold_taus and paths and paths["metrics_best_tau"]:
+            logger.info(
+                "Creating best metrics file using thresholds from '%s' split",
+                self.threshold_split,
+            )
+            best_tau_df = self._extract_best_tau_metrics(metrics_full_df, threshold_taus)
+            if not best_tau_df.empty:
+                self._format_and_save_metrics(best_tau_df, paths["metrics_best_tau"])
+                logger.info(
+                    "Saved best metrics using '%s' thresholds to %s",
+                    self.threshold_split, paths["metrics_best_tau"].name,
+                )
+
+            # Update results_struct for consistency
+            for ns_eval in results_struct.items:
+                if ns_eval.ns in threshold_taus:
+                    ns_eval.best_taus = threshold_taus[ns_eval.ns]
+
+        return results_struct
+
+    # ------------------------------------------------------------------
+    # Public entry point
+    # ------------------------------------------------------------------
+
+    def evaluate(self, save_dir: Optional[Union[str, Path]] = None, plot: bool = False):
+        if save_dir is not None:
+            save_dir = Path(save_dir)
+            
+        self.results = {}
+        is_structured = len(self.predictions) > 1 or plot
+
+        # Phase 1 — threshold taus (optional)
+        threshold_taus: Dict[str, Dict[str, Dict[str, float]]] = {}
+        if self.threshold_split and self.threshold_ground_truth and self.threshold_predictions:
+            threshold_taus = self._compute_threshold_taus(save_dir, is_structured)
+
+        # Phase 2 — evaluate each model
+        for pred_file, preds in self.predictions.items():
+            model_name = self._get_model_name(pred_file)
+            model_taus = threshold_taus.get(model_name)
+
+            self.results[pred_file] = self._evaluate_single_model(
+                pred_file, preds, save_dir, is_structured, model_taus,
+            )
+
+        # Phase 3 — plots
         if plot and save_dir is not None:
             generate_all_plots(save_dir)
 
         return self.results
+

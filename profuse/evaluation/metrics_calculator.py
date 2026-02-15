@@ -266,7 +266,7 @@ class MetricsCalculator:
         go_ontology: GOOntology,
         filename: str,
         save_dir: Optional[Path] = None
-    ) -> EvaluationResults:
+    ) -> tuple[EvaluationResults, pd.DataFrame]:
         dfs = []
         dfs_w = []
         results_struct = EvaluationResults()
@@ -390,4 +390,5 @@ class MetricsCalculator:
                 combined_best = combined_best[['best_metric'] + cols]
                 combined_best.to_csv(save_dir / "metrics_best.csv", index=False)
 
-        return results_struct
+        return results_struct, dfs  # Return both results and unformatted DataFrame
+

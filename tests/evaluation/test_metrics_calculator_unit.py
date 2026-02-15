@@ -414,7 +414,7 @@ def test_evaluate_method_basic():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result = mc.evaluate(
+    result, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -460,7 +460,7 @@ def test_evaluate_method_with_weighted_metrics():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result = mc.evaluate(
+    result, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -504,7 +504,7 @@ def test_evaluate_method_multiple_namespaces():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result = mc.evaluate(
+    result, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -548,7 +548,7 @@ def test_evaluate_method_with_save_dir(tmp_path):
     
     # Execute with save directory
     save_dir = tmp_path / "results"
-    result = mc.evaluate(
+    result, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -729,7 +729,7 @@ def test_aupr_integration_in_evaluate():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result = mc.evaluate(
+    result, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
