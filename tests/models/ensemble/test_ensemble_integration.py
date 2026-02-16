@@ -4,13 +4,11 @@ End-to-end integration tests for the ensemble system.
 
 import pytest
 import torch
-from pathlib import Path
 from profuse.models.ensemble.base import (
     EnsembleModel,
     FilePredictionEnsembleMember,
     GlobalFixedLabelSpace,
     WeightedSumCombiner,
-    MemberPrediction,
 )
 from profuse.models.schema.inputs import BatchProteinInput
 

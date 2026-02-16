@@ -30,6 +30,6 @@ This directory contains comprehensive tests for the ensemble functionality.
 - Weight normalization
 
 ### Integration Tests
-- Neural + file baseline ensemble
+- File-based baseline ensemble (file members only)
 - Label space alignment validation
 - End-to-end prediction flow

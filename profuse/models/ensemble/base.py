@@ -540,18 +540,24 @@ class FilePredictionEnsembleMember(EnsembleMember):
         super().__init__(name=name, weight=weight)
         self.filepath = filepath
         self.delimiter = delimiter
-        self._df = self._load(filepath, delimiter)
+        self._preds = self._load(filepath, delimiter)
+        self._df = self._preds
 
     @staticmethod
     def _load(filepath: str, delimiter: Optional[str]) -> pd.DataFrame:
         path = Path(filepath)
         if not path.exists():
-            raise FileNotFoundError(f"FilePredictionEnsembleMember: '{filepath}' not found.")
+            raise FileNotFoundError(
+                f"FilePredictionEnsembleMember: '{filepath}' does not exist."
+            )
         delim = delimiter or ("," if path.suffix.lower() == ".csv" else "\t")
         df = pd.read_csv(path, sep=delim)
         missing = {"protein_id", "go_term_id", "score"} - set(df.columns)
         if missing:
-            raise ValueError(f"File '{filepath}' missing columns: {missing}")
+            required = {"protein_id", "go_term_id", "score"}
+            raise ValueError(
+                f"File '{filepath}' must contain columns {required}, missing={missing}"
+            )
         n = len(df)
         df["score"] = pd.to_numeric(df["score"], errors="coerce")
         df = df.dropna(subset=["score"])
@@ -560,7 +566,7 @@ class FilePredictionEnsembleMember(EnsembleMember):
 
     def predict_triples(self, protein_input, *, go_input=None):
         batch_ids = {str(pid) for pid in protein_input.protein_ids}
-        sub = self._df[self._df["protein_id"].isin(batch_ids)]
+        sub = self._preds[self._preds["protein_id"].isin(batch_ids)]
         return [
             MemberPrediction(row.protein_id, row.go_term_id, float(row.score))
             for row in sub.itertuples(index=False)
@@ -629,6 +635,44 @@ class AlphaWeightResolver(WeightResolver):
         return torch.tensor(w, dtype=torch.float32, device=device)
 
 
+class PrimaryFallbackWeightResolver(WeightResolver):
+    """
+    Protein-level gating: if the primary member is present, silence others.
+
+    When the primary has any score > presence_eps for a protein, its predictions
+    are trusted for that protein and all secondary members are zero-weighted.
+    Otherwise, fall back to secondary members.
+    """
+
+    def __init__(self, primary_name: str, presence_eps: float = 0.01):
+        self.primary_name = primary_name
+        self.presence_eps = presence_eps
+
+    def resolve(self, member_names, base_weights, member_scores):
+        if self.primary_name not in member_names:
+            raise ValueError(
+                f"PrimaryFallbackWeightResolver: primary '{self.primary_name}' not in members {member_names}"
+            )
+        device = member_scores[0].device
+        M = len(member_names)
+        B = member_scores[0].shape[0]
+
+        primary_idx = member_names.index(self.primary_name)
+        primary_max = member_scores[primary_idx].max(dim=1).values
+        primary_active = primary_max > self.presence_eps
+
+        w = (
+            torch.tensor(base_weights, dtype=torch.float32, device=device)
+            .view(M, 1, 1)
+            .expand(-1, B, 1)
+            .clone()
+        )
+        secondary_idx = [i for i in range(M) if i != primary_idx]
+        if secondary_idx:
+            w[secondary_idx, primary_active, :] = 0.0
+        return w
+
+
 class IdentityVetoWeightResolver(WeightResolver):
     """
     Advanced Name-Based Gating.
@@ -678,6 +722,23 @@ class IdentityVetoWeightResolver(WeightResolver):
             w[standard_indices, veto_active, :] = 0.0
             
         return w # Returns [M, B, 1] for the Combiner to use
+
+
+# ════════════════════════════════════════════════════════════════
+# Combiners
+# ════════════════════════════════════════════════════════════════
+
+
+class EnsembleCombiner(abc.ABC, nn.Module):
+    @abc.abstractmethod
+    def forward(
+        self,
+        member_scores: List[torch.Tensor],
+        member_weights: List[float],
+        *,
+        member_names: Optional[List[str]] = None,
+    ) -> torch.Tensor:
+        raise NotImplementedError
 
 class _BaseWeightedCombiner(EnsembleCombiner):
     """
@@ -865,6 +926,67 @@ class MaxCombiner(EnsembleCombiner):
     def to_config(self):
         return {"_target_": f"{__name__}.MaxCombiner",
                 "ignore_missing": self.ignore_missing, "presence_eps": self.presence_eps}
+
+
+class PrimaryFirstCombiner(EnsembleCombiner):
+    """
+    Use the primary member when present; otherwise fall back to secondary members.
+
+    Primary is member_scores[0]. Presence is evaluated per protein:
+      if max(primary_scores[b, :]) > presence_eps → use primary for that protein.
+      else → use combined secondary scores.
+    """
+
+    def __init__(
+        self,
+        presence_eps: float = 0.01,
+        secondary_threshold: float = 0.1,
+        secondary_mode: str = "max",
+    ):
+        super().__init__()
+        self.presence_eps = presence_eps
+        self.secondary_threshold = secondary_threshold
+        allowed = {"max", "mean"}
+        if secondary_mode not in allowed:
+            raise ValueError(
+                f"Invalid secondary_mode '{secondary_mode}'. Allowed values are {sorted(allowed)}."
+            )
+        self.secondary_mode = secondary_mode
+
+    def forward(self, member_scores, member_weights, *, member_names=None):
+        if not member_scores:
+            raise ValueError("PrimaryFirstCombiner: no member_scores.")
+        primary = member_scores[0]
+        if len(member_scores) == 1:
+            return primary
+
+        primary_present = primary.max(dim=1).values > self.presence_eps
+
+        stacked_secondary = torch.stack(member_scores[1:], dim=0)
+        if self.secondary_threshold > 0:
+            stacked_secondary = torch.where(
+                stacked_secondary >= self.secondary_threshold,
+                stacked_secondary,
+                torch.zeros_like(stacked_secondary),
+            )
+
+        if self.secondary_mode == "max":
+            secondary = stacked_secondary.max(dim=0).values
+        else:
+            secondary = stacked_secondary.mean(dim=0)
+
+        combined = primary.clone()
+        if (~primary_present).any():
+            combined[~primary_present] = secondary[~primary_present]
+        return combined
+
+    def to_config(self):
+        return {
+            "_target_": f"{__name__}.PrimaryFirstCombiner",
+            "presence_eps": self.presence_eps,
+            "secondary_threshold": self.secondary_threshold,
+            "secondary_mode": self.secondary_mode,
+        }
 
 
 class LabelwiseReliabilityLogitCombiner(_BaseWeightedCombiner):

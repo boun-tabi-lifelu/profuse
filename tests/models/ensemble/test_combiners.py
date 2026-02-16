@@ -11,6 +11,8 @@ from profuse.models.ensemble.base import (
     MaxCombiner,
     DefaultWeightResolver,
     AlphaWeightResolver,
+    PrimaryFallbackWeightResolver,
+    PrimaryFirstCombiner,
 )
 
 
@@ -279,6 +281,60 @@ class TestAlphaWeightResolver:
         result = combiner(scores, weights, member_names=names)
         expected = torch.tensor([[0.6, 0.4]])
         torch.testing.assert_close(result, expected)
+
+
+# ============================================================
+# PrimaryFallbackWeightResolver Tests
+# ============================================================
+
+
+class TestPrimaryFallbackWeightResolver:
+    """Test suite for PrimaryFallbackWeightResolver."""
+
+    def test_primary_present_silences_secondaries(self):
+        resolver = PrimaryFallbackWeightResolver(primary_name="diamond", presence_eps=0.01)
+        scores = [
+            torch.tensor([[0.2, 0.0], [0.0, 0.0]]),  # diamond: present for protein 0
+            torch.tensor([[0.9, 0.9], [0.9, 0.9]]),  # cnn
+        ]
+        weights = [1.0, 1.0]
+        names = ["diamond", "cnn"]
+
+        w = resolver.resolve(names, weights, scores)  # [M,B,1]
+        # protein 0: secondary weight should be 0
+        assert w[1, 0, 0].item() == 0.0
+        # protein 1: primary absent, secondary weight stays
+        assert w[1, 1, 0].item() == 1.0
+
+    def test_missing_primary_raises(self):
+        resolver = PrimaryFallbackWeightResolver(primary_name="diamond")
+        scores = [torch.zeros(1, 2)]
+        with pytest.raises(ValueError, match="primary 'diamond' not in members"):
+            resolver.resolve(["cnn"], [1.0], scores)
+
+
+# ============================================================
+# PrimaryFirstCombiner Tests
+# ============================================================
+
+
+class TestPrimaryFirstCombiner:
+    """Test suite for PrimaryFirstCombiner."""
+
+    def test_primary_used_when_present(self):
+        combiner = PrimaryFirstCombiner(presence_eps=0.01, secondary_threshold=0.1, secondary_mode="max")
+        primary = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
+        secondary = torch.tensor([[0.9, 0.9], [0.2, 0.3]])
+        result = combiner([primary, secondary], [1.0, 1.0])
+
+        # protein 0: primary present, keep primary
+        torch.testing.assert_close(result[0], primary[0])
+        # protein 1: primary absent, use secondary (thresholded)
+        torch.testing.assert_close(result[1], secondary[1])
+
+    def test_invalid_secondary_mode_raises(self):
+        with pytest.raises(ValueError, match="Invalid secondary_mode"):
+            PrimaryFirstCombiner(secondary_mode="sum")
 
 
 # ============================================================

@@ -15,6 +15,7 @@ from .base import (
     WeightResolver,
     DefaultWeightResolver,
     AlphaWeightResolver,
+    PrimaryFallbackWeightResolver,
     IdentityVetoWeightResolver,
     # Combiners
     EnsembleCombiner,
@@ -22,6 +23,7 @@ from .base import (
     LogitMeanCombiner,
     NoisyORCombiner,
     MaxCombiner,
+    PrimaryFirstCombiner,
     LabelwiseReliabilityLogitCombiner,
     MetaLearnerCombiner,
     # Ensemble model

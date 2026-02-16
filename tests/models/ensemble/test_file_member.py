@@ -3,8 +3,7 @@ Tests for FilePredictionEnsembleMember.
 """
 
 import pytest
-from pathlib import Path
-from profuse.models.ensemble.base import FilePredictionEnsembleMember, MemberPrediction
+from profuse.models.ensemble.base import FilePredictionEnsembleMember
 from profuse.models.schema.inputs import BatchProteinInput
 
 
