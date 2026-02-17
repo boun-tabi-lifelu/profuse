@@ -50,17 +50,18 @@ def main(cfg: DictConfig):
             loader.mgr.go_terms_to_ids, force_add=True,
         )
 
-    # TODO: revise the following logic for label2id/id2label injection
-    if hasattr(cfg.model, "id2label") or OmegaConf.select(cfg, "model.go_featuriser") is not None:
-        logger.info("Injecting label2id/id2label from dataset manager")
+    # Inject label2id/id2label into model config for models that need it at instantiation
+    if hasattr(cfg.model, "id2label") or hasattr(cfg.model, "label2id"):
         id2label = copy.deepcopy(loader.mgr.id_mapping())
         label2id = {v: k for k, v in id2label.items()}
         OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
         OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
 
-   
 
     lightning_module = BaseLightningModule(cfg) # model, objective)
+
+    # Bind runtime dataset info (label maps, etc.) — each model pulls what it needs
+    lightning_module.model.bind_dataset(loader.mgr)
     logger.info("Lightning module initialized %s", lightning_module)
 
     

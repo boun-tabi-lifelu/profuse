@@ -239,6 +239,13 @@ class PO2GO(HubBaseModel):
             "candidate_go_terms": candidate_go_terms,
         }
 
+    def bind_dataset(self, dataset_manager) -> None:
+        """Inject label maps and go_featuriser vocab from dataset manager."""
+        super().bind_dataset(dataset_manager)
+        if self.go_featuriser is not None and hasattr(self.go_featuriser, "term2id"):
+            self.go_featuriser.term2id = dataset_manager.go_terms_to_ids
+            self.go_featuriser.num_terms = len(dataset_manager.go_terms_to_ids)
+
     def forward(
         self,
         protein_input: BatchProteinInput,

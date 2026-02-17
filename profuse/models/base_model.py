@@ -65,6 +65,23 @@ class BaseModel(nn.Module, abc.ABC):
             f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
         )
     
+    def bind_dataset(self, dataset_manager) -> None:
+        """Inject runtime dataset info into the model after instantiation.
+
+        Called by ``train.py`` once the dataset is loaded and filtered.
+        Override in subclasses for model-specific needs (call ``super()`` first).
+
+        Parameters
+        ----------
+        dataset_manager : ProteinDatasetManager
+            The manager that holds label maps, GO terms, etc.
+        """
+        # Common: inject label2id / id2label if the model has those attributes
+        if hasattr(self, "label2id"):
+            self.label2id = dataset_manager.go_terms_to_ids
+        if hasattr(self, "id2label"):
+            self.id2label = dataset_manager.id_mapping()
+
     def encode_protein(
         self,
         protein_input: BatchProteinInput,
