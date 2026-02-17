@@ -221,6 +221,7 @@ class BaseModel(nn.Module, abc.ABC):
         else:
             raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
 
+        go_repr = None
         if go_input is not None:
             if self.go_encoder is None:
                 raise ValueError("go_encoder is required when go_input is provided")

@@ -97,7 +97,9 @@ class BatchGOInput:
     GO feature container (parallel to BatchProteinInput.features).
 
     Convention (recommended, not enforced):
-      - "indices":    LongTensor of GO term indices, shape (C,) for global candidates
+      - "indices":    LongTensor of GO term indices.
+                      Shape (C,) for global candidates shared across the batch,
+                      or (B, N) for per-sample candidates.
       - "one_hot":    FloatTensor one-hot encoding
       - "token_ids":  tokenized text for transformer encoders
       - "term_order": list of deduplicated GO term strings (for traceability)

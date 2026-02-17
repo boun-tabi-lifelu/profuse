@@ -49,7 +49,8 @@ class SBertGOEncoder(BaseGOEncoder):
         if not all_descs:
             return BatchGOEmbeddingOutput(embeddings=torch.tensor([]), sources=[self.model_name])
             
-        device = next(self.parameters()).device if list(self.parameters()) else (self.device_arg or 'cpu')
+        first_param = next(iter(self.parameters()), None)
+        device = first_param.device if first_param is not None else (self.device_arg or 'cpu')
         
         final_embeddings_list = []
         descs_to_encode = []
