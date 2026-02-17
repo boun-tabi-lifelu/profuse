@@ -2,6 +2,11 @@ import torch
 import pytest
 from profuse.models.encoders.go.simple import SimpleGOEncoder
 from profuse.models.encoders.go.pretrained import PretrainedGOEncoder
+from profuse.models.encoders.go.transformer_go import TransformerGOEncoder
+from profuse.models.architectures.transformer import (
+    TransformerEncoderArchitecture,
+    TransformerDecoderArchitecture,
+)
 from profuse.models.schema.inputs import BatchGOInput
 
 def test_simple_go_encoder():
@@ -37,3 +42,108 @@ def test_pretrained_go_encoder():
     
     assert output.embeddings.shape == (2, 2, 5)
     assert output.sources == ["pretrained_go_embedding"]
+
+
+# ── Transformer architecture tests ──────────────────────────────────────
+
+def test_transformer_encoder_architecture():
+    enc = TransformerEncoderArchitecture(
+        input_dim=16, output_dim=32, num_heads=2, num_layers=1,
+        dim_feedforward=64, dropout=0.0,
+    )
+    x = torch.randn(2, 5, 16)  # (B=2, L=5, D=16)
+    out = enc(x)
+    assert out.shape == (2, 5, 32)
+
+def test_transformer_encoder_with_mask():
+    enc = TransformerEncoderArchitecture(
+        input_dim=16, output_dim=16, num_heads=2, num_layers=1,
+        dim_feedforward=64, dropout=0.0,
+    )
+    x = torch.randn(2, 5, 16)
+    mask = torch.tensor([[False, False, False, True, True],
+                         [False, False, True, True, True]])  # True = ignored
+    out = enc(x, src_key_padding_mask=mask)
+    assert out.shape == (2, 5, 16)
+
+def test_transformer_decoder_architecture():
+    dec = TransformerDecoderArchitecture(
+        input_dim=16, output_dim=32, memory_dim=24,
+        num_heads=2, num_layers=1, dim_feedforward=64, dropout=0.0,
+    )
+    tgt = torch.randn(2, 4, 16)     # (B=2, T=4, D=16)
+    memory = torch.randn(2, 6, 24)  # (B=2, S=6, D=24)
+    out = dec(tgt, memory)
+    assert out.shape == (2, 4, 32)
+
+def test_transformer_encoder_gradient_flow():
+    enc = TransformerEncoderArchitecture(
+        input_dim=16, output_dim=16, num_heads=2, num_layers=1,
+        dim_feedforward=32, dropout=0.0,
+    )
+    x = torch.randn(1, 3, 16, requires_grad=True)
+    out = enc(x)
+    loss = out.sum()
+    loss.backward()
+    assert x.grad is not None and x.grad.abs().sum() > 0
+
+
+# ── TransformerGOEncoder tests ──────────────────────────────────────────
+
+def test_transformer_go_encoder_basic():
+    """Basic shape and source check for 1-D index input."""
+    encoder = TransformerGOEncoder(
+        num_embeddings=20, embedding_dim=16,
+        num_heads=2, num_layers=1, dim_feedforward=32, dropout=0.0,
+    )
+    go_input = BatchGOInput(
+        go_terms=[["a", "b", "c"]],
+        features={"indices": torch.tensor([0, 5, 10], dtype=torch.long)},
+    )
+    output = encoder(go_input)
+    assert output.embeddings.shape == (3, 16)  # (C, D)
+    assert output.sources == ["transformer_go_embedding"]
+
+def test_transformer_go_encoder_batched():
+    """2-D (B, N) index input."""
+    encoder = TransformerGOEncoder(
+        num_embeddings=20, embedding_dim=16,
+        num_heads=2, num_layers=1, dim_feedforward=32, dropout=0.0,
+    )
+    indices = torch.tensor([[0, 1, 2], [3, 4, 5]], dtype=torch.long)  # (B=2, N=3)
+    go_input = BatchGOInput(
+        go_terms=[["a", "b", "c"], ["d", "e", "f"]],
+        features={"indices": indices},
+    )
+    output = encoder(go_input)
+    assert output.embeddings.shape == (2, 3, 16)  # (B, N, D)
+
+def test_transformer_go_encoder_with_output_projection():
+    """Verify output_dim projection works."""
+    encoder = TransformerGOEncoder(
+        num_embeddings=20, embedding_dim=16, output_dim=32,
+        num_heads=2, num_layers=1, dim_feedforward=32, dropout=0.0,
+    )
+    go_input = BatchGOInput(
+        go_terms=[["a"]],
+        features={"indices": torch.tensor([0, 1], dtype=torch.long)},
+    )
+    output = encoder(go_input)
+    assert output.embeddings.shape == (2, 32)  # (C, output_dim)
+    assert encoder.output_dim == 32
+
+def test_transformer_go_encoder_gradient_flow():
+    """Verify gradients flow through embedding + transformer."""
+    encoder = TransformerGOEncoder(
+        num_embeddings=10, embedding_dim=8,
+        num_heads=2, num_layers=1, dim_feedforward=16, dropout=0.0,
+    )
+    go_input = BatchGOInput(
+        go_terms=[["a", "b"]],
+        features={"indices": torch.tensor([0, 1], dtype=torch.long)},
+    )
+    output = encoder(go_input)
+    loss = output.embeddings.sum()
+    loss.backward()
+    assert encoder.embedding.weight.grad is not None
+    assert encoder.embedding.weight.grad.abs().sum() > 0
