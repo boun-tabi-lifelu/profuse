@@ -28,7 +28,7 @@ evaluation
 
 ### Model Training
 - **[Training Alignment-Based Baselines](baseline_training.md)**: Comprehensive guide to training BLAST, Diamond, and MMseqs2 baselines. Covers pipeline architecture, database creation, scoring schemes, and performance optimization.
-- **[Training Neural Models](neural_model_training.md)**: In-depth tutorial on training DeepGOPlus and other neural models. Explains support threshold mechanism, label space pruning, training loops, and configuration options.
+- **[Training Neural Models](neural_model_training.md)**: In-depth tutorial on training DeepGOPlus, PO2GO (OneHot and Transformer GO encoder variants), and other neural models. Explains GO encoder-based multi-modal approaches, support threshold mechanism, label space pruning, training loops, and configuration options.
 - **[Training Ensemble Models](ensemble_training.md)**: Complete guide to creating ensembles that combine neural and alignment-based methods. Covers auto-detection, weight tuning, multi-member ensembles, and advanced techniques.
 
 ### Advanced Topics
@@ -153,7 +153,7 @@ If you are new to ProFuSE, follow these steps to get started:
 5. **Train Models**:
    Choose the appropriate training approach for your research:
    - **Alignment-Based Baselines**: Train Diamond or MMseqs2 baselines using the [Baseline Training Tutorial](baseline_training.md). These methods transfer annotations from homologous proteins.
-   - **Neural Models**: Train DeepGOPlus or other deep learning models using the [Neural Model Training Tutorial](neural_model_training.md). Learn about support threshold filtering and label space pruning.
+   - **Neural Models**: Train DeepGOPlus, PO2GO (OneHot and Transformer GO encoders), or other deep learning models using the [Neural Model Training Tutorial](neural_model_training.md). Learn about GO encoder-based multi-modal approaches, support threshold filtering, and label space pruning.
    - **Ensemble Models**: Combine neural and alignment-based predictions using the [Ensemble Training Tutorial](ensemble_training.md) to achieve superior performance.
 
 6. **Evaluate Performance**:
