@@ -245,7 +245,15 @@ class PO2GO(HubBaseModel):
         go_input: Optional[BatchGOInput] = None,
     ) -> BatchAnnotationOutput:
         if go_input is None:
-            raise ValueError("PO2GO requires go_input to provide GO term embeddings.")
+            # Auto-construct go_input from the model's label vocabulary.
+            # All candidate GO terms are used as a single shared set across the batch.
+            if self.label2id is None:
+                raise ValueError(
+                    "PO2GO requires go_input or label2id to provide GO term embeddings."
+                )
+            all_terms = list(self.label2id.keys())
+            B = len(protein_input.sequences)
+            go_input = BatchGOInput(go_terms=[all_terms] * B)
         return super().forward(protein_input, go_input)
 
     # --------------------------

@@ -51,10 +51,12 @@ def main(cfg: DictConfig):
         )
 
     # TODO: revise the following logic for label2id/id2label injection
-    if hasattr(cfg.model, "id2label"):
-        logger.warning("Overriding cfg.model.label2id from dataset manager")
-        cfg.model.id2label = copy.deepcopy(loader.mgr.id_mapping())
-        cfg.model.label2id = {v: k for k, v in cfg.model.id2label.items()}
+    if hasattr(cfg.model, "id2label") or OmegaConf.select(cfg, "model.go_featuriser") is not None:
+        logger.info("Injecting label2id/id2label from dataset manager")
+        id2label = copy.deepcopy(loader.mgr.id_mapping())
+        label2id = {v: k for k, v in id2label.items()}
+        OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
+        OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
 
    
 
