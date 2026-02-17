@@ -2,9 +2,10 @@
 
 # Main data pipeline configuration
 # This config orchestrates dataset creation and split creation
+# Experiment-specific pipelines (cafa5, cafa6, blastknn) are in experiments/configs/pipeline/
 
 defaults:
-  - pipeline: cafa5  # Which pipeline to run (cafa5, cafa6, blastknn)
+  - pipeline: default  # Override with experiment-specific: pipeline=cafa5
   - env: default
   - _self_
 
