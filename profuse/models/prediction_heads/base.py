@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 import torch.nn as nn
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
 
 class BasePredictionHead(nn.Module, ABC):

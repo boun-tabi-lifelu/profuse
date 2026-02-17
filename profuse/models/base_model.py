@@ -29,13 +29,15 @@ class BaseModel(nn.Module, abc.ABC):
         go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
         fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]] = None,
         featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
+        go_featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
     ):
         super().__init__()
         self.protein_encoder = protein_encoder
         self.pooling = pooling
         self.go_encoder = go_encoder
-        self.featuriser = featuriser         
+        self.featuriser = featuriser
+        self.go_featuriser = go_featuriser
         self.task_transform = task_transform 
 
         if isinstance(heads, list):
@@ -59,6 +61,7 @@ class BaseModel(nn.Module, abc.ABC):
             f"go_encoder={None if go_encoder is None else go_encoder.__class__.__name__}, "
             f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion) if fusion is not None else []}, "
             f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
+            f"go_featuriser={None if go_featuriser is None else go_featuriser.__class__.__name__}, "
             f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
         )
     
@@ -176,6 +179,8 @@ class BaseModel(nn.Module, abc.ABC):
         if self.go_encoder is None:
             raise ValueError("BaseModel.encoder_go() called but go_encoder is None.")
 
+        if self.go_featuriser is not None:
+            go_input = self.go_featuriser(go_input)
         go_repr = self.go_encoder(go_input)
         return go_repr
 
@@ -200,6 +205,8 @@ class BaseModel(nn.Module, abc.ABC):
         if go_input is not None:
             if self.go_encoder is None:
                 raise ValueError("go_encoder is required when go_input is provided")
+            if self.go_featuriser is not None:
+                go_input = self.go_featuriser(go_input)
             go_repr = self.go_encoder(go_input)
             if "crossmodal" in self.fusions:
                 protein_repr = self.fusions["crossmodal"](protein_repr, go_repr)

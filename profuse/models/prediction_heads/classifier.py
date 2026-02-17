@@ -1,7 +1,7 @@
 from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
 

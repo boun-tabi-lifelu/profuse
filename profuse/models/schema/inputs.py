@@ -92,6 +92,17 @@ class BatchGOInput:
     ontology_graphs: Optional[List[Any]] = None
     """Optional list of ontology subgraphs per input (or shared across batch)"""
 
+    features: Optional[Dict[str, Any]] = None
+    """
+    GO feature container (parallel to BatchProteinInput.features).
+
+    Convention (recommended, not enforced):
+      - "indices":    LongTensor of GO term indices, shape (C,) for global candidates
+      - "one_hot":    FloatTensor one-hot encoding
+      - "token_ids":  tokenized text for transformer encoders
+      - "term_order": list of deduplicated GO term strings (for traceability)
+    """
+
     @classmethod
     def from_list(cls, inputs: List[GOInput]) -> "BatchGOInput":
         return cls(

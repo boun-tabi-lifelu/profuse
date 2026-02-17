@@ -1,83 +1,207 @@
 import torch
 import pytest
+import torch.nn as nn
 from profuse.models.sequential.po2go import PO2GO
-from profuse.models.encoders.sequence.cnn import ProteinCNNEncoder, ProteinCNNEncoderConfig
-from profuse.models.encoders.go.sbert import SBertGOEncoder
-from profuse.models.prediction_heads.latent_projection import LatentProjectionHead
+from profuse.models.fusion.latent_fusion import LatentFusion
+from profuse.models.prediction_heads.classifier import FunctionPredictionHead
+from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
+from profuse.models.pooling.base import ReducePooling
 from profuse.models.schema.inputs import BatchProteinInput, BatchGOInput
+from profuse.models.schema.outputs import BatchResidueEmbeddingOutput, BatchGOEmbeddingOutput
+
+
+class MockProteinEncoder(BaseProteinEncoder):
+    """Produces fake residue embeddings of shape (B, L=10, output_dim)."""
+    def __init__(self, output_dim=32):
+        super().__init__()
+        self.output_dim = output_dim
+        self.dummy = nn.Linear(1, 1)  # needs at least one param
+
+    def forward(self, protein_input):
+        B = len(protein_input.sequences)
+        seq_len = 10
+        emb = torch.randn(B, seq_len, self.output_dim)
+        return BatchResidueEmbeddingOutput(embeddings=emb)
+
+    def get_config(self):
+        return {"output_dim": self.output_dim}
+
+
+class MockGOEncoder(BaseGOEncoder):
+    """Produces fake GO term embeddings of shape (C, output_dim) for unique candidates."""
+    def __init__(self, output_dim=16):
+        super().__init__()
+        self.output_dim = output_dim
+        self.dummy = nn.Linear(1, 1)
+
+    def forward(self, go_input):
+        # Deduplicate GO terms across the batch → global candidate set
+        unique_terms = list(dict.fromkeys(
+            t for terms in go_input.go_terms for t in terms
+        ))
+        C = len(unique_terms)
+        emb = torch.randn(C, self.output_dim)
+        return BatchGOEmbeddingOutput(embeddings=emb)
+
+    def get_config(self):
+        return {"output_dim": self.output_dim}
+
 
 def test_po2go_integration():
-    # 1. Setup Components
-    # Mock protein encoder (CNN)
-    cnn_config = ProteinCNNEncoderConfig(nb_filters=4, max_kernel=8) 
-    protein_encoder = ProteinCNNEncoder(cfg=cnn_config)
-    protein_dim = protein_encoder.output_dim
-    
-    # GO Encoder (SBert - Mocked/Cached or Real)
-    # using use_cache=False for test simplicity and mocked internal model
-    go_encoder = SBertGOEncoder(model_name="dummy", use_sbert=False)
-    go_encoder.tokenizer = lambda x, **k : {"input_ids": torch.zeros(len(x), 5), "attention_mask": torch.ones(len(x), 5)}
-    go_encoder.model = lambda **k: type('O',(),{'last_hidden_state': torch.randn(len(k['input_ids']), 5, 16)})()
-    go_encoder._mean_pool = lambda s, m: torch.mean(s, dim=1) # simplified mock pool
+    """Test end-to-end PO2GO: encoders → LatentFusion → FunctionPredictionHead."""
+    protein_dim = 32
     label_dim = 16
-    
-    # Head
-    head = LatentProjectionHead(input_dim=protein_dim, label_dim=label_dim, latent_dim=8)
-    
-    # 2. Instantiate Model
+    latent_dim = 8
+    num_candidates = 5
+
+    protein_encoder = MockProteinEncoder(output_dim=protein_dim)
+    go_encoder = MockGOEncoder(output_dim=label_dim)
+
+    fusion = LatentFusion(
+        latent_dim=latent_dim,
+        hidden_dims=[24],
+        dropout=0.1,
+        protein_dim=protein_dim,
+        label_dim=label_dim,
+    )
+
+    head = FunctionPredictionHead(
+        input_dim=num_candidates,
+        output_dim=num_candidates,
+        hidden_dims=[16],
+    )
+
     model = PO2GO(
         protein_encoder=protein_encoder,
         go_encoder=go_encoder,
-        head=head
+        fusion=fusion,
+        head=head,
     )
-    
-    # 3. Forward Pass
-    # Protein Input
-    p_input = BatchProteinInput(sequences=["ACDEFGHIKLMNPQRSTVWY", "ACDEFGHIKLMNPQRSTVWY"])
-    
-    # GO Input (Candidates)
-    g_input = BatchGOInput(go_terms=[["GO:1"], ["GO:2"]], descriptions=[["Desc 1"], ["Desc 2"]])
-    
+
+    # Forward pass
+    p_input = BatchProteinInput(sequences=["ACDEFGHIKLM", "NOPQRSTVWY"])
+    go_terms = [["GO:0001", "GO:0002", "GO:0003", "GO:0004", "GO:0005"]] * 2
+    descs = [["d1", "d2", "d3", "d4", "d5"]] * 2
+    g_input = BatchGOInput(go_terms=go_terms, descriptions=descs)
+
     output = model(protein_input=p_input, go_input=g_input)
-    
-    # 4. Check Output
-    # Protein batch: 2
-    # GO candidates: 2 (since we passed list of list descriptions... wait)
-    # SBertGOEncoder returns (B, N, D).
-    # LatentProjectionHead checks dimensions.
-    # If GO encoder returns (B, N, D), head treats it as...
-    # My LatentProjectionHead.forward:
-    # y_emb = go_embeddings.embeddings
-    # It projects y. If y is (B, N, D), Linear applies to last dim -> (B, N, latent).
-    # x is (B, latent).
-    # scores = matmul(x, y.T) ... shapes mismatch if y is 3D!
-    # x: (B, L)
-    # y: (B, N, L)
-    # We want dot product per batch item? Or all candidates against all proteins?
-    # Usually Zero-Shot is: Here is a set of candidates (C, D). Predict for batch (B, D). Output (B, C).
-    # If BatchGOInput varies per sample, it's weird.
-    # BUT `BatchAnnotationOutput` usually (B, C).
-    # If `go_input` has descriptions for specific candidates:
-    # If we pass a single list of candidates for the whole batch?
-    # BatchGOInput `descriptions` is List[List[str]].
-    # If we want GLOBAL candidates, we might treat it as a batch of 1 or flatten?
-    # SBertGOEncoder flattens and returns Padded (B, N, D).
-    # If we want a fixed set of C candidates for ALL B proteins, we should pass B=1 or handle it.
-    # For now, let's assume `go_input` provides the relevant candidates for the batch.
-    # If `protein_input` is (B=2), and `go_input` is (B=2), do we mean:
-    # Protein 1 vs GO Set 1?
-    # Protein 2 vs GO Set 2?
-    # My `LatentProjectionHead` logic was `matmul(x, y.T)`.
-    # If x is (B, Latent) and y is (C, Latent), result is (B, C). This assumes SHARED candidates.
-    # If y is (B, N, Latent), we need `matmul(x.unsqueeze(1), y.transpose(1, 2)).squeeze(1)` -> (B, N).
-    # My current `LatentProjectionHead` assumes `y` is (C, LabelDim) -> (C, Latent).
-    # so `y.T` is (Latent, C). `x @ y.T` -> (B, C).
-    # THIS IMPLIES A GLOBAL SET OF CANDIDATES.
-    
-    # So `go_input` for the whole batch should likely be a SINGLE list of candidates?
-    # But `BatchGOInput` expects batch alignment.
-    # If we want global candidates, maybe we pass a dummy batch of size 1?
-    # OR LatentProjectionHead checks rank of y.
-    
-    # I should update LatentProjectionHead to handle (B, N, D) if specific candidates per protein.
-    pass
+
+    assert output.logits.shape == (2, num_candidates), (
+        f"Expected (2, {num_candidates}), got {output.logits.shape}"
+    )
+
+
+def test_latent_fusion_standalone():
+    """Test LatentFusion in isolation with 2D and 3D label shapes."""
+    from profuse.models.schema.outputs import EmbeddingOutput
+
+    protein_dim, label_dim, latent_dim = 32, 16, 8
+    B, C = 4, 10
+
+    fusion = LatentFusion(
+        latent_dim=latent_dim,
+        hidden_dims=[24],
+        protein_dim=protein_dim,
+        label_dim=label_dim,
+    )
+
+    # 2D labels: (C, label_dim) — global candidates
+    prot = EmbeddingOutput(embeddings=torch.randn(B, protein_dim))
+    labels = EmbeddingOutput(embeddings=torch.randn(C, label_dim))
+    out = fusion(prot, label_embeddings=labels)
+    assert out.embeddings.shape == (B, C)
+
+    # 3D labels: (B, N, label_dim) — per-sample candidates
+    N = 5
+    labels_3d = EmbeddingOutput(embeddings=torch.randn(B, N, label_dim))
+    out_3d = fusion(prot, label_embeddings=labels_3d)
+    assert out_3d.embeddings.shape == (B, N)
+
+
+def test_onehot_go_featurizer():
+    """Test OneHotGOFeaturizer maps string GO terms to index tensor."""
+    from profuse.features.go_featurizer import OneHotGOFeaturizer
+
+    term2id = {"GO:0001": 0, "GO:0002": 1, "GO:0003": 2, "GO:0004": 3, "GO:0005": 4}
+    featurizer = OneHotGOFeaturizer(term2id=term2id)
+
+    go_input = BatchGOInput(
+        go_terms=[["GO:0001", "GO:0002", "GO:0003"], ["GO:0003", "GO:0004", "GO:0005"]],
+    )
+    result = featurizer(go_input)
+
+    assert result.features is not None
+    assert "indices" in result.features
+    assert "term_order" in result.features
+    # 5 unique terms across the batch
+    assert result.features["indices"].shape == (5,)
+    assert len(result.features["term_order"]) == 5
+    # Check values match the vocab
+    expected_terms = ["GO:0001", "GO:0002", "GO:0003", "GO:0004", "GO:0005"]
+    assert result.features["term_order"] == expected_terms
+    assert result.features["indices"].tolist() == [0, 1, 2, 3, 4]
+
+
+def test_simple_go_encoder_with_features():
+    """Test SimpleGOEncoder reads from features['indices']."""
+    from profuse.models.encoders.go.simple import SimpleGOEncoder
+
+    num_terms, emb_dim = 10, 16
+    encoder = SimpleGOEncoder(num_embeddings=num_terms, embedding_dim=emb_dim)
+
+    # Simulate what OneHotGOFeaturizer produces
+    go_input = BatchGOInput(
+        go_terms=[["0", "1", "2"]],  # not used by encoder
+        features={"indices": torch.tensor([0, 3, 7], dtype=torch.long)},
+    )
+    output = encoder(go_input)
+    assert output.embeddings.shape == (3, emb_dim)
+
+
+def test_po2go_with_go_featuriser():
+    """Full integration: PO2GO with OneHotGOFeaturizer + SimpleGOEncoder + LatentFusion."""
+    from profuse.features.go_featurizer import OneHotGOFeaturizer
+    from profuse.models.encoders.go.simple import SimpleGOEncoder
+
+    protein_dim = 32
+    embedding_dim = 16
+    latent_dim = 8
+    num_candidates = 5
+
+    term2id = {f"GO:{i:04d}": i for i in range(num_candidates)}
+
+    protein_encoder = MockProteinEncoder(output_dim=protein_dim)
+    go_featuriser = OneHotGOFeaturizer(term2id=term2id)
+    go_encoder = SimpleGOEncoder(num_embeddings=num_candidates, embedding_dim=embedding_dim)
+
+    fusion = LatentFusion(
+        latent_dim=latent_dim,
+        hidden_dims=[24],
+        protein_dim=protein_dim,
+        label_dim=embedding_dim,
+    )
+
+    head = FunctionPredictionHead(
+        input_dim=num_candidates,
+        output_dim=num_candidates,
+        hidden_dims=[16],
+    )
+
+    model = PO2GO(
+        protein_encoder=protein_encoder,
+        go_encoder=go_encoder,
+        go_featuriser=go_featuriser,
+        fusion=fusion,
+        head=head,
+    )
+
+    p_input = BatchProteinInput(sequences=["ACDEFGHIKLM", "NOPQRSTVWY"])
+    go_terms = [[f"GO:{i:04d}" for i in range(num_candidates)]] * 2
+    g_input = BatchGOInput(go_terms=go_terms)
+
+    output = model(protein_input=p_input, go_input=g_input)
+
+    assert output.logits.shape == (2, num_candidates), (
+        f"Expected (2, {num_candidates}), got {output.logits.shape}"
+    )
+
