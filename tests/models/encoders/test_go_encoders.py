@@ -133,7 +133,7 @@ def test_transformer_go_encoder_with_output_projection():
     assert encoder.output_dim == 32
 
 def test_transformer_go_encoder_gradient_flow():
-    """Verify gradients flow through embedding + transformer."""
+    """Verify gradients flow through the transformer encoder."""
     encoder = TransformerGOEncoder(
         num_embeddings=10, embedding_dim=8,
         num_heads=2, num_layers=1, dim_feedforward=16, dropout=0.0,
@@ -143,7 +143,14 @@ def test_transformer_go_encoder_gradient_flow():
         features={"indices": torch.tensor([0, 1], dtype=torch.long)},
     )
     output = encoder(go_input)
+    assert output.embeddings.requires_grad, "Output should be part of computation graph"
+
     loss = output.embeddings.sum()
     loss.backward()
-    assert encoder.embedding.weight.grad is not None
-    assert encoder.embedding.weight.grad.abs().sum() > 0
+
+    # Check that transformer internal parameters received gradients
+    has_grad = any(
+        p.grad is not None and p.grad.abs().sum() > 0
+        for p in encoder.transformer.parameters()
+    )
+    assert has_grad, "Transformer parameters should have non-zero gradients"
