@@ -79,8 +79,7 @@ class BaseGOEncoder(nn.Module, ABC):
     
     def get_config(self) -> Dict[str, Any]:
         """Get the configuration of the GO encoder."""
-        config = super().get_config()
-        return config 
+        return {} 
     
     @abstractmethod
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:

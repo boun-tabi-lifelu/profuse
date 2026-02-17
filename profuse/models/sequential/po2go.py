@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Union
+from dataclasses import dataclass, field, asdict, is_dataclass
+import json
+import torch.nn as nn
+
+from profuse.models.hub import register_model, HubBaseModel
+from profuse.models.schema.inputs import BatchProteinInput, BatchGOInput
+from profuse.models.schema.outputs import BatchAnnotationOutput
+from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
+from profuse.models.prediction_heads.classifier import FunctionPredictionHead
+from profuse.models.fusion.latent_fusion import LatentFusion
+from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
+from profuse.models.encoders.go.sbert import SBertGOEncoder
+from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
+
+
+def _load_json_if_path(value: Optional[Union[str, Dict[str, Any]]]) -> Optional[Union[str, Dict[str, Any]]]:
+    if isinstance(value, str) and value.endswith(".json"):
+        with open(value, "r") as f:
+            return json.load(f)
+    return value
+
+
+def _infer_label_dim(go_encoder: BaseGOEncoder) -> Optional[int]:
+    if hasattr(go_encoder, "output_dim"):
+        try:
+            return int(getattr(go_encoder, "output_dim"))
+        except Exception:
+            pass
+    model = getattr(go_encoder, "model", None)
+    cfg = getattr(model, "config", None)
+    for attr in ("hidden_size", "d_model", "dim"):
+        if cfg is not None and hasattr(cfg, attr):
+            val = getattr(cfg, attr)
+            if val is not None:
+                return int(val)
+    return None
+
+
+@dataclass
+class PO2GOConfig:
+    protein_encoder: ESMEncoderConfig = ESMEncoderConfig(
+        path="~/.cache/profuse/esm",
+        model="ESM-2-8M",
+        finetune=False,
+        layers=None,
+    )
+    pooling: ReducePoolingConfig = ReducePoolingConfig("mean")
+    go_encoder: Dict[str, Any] = field(default_factory=dict)
+    fusion: Dict[str, Any] = field(default_factory=dict)
+    head: Dict[str, Any] = field(default_factory=dict)
+    label2id: Optional[Dict[str, int]] = None
+    id2label: Optional[Dict[int, str]] = None
+    candidate_go_terms: Optional[List[str]] = None
+
+    def to_kwargs(self) -> Dict[str, Any]:
+        return {
+            "protein_encoder": self.protein_encoder,
+            "pooling": self.pooling,
+            "go_encoder": self.go_encoder,
+            "fusion": self.fusion,
+            "head": self.head,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
+            "candidate_go_terms": self.candidate_go_terms,
+        }
+
+
+@register_model("po2go")
+class PO2GO(HubBaseModel):
+    """
+    PO2GO: Zero-Shot Protein Function Prediction using Latent Space Projection.
+    Combines a Protein Encoder, a GO Encoder, a LatentFusion (crossmodal),
+    and a FunctionPredictionHead.
+    """
+
+    def __init__(
+        self,
+        protein_encoder: Union[BaseProteinEncoder, ESMEncoderConfig, Dict[str, Any], None] = None,
+        pooling: Union[ReducePoolingConfig, Dict[str, Any], None] = None,
+        go_encoder: Union[BaseGOEncoder, Dict[str, Any], None] = None,
+        fusion: Union[LatentFusion, Dict[str, Any], None] = None,
+        head: Union[FunctionPredictionHead, Dict[str, Any], None] = None,
+        go_featuriser: Optional[nn.Module] = None,
+        label2id: Optional[Dict[str, int]] = None,
+        id2label: Optional[Dict[int, str]] = None,
+        candidate_go_terms: Optional[List[str]] = None,
+    ):
+        # --------------------------
+        # Normalize protein encoder
+        # --------------------------
+        protein_encoder_cfg: Dict[str, Any] = {}
+        if protein_encoder is None:
+            protein_encoder = ESMEncoderConfig(model="ESM-2-8M", finetune=False, layers=None)
+        if is_dataclass(protein_encoder):
+            protein_encoder_cfg = asdict(protein_encoder)
+            protein_encoder = protein_encoder_cfg
+
+        if isinstance(protein_encoder, dict):
+            protein_encoder_cfg = dict(protein_encoder)
+            protein_encoder = ESMProteinEncoder(**protein_encoder)
+        elif isinstance(protein_encoder, nn.Module):
+            protein_encoder_cfg = (
+                protein_encoder.get_config() if hasattr(protein_encoder, "get_config") else {}
+            )
+        else:
+            raise TypeError(
+                f"protein_encoder must be a module, config dict, or ESMEncoderConfig. Got {type(protein_encoder)}"
+            )
+
+        # --------------------------
+        # Normalize pooling
+        # --------------------------
+        pooling_cfg: Optional[Dict[str, Any]] = None
+        if pooling is None:
+            pooling = ReducePoolingConfig("mean")
+        if is_dataclass(pooling):
+            pooling_cfg = asdict(pooling)
+            pooling = pooling_cfg
+
+        if isinstance(pooling, dict):
+            pooling_cfg = dict(pooling)
+            pooling = ReducePooling(**pooling)
+        elif isinstance(pooling, nn.Module):
+            reduce_fn = getattr(pooling, "reduce_fn", None)
+            pooling_cfg = {"reduce_fn": reduce_fn} if reduce_fn is not None else None
+        else:
+            raise TypeError(f"pooling must be a module, config dict, or ReducePoolingConfig. Got {type(pooling)}")
+
+        # --------------------------
+        # Normalize GO encoder
+        # --------------------------
+        go_encoder_cfg: Dict[str, Any] = {}
+        if go_encoder is None:
+            go_encoder = SBertGOEncoder()
+            go_encoder_cfg = (
+                go_encoder.get_config() if hasattr(go_encoder, "get_config") else {}
+            )
+        elif isinstance(go_encoder, dict):
+            go_encoder_cfg = dict(go_encoder)
+            go_encoder = SBertGOEncoder(**go_encoder)
+        elif isinstance(go_encoder, nn.Module):
+            go_encoder_cfg = go_encoder.get_config() if hasattr(go_encoder, "get_config") else {}
+        else:
+            raise TypeError(
+                f"go_encoder must be a module or config dict. Got {type(go_encoder)}"
+            )
+
+        # --------------------------
+        # Normalize fusion (LatentFusion)
+        # --------------------------
+        fusion_cfg: Dict[str, Any]
+        if fusion is None:
+            fusion_cfg = {}
+        elif is_dataclass(fusion):
+            fusion_cfg = asdict(fusion)
+            fusion = fusion_cfg
+        elif isinstance(fusion, dict):
+            fusion_cfg = dict(fusion)
+        elif isinstance(fusion, nn.Module):
+            fusion_cfg = {}
+        else:
+            raise TypeError(f"fusion must be a module or config dict. Got {type(fusion)}")
+
+        if isinstance(fusion, dict) or fusion is None:
+            # Infer dims if not provided
+            if fusion_cfg.get("protein_dim") in (None, 0):
+                fusion_cfg["protein_dim"] = getattr(protein_encoder, "output_dim", None)
+            if fusion_cfg.get("label_dim") in (None, 0):
+                fusion_cfg["label_dim"] = _infer_label_dim(go_encoder)
+            fusion = LatentFusion(**fusion_cfg)
+
+        # --------------------------
+        # Normalize head (FunctionPredictionHead)
+        # --------------------------
+        head_cfg: Dict[str, Any]
+        if head is None:
+            head_cfg = {}
+        elif is_dataclass(head):
+            head_cfg = asdict(head)
+            head = head_cfg
+        elif isinstance(head, dict):
+            head_cfg = dict(head)
+        elif isinstance(head, nn.Module):
+            head_cfg = head.get_config() if hasattr(head, "get_config") else {}
+        else:
+            raise TypeError(f"head must be a module or config dict. Got {type(head)}")
+
+        if isinstance(head, dict) or head is None:
+            # input_dim for the head = the number of GO terms (C) = output of latent fusion dot product
+            # output_dim = same C (refine scores)
+            # These must be set by the user or inferred from candidate_go_terms
+            num_classes = head_cfg.get("output_dim", 0)
+            if num_classes <= 0 and candidate_go_terms is not None:
+                num_classes = len(candidate_go_terms)
+            if num_classes <= 0 and label2id is not None:
+                loaded = _load_json_if_path(label2id)
+                if isinstance(loaded, dict):
+                    num_classes = len(loaded)
+
+            if num_classes <= 0:
+                raise ValueError(
+                    "FunctionPredictionHead requires output_dim > 0. "
+                    "Provide it in head config, or supply candidate_go_terms / label2id."
+                )
+            head_cfg.setdefault("input_dim", num_classes)
+            head_cfg.setdefault("output_dim", num_classes)
+            head_cfg.setdefault("hidden_dims", [512])
+            head = FunctionPredictionHead(**head_cfg)
+
+        super().__init__(
+            protein_encoder=protein_encoder,
+            go_encoder=go_encoder,
+            pooling=pooling,
+            fusion={"crossmodal": fusion},
+            heads=head,
+            featuriser=None,
+            go_featuriser=go_featuriser,
+            task_transform=None,
+        )
+
+        # label maps
+        self.label2id = _load_json_if_path(label2id)
+        self.id2label = _load_json_if_path(id2label) if id2label is not None else None
+        self.candidate_go_terms = candidate_go_terms
+
+        # caches for serialization
+        self._config_cache: Optional[PO2GOConfig] = None
+        self._init_kwargs: Dict[str, Any] = {
+            "protein_encoder": protein_encoder_cfg,
+            "pooling": pooling_cfg,
+            "go_encoder": go_encoder_cfg,
+            "fusion": fusion_cfg,
+            "head": head_cfg,
+            "label2id": self.label2id,
+            "id2label": self.id2label,
+            "candidate_go_terms": candidate_go_terms,
+        }
+
+    def bind_dataset(self, dataset_manager) -> None:
+        """Inject label maps and go_featuriser vocab from dataset manager."""
+        super().bind_dataset(dataset_manager)
+        if self.go_featuriser is not None and hasattr(self.go_featuriser, "term2id"):
+            self.go_featuriser.term2id = dataset_manager.go_terms_to_ids
+            self.go_featuriser.num_terms = len(dataset_manager.go_terms_to_ids)
+
+    def forward(
+        self,
+        protein_input: BatchProteinInput,
+        go_input: Optional[BatchGOInput] = None,
+    ) -> BatchAnnotationOutput:
+        if go_input is None:
+            # Auto-construct go_input from the model's label vocabulary.
+            # All candidate GO terms are used as a single shared set across the batch.
+            if self.label2id is None:
+                raise ValueError(
+                    "PO2GO requires go_input or label2id to provide GO term embeddings."
+                )
+            all_terms = list(self.label2id.keys())
+            B = len(protein_input.sequences)
+            go_input = BatchGOInput(go_terms=[all_terms] * B)
+        return super().forward(protein_input, go_input)
+
+    # --------------------------
+    # Builders
+    # --------------------------
+    @classmethod
+    def from_config(cls, cfg: PO2GOConfig) -> "PO2GO":
+        if cfg.label2id is not None and isinstance(cfg.label2id, str):
+            with open(cfg.label2id, "r") as f:
+                cfg.label2id = json.load(f)
+        if cfg.id2label is not None and isinstance(cfg.id2label, str):
+            with open(cfg.id2label, "r") as f:
+                cfg.id2label = json.load(f)
+
+        model = cls(
+            protein_encoder=cfg.protein_encoder,
+            pooling=cfg.pooling,
+            go_encoder=cfg.go_encoder,
+            fusion=cfg.fusion,
+            head=cfg.head,
+            label2id=cfg.label2id,
+            id2label=cfg.id2label,
+            candidate_go_terms=cfg.candidate_go_terms,
+        )
+        model._config_cache = cfg
+        return model
+
+    # --------------------------
+    # Serialization
+    # --------------------------
+    def to_config_dict(self) -> Dict[str, Any]:
+        base = {
+            "model_key": getattr(self, "model_key", "po2go"),
+            "schema_version": 1,
+        }
+
+        if self._config_cache is not None:
+            c = self._config_cache
+            base.update(
+                {
+                    "kind": "generic",
+                    "po2go_config": {
+                        "protein_encoder": asdict(c.protein_encoder)
+                        if is_dataclass(c.protein_encoder)
+                        else c.protein_encoder,
+                        "pooling": asdict(c.pooling) if is_dataclass(c.pooling) else c.pooling,
+                        "go_encoder": c.go_encoder,
+                        "fusion": c.fusion,
+                        "head": c.head,
+                        "label2id": c.label2id,
+                        "id2label": c.id2label,
+                        "candidate_go_terms": c.candidate_go_terms,
+                    },
+                }
+            )
+            return base
+
+        # Fallback DI snapshot
+        base.update(
+            {
+                "kind": "di",
+                "di": {
+                    "protein_encoder": self._init_kwargs.get("protein_encoder", {}),
+                    "pooling": self._init_kwargs.get("pooling", {}),
+                    "go_encoder": self._init_kwargs.get("go_encoder", {}),
+                    "fusion": self._init_kwargs.get("fusion", {}),
+                    "head": self._init_kwargs.get("head", {}),
+                    "label2id": self._init_kwargs.get("label2id"),
+                    "id2label": self._init_kwargs.get("id2label"),
+                    "candidate_go_terms": self._init_kwargs.get("candidate_go_terms"),
+                },
+            }
+        )
+        return base
+
+    @classmethod
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "PO2GO":
+        kind = cfg.get("kind")
+        if kind == "generic":
+            pc = cfg["po2go_config"]
+            return cls.from_config(
+                PO2GOConfig(
+                    protein_encoder=ESMEncoderConfig(**pc["protein_encoder"])
+                    if pc.get("protein_encoder")
+                    else ESMEncoderConfig(),
+                    pooling=ReducePoolingConfig(**pc["pooling"])
+                    if pc.get("pooling")
+                    else ReducePoolingConfig("mean"),
+                    go_encoder=pc.get("go_encoder", {}),
+                    fusion=pc.get("fusion", {}),
+                    head=pc.get("head", {}),
+                    label2id=pc.get("label2id"),
+                    id2label=pc.get("id2label"),
+                    candidate_go_terms=pc.get("candidate_go_terms"),
+                )
+            )
+
+        if kind == "di":
+            pc = cfg["di"]
+            return cls(
+                protein_encoder=pc.get("protein_encoder", {}),
+                pooling=pc.get("pooling", {}),
+                go_encoder=pc.get("go_encoder", {}),
+                fusion=pc.get("fusion", {}),
+                head=pc.get("head", {}),
+                label2id=pc.get("label2id"),
+                id2label=pc.get("id2label"),
+                candidate_go_terms=pc.get("candidate_go_terms"),
+            )
+
+        raise ValueError(f"Unsupported config kind: {kind}")

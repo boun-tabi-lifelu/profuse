@@ -29,13 +29,15 @@ class BaseModel(nn.Module, abc.ABC):
         go_encoder: Optional[Union[BaseGOEncoder, MultiModalEncoder]] = None,
         fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]] = None,
         featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
+        go_featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
     ):
         super().__init__()
         self.protein_encoder = protein_encoder
         self.pooling = pooling
         self.go_encoder = go_encoder
-        self.featuriser = featuriser         
+        self.featuriser = featuriser
+        self.go_featuriser = go_featuriser
         self.task_transform = task_transform 
 
         if isinstance(heads, list):
@@ -59,9 +61,29 @@ class BaseModel(nn.Module, abc.ABC):
             f"go_encoder={None if go_encoder is None else go_encoder.__class__.__name__}, "
             f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion) if fusion is not None else []}, "
             f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
+            f"go_featuriser={None if go_featuriser is None else go_featuriser.__class__.__name__}, "
             f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
         )
     
+    def bind_dataset(self, dataset_manager) -> None:
+        """Inject runtime dataset info into the model after instantiation.
+
+        Called by ``train.py`` once the dataset is loaded and filtered.
+        Override in subclasses for model-specific needs (call ``super()`` first).
+
+        Parameters
+        ----------
+        dataset_manager : ProteinDatasetManager
+            The manager that holds label maps, GO terms, etc.
+        """
+        # Common: inject label2id / id2label if the model has those attributes
+        # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
+        # id2label needs to be the inverse: {0: "GO:xxxx", ...}  (int → term)
+        if hasattr(self, "label2id"):
+            self.label2id = dataset_manager.go_terms_to_ids
+        if hasattr(self, "id2label"):
+            self.id2label = {v: k for k, v in dataset_manager.go_terms_to_ids.items()}
+
     def encode_protein(
         self,
         protein_input: BatchProteinInput,
@@ -176,6 +198,8 @@ class BaseModel(nn.Module, abc.ABC):
         if self.go_encoder is None:
             raise ValueError("BaseModel.encoder_go() called but go_encoder is None.")
 
+        if self.go_featuriser is not None:
+            go_input = self.go_featuriser(go_input)
         go_repr = self.go_encoder(go_input)
         return go_repr
 
@@ -197,9 +221,12 @@ class BaseModel(nn.Module, abc.ABC):
         else:
             raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
 
+        go_repr = None
         if go_input is not None:
             if self.go_encoder is None:
                 raise ValueError("go_encoder is required when go_input is provided")
+            if self.go_featuriser is not None:
+                go_input = self.go_featuriser(go_input)
             go_repr = self.go_encoder(go_input)
             if "crossmodal" in self.fusions:
                 protein_repr = self.fusions["crossmodal"](protein_repr, go_repr)
@@ -213,7 +240,7 @@ class BaseModel(nn.Module, abc.ABC):
 
         annotations = []
         for head in self.heads:
-            annotations.append(head(protein_repr))
+            annotations.append(head(protein_repr, go_repr))
 
         return BatchAnnotationOutput(
             logits=torch.cat([annotation.logits for annotation in annotations], dim=1),
@@ -327,6 +354,11 @@ class BaseModel(nn.Module, abc.ABC):
             else: 
                 featuriser = None
 
+            if "go_featuriser" in config and config.go_featuriser: 
+                go_featuriser = instantiate(config.go_featuriser)
+            else: 
+                go_featuriser = None
+
             if "task_transform" in config and config.task_transform:
                 task_transform = instantiate(config.task_transform)
             else: 
@@ -339,6 +371,7 @@ class BaseModel(nn.Module, abc.ABC):
                 go_encoder=go_encoder,
                 fusion=fusion,
                 featuriser=featuriser,
+                go_featuriser=go_featuriser,
                 task_transform=task_transform
             )
         else:
@@ -354,6 +387,7 @@ class BaseModel(nn.Module, abc.ABC):
             "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
             "fusions": list(self.fusions.keys()),
             "featuriser": self.featuriser.cfg if self.featuriser and hasattr(self.featuriser, 'cfg') else None,
+            "go_featuriser": self.go_featuriser.cfg if self.go_featuriser and hasattr(self.go_featuriser, 'cfg') else None,
             "task_transform": self.task_transform.__class__.__name__ if self.task_transform else None
         }
     

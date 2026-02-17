@@ -1,7 +1,7 @@
 from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
 
@@ -30,7 +30,7 @@ class FunctionPredictionHead(BasePredictionHead):
         self.architecture = MLPArchitecture(input_dim, output_dim, hidden_dims, dropout, activation, **kwargs)
         self.config = self.architecture.get_config()
     
-    def forward(self, embeddings: BatchEmbeddingOutput) -> BatchAnnotationOutput:
+    def forward(self, embeddings: BatchEmbeddingOutput, go_embeddings: Optional[BatchEmbeddingOutput] = None) -> BatchAnnotationOutput:
         if isinstance(embeddings.embeddings, torch.Tensor):
             return BatchAnnotationOutput(
                 logits=self.architecture(embeddings.embeddings),
