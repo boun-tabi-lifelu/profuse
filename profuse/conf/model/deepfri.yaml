@@ -1,5 +1,6 @@
 # conf/model/deepfri.yaml
 # DeepFRI: GNN on protein contact graphs → sum pooling → MLP head
+# Node features: amino-acid one-hot (26-dim) from StructureDataset
 # Pipeline: StructureDataset → GNNEncoder → SumPooling → FunctionPredictionHead
 _target_: profuse.models.base_model.BaseModel
 
