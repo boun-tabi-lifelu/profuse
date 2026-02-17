@@ -2,7 +2,7 @@
 
 # =============================================================================
 # DeepFRI (structural features) — Training + Benchmarking on PDBch
-# Node features: amino-acid one-hot (26-dim)
+# Node features: amino-acid one-hot (23-dim)
 # Edge weights:  Cα inter-residue distances
 # =============================================================================
 
