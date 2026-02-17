@@ -9,20 +9,17 @@ def test_simple_go_encoder():
     embedding_dim = 5
     encoder = SimpleGOEncoder(num_embeddings=num_embeddings, embedding_dim=embedding_dim)
     
-    # Batch with 2 samples, varying lengths
-    go_terms = [["1", "3"], ["2"]]
-    batch_input = BatchGOInput(go_terms=go_terms)
+    # Simulate what OneHotGOFeaturizer would produce:
+    # features["indices"] = LongTensor of GO term indices
+    batch_input = BatchGOInput(
+        go_terms=[["1", "3"], ["2"]],
+        features={"indices": torch.tensor([1, 2, 3], dtype=torch.long)},  # 3 unique terms
+    )
     
     output = encoder(batch_input)
     
-    # Check output shape: (B, MaxLen, Dim)
-    assert output.embeddings.shape == (2, 2, embedding_dim)
-    # Check padding (second sample, second position should be embedding of index 0 or masked?)
-    # Implementation used zero-padding for indices, so it embeds index 0. 
-    # This is a common pitfall if index 0 is a valid GO term.
-    # But for "Simple", this is acceptable or we should have used a padding idx.
-    # The implementation initialized zeros.
-    
+    # Output shape: (num_unique_terms, embedding_dim)
+    assert output.embeddings.shape == (3, embedding_dim)
     assert output.sources == ["simple_go_embedding"]
 
 def test_pretrained_go_encoder():
