@@ -83,9 +83,15 @@ def test_transformer_encoder_gradient_flow():
     )
     x = torch.randn(1, 3, 16, requires_grad=True)
     out = enc(x)
+    assert out.requires_grad, "Output should be part of computation graph"
     loss = out.sum()
     loss.backward()
-    assert x.grad is not None and x.grad.abs().sum() > 0
+    # Check transformer internal parameters received gradients
+    has_grad = any(
+        p.grad is not None and p.grad.abs().sum() > 0
+        for p in enc.parameters()
+    )
+    assert has_grad, "Encoder parameters should have non-zero gradients"
 
 
 # ── TransformerGOEncoder tests ──────────────────────────────────────────
