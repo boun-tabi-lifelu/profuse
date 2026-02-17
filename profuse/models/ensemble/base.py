@@ -583,8 +583,10 @@ class WeightResolver(abc.ABC):
     Computes effective per-member weights from member **names** and base weights.
 
     Returns:
-      - ``[M]``      – scalar per-member weights, or
-      - ``[M, B, 1]`` – per-member, per-protein weights (protein-level gating).
+            - ``[M]``       – scalar per-member weights
+            - ``[M, B, 1]``  – per-member, per-protein weights (protein-level gating)
+            - ``[M, L]``     – per-member, per-label weights (labelwise gating)
+            - ``[M, B, L]``  – per-member, per-protein, per-label weights
     """
 
     @abc.abstractmethod
@@ -790,11 +792,33 @@ class _BaseWeightedCombiner(EnsembleCombiner):
         base_w may be:
           - [M]      -> broadcast to [M,1,1]
           - [M,B,1]  -> already per-protein (from PrimaryFallbackWeightResolver)
+          - [M,L]    -> labelwise (broadcast across batch)
+          - [M,B,L]  -> already per-protein, per-label
         """
         M, B, L = stacked.shape
-        w = base_w.view(M, 1, 1) if base_w.dim() == 1 else base_w  # [M,1,1] or [M,B,1]
+        if base_w.dim() == 1:
+            w = base_w.view(M, 1, 1)
+        elif base_w.dim() == 2:
+            if base_w.shape != (M, L):
+                raise ValueError(
+                    f"Expected base_w shape ({M}, {L}) for labelwise weights, got {tuple(base_w.shape)}"
+                )
+            w = base_w.view(M, 1, L)
+        elif base_w.dim() == 3:
+            if base_w.shape not in {(M, B, 1), (M, B, L), (M, 1, L)}:
+                raise ValueError(
+                    f"Expected base_w shape ({M}, {B}, 1), ({M}, {B}, {L}) or ({M}, 1, {L}); got {tuple(base_w.shape)}"
+                )
+            w = base_w
+        else:
+            raise ValueError(f"base_w must have 1, 2 or 3 dims; got {base_w.dim()} dims")
+
+        if w.dim() == 3 and w.shape == (M, 1, L):
+            w = w.expand(M, B, L)
+        elif w.dim() == 3 and w.shape == (M, B, 1):
+            w = w.expand(M, B, L)
         if not self.ignore_missing or self.presence_eps <= 0.0:
-            return w.expand(M, B, L)
+            return w
         mask = (stacked.abs() > self.presence_eps).float()
         return w * mask
 

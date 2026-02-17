@@ -338,6 +338,51 @@ class TestPrimaryFirstCombiner:
 
 
 # ============================================================
+# Labelwise Resolver Weight Tests
+# ============================================================
+
+
+class _LabelwiseResolver:
+    def __init__(self, weights):
+        self.weights = weights
+
+    def resolve(self, member_names, base_weights, member_scores):
+        return self.weights
+
+
+class TestLabelwiseResolverWeights:
+    """Test labelwise resolver weights support in _BaseWeightedCombiner."""
+
+    def test_labelwise_weights_broadcast(self):
+        weights = torch.tensor([
+            [0.8, 0.2],
+            [0.2, 0.8],
+        ])
+        resolver = _LabelwiseResolver(weights)
+        combiner = WeightedSumCombiner(normalize_weights=False, weight_resolver=resolver)
+
+        scores = [
+            torch.tensor([[1.0, 0.0]]),
+            torch.tensor([[0.0, 1.0]]),
+        ]
+        result = combiner(scores, [1.0, 1.0], member_names=["m1", "m2"])
+
+        expected = torch.tensor([[0.8, 0.8]])
+        torch.testing.assert_close(result, expected)
+
+    def test_labelwise_weights_invalid_shape(self):
+        weights = torch.ones(2, 3)  # L mismatch
+        resolver = _LabelwiseResolver(weights)
+        combiner = WeightedSumCombiner(normalize_weights=False, weight_resolver=resolver)
+        scores = [
+            torch.tensor([[1.0, 0.0]]),
+            torch.tensor([[0.0, 1.0]]),
+        ]
+        with pytest.raises(ValueError, match="labelwise weights"):
+            combiner(scores, [1.0, 1.0], member_names=["m1", "m2"])
+
+
+# ============================================================
 # Scenario Tests
 # ============================================================
 
