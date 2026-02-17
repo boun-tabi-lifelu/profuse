@@ -1,6 +1,11 @@
 # Training Neural Models
 
-This tutorial provides an in-depth guide to training deep learning models for protein function prediction using ProFuSE. We'll focus on DeepGOPlus that combines protein sequence embeddings with neural networks, and introduce the support threshold mechanism for label space pruning.
+This tutorial provides an in-depth guide to training deep learning models for protein function prediction using ProFuSE. We cover two complementary approaches:
+
+- **DeepGOPlus** — A CNN-based model that operates on raw protein sequences (one-hot encoded amino acids).
+- **PO2GO** — A multi-modal model that fuses protein language model (PLM) embeddings with GO-term embeddings, enabling GO-aware predictions through a learned encoding of the Gene Ontology.
+
+We also introduce the **support threshold** mechanism for label-space pruning, which is shared by both approaches.
 
 ## Overview
 
@@ -78,20 +83,78 @@ Neural models in ProFuSE leverage pre-trained protein language models (PLMs) to 
 - Saves predictions and models
 
 **2. DeepGOPlus Model** (`profuse/models/sequential/deepgoplus.py`)
-- Multi-layer perceptron with configurable depth and width
+- Multi-kernel CNN encoder with one-hot amino acid input
 - Dropout for regularization
 - Sigmoid output for multi-label classification
 
-**3. Protein DataModule** (`profuse/data/modules/datamodule.py`)
+**3. PO2GO Model** (`profuse/models/sequential/po2go.py`)
+- Multi-modal fusion of protein and GO-term embeddings
+- Supports interchangeable GO encoders (Simple, Transformer, Pretrained, SBert)
+- LatentFusion with batch-normalised MLP for cross-modal interaction
+
+**4. GO Featurizer** (`profuse/features/go_featurizer.py`)
+- `OneHotGOFeaturizer`: maps GO term strings to integer indices via `term2id`
+- `term2id` mapping injected at runtime from the dataset manager
+
+**5. Protein DataModule** (`profuse/data/modules/datamodule.py`)
 - Loads and preprocesses datasets
 - Handles train/val/test splits
 - Manages batch creation and augmentation
 - Passes support_threshold to ProteinDatasetManager for filtering
 
-**4. Protein Features** (`profuse/features/`)
+**6. Protein Features** (`profuse/features/`)
 - Manages pre-computed embeddings (ESM-2, ProtT5)
 - Embedding archive and registry for efficient loading
 - Featurizer for handling variable-length sequences
+
+### PO2GO Architecture
+
+PO2GO fuses two modalities — a protein sequence (processed by ESM-2) and a set of candidate GO terms (processed by a learned GO encoder) — through a **LatentFusion** module:
+
+```
+Protein branch:                                   GO branch:
+┌─────────────────────┐                   ┌──────────────────────────┐
+│ Protein Sequence    │                   │ Candidate GO terms       │
+│ "MKVLWAALLV..."     │                   │ ["GO:0003677", ...]      │
+└─────────┬───────────┘                   └─────────┬────────────────┘
+          │                                         │
+          ↓                                         ↓
+┌─────────────────────┐                   ┌──────────────────────────┐
+│ ESM-2 Encoder (8M)  │                   │ OneHotGOFeaturizer       │
+│ (frozen by default) │                   │  term → integer index    │
+└─────────┬───────────┘                   └─────────┬────────────────┘
+          │                                         │
+          ↓                                         ↓
+┌─────────────────────┐                   ┌──────────────────────────┐
+│ Mean Pooling        │                   │ GO Encoder               │
+│ [B,L,320] → [B,320] │                   │  • SimpleGOEncoder (emb) │
+└─────────┬───────────┘                   │  • TransformerGOEncoder  │
+          │                               └─────────┬────────────────┘
+          │                                         │
+          └───────────────┬─────────────────────────┘
+                          │
+                          ↓
+             ┌────────────────────────┐
+             │ LatentFusion           │
+             │ protein_proj + go_proj │ → shared latent dim
+             │ element-wise multiply  │ → cross-modal interaction
+             │ joint MLP + BatchNorm  │ → non-linear mixing
+             └────────────┬───────────┘
+                          │
+                          ↓
+             ┌────────────────────────┐
+             │ FunctionPredictionHead │
+             │ Linear → Sigmoid      │ → per-GO-term probabilities
+             └────────────────────────┘
+```
+
+**GO Encoder variants for PO2GO**:
+
+| Variant | Config | GO Encoder | Description |
+|---------|--------|------------|-------------|
+| PO2GO OneHot | `po2go_onehot` | `SimpleGOEncoder` | Embedding lookup — each GO term gets an independent, learned vector |
+| PO2GO Transformer | `po2go_transformer` | `TransformerGOEncoder` | Embedding + self-attention — GO terms attend to each other for contextualised representations |
+
 
 ## Support Threshold Mechanism
 
