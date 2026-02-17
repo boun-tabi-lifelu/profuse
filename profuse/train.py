@@ -51,11 +51,12 @@ def main(cfg: DictConfig):
         )
 
     # Inject label2id/id2label into model config for models that need it at instantiation
+    # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
     if hasattr(cfg.model, "id2label") or hasattr(cfg.model, "label2id"):
-        id2label = copy.deepcopy(loader.mgr.id_mapping())
-        label2id = {v: k for k, v in id2label.items()}
-        OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
+        label2id = copy.deepcopy(loader.mgr.go_terms_to_ids)       # {"GO:xxx": 0}
+        id2label = {v: k for k, v in label2id.items()}              # {0: "GO:xxx"}
         OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
+        OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
 
 
     lightning_module = BaseLightningModule(cfg) # model, objective)

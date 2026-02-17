@@ -77,10 +77,12 @@ class BaseModel(nn.Module, abc.ABC):
             The manager that holds label maps, GO terms, etc.
         """
         # Common: inject label2id / id2label if the model has those attributes
+        # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
+        # id2label needs to be the inverse: {0: "GO:xxxx", ...}  (int → term)
         if hasattr(self, "label2id"):
             self.label2id = dataset_manager.go_terms_to_ids
         if hasattr(self, "id2label"):
-            self.id2label = dataset_manager.id_mapping()
+            self.id2label = {v: k for k, v in dataset_manager.go_terms_to_ids.items()}
 
     def encode_protein(
         self,
