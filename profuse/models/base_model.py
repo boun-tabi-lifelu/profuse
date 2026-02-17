@@ -334,6 +334,11 @@ class BaseModel(nn.Module, abc.ABC):
             else: 
                 featuriser = None
 
+            if "go_featuriser" in config and config.go_featuriser: 
+                go_featuriser = instantiate(config.go_featuriser)
+            else: 
+                go_featuriser = None
+
             if "task_transform" in config and config.task_transform:
                 task_transform = instantiate(config.task_transform)
             else: 
@@ -346,6 +351,7 @@ class BaseModel(nn.Module, abc.ABC):
                 go_encoder=go_encoder,
                 fusion=fusion,
                 featuriser=featuriser,
+                go_featuriser=go_featuriser,
                 task_transform=task_transform
             )
         else:
@@ -361,6 +367,7 @@ class BaseModel(nn.Module, abc.ABC):
             "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
             "fusions": list(self.fusions.keys()),
             "featuriser": self.featuriser.cfg if self.featuriser and hasattr(self.featuriser, 'cfg') else None,
+            "go_featuriser": self.go_featuriser.cfg if self.go_featuriser and hasattr(self.go_featuriser, 'cfg') else None,
             "task_transform": self.task_transform.__class__.__name__ if self.task_transform else None
         }
     

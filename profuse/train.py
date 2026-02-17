@@ -43,6 +43,13 @@ def main(cfg: DictConfig):
         logger.info(f"Auto-detected num_classes: {num_classes}")
         cfg.dataset.num_classes = num_classes
 
+    # Inject go_featuriser.term2id from runtime label map (supports data filtering)
+    if OmegaConf.select(cfg, "model.go_featuriser.term2id") is None:
+        OmegaConf.update(
+            cfg, "model.go_featuriser.term2id",
+            loader.mgr.go_terms_to_ids, force_add=True,
+        )
+
     # TODO: revise the following logic for label2id/id2label injection
     if hasattr(cfg.model, "id2label"):
         logger.warning("Overriding cfg.model.label2id from dataset manager")

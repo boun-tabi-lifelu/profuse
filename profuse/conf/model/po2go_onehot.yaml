@@ -24,7 +24,7 @@ go_encoder:
 
 go_featuriser:
   _target_: profuse.features.go_featurizer.OneHotGOFeaturizer
-  term2id: ${dataset.label2id}
+  term2id: null   # injected at runtime from dataset manager
 
 fusion:
   _target_: profuse.models.fusion.latent_fusion.LatentFusion
