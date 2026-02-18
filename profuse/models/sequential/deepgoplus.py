@@ -225,16 +225,18 @@ class DeepGOPlus(HubBaseModel):
             return base
 
         # fallback DI snapshot
+        head = self.heads[0]
+        head_cfg = head.get_config() if hasattr(head, "get_config") else {}
         base.update({
             "kind": "di",
             "di": {
                 "protein_encoder": self.protein_encoder.get_config() if hasattr(self.protein_encoder, "get_config") else {},
                 "head": {
                     "type": "FunctionPredictionHead",
-                    "input_dim": getattr(self.heads, "input_dim", None),
-                    "output_dim": getattr(self.heads, "output_dim", None),
-                    "hidden_dims": getattr(self.heads, "hidden_dims", None),
-                    "dropout": getattr(self.heads, "dropout", None),
+                    "input_dim": head_cfg.get("input_dim"),
+                    "output_dim": head_cfg.get("output_dim"),
+                    "hidden_dims": head_cfg.get("hidden_dims"),
+                    "dropout": head_cfg.get("dropout"),
                 },
                 "aspect": self.aspect,
                 "label2id": self.label2id,
