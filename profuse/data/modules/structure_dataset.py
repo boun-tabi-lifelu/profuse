@@ -189,12 +189,31 @@ class StructureDataset(Dataset):
         return out
 
     def _batch_format(self, x: Data) -> Data:
-        # Set this to ensure proper batching behaviour
-        x.x = torch.zeros(x.coords.shape[0])  # type: ignore
+        """Prepare a raw Graphein graph for GNN consumption.
+
+        Sets:
+          - x.x = amino-acid one-hot encoding  (N, 23)
+          - x.edge_weight from Cα distances    (E,)   if coords available
+          - x.seq_pos = sequence position      (N, 1)
+        """
+        # Node features: amino-acid one-hot  (N, 23)
         x.amino_acid_one_hot = amino_acid_one_hot(x)
-        x.seq_pos = torch.arange(x.coords.shape[0]).unsqueeze(
-            -1
-        )  # Add sequence position
+        x.x = x.amino_acid_one_hot  # GNNEncoder reads b.x
+
+        # Edge weights: Euclidean distance between Cα atoms
+        if hasattr(x, "coords") and x.coords is not None and hasattr(x, "edge_index") and x.edge_index is not None:
+            coords = x.coords
+            ca_coords = None
+            if coords.ndim == 3 and coords.shape[1] > 1:
+                ca_coords = coords[:, 1, :]  # Cα is index 1 in graphein (N, CA, C, O)
+            elif coords.ndim == 2 and coords.shape[1] == 3:
+                ca_coords = coords  # CA-only: already (N, 3)
+            if ca_coords is not None:
+                src, dst = x.edge_index
+                dists = torch.norm(ca_coords[src] - ca_coords[dst], dim=-1)
+                x.edge_weight = dists
+
+        x.seq_pos = torch.arange(x.amino_acid_one_hot.shape[0]).unsqueeze(-1)
         return x
     
     def __getitem__(self, idx):

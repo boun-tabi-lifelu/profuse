@@ -1,0 +1,39 @@
+# conf/model/deepfri_esm.yaml
+# DeepFRI variant: GNN with ESM residue embeddings as node features
+# Node features: pre-computed ESM-2 residue embeddings (320-dim for 8M, 1280-dim for 650M)
+# Pipeline: PrecomputedEmbeddingFeaturizer → GNNEncoder → SumPooling → FunctionPredictionHead
+#
+# Requires: pre-computed ESM residue embeddings stored as shards/memmap.
+# The featuriser loads them into `features["esm"]` which a task_transform
+# then injects onto the PyG graph as `b.x`.
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.structure.gnn.GNNEncoder
+  model_name: GAT
+  layer_types: [GAT, GAT, GAT]
+  n_hid: [512, 512, 512]
+  activations: [elu, elu, elu]
+  dropout: 0.3
+  edge_types: 1
+  use_edge_weight: true
+  use_edge_features: false
+  heads: 4
+  return_concat: true
+  source_tag: deepfri_esm
+
+pooling:
+  _target_: profuse.models.pooling.base.SumPooling
+
+heads:
+  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: 1536        # 3 layers × 512 = 1536 when return_concat=true
+    output_dim: ${dataset.num_classes}
+    hidden_dims: []
+    dropout: 0.1
+
+go_encoder: null
+fusion: null
+featuriser: null
+go_featuriser: null
+task_transform: null
