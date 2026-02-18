@@ -35,17 +35,54 @@ class BaseProteinEncoder(nn.Module, ABC):
         pass
 
 class PrecomputedProteinEncoder(BaseProteinEncoder):
-    def __init__(self, feature_key: str = "hf", source_name: Optional[str] = None):
+    """Encoder that reads precomputed protein-level embeddings from batch features.
+
+    Parameters
+    ----------
+    feature_key : str
+        **Required.** Key in ``protein_input.features`` that holds the
+        precomputed embedding tensor.  Must match the ``feature_key`` used
+        by the upstream ``PrecomputedEmbeddingFeaturizer`` / DataModule.
+    source_name : str or None
+        Human-readable name for provenance tracking.  Defaults to
+        *feature_key* when not provided.
+    """
+
+    def __init__(self, feature_key: str, source_name: Optional[str] = None):
         super().__init__()
+        if not feature_key:
+            raise ValueError(
+                "PrecomputedProteinEncoder requires an explicit, non-empty "
+                "feature_key (e.g. 'esm2_8m_hf', 'esm1b_hf').  "
+                "Set protein_encoder.feature_key in your model config."
+            )
         self.feature_key = feature_key
         self.source_name = source_name or feature_key
 
+    # ------------------------------------------------------------------ #
+    # Config serialisation
+    # ------------------------------------------------------------------ #
+    def get_config(self) -> Dict[str, Any]:
+        """Return config dict — used by checkpoint saving to record the
+        feature_key this encoder was trained with."""
+        return {
+            "feature_key": self.feature_key,
+            "source_name": self.source_name,
+        }
+
+    # ------------------------------------------------------------------ #
+    # Forward
+    # ------------------------------------------------------------------ #
     def forward(self, protein_input: BatchProteinInput) -> BatchProteinEmbeddingOutput:
         feats = protein_input.features
         if not isinstance(feats, dict) or self.feature_key not in feats:
+            available = list(feats.keys()) if isinstance(feats, dict) else None
             raise ValueError(
                 f"PrecomputedProteinEncoder expected features['{self.feature_key}'], "
-                f"got keys={list(feats.keys()) if isinstance(feats, dict) else None}"
+                f"but got keys={available}.  "
+                f"Ensure that your PrecomputedEmbeddingConfig.feature_key "
+                f"(featuriser / DataModule) matches "
+                f"protein_encoder.feature_key='{self.feature_key}'."
             )
         emb = feats[self.feature_key]
         if not isinstance(emb, torch.Tensor) or emb.dim() != 2:

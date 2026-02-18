@@ -380,8 +380,14 @@ class BaseModel(nn.Module, abc.ABC):
             return instantiate(config)
 
     def get_config(self):
+        encoder_config = (
+            self.protein_encoder.get_config()
+            if hasattr(self.protein_encoder, 'get_config')
+            else {}
+        )
         return {
             "protein_encoder": self.protein_encoder.__class__.__name__,
+            "protein_encoder_config": encoder_config,
             "pooling": self.pooling.__class__.__name__,
             "heads": [h.__class__.__name__ for h in self.heads],
             "go_encoder": self.go_encoder.__class__.__name__ if self.go_encoder else None,
@@ -471,6 +477,13 @@ class BaseModel(nn.Module, abc.ABC):
         if missing or unexpected:
             logger.warning(
                 f"While loading {model_path}, missing keys: {missing}, unexpected keys: {unexpected}"
+            )
+
+        # Log the effective feature_key so users see what the model expects
+        if hasattr(model, 'protein_encoder') and hasattr(model.protein_encoder, 'feature_key'):
+            logger.info(
+                "Loaded model expects protein_encoder.feature_key='%s'",
+                model.protein_encoder.feature_key,
             )
 
         logger.info(f"Loaded model from {model_path}")

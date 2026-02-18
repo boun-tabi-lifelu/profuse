@@ -26,7 +26,7 @@ class PrecomputedEmbeddingConfig:
     It does *not* know about batch structure or models.
     """
 
-    feature_key: str = "hf"
+    feature_key: str = ""  # must be set explicitly; no implicit default
     level: Literal["protein", "residue"] = "protein"
     backend: Literal["memmap", "in_memory", "shard"] = "memmap"
 
@@ -57,6 +57,12 @@ class PrecomputedEmbeddingConfig:
     # Public API
     # ------------------------------------------------------------------ #
     def build_store(self) -> BaseEmbeddingStore:
+        if not self.feature_key:
+            raise ValueError(
+                "PrecomputedEmbeddingConfig.feature_key must be set explicitly "
+                "(e.g. 'esm2_8m_hf', 'esm1b_hf').  "
+                "Check your precomputed_cfg in the features / model config."
+            )
         if self.level == "protein":
             return self._build_protein_store()
         if self.level == "residue":

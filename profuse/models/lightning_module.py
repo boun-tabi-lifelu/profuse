@@ -137,4 +137,14 @@ class BaseLightningModule(pl.LightningModule):
         checkpoint = torch.load(ckpt_path, map_location=map_location, weights_only=False)
         module.load_state_dict(checkpoint["state_dict"])
         module.cfg = cfg
+
+        # Log the effective feature_key for debugging
+        model = getattr(module, 'model', None)
+        encoder = getattr(model, 'protein_encoder', None) if model else None
+        if hasattr(encoder, 'feature_key'):
+            logger.info(
+                "Loaded LightningModule expects protein_encoder.feature_key='%s'",
+                encoder.feature_key,
+            )
+
         return module
