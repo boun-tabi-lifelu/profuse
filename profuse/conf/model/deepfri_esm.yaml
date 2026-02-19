@@ -16,7 +16,7 @@ protein_encoder:
   activations: [elu, elu, elu]
   dropout: 0.3
   edge_types: 1
-  use_edge_weight: true
+  use_edge_weight: false
   use_edge_features: false
   heads: 4
   return_concat: true
@@ -34,6 +34,28 @@ heads:
 
 go_encoder: null
 fusion: null
-featuriser: null
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg:
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: structure
+    str_cfg:
+      _target_: profuse.features.featurizer.StructureConfig
+      representation: ca
+      scalar_node_features: []
+      edge_types: [knn_10]
+      scalar_edge_features: [edge_distance]
+      nan_to_num: true
+    precomputed_cfg:
+      _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
+      feature_key: esm
+      level: residue
+      manifest_path: data/embeddings/pdb_esm2_8m/manifest.json
+      cache_dir: data/embeddings/pdb_esm2_8m/cache
+      max_cache_size: 1000
+
 go_featuriser: null
-task_transform: null
+task_transform:
+  _target_: profuse.features.task_transforms.InjectNodeFeatures
+  source_key: esm
+  graph_key: struct
