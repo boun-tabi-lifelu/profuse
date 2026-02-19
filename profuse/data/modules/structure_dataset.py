@@ -172,7 +172,8 @@ class StructureDataset(Dataset):
         """
 
         self.records = records
-        self.device = device
+        # Normalize device: "auto" and None are not valid torch device strings
+        self.device = device if device and device != "auto" else "cpu"
         self.raw_dir = Path(raw_dir) if raw_dir else None
         self.processed_dir = Path(processed_dir) if processed_dir else None
         if self.processed_dir:
