@@ -1,6 +1,5 @@
 import csv
 import logging
-import re
 import zipfile
 from typing import List, Dict, Set, Union, Optional
 from pathlib import Path
@@ -66,26 +65,6 @@ def _extract_pdb_zips(data_dir: Path) -> None:
             zf.extractall(pdb_dir)
 
 
-def _index_pdb_chain_files(pdb_dir: Path) -> Dict[str, Path]:
-    """Build mapping from '{pdb_lower}_{chain}' to the actual .pdb file path.
-    
-    Files are named like '2CBT-A_7208.pdb'. We extract the PDB code and chain
-    from the prefix (e.g. '2CBT-A').
-    """
-    index: Dict[str, Path] = {}
-    for pdb_file in pdb_dir.rglob("*.pdb"):
-        # Parse filename: e.g. "2CBT-A_7208.pdb" → pdb="2cbt", chain="A"
-        stem = pdb_file.stem  # "2CBT-A_7208"
-        match = re.match(r"^([A-Za-z0-9]+)-([A-Za-z0-9]+)", stem)
-        if match:
-            pdb_code = match.group(1).lower()
-            chain = match.group(2)
-            key = f"{pdb_code}_{chain}"
-            if key not in index:
-                index[key] = pdb_file
-    logger.info(f"Indexed {len(index)} PDB chain files from {pdb_dir}")
-    return index
-
 
 def load_pdbch(path: str) -> ProteinDataset:
     """
@@ -112,12 +91,9 @@ def load_pdbch(path: str) -> ProteinDataset:
 
     data_dir = Path(path)
 
-    # ── Extract & index PDB chain files from Zenodo zips ──
+    # ── Extract PDB chain zips if present ──
     _extract_pdb_zips(data_dir)
     pdb_dir = data_dir / "pdb"
-    pdb_index: Dict[str, Path] = {}
-    if pdb_dir.exists():
-        pdb_index = _index_pdb_chain_files(pdb_dir)
 
     split_files = {
         "train": data_dir / "nrPDB-GO_train.txt",
@@ -182,16 +158,26 @@ def load_pdbch(path: str) -> ProteinDataset:
                 go_names["CCO"] = line.split('\t')
     
    
-    # Parse the data section
+    # Parse the data section — row index determines PDB chain filename
     if data_start_line < len(lines):
         reader = csv.DictReader(lines[data_start_line:], delimiter='\t')
-        for row in reader:
-            uid = row["### PDB-chain"]
-            pdb, chain = uid.strip().split('-')
+        for row_idx, row in enumerate(reader):
+            raw_uid = row["### PDB-chain"].strip()
+            pdb, chain = raw_uid.split('-')
             uid = f'{pdb.lower()}_{chain}'
 
-            # Look up pre-extracted PDB chain file path
-            pdb_path = pdb_index.get(uid)
+            # Construct PDB chain file path using annotation row index
+            # Files are named: {PDB}-{CHAIN}_{row_idx}.pdb
+            split = uid_to_split.get(uid)
+            pdb_path = None
+            if split:
+                pdb_filename = f"{raw_uid}_{row_idx}.pdb"
+                # Check under pdb/{split}/ first, then {split}/ directly
+                for candidate_dir in [pdb_dir / split, data_dir / split]:
+                    candidate = candidate_dir / pdb_filename
+                    if candidate.exists():
+                        pdb_path = candidate
+                        break
 
             st = StructureInfo(
                 source="pdb",
@@ -203,7 +189,6 @@ def load_pdbch(path: str) -> ProteinDataset:
             annotations = []
             
             # Parse GO annotations for each aspect
-            # Map aspect codes to column names
             aspect_columns = {
                 "MFO": "GO-terms (molecular_function)",
                 "BPO": "GO-terms (biological_process)", 
@@ -216,13 +201,28 @@ def load_pdbch(path: str) -> ProteinDataset:
                     term_list = [term.strip() for term in go_terms_str.split(',') if term.strip()]
                     for term in term_list:
                         annotations.append(GOAnnotation(term_id=term, aspect=aspect))
-            if uid in uid_to_split:
-                dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, structures={uid: st}, preferred_structure_id=uid, metadata={"split": uid_to_split[uid]}))
+            if split:
+                dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, structures={uid: st}, preferred_structure_id=uid, metadata={"split": split}))
             else:
                 logger.warning(f"UID {uid} not found in split information; skipping.")
 
     dataset.metadata['name'] = 'pdbch'
     dataset.metadata['type'] = 'structure'
+
+    # Log summary of structure file coverage
+    n_with_path = sum(1 for r in dataset.records.values()
+                      for s in r.structures.values() if s.path)
+    n_total = len(dataset.records)
+    n_missing = n_total - n_with_path
+    if n_missing > 0:
+        logger.warning(
+            f"{n_missing}/{n_total} records have no PDB chain file. "
+            f"Ensure train.zip/val.zip/test.zip are present in {data_dir} "
+            f"or PDB chain files exist under train/, val/, test/ subdirectories."
+        )
+    else:
+        logger.info(f"All {n_total} records have PDB chain file paths set.")
+
     return dataset
 
 def write_pdbch(dataset: ProteinDataset, path: str):

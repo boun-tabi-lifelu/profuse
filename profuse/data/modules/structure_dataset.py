@@ -58,11 +58,10 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
     if not raw_dir:
         return None
     stem = si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id
-    # AFDB files are typically like: AF-P00533-F1-model_v4.cif (or .cif.gz)
     logger.info(f"Looking for raw files for {stem} in {raw_dir}")
     candidates = []
     if si.source == "pdb":
-        # Chain-specific file names (e.g. "1a0h_A.pdb" from Zenodo PDBch)
+        # Chain-specific file names (e.g. "1a0h_A.pdb")
         chain_stem = f"{stem}_{si.chain}" if si.chain else None
         if chain_stem:
             candidates += [
@@ -78,6 +77,17 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
             raw_dir / f"{stem}.pdb.gz",
             raw_dir / f"{stem}.pdb",
         ]
+        # Check static candidates first
+        result = next((c for c in candidates if c.exists()), None)
+        if result:
+            return result
+        # Glob fallback: Zenodo PDBch naming "{PDB}-{CHAIN}_*.pdb" in subdirs
+        if si.chain:
+            glob_pattern = f"{stem.upper()}-{si.chain}_*.pdb"
+            matches = list(raw_dir.rglob(glob_pattern))
+            if matches:
+                return matches[0]
+        return None
     else:  # afdb
         # TODO: implement AFDB file finding more robustly
         candidates = [
@@ -87,7 +97,7 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
             raw_dir / f"{stem}-model_v6.cif.gz",
             raw_dir / f"{stem}-model_v6.cif",
         ]
-    return next((c for c in candidates if c.exists()), None)
+        return next((c for c in candidates if c.exists()), None)
 
 
 def pyg_to_batch_input(
