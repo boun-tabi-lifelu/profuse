@@ -12,7 +12,7 @@ protein_encoder:
   activations: [elu, elu, elu]
   dropout: 0.3
   edge_types: 1
-  use_edge_weight: true
+  use_edge_weight: false
   use_edge_features: false
   heads: 4
   return_concat: true

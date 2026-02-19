@@ -152,11 +152,15 @@ class GNNEncoder(nn.Module):
                 raise ValueError(f"structures Batch missing '{k}'. Got: {list(b.keys()) if hasattr(b,'keys') else dir(b)}")
 
     def forward(self, protein_input: BatchProteinInput) -> BatchResidueEmbeddingOutput:
+        # new convention: protein_input["features"]["struct"]
+        b = None
+        feats = getattr(protein_input, "features", None)
+        if isinstance(feats, dict):
+            b = feats.get("struct", None)
         # Accept the PyG Batch from either .structures (StructureDataset)
         # or .features (if a featuriser copies it there).
-        b = getattr(protein_input, "structures", None)
-        if b is None or not isinstance(b, Batch):
-            b = protein_input.features
+        if b is None:
+            b = getattr(protein_input, "structures", None)
         if b is None:
             raise ValueError("Expected PyG Batch in `protein_input.structures` or `.features`; both are None.")
         if not isinstance(b, Batch):
