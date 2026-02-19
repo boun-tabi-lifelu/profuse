@@ -4,7 +4,7 @@ import logging
 import torch
 from torch.utils.data import Dataset
 from torch_geometric.data import Data
-from graphein.protein.tensor.io import protein_to_pyg
+from profuse.data.structural_utils import protein_to_pyg
 from profuse.data.dataset import ProteinRecord, StructureInfo
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.features.sequence import amino_acid_one_hot
@@ -104,15 +104,22 @@ def pyg_to_batch_input(
     graphs: List[Data],
     device: Optional[str] = None,
     #follow_batch: Optional[list[str]] = None,
-    #exclude_keys: Optional[list[str]] = None,
+    exclude_keys: Optional[list[str]] = ["hetatms"],
     ) -> BatchProteinInput:
-    # Build a PyG Batch (supports follow_batch/exclude_keys in PyG >= 2.3)
-    # print(graphs[0])
+    # print(f"Graph,", len(graphs), "keys:", graphs[0].keys() if graphs else "N/A")
+    # for g in graphs:
+    #     # TODO: remove this when graph construction is fixed to produce consistent schema. For now, we just want to ensure that all graphs have the same keys for batching.
+    #     # if not hasattr(g, "hetatms"):
+    #     #     g["hetatms"] = None
+    #     print(f"Graph {getattr(g, 'id', 'N/A')} keys:", g.keys())
+        
     pyg_batch = Batch.from_data_list(
         graphs,
         # follow_batch=follow_batch,  # Lightning < 1.6
-        # exclude_keys=exclude_keys,  # Lightning < 1.6
+        exclude_keys=exclude_keys,  # Lightning < 1.6
     )
+    # print("Batched graph keys:", pyg_batch.keys())
+    # print(f"PyG Batch batch info", getattr(pyg_batch, "batch", None))
 
     # Collect protein IDs (try .id, fallback)
     protein_ids = []
@@ -153,9 +160,9 @@ class StructureDataset(Dataset):
         device: str = "cpu",
         raw_dir: Optional[Union[str, Path]] = None,       # where raw .cif/.pdb live (PDB/AFDB)
         processed_dir: Optional[Union[str, Path]] = None, # where .pt graphs live
-        build_if_missing: bool = False,                   # build PyG graphs if .pt missing
-        keep_insertions: bool = True,
-        store_het: bool = True,
+        build_if_missing: bool = True,                    # build PyG graphs if .pt missing
+        keep_insertions: bool = True,                     # whether to keep insertion codes in residue numbering
+        store_het: bool = False,                          # whether to include HETATM residues in the graph
     ):
         """Dataset that loads structure graphs as PyG Data objects.
 
@@ -186,26 +193,36 @@ class StructureDataset(Dataset):
     def _build_graph(self, si: "StructureInfo", labels: Optional[List[int]]) -> Optional[Path]:
         if not self.build_if_missing or not self.raw_dir or not self.processed_dir:
             return None
+
         raw = _find_raw_file(si, self.raw_dir)
-        logger.info(f"Found raw file for {si.structure_id}: {raw}")
-        logger.info(f"Building graph for {si.structure_id} from raw file: {raw}")
         if raw is None:
             return None
+
         chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
-        g = protein_to_pyg(
-            path=str(raw),
-            pdb_code=si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id,
-            chain_selection=chain,
-            keep_insertions=self.keep_insertions,
-            store_het=self.store_het,
-        )
-        # labels
+
+        try:
+            g = protein_to_pyg(
+                path=str(raw),
+                pdb_code=si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id,
+                chain_selection=chain,
+                keep_insertions=self.keep_insertions,
+                store_het=self.store_het,
+            )
+        except TypeError as e:
+            logger.warning(f"[SKIP] protein_to_pyg failed for {si.structure_id} ({raw}): {e}")
+            return None
+        except Exception as e:
+            logger.warning(f"[SKIP] Unexpected build error for {si.structure_id} ({raw}): {e}")
+            return None
+        
         if labels is not None:
             g.graph_y = torch.as_tensor(labels, dtype=torch.float32)
+
         out = self.processed_dir / f"{_infer_graph_name(si)}.pt"
-        g.id = out.stem if chain == 'all' else out.stem + '_' + chain
+        g.id = out.stem if chain == "all" else out.stem + "_" + chain
         torch.save(g, out)
         return out
+
 
     def _batch_format(self, x: Data) -> Data:
         """Minimal preprocessing of a raw Graphein graph.
@@ -214,6 +231,23 @@ class StructureDataset(Dataset):
         transform) is done by the StructureFeaturizer during model forward.
         This method only ensures dtype compatibility.
         """
+
+        if hasattr(x, "residue_type") and isinstance(x.residue_type, torch.Tensor):
+            N = x.residue_type.size(0)
+        elif hasattr(x, "chains") and isinstance(x.chains, torch.Tensor):
+            N = x.chains.size(0)
+        elif hasattr(x, "coords") and isinstance(x.coords, torch.Tensor):
+            N = x.coords.size(0)
+        else:
+            raise ValueError("Cannot infer num_nodes (no residue_type/chains/coords).")
+
+        x.num_nodes = int(N)
+
+        # TODO: this will be removed when graph construction is fixed to produce consistent schema. For now, we just want to ensure that all graphs have the same keys for batching.
+        if not hasattr(x, "hetatms"):
+            x.hetatms = None 
+
+        # already (N, 3)
         # Ensure edge_index is int64 if already present
         if hasattr(x, "edge_index") and x.edge_index is not None:
             x.edge_index = x.edge_index.long()
@@ -247,7 +281,7 @@ class StructureDataset(Dataset):
 
     def collate_fn(self, batch: List[Data], ) ->  BatchProteinInput:
         return pyg_to_batch_input(batch)
-        
+
 
 # if __name__ == "__main__":
 #     # simple test

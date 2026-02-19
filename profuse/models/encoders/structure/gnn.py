@@ -198,7 +198,7 @@ class GNNEncoder(nn.Module):
             counts = b.ptr[1:] - b.ptr[:-1]
             batch_idx = torch.arange(counts.size(0), device=h.device).repeat_interleave(counts)
         if batch_idx is None:
-            batch_idx = torch.zeros(h.size(0), dtype=torch.long, device=h.device)
+            raise ValueError("Could not reconstruct batch index from PyG Batch. Ensure it has a 'batch' attribute or 'ptr' for reconstruction.")
 
         return BatchResidueEmbeddingOutput(
             embeddings=h,             # Tensor [N_total, D]
