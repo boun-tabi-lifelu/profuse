@@ -62,7 +62,17 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
     logger.info(f"Looking for raw files for {stem} in {raw_dir}")
     candidates = []
     if si.source == "pdb":
-        candidates = [
+        # Chain-specific file names (e.g. "1a0h_A.pdb" from Zenodo PDBch)
+        chain_stem = f"{stem}_{si.chain}" if si.chain else None
+        if chain_stem:
+            candidates += [
+                raw_dir / f"{chain_stem}.pdb",
+                raw_dir / f"{chain_stem}.pdb.gz",
+                raw_dir / f"{chain_stem}.cif",
+                raw_dir / f"{chain_stem}.cif.gz",
+            ]
+        # Whole-structure file names (e.g. "1a0h.cif" from RCSB)
+        candidates += [
             raw_dir / f"{stem}.cif.gz",
             raw_dir / f"{stem}.cif",
             raw_dir / f"{stem}.pdb.gz",

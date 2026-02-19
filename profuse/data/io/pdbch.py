@@ -1,5 +1,7 @@
 import csv
 import logging
+import re
+import zipfile
 from typing import List, Dict, Set, Union, Optional
 from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
@@ -39,6 +41,52 @@ def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
         records[pdb_id] = str(seq_record.seq)
     return ProteinDataset.from_records(records)
 
+
+def _extract_pdb_zips(data_dir: Path) -> None:
+    """Extract train.zip, val.zip, test.zip into data_dir/pdb/ if not already done.
+    
+    The Zenodo GeneOntology.zip archive contains these split-level zip files,
+    each holding PDB chain files like: train/2CBT-A_7208.pdb
+    """
+    pdb_dir = data_dir / "pdb"
+    pdb_dir.mkdir(parents=True, exist_ok=True)
+
+    for zip_name in ["train.zip", "val.zip", "test.zip"]:
+        zip_path = data_dir / zip_name
+        if not zip_path.exists():
+            continue
+        # Check if already extracted by looking for at least one .pdb file
+        split_name = zip_name.replace(".zip", "")
+        split_dir = pdb_dir / split_name
+        if split_dir.exists() and any(split_dir.glob("*.pdb")):
+            logger.info(f"PDB chain files already extracted: {split_dir}")
+            continue
+        logger.info(f"Extracting {zip_path} → {pdb_dir}")
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(pdb_dir)
+
+
+def _index_pdb_chain_files(pdb_dir: Path) -> Dict[str, Path]:
+    """Build mapping from '{pdb_lower}_{chain}' to the actual .pdb file path.
+    
+    Files are named like '2CBT-A_7208.pdb'. We extract the PDB code and chain
+    from the prefix (e.g. '2CBT-A').
+    """
+    index: Dict[str, Path] = {}
+    for pdb_file in pdb_dir.rglob("*.pdb"):
+        # Parse filename: e.g. "2CBT-A_7208.pdb" → pdb="2cbt", chain="A"
+        stem = pdb_file.stem  # "2CBT-A_7208"
+        match = re.match(r"^([A-Za-z0-9]+)-([A-Za-z0-9]+)", stem)
+        if match:
+            pdb_code = match.group(1).lower()
+            chain = match.group(2)
+            key = f"{pdb_code}_{chain}"
+            if key not in index:
+                index[key] = pdb_file
+    logger.info(f"Indexed {len(index)} PDB chain files from {pdb_dir}")
+    return index
+
+
 def load_pdbch(path: str) -> ProteinDataset:
     """
     Load PDBCH dataset from a tab-separated file.
@@ -63,6 +111,13 @@ def load_pdbch(path: str) -> ProteinDataset:
     go_names = {"MFO": [], "BPO": [], "CCO": []}
 
     data_dir = Path(path)
+
+    # ── Extract & index PDB chain files from Zenodo zips ──
+    _extract_pdb_zips(data_dir)
+    pdb_dir = data_dir / "pdb"
+    pdb_index: Dict[str, Path] = {}
+    if pdb_dir.exists():
+        pdb_index = _index_pdb_chain_files(pdb_dir)
 
     split_files = {
         "train": data_dir / "nrPDB-GO_train.txt",
@@ -134,10 +189,15 @@ def load_pdbch(path: str) -> ProteinDataset:
             uid = row["### PDB-chain"]
             pdb, chain = uid.strip().split('-')
             uid = f'{pdb.lower()}_{chain}'
+
+            # Look up pre-extracted PDB chain file path
+            pdb_path = pdb_index.get(uid)
+
             st = StructureInfo(
                 source="pdb",
                 structure_id=pdb.lower(),
-                chain=chain,   
+                chain=chain,
+                path=str(pdb_path) if pdb_path else None,
             )
             
             annotations = []
@@ -163,7 +223,6 @@ def load_pdbch(path: str) -> ProteinDataset:
 
     dataset.metadata['name'] = 'pdbch'
     dataset.metadata['type'] = 'structure'
-    dataset.download_structures(data_dir / "cif", format="cif", overwrite=False)
     return dataset
 
 def write_pdbch(dataset: ProteinDataset, path: str):
