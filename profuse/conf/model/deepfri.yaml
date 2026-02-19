@@ -1,7 +1,7 @@
 # conf/model/deepfri.yaml
 # DeepFRI: GNN on protein contact graphs → sum pooling → MLP head
-# Node features: amino-acid one-hot (23-dim) from StructureDataset
-# Pipeline: StructureDataset → GNNEncoder → SumPooling → FunctionPredictionHead
+# Node features: amino-acid one-hot (23-dim) via StructureFeaturizer
+# Pipeline: StructureFeaturizer → GNNEncoder → SumPooling → FunctionPredictionHead
 _target_: profuse.models.base_model.BaseModel
 
 protein_encoder:
@@ -28,8 +28,21 @@ heads:
     hidden_dims: []
     dropout: 0.1
 
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg:
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: structure
+    str_cfg:
+      _target_: profuse.features.featurizer.StructureConfig
+      representation: "ca"
+      scalar_node_features: ["amino_acid_one_hot"]
+      vector_node_features: []
+      edge_types: ["knn_10", "eps_10.0"]
+      scalar_edge_features: ["edge_distance"]
+      vector_edge_features: []
+
 go_encoder: null
 fusion: null
-featuriser: null
 go_featuriser: null
 task_transform: null
