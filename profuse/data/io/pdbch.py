@@ -6,6 +6,7 @@ from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 from Bio import SeqIO
 from tqdm import tqdm
+from collections import defaultdict
 
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ def _extract_pdb_zips(data_dir: Path) -> None:
             continue
         # Check if already extracted by looking for at least one .pdb file
         split_name = zip_name.replace(".zip", "")
+        split_name = "val" if split_name == "valid" else split_name  # handle valid.zip → val
         split_dir = pdb_dir / split_name
         if split_dir.exists() and any(split_dir.glob("*.pdb")):
             logger.info(f"PDB chain files already extracted: {split_dir}")
@@ -157,7 +159,7 @@ def load_pdbch(path: str) -> ProteinDataset:
             elif current_section == "CCO_names":
                 go_names["CCO"] = line.split('\t')
     
-   
+    
     # Parse the data section — row index determines PDB chain filename
     if data_start_line < len(lines):
         reader = csv.DictReader(lines[data_start_line:], delimiter='\t')
@@ -165,6 +167,7 @@ def load_pdbch(path: str) -> ProteinDataset:
             raw_uid = row["### PDB-chain"].strip()
             pdb, chain = raw_uid.split('-')
             uid = f'{pdb.lower()}_{chain}'
+
 
             # Construct PDB chain file path using annotation row index
             # Files are named: {PDB}-{CHAIN}_{row_idx}.pdb
@@ -178,13 +181,16 @@ def load_pdbch(path: str) -> ProteinDataset:
                     if candidate.exists():
                         pdb_path = candidate
                         break
-
-            st = StructureInfo(
-                source="pdb",
-                structure_id=pdb.lower(),
-                chain=chain,
-                path=str(pdb_path) if pdb_path else None,
-            )
+            if pdb_path is None:
+                logger.warning(f"Skipping:PDB chain file not found for UID {uid} (expected {pdb_filename} in {pdb_dir}/{split} or {data_dir}/{split})")
+                continue
+            else:
+                st = StructureInfo(
+                    source="pdb",
+                    structure_id=pdb.lower(),
+                    chain=chain,
+                    path=str(pdb_path)
+                )
             
             annotations = []
             
