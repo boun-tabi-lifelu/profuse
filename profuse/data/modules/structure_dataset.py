@@ -120,19 +120,17 @@ def pyg_to_batch_input(
         pid = getattr(g, "id", None) or getattr(g, "uid", None) or f"graph_{i}"
         protein_ids.append(pid)
 
-    # Labels: prefer per-graph 'graph_y'; otherwise stack from each item
-    if hasattr(pyg_batch, "graph_y"):
-        labels = pyg_batch.graph_y
-    else:
-        ys = []
-        for g in graphs:
-            y = getattr(g, "graph_y", None)
-            if y is None:
-                y = getattr(g, "y", None)
-            if y is None:
-                raise ValueError("Structure graph missing labels: set `graph_y` (or `y`).")
-            ys.append(y)
-        labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
+    # Extract labels from individual graphs BEFORE Batch.from_data_list,
+    # which concatenates graph_y along dim=0 (flat [B*C] instead of [B, C]).
+    ys = []
+    for g in graphs:
+        y = getattr(g, "graph_y", None)
+        if y is None:
+            y = getattr(g, "y", None)
+        if y is None:
+            raise ValueError("Structure graph missing labels: set `graph_y` (or `y`).")
+        ys.append(y)
+    labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
 
     # Move to device if requested
     if device is not None:

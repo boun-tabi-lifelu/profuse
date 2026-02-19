@@ -117,8 +117,12 @@ class ReducePooling(BasePooling):
                     return embeddings.sum(dim=1)
                 else:
                     raise ValueError(f"Invalid reduction function: {self.reduce_fn}")
-            # Fallback: if 2D assume already pooled or grouped
-            return embeddings
+            # 2D + no batch_info: cannot scatter-reduce without group indices
+            raise ValueError(
+                f"ReducePooling received 2D embeddings {tuple(embeddings.shape)} "
+                f"but batch_info is None. For scatter-style reduction, pass "
+                f"batch_info (e.g. PyG Batch.batch) in BatchResidueEmbeddingOutput."
+            )
 
         # ---- Case 1: attention mask of shape (B, L) or (B, L, 1) ----
         if embeddings.dim() == 3 and batch_info.dim() in (2, 3):

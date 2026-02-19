@@ -20,6 +20,8 @@ from profuse.models.prediction_heads.classifier import FunctionPredictionHead
 from profuse.models.base_model import BaseModel
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput
+from profuse.data.modules.structure_dataset import pyg_to_batch_input
+from profuse.features.base import BaseFeaturizer
 
 
 # ──────────────────────────────────────────────
@@ -117,6 +119,19 @@ class TestGNNEncoder:
         assert out.embeddings.shape[0] == 16
         assert out.batch_info is not None
         assert out.batch_info.shape[0] == 16
+
+    def test_batch_info_never_none_single_graph(self, gnn_encoder):
+        """batch_info is synthesised even for a single-graph batch."""
+        g = _make_graph(6, 26)
+        batch = Batch.from_data_list([g])
+        inp = BatchProteinInput(
+            protein_ids=["p1"],
+            structures=batch,
+        )
+        out = gnn_encoder(inp)
+        assert out.batch_info is not None
+        assert out.batch_info.shape[0] == out.embeddings.shape[0]
+        assert int(out.batch_info.max()) == 0  # single protein → all zeros
 
     def test_forward_from_features(self, gnn_encoder, protein_input_from_features):
         """GNNEncoder falls back to protein_input.features."""
@@ -268,3 +283,60 @@ class TestBaseModelWithGNN:
         )
         out = model(protein_input_from_structures)
         assert out.logits.shape == (3, 5)
+
+
+# ──────────────────────────────────────────────
+# pyg_to_batch_input label shape
+# ──────────────────────────────────────────────
+
+class TestPygToBatchInput:
+
+    def test_labels_shape_is_2d(self):
+        """Labels must be [B, C], not flat [B*C] from PyG concatenation."""
+        num_classes = 50
+        graphs = [
+            Data(
+                x=torch.randn(4, 10),
+                edge_index=torch.tensor([[0, 1], [1, 0]]),
+                graph_y=torch.zeros(num_classes),
+            )
+            for _ in range(8)
+        ]
+        batch = pyg_to_batch_input(graphs)
+        assert batch.labels.shape == (8, num_classes)
+
+    def test_labels_values_preserved(self):
+        """Per-graph labels are stacked correctly, not concatenated."""
+        g1 = Data(x=torch.randn(3, 5), edge_index=torch.tensor([[0], [1]]),
+                  graph_y=torch.tensor([1.0, 0.0, 1.0]))
+        g2 = Data(x=torch.randn(4, 5), edge_index=torch.tensor([[0], [1]]),
+                  graph_y=torch.tensor([0.0, 1.0, 0.0]))
+        batch = pyg_to_batch_input([g1, g2])
+        assert batch.labels.shape == (2, 3)
+        torch.testing.assert_close(batch.labels[0], g1.graph_y)
+        torch.testing.assert_close(batch.labels[1], g2.graph_y)
+
+
+# ──────────────────────────────────────────────
+# BaseFeaturizer device tracking
+# ──────────────────────────────────────────────
+
+class TestBaseFeaturizerDevice:
+
+    def test_device_property_exists(self):
+        """BaseFeaturizer exposes a .device property via registered buffer."""
+        feat = BaseFeaturizer()
+        assert feat.device == torch.device("cpu")
+
+    def test_device_follows_parent_model(self):
+        """Featurizer device tracks the parent nn.Module after .to()."""
+        class Parent(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.feat = BaseFeaturizer()
+                self.linear = nn.Linear(4, 4)
+        model = Parent()
+        assert model.feat.device == torch.device("cpu")
+        # .to("cpu") is a no-op but exercises the path
+        model.to("cpu")
+        assert model.feat.device == torch.device("cpu")

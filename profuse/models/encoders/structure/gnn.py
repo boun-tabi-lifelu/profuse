@@ -187,9 +187,14 @@ class GNNEncoder(nn.Module):
             h = layer_acts[-1]
             src = [f"{self.source_tag}.layer{len(layer_acts)}"]
 
+        # Guarantee batch_info is never None (single-graph batches may lack .batch)
+        batch_idx = b.batch
+        if batch_idx is None:
+            batch_idx = torch.zeros(h.size(0), dtype=torch.long, device=h.device)
+
         return BatchResidueEmbeddingOutput(
             embeddings=h,             # Tensor [N_total, D]
-            batch_info=b.batch,       # LongTensor [N_total] with values 0..B-1
+            batch_info=batch_idx,     # LongTensor [N_total] with values 0..B-1
             sources=src
         )
 
