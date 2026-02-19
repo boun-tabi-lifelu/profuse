@@ -1,4 +1,34 @@
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple, Union, List
+import os
+import collections
+import pandas as pd
+import torch
+from torch_geometric.data import Data
+
+import re
+from pathlib import Path
+from typing import Optional, Union, List
+
+import numpy as np
+
+from graphein.protein.resi_atoms import PROTEIN_ATOMS, STANDARD_AMINO_ACID_MAPPING_1_TO_3
+from graphein.protein.tensor.io import protein_df_to_tensor
+from graphein.protein.tensor.data import (
+    get_sequence,
+    get_residue_id,
+    residue_type_tensor,
+    protein_df_to_chain_tensor,
+)
+
+from  graphein.protein.graphs import (
+    deprotonate_structure,
+    filter_hetatms,
+    remove_insertions,
+    select_chains,
+    sort_dataframe,
+)
+
+_FLOAT_RE = re.compile(r"[-+]?\d*\.\d+(?:[Ee][-+]?\d+)?|[-+]?\d+(?:[Ee][-+]?\d+)?")
 
 def check_foldseek():
     """Check if Foldseek is available in PATH."""
@@ -108,3 +138,266 @@ def _score_structure(key: str, s) -> Tuple[float, float, int, int, int, str]:
     chain_bonus = 1 if (getattr(s, "chain", None)) else 0
     # stable last tie-breaker
     return (cov, -res, mrk, srk, chain_bonus, f"{s.source}:{s.structure_id}:{s.chain or ''}:{key}")
+
+
+
+
+def _safe_int(s: str, default: int = 0) -> int:
+    s = (s or "").strip()
+    if not s:
+        return default
+    try:
+        return int(s)
+    except Exception:
+        # sometimes residue numbers can be weird; do best-effort
+        m = re.search(r"[-+]?\d+", s)
+        return int(m.group(0)) if m else default
+
+
+def _safe_float(s: str, default: float = np.nan) -> float:
+    s = (s or "").strip()
+    if not s:
+        return default
+    try:
+        return float(s)
+    except Exception:
+        return default
+
+
+def _parse_xyz_occup_bfac(line: str) -> tuple[float, float, float, float, float]:
+    """
+    Try fixed columns first; if that fails (e.g., glued floats), regex-extract floats
+    starting around the coordinate region.
+    """
+    # PDB standard columns:
+    # x: 31-38 (0-based 30:38)
+    # y: 39-46 (38:46)
+    # z: 47-54 (46:54)
+    # occupancy: 55-60 (54:60)
+    # bfactor: 61-66 (60:66)
+    x = _safe_float(line[30:38], default=np.nan)
+    y = _safe_float(line[38:46], default=np.nan)
+    z = _safe_float(line[46:54], default=np.nan)
+    occ = _safe_float(line[54:60], default=np.nan)
+    bfac = _safe_float(line[60:66], default=np.nan)
+
+    # If any coord is NaN, fall back to regex extraction from the coordinate region onward
+    if np.isnan(x) or np.isnan(y) or np.isnan(z):
+        # start near where coords should begin
+        tail = line[30:]
+        nums = _FLOAT_RE.findall(tail)
+        # Expect at least x,y,z; occ & bfac optional
+        if len(nums) >= 3:
+            x = float(nums[0])
+            y = float(nums[1])
+            z = float(nums[2])
+        if len(nums) >= 4:
+            occ = float(nums[3])
+        if len(nums) >= 5:
+            bfac = float(nums[4])
+
+    return x, y, z, occ, bfac
+
+
+def read_pdb_to_dataframe_robust(
+    path: Union[str, os.PathLike],
+    model_index: int = 1,
+) -> pd.DataFrame:
+    """
+    Robust PDB -> DataFrame reader that tolerates malformed coordinate fields
+    and properly handles insertion codes.
+
+    Returns columns compatible with your downstream helpers:
+    record_name, atom_number, atom_name, alt_loc, residue_name, chain_id,
+    residue_number, insertion, x_coord, y_coord, z_coord, occupancy, b_factor,
+    element_symbol, charge, model_idx
+    """
+    path = os.fspath(path)
+    text = Path(path).read_text(errors="replace").splitlines()
+
+    rows = []
+    current_model = 1
+    seen_model_records = False
+
+    for line in text:
+        if not line:
+            continue
+
+        rec = line[0:6].strip()
+
+        if rec == "MODEL":
+            seen_model_records = True
+            current_model = _safe_int(line[10:14], default=current_model)
+            continue
+        if rec == "ENDMDL":
+            continue
+
+        if rec not in ("ATOM", "HETATM"):
+            continue
+
+        # If MODEL records exist, filter by model_index; if not, treat as model 1
+        model_idx = current_model if seen_model_records else 1
+        if model_idx != model_index:
+            continue
+
+        # Fixed-width fields (best effort)
+        atom_number = _safe_int(line[6:11], default=0)
+        atom_name = line[12:16].strip()  # includes e.g. "CA"
+        alt_loc = line[16:17].strip()
+        residue_name = line[17:20].strip()
+        chain_id = line[21:22].strip()  # 1-char
+        residue_number = _safe_int(line[22:26], default=0)
+        insertion = line[26:27].strip()  # insertion code (your "d"!)
+        x, y, z, occ, bfac = _parse_xyz_occup_bfac(line)
+        element_symbol = line[76:78].strip() if len(line) >= 78 else ""
+        charge = line[78:80].strip() if len(line) >= 80 else ""
+
+        # Drop truly broken coords (still NaN after repair)
+        if np.isnan(x) or np.isnan(y) or np.isnan(z):
+            continue
+
+        rows.append(
+            {
+                "record_name": rec,
+                "atom_number": atom_number,
+                "atom_name": atom_name,
+                "alt_loc": alt_loc,
+                "residue_name": residue_name,
+                "chain_id": chain_id if chain_id else "?",  # keep non-empty
+                "residue_number": residue_number,
+                "insertion": insertion if insertion else "",
+
+                "x_coord": float(x),
+                "y_coord": float(y),
+                "z_coord": float(z),
+                "occupancy": float(occ) if not np.isnan(occ) else 1.0,
+                "b_factor": float(bfac) if not np.isnan(bfac) else 0.0,
+
+                "element_symbol": element_symbol,
+                "charge": charge,
+                "model_idx": model_idx,
+            }
+        )
+
+    if not rows:
+        raise ValueError(f"No ATOM/HETATM parsed from {path} (model_index={model_index})")
+
+    df = pd.DataFrame(rows)
+
+    # Match your typical dtypes (avoid numpy.object_ surprises)
+    df["atom_number"] = df["atom_number"].astype(np.int32, copy=False)
+    df["residue_number"] = df["residue_number"].astype(np.int32, copy=False)
+    df["model_idx"] = df["model_idx"].astype(np.int32, copy=False)
+    for c in ("x_coord", "y_coord", "z_coord", "occupancy", "b_factor"):
+        df[c] = df[c].astype(np.float32, copy=False)
+    # print(f"Robustly parsed {len(df)} atoms from {path} (model_index={model_index})")
+    return df
+
+
+def protein_to_pyg(
+    path: Optional[Union[str, os.PathLike]] = None,
+    pdb_code: Optional[str] = None,
+    uniprot_id: Optional[str] = None,
+    df: Optional[pd.DataFrame] = None,
+    chain_selection: Union[str, List[str]] = "all",
+    deprotonate: bool = True,
+    keep_insertions: bool = True,
+    keep_hets: List[str] = [],
+    model_index: int = 1,
+    atom_types: List[str] = PROTEIN_ATOMS,
+    remove_nonstandard: bool = True,
+    store_het: bool = False,
+    store_bfactor: bool = False,
+    fill_value_coords: float = 1e-5,
+    force_chain_selection: bool = True,
+) -> Data:
+    # ID logic: keep exactly your behavior
+    if path is not None:
+        base = os.path.splitext(os.fspath(path))[0].split("/")[-1]
+        id = base + ("_" + "".join(chain_selection) if chain_selection != "all" else "")
+    elif pdb_code is not None:
+        id = pdb_code + ("_" + "".join(chain_selection) if chain_selection != "all" else "")
+    elif uniprot_id is not None:
+        id = uniprot_id + ("_" + "".join(chain_selection) if chain_selection != "all" else "")
+    else:
+        id = None
+
+    # READ STRUCTURE
+    if df is None:
+        if path is not None:
+            # robust PDB parsing (no biopandas)
+            df_orig = read_pdb_to_dataframe_robust(path=path, model_index=model_index)
+        else:
+            # keeping functionality for pdb_code/uniprot_id:
+            # if you still want these without biopandas, you need a downloader.
+            # If you already have cpdb.parse in your env, you can keep it here.
+            raise ValueError("For robust mode, please pass `path=...` (local PDB).")
+
+    # chain selection
+    if chain_selection != "all":
+        if isinstance(chain_selection, str):
+            chain_selection = [chain_selection]
+        df = select_chains(df_orig, chain_selection)
+        # print(f"{path} After chain selection ({chain_selection}), {len(df)} atoms remain.")
+    
+    if len(df) == 0 and len(chain_selection[0]) > 1 and force_chain_selection:
+        df = df_orig.copy()
+    # print(f"{path} After alternative chain selection ({chain_selection}), {len(df)} atoms remain.")
+
+    if deprotonate:
+        df = deprotonate_structure(df)
+        # print(f"{path} After deprotonation, {len(df)} atoms remain.")
+
+    if not keep_insertions:
+        df = remove_insertions(df)
+        # print(f"{path} After removing insertions, {len(df)} atoms remain.")
+
+    # keep hets
+    hets = filter_hetatms(df, keep_hets=keep_hets)
+
+    if store_het:
+        hetatms = df.loc[df.record_name == "HETATM"]
+        all_hets = list(set(hetatms.residue_name))
+        het_data = collections.defaultdict(dict)
+        for het in all_hets:
+            sub = hetatms.loc[hetatms.residue_name == het]
+            het_data[het]["coords"] = torch.tensor(sub[["x_coord","y_coord","z_coord"]].values, dtype=torch.float32)
+            het_data[het]["atoms"] = sub["atom_name"].values
+            het_data[het]["residue_number"] = torch.tensor(sub["residue_number"].values, dtype=torch.int64)
+            het_data[het]["element_symbol"] = sub["element_symbol"].values
+
+    # Filter to ATOM for main chain, then append selected hets
+    df = df.loc[df.record_name == "ATOM"]
+    # print(f"{path} After filtering to ATOM records, {len(df)} atoms remain.")
+
+    if remove_nonstandard:
+        df = df.loc[df.residue_name.isin(STANDARD_AMINO_ACID_MAPPING_1_TO_3.values())]
+        # print(f"{path} After removing nonstandard residues, {len(df)} atoms remain.")
+    df = pd.concat([df] + hets, ignore_index=True)
+    df = sort_dataframe(df)
+
+
+    df["residue_id"] = (
+        df["chain_id"] + ":" + df["residue_name"] + ":" + df["residue_number"].astype(str)
+    )
+    if keep_insertions:
+        # insertion is now correctly 'd' not merged into chain id
+        df["residue_id"] = df["residue_id"] + ":" + df["insertion"].fillna("").astype(str)
+
+    # print(f"{path} Final structure has {len(df)} atoms and {df['residue_id'].nunique()} residues.")
+
+    out = Data(
+        coords=protein_df_to_tensor(df, atoms_to_keep=atom_types, fill_value=fill_value_coords),
+        residues=get_sequence(df, chains=chain_selection, insertions=keep_insertions, list_of_three=True),
+        id=id,
+        residue_id=get_residue_id(df),
+        residue_type=residue_type_tensor(df),
+        chains=protein_df_to_chain_tensor(df),
+    )
+
+    out.hetatms = [het_data] if store_het else []
+    
+    if store_bfactor:
+        residue_bfactors = df.groupby("residue_id")["b_factor"].mean(numeric_only=True)
+        out.bfactor = torch.from_numpy(residue_bfactors.values.astype(np.float32)) if store_bfactor else None
+    return out
