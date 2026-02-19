@@ -39,14 +39,18 @@ class BaseLightningModule(pl.LightningModule):
             features = batch.features
 
             if hasattr(structures, "to"):
+                # Some PyG versions lose ._batch during .to(); preserve it.
+                _batch_bak = getattr(structures, "batch", None)
                 structures = structures.to(device)
+                if getattr(structures, "batch", None) is None and _batch_bak is not None:
+                    structures.batch = _batch_bak.to(device)
 
             if isinstance(labels, torch.Tensor):
                 labels = labels.to(device)
 
             if isinstance(features, dict):
                 features = {
-                    k: (v.to(device) if isinstance(v, torch.Tensor) else v)
+                    k: (v.to(device) if hasattr(v, "to") else v)
                     for k, v in features.items()
                 }
 

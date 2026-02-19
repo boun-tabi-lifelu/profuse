@@ -187,8 +187,12 @@ class GNNEncoder(nn.Module):
             h = layer_acts[-1]
             src = [f"{self.source_tag}.layer{len(layer_acts)}"]
 
-        # Guarantee batch_info is never None (single-graph batches may lack .batch)
+        # Reconstruct batch_info if .batch is None (some PyG versions lose
+        # ._batch during .to(device); .ptr is always preserved).
         batch_idx = b.batch
+        if batch_idx is None and hasattr(b, "ptr") and b.ptr is not None:
+            counts = b.ptr[1:] - b.ptr[:-1]
+            batch_idx = torch.arange(counts.size(0), device=h.device).repeat_interleave(counts)
         if batch_idx is None:
             batch_idx = torch.zeros(h.size(0), dtype=torch.long, device=h.device)
 

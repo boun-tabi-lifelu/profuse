@@ -133,6 +133,21 @@ class TestGNNEncoder:
         assert out.batch_info.shape[0] == out.embeddings.shape[0]
         assert int(out.batch_info.max()) == 0  # single protein → all zeros
 
+    def test_batch_info_reconstructed_from_ptr(self, gnn_encoder):
+        """batch_info is reconstructed from .ptr when .batch is lost (e.g. after .to())."""
+        graphs = [_make_graph(5, 26), _make_graph(8, 26), _make_graph(3, 26)]
+        batch = Batch.from_data_list(graphs)
+        # Simulate PyG losing ._batch during .to(device)
+        batch._batch = None
+        inp = BatchProteinInput(
+            protein_ids=["p1", "p2", "p3"],
+            structures=batch,
+        )
+        out = gnn_encoder(inp)
+        assert out.batch_info is not None
+        assert out.batch_info.shape[0] == 16  # 5 + 8 + 3
+        assert int(out.batch_info.max()) == 2  # 3 proteins → 0, 1, 2
+
     def test_forward_from_features(self, gnn_encoder, protein_input_from_features):
         """GNNEncoder falls back to protein_input.features."""
         out = gnn_encoder(protein_input_from_features)
