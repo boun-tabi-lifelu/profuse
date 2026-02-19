@@ -111,9 +111,7 @@ def compute_edges(
         dim=0,
     ).unsqueeze(0)
 
-    dev = x.pos.device if hasattr(x, "pos") and x.pos is not None else x.coords.device
-    edges = edges.to(dev)
-    indxs = indxs.to(dev)
+    edges = torch.cat(edges, dim=1)
 
     return edges, indxs
 

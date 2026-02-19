@@ -85,7 +85,6 @@ class PPICfg:
 @dataclass
 class ProteinFeaturizerConfig:
     mode: ModeType = "structure"  # "sequence" | "structure" | "ppi" | "both"
-    device: Optional[str] = None
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
@@ -102,12 +101,8 @@ class SequenceFeaturizer(BaseFeaturizer):
         if not batch.sequences:
             return batch
 
-        device = None
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
-
         if self.cfg.amino_acid_one_hot:
-            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(device)
+            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(self.device)
         else:
             return batch  # nothing to do
 
@@ -163,18 +158,12 @@ class StructureFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
-        dev = pyg.x.device if getattr(pyg, "x", None) is not None else pyg.pos.device
+        dev = self.device
 
-        if getattr(pyg, "edge_index", None) is not None:
-            pyg.edge_index = pyg.edge_index.to(dev)
-        if getattr(pyg, "edge_type", None) is not None:
-            pyg.edge_type = pyg.edge_type.to(dev)
-        if getattr(pyg, "edge_attr", None) is not None:
-            pyg.edge_attr = pyg.edge_attr.to(dev)
-        if getattr(pyg, "edge_weight", None) is not None:
-            pyg.edge_weight = pyg.edge_weight.to(dev)
-        if getattr(pyg, "batch", None) is not None:
-            pyg.batch = pyg.batch.to(dev)
+        for attr in ("x", "pos", "edge_index", "edge_type", "edge_attr", "edge_weight", "batch"):
+            val = getattr(pyg, attr, None)
+            if val is not None and isinstance(val, torch.Tensor):
+                setattr(pyg, attr, val.to(dev))
             
         batch.features[self.feature_key] = pyg  # PyG Batch
 
@@ -255,7 +244,7 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
-        device = self._infer_device(batch)
+        device = self.device
         ids = batch.protein_ids
 
         for src in self._sources:
@@ -333,32 +322,6 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
 
         return batch
 
-    # ------------------------------------------------------------------ #
-    # Helpers
-    # ------------------------------------------------------------------ #
-    @staticmethod
-    def _infer_device(batch: BatchProteinInput) -> Optional[torch.device]:
-        """
-        Heuristic to pick a target device:
-
-          1. PyG Batch (structures.x or .batch),
-          2. labels tensor,
-          3. otherwise None (leave on CPU).
-        """
-        # 1) Graph structures
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            if getattr(batch.structures, "x", None) is not None:
-                return batch.structures.x.device
-            if hasattr(batch.structures, "batch"):
-                return batch.structures.batch.device
-
-        # 2) Labels
-        if isinstance(batch.labels, torch.Tensor):
-            return batch.labels.device
-
-        return None
-
-
 class ProteinFeaturizer(BaseFeaturizer):
     def __init__(self, cfg: ProteinFeaturizerConfig):
         super().__init__()
@@ -384,12 +347,6 @@ class ProteinFeaturizer(BaseFeaturizer):
         if self.precomputed_featurizer is not None:
             batch = self.precomputed_featurizer(batch)
 
-        if self.cfg.device is not None:
-            if isinstance(batch.features, dict):
-                for key in batch.features:
-                    batch.features[key] = batch.features[key].to(self.cfg.device)
-            else: 
-                batch.features = batch.features.to(self.cfg.device)
         return batch
 
 

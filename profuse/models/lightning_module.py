@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytorch_lightning as pl
 import torch
 import os
@@ -28,32 +30,6 @@ class BaseLightningModule(pl.LightningModule):
         self.model = BaseModel.from_config(cfg.model)
         self.objective = BaseObjective.from_config(cfg.objective)
         self.save_hyperparameters(cfg)
-
-#     def transfer_batch_to_device(self, batch, device, dataloader_idx):
-#         """Move BatchProteinInput (a plain dataclass) to the target device.
-
-#         Lightning can't auto-transfer custom dataclass fields, so we handle
-#         the PyG Batch in .structures and the label tensor explicitly.
-#         """
-#         if isinstance(batch, BatchProteinInput):
-#             # Move PyG Batch (structures) to device
-#             if batch.structures is not None:
-#                 from torch_geometric.data import Batch as PyGBatch
-#                 if isinstance(batch.structures, PyGBatch):
-#                     batch.structures = batch.structures.to(device)
-#             # Move labels tensor to device
-#             if batch.labels is not None and isinstance(batch.labels, torch.Tensor):
-#                 batch.labels = batch.labels.to(device)
-#             # Move any feature tensors to device
-#             if isinstance(batch.features, dict):
-#                 for k, v in batch.features.items():
-#                     if isinstance(v, torch.Tensor):
-#                         batch.features[k] = v.to(device)
-#             return batch
-#         return super().transfer_batch_to_device(batch, device, dataloader_idx)
-
-#     import dataclasses
-# import torch
 
     def transfer_batch_to_device(self, batch, device, dataloader_idx):
         if isinstance(batch, BatchProteinInput):
