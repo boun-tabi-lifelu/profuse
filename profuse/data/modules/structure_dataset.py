@@ -217,6 +217,15 @@ class StructureDataset(Dataset):
           - x.edge_weight from Cα distances    (E,)   if coords available
           - x.seq_pos = sequence position      (N, 1)
         """
+        print(x)
+        print(x.x)
+        print(x.edge_index)
+        print(x.edge_index.shape)
+        print(x.residue_type)
+        # Ensure edge_index is int64 (required by PyG MessagePassing)
+        if hasattr(x, "edge_index") and x.edge_index is not None:
+            x.edge_index = x.edge_index.long()
+
         # Node features: amino-acid one-hot  (N, 23)
         x.amino_acid_one_hot = amino_acid_one_hot(x)
         x.x = x.amino_acid_one_hot  # GNNEncoder reads b.x
