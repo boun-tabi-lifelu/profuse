@@ -1,36 +1,33 @@
-"""
-profuse.features.structure.edges
+"""Edge construction and featurisation utils.
 
-Edge construction utilities for protein structure graphs.
-- Spatial edges from coordinates (`coords`).
-- Sequence edges with proper batch & chain boundary handling.
+Uses graphein's ``compute_edges`` for spatial edges (knn, radius)
+which has sane ``max_num_neighbors`` defaults (32 for radius graphs).
 
-Utilities for computing scalar and vector edge features on protein graphs.
-
-Assumptions:
-- Node coordinates live in `x.coords` with shape [N, 3].
-- Edges live in `x.edge_index` with shape [2, E].
-- Optional:
-  - Node features in `x.x` ([N, F])
-  - Edge type ids in `x.edge_type` ([E] or [E, 1])
-  - Chain ids in `x.chains` ([N]) if needed upstream
-
-Adapted from 
+Adapted from
 https://github.com/a-r-j/ProteinWorkshop/blob/main/proteinworkshop/features/edges.py
 https://github.com/a-r-j/ProteinWorkshop/blob/main/proteinworkshop/features/edge_features.py
 """
 
-
-from __future__ import annotations
-
+import functools
 from typing import List, Literal, Optional, Sequence, Tuple, Union
-import numpy as np
 
+import numpy as np
+import graphein.protein.tensor.edges as gp
 import torch
 from torch_geometric.data import Batch, Data
-from torch_geometric.nn import knn_graph, radius_graph
-from graphein.protein.tensor.types import CoordTensor, EdgeTensor  
+from graphein.protein.tensor.types import CoordTensor, EdgeTensor
 from profuse.features.structural.node import _normalize
+
+try:
+    from graphein.protein.tensor.data import Protein, ProteinBatch
+except ImportError:
+    Protein = Data
+    ProteinBatch = Batch
+
+try:
+    from omegaconf import ListConfig
+except ImportError:
+    ListConfig = list
 
 EDGE_FEATURES: List[str] = [
     "edge_distance",
@@ -40,156 +37,137 @@ EDGE_FEATURES: List[str] = [
     "pos_emb",
 ]
 
+
 def _require_coords(x: Union[Data, Batch]) -> CoordTensor:
-    if not hasattr(x, "coords"):
-        raise ValueError("Input graph is missing `coords` (expected shape [N, 3]).")
-    return x.coords
+    if hasattr(x, "coords") and x.coords is not None:
+        return x.coords
+    if hasattr(x, "pos") and x.pos is not None:
+        return x.pos
+    raise ValueError("Input graph is missing `coords`/`pos` (expected shape [N, 3]).")
 
 def _require_edge_index(x: Union[Data, Batch]) -> EdgeTensor:
-    if not hasattr(x, "edge_index"):
+    if not hasattr(x, "edge_index") or x.edge_index is None:
         raise ValueError("Graph is missing `edge_index` (expected shape [2, E]).")
     return x.edge_index
 
-def _get_batch_vec(x: Union[Data, Batch]) -> Optional[torch.Tensor]:
-    return getattr(x, "batch", None) if isinstance(x, Batch) else None
 
-def _parse_knn(spec: str) -> int:
-    # "knn_16" -> 16
-    try:
-        return int(spec.split("_", 1)[1])
-    except Exception:
-        raise ValueError(f"Malformed KNN spec '{spec}'. Expected 'knn_<k>'.")
-
-def _parse_eps(spec: str) -> float:
-    # "eps_8.0" -> 8.0
-    try:
-        return float(spec.split("_", 1)[1])
-    except Exception:
-        raise ValueError(f"Malformed EPS spec '{spec}'. Expected 'eps_<radius>'.")
+# ------------------------------------------------------------------ #
+# Edge construction (delegates to graphein)
+# ------------------------------------------------------------------ #
 
 def compute_edges(
-    x: Union[Data, Batch],
-    edge_types: Union[Sequence[str], List[str]],
+    x: Union[Data, Batch, "Protein", "ProteinBatch"],
+    edge_types: Union["ListConfig", List[str]],
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
-    Build edges for the requested `edge_types` and return a single concatenated
-    edge_index and a parallel vector of edge-type ids.
+    Orchestrates the computation of edges for a given data object.
 
-    Supported edge types:
-      - "knn_<k>"     : k-nearest neighbors by Euclidean distance on `coords`
-      - "eps_<r>"     : radius graph with cutoff r on `coords`
-      - "seq_forward" : (i -> i+1) per chain/per graph
-      - "seq_backward": (i+1 -> i) per chain/per graph
+    Returns a tuple ``(edge_index, edge_type_ids)`` where:
+    - ``edge_index`` has shape ``[2, |E|]``
+    - ``edge_type_ids`` has shape ``[1, |E|]`` (one id per edge type)
 
-    Args
-    ----
-    x : Data | Batch
-        Must have `.coords : [N,3]`. If batched, `.batch` and `.ptr` expected.
-        If chain-aware sequence edges are desired, include `.chains : [N]` (int).
-    edge_types : list[str]
-        Sequence of edge-type specifiers as above.
+    Uses graphein's ``gp.compute_edges`` for spatial edges which has
+    ``max_num_neighbors=32`` for radius graphs (avoiding OOM).
 
-    Returns
-    -------
-    edge_index : LongTensor [2, |E|]
-    edge_type_ids : LongTensor [|E|]  (0..len(edge_types)-1)
+    :param x: Input data/batch. Must have ``.pos`` or ``.coords`` of shape ``[N, 3]``.
+    :param edge_types: List of edge type specs: ``knn_{k}``, ``eps_{r}``,
+        ``seq_forward``, ``seq_backward``
     """
-    coords = _require_coords(x)
-    batch_vec = _get_batch_vec(x)
+    # Ensure pos is set (graphein uses x.pos)
+    if not hasattr(x, "pos") or x.pos is None:
+        if hasattr(x, "coords") and x.coords is not None:
+            x.pos = x.coords
 
-    built: List[torch.Tensor] = []
-    for spec in edge_types:
-        if spec.startswith("knn_"):
-            k = _parse_knn(spec)
-            eidx = knn_graph(coords, k=k, batch=batch_vec, loop=False)
-            built.append(eidx)
+    # Handle batch
+    if isinstance(x, Batch):
+        edge_fn = functools.partial(gp.compute_edges, batch=x.batch)
+    elif isinstance(x, Data):
+        edge_fn = gp.compute_edges
+    else:
+        raise ValueError("x must be a torch_geometric Data or Batch object")
 
-        elif spec.startswith("eps_"):
-            r = _parse_eps(spec)
-            eidx = radius_graph(coords, r=r, batch=batch_vec, loop=False, max_num_neighbors=2**31-1)
-            built.append(eidx)
-
-        elif spec in ("seq_forward", "seq_backward"):
-            chains = getattr(x, "chains", None)  # Optional [N] tensor of chain ids
-            eidx = sequence_edges(x, chains=chains, direction="forward" if spec == "seq_forward" else "backward")
-            built.append(eidx)
-
+    # Iterate over edge types
+    edges = []
+    for edge_type in edge_types:
+        if edge_type.startswith("knn") or edge_type.startswith("eps"):
+            edges.append(edge_fn(x.pos, edge_type))
+        elif edge_type == "seq_forward":
+            edges.append(
+                sequence_edges(x, chains=getattr(x, "chains", None), direction="forward")
+            )
+        elif edge_type == "seq_backward":
+            edges.append(
+                sequence_edges(x, chains=getattr(x, "chains", None), direction="backward")
+            )
         else:
-            raise NotImplementedError(f"Edge type '{spec}' not implemented.")
+            raise NotImplementedError(f"Edge type {edge_type} not implemented")
 
-    if not built:
-        # no edges requested
-        device = coords.device
-        return torch.empty(2, 0, dtype=torch.long, device=device), torch.empty(0, dtype=torch.long, device=device)
+    # Compute edge type ids
+    indxs = torch.cat(
+        [
+            torch.ones_like(e_idx[0, :]) * idx
+            for idx, e_idx in enumerate(edges)
+        ],
+        dim=0,
+    ).unsqueeze(0)
+    edges = torch.cat(edges, dim=1)
 
-    # Concatenate all edge sets
-    edge_index = torch.cat(built, dim=1)
-
-    # Build a parallel type vector: each edge block gets its id
-    type_ids = []
-    for idx, eidx in enumerate(built):
-        type_ids.append(torch.full((eidx.size(1),), idx, device=eidx.device, dtype=torch.long))
-    edge_type_ids = torch.cat(type_ids, dim=0)
-
-    return edge_index, edge_type_ids
+    return edges, indxs
 
 
 def sequence_edges(
-    b: Union[Data, Batch],
-    chains: Optional[torch.Tensor] = None,  # [N], int chain id per residue (optional)
+    b: Union[Data, Batch, "Protein", "ProteinBatch"],
+    chains: Optional[torch.Tensor] = None,
     direction: Literal["forward", "backward"] = "forward",
 ) -> torch.Tensor:
-    """
-    Edges between adjacent residues along the sequence for each graph & chain.
+    """Computes edges between adjacent residues in a sequence.
 
-    - Respects batch boundaries (for `Batch`, uses `ptr`).
-    - If `chains` is provided, removes edges that cross chain boundaries.
+    Respects batch boundaries and optionally chain boundaries.
 
-    Returns
-    -------
-    edge_index : LongTensor [2, |E|]
+    :param b: Input data object
+    :param chains: Tensor of shape ``(N,)`` with chain IDs per node
+    :param direction: ``"forward"`` or ``"backward"``
+    :returns: Edge index tensor of shape ``(2, |E|)``
     """
-    # Build index pairs (i, i+1) per graph item
     if isinstance(b, Batch):
-        # ptr: [0, n1, n1+n2, ..., N], last item is total N
-        N_total = int(b.ptr[-1].item())
-        idx_a = torch.arange(0, N_total - 1, device=b.ptr.device)
-        idx_b = torch.arange(1, N_total, device=b.ptr.device)
-
-        # Remove edges that cross graph boundaries:
-        # The last index of each graph is (ptr[1:-1] - 1)
-        boundary_last = (b.ptr[1:-1] - 1).to(idx_a.device)  # indices in idx_a that end a graph
-        mask = torch.ones_like(idx_a, dtype=torch.bool)
-        mask[boundary_last] = False
-        idx_a = idx_a[mask]
-        idx_b = idx_b[mask]
-
+        idx_a = torch.arange(0, b.ptr[-1] - 1, device=b.ptr.device)
+        idx_b = torch.arange(1, b.ptr[-1], device=b.ptr.device)
     elif isinstance(b, Data):
-        N = b.coords.shape[0]
-        idx_a = torch.arange(0, N - 1, device=b.coords.device)
-        idx_b = torch.arange(1, N, device=b.coords.device)
-
+        coords = b.coords if hasattr(b, "coords") and b.coords is not None else b.pos
+        idx_a = torch.arange(0, coords.shape[0] - 1, device=coords.device)
+        idx_b = torch.arange(1, coords.shape[0], device=coords.device)
     else:
-        raise ValueError("sequence_edges: input must be torch_geometric Data or Batch")
+        raise ValueError(f"Unknown type: {type(b)}. Must be Data or Batch.")
 
-    e_index = torch.stack([idx_a, idx_b], dim=0)
-    if direction == "backward":
+    if direction == "forward":
+        e_index = torch.stack([idx_a, idx_b], dim=0)
+    elif direction == "backward":
         e_index = torch.stack([idx_b, idx_a], dim=0)
+    else:
+        raise ValueError(
+            f"Unknown direction: {direction}. Must be 'forward' or 'backward'"
+        )
 
-    # Remove edges that cross chain boundaries (if chains given)
+    # Remove edges that cross batch boundaries
+    if isinstance(b, Batch):
+        mask = torch.ones_like(idx_a, device=idx_a.device).bool()
+        mask[b.ptr[1:-1] - 1] = False
+        e_index = e_index[:, mask]
+
+    # Remove edges that cross chain boundaries
     if chains is None and isinstance(b, Batch):
         chains = getattr(b, "chains", None)
-
     if chains is not None:
-        # keep only edges where chain IDs match
-        csrc = chains[e_index[0]]
-        cdst = chains[e_index[1]]
-        keep = (csrc == cdst)
-        e_index = e_index[:, keep]
+        e_mask = chains[e_index]
+        e_mask = (e_mask[0, :] - e_mask[1, :]) == 0
+        e_index = e_index[:, e_mask]
 
     return e_index
 
 
+# ------------------------------------------------------------------ #
+# Scalar edge features
+# ------------------------------------------------------------------ #
 
 def compute_scalar_edge_features(
     x: Union[Data, Batch],
@@ -246,6 +224,10 @@ def compute_scalar_edge_features(
     return torch.cat(feats, dim=1) if feats else torch.zeros(edge_index.size(1), 0, device=coords.device)
 
 
+# ------------------------------------------------------------------ #
+# Vector edge features
+# ------------------------------------------------------------------ #
+
 def compute_vector_edge_features(
     x: Union[Data, Batch],
     features: Union[Sequence[str], List[str]],
@@ -276,6 +258,10 @@ def compute_vector_edge_features(
 
     return x
 
+
+# ------------------------------------------------------------------ #
+# Helpers
+# ------------------------------------------------------------------ #
 
 def compute_edge_distance(
     coords: CoordTensor,
