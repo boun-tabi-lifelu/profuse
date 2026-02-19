@@ -163,6 +163,19 @@ class StructureFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
+        dev = pyg.x.device if getattr(pyg, "x", None) is not None else pyg.pos.device
+
+        if getattr(pyg, "edge_index", None) is not None:
+            pyg.edge_index = pyg.edge_index.to(dev)
+        if getattr(pyg, "edge_type", None) is not None:
+            pyg.edge_type = pyg.edge_type.to(dev)
+        if getattr(pyg, "edge_attr", None) is not None:
+            pyg.edge_attr = pyg.edge_attr.to(dev)
+        if getattr(pyg, "edge_weight", None) is not None:
+            pyg.edge_weight = pyg.edge_weight.to(dev)
+        if getattr(pyg, "batch", None) is not None:
+            pyg.batch = pyg.batch.to(dev)
+            
         batch.features[self.feature_key] = pyg  # PyG Batch
 
         return batch
