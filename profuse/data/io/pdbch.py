@@ -50,7 +50,7 @@ def _extract_pdb_zips(data_dir: Path) -> None:
     pdb_dir = data_dir / "pdb"
     pdb_dir.mkdir(parents=True, exist_ok=True)
 
-    for zip_name in ["train.zip", "val.zip", "test.zip"]:
+    for zip_name in ["train.zip", "valid.zip", "test.zip"]:
         zip_path = data_dir / zip_name
         if not zip_path.exists():
             continue
