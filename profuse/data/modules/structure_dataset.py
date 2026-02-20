@@ -58,7 +58,6 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
     if not raw_dir:
         return None
     stem = si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id
-    logger.info(f"Looking for raw files for {stem} in {raw_dir}")
     candidates = []
     if si.source == "pdb":
         # Chain-specific file names (e.g. "1a0h_A.pdb")
@@ -187,15 +186,46 @@ class StructureDataset(Dataset):
         self.keep_insertions = keep_insertions
         self.store_het = store_het
 
+        if self.build_if_missing:
+            if self.raw_dir is None or self.processed_dir is None:
+                raise ValueError(
+                    "build_if_missing=True requires both raw_dir and processed_dir."
+                )
+            if not self.raw_dir.exists() or not self.raw_dir.is_dir():
+                raise FileNotFoundError(
+                    f"raw_dir does not exist or is not a directory: {self.raw_dir}"
+                )
+            self.processed_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            # building disabled: processed_dir is optional, but if provided, ensure it exists
+            if self.processed_dir is not None:
+                self.processed_dir.mkdir(parents=True, exist_ok=True)
+
     def __len__(self):
         return len(self.records)
 
     def _build_graph(self, si: "StructureInfo", labels: Optional[List[int]]) -> Optional[Path]:
-        if not self.build_if_missing or not self.raw_dir or not self.processed_dir:
+        # print(f"Attempting to build graph for {si.structure_id} (chain={si.chain})...")
+        # print(f"build_if_missing={self.build_if_missing}, raw_dir={self.raw_dir}, processed_dir={self.processed_dir}")
+        if not self.build_if_missing:
+            return None
+        if self.raw_dir is None or self.processed_dir is None:
+            # should not happen due to __init__ validation, but keep defensive
             return None
 
+        # If the record already points to an existing structure file, mention it (optional)
+        if si.path and Path(si.path).exists():
+            logger.info(
+                f"Graph .pt missing for {si.structure_id} (chain={si.chain}) "
+                f"but a structure file exists at {si.path}; will try building from raw_dir."
+            )
+
+
         raw = _find_raw_file(si, self.raw_dir)
-        if raw is None:
+        if raw is None and si.path and Path(si.path).exists():
+            raw = Path(si.path)
+        else:
+            print(f"No raw file found for {si.structure_id} (chain={si.chain}) in {self.raw_dir}. Cannot build graph.")
             return None
 
         chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
@@ -260,6 +290,7 @@ class StructureDataset(Dataset):
         # prefer preprocessed .pt if available
         gpath = _find_existing_pt(s_id, self.processed_dir)
         if gpath is None:
+            print(f"No existing .pt found for {s_id.structure_id} (chain={s_id.chain}), trying to build from raw files...")
             gpath = self._build_graph(s_id, r.labels)
 
         if gpath is None or not gpath.exists():

@@ -1,7 +1,7 @@
 import csv
 import logging
 import zipfile
-from typing import List, Dict, Set, Union, Optional
+from typing import Dict, Union, Iterable
 from pathlib import Path
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 from Bio import SeqIO
@@ -42,6 +42,17 @@ def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
     return ProteinDataset.from_records(records)
 
 
+
+def _iter_pdb_members(zf: zipfile.ZipFile) -> Iterable[zipfile.ZipInfo]:
+    for info in zf.infolist():
+        # skip directories
+        if info.is_dir():
+            continue
+        name = info.filename
+        # zip paths always use '/' separators
+        if name.lower().endswith(".pdb"):
+            yield info
+
 def _extract_pdb_zips(data_dir: Path) -> None:
     """Extract train.zip, val.zip, test.zip into data_dir/pdb/ if not already done.
     
@@ -50,21 +61,45 @@ def _extract_pdb_zips(data_dir: Path) -> None:
     """
     pdb_dir = data_dir / "pdb"
     pdb_dir.mkdir(parents=True, exist_ok=True)
+    zip_names = ["train.zip", "valid.zip", "test.zip"]
 
-    for zip_name in ["train.zip", "valid.zip", "test.zip"]:
+    # simple "already extracted" heuristic: any pdb file exists in pdb_dir
+    if any(pdb_dir.glob("*.pdb")):
+        logger.info(f"PDB chain files already present (flat): {pdb_dir}")
+        return
+
+    for zip_name in zip_names:
         zip_path = data_dir / zip_name
         if not zip_path.exists():
+            logger.warning(f"Missing zip: {zip_path} (skip)")
             continue
-        # Check if already extracted by looking for at least one .pdb file
-        split_name = zip_name.replace(".zip", "")
-        split_name = "val" if split_name == "valid" else split_name  # handle valid.zip → val
-        split_dir = pdb_dir / split_name
-        if split_dir.exists() and any(split_dir.glob("*.pdb")):
-            logger.info(f"PDB chain files already extracted: {split_dir}")
-            continue
-        logger.info(f"Extracting {zip_path} → {pdb_dir}")
+
+        split = zip_name.replace(".zip", "")
+        split = "val" if split == "valid" else split
+
+        logger.info(f"Extracting .pdb from {zip_path} → {pdb_dir} (flat)")
+
         with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(pdb_dir)
+            for info in _iter_pdb_members(zf):
+                src = info.filename
+                base = Path(src).name  # drop any train/ or nested dirs
+                out_path = pdb_dir / base
+
+                # If collisions can happen, uncomment this to namespace by split:
+                # out_path = pdb_dir / f"{split}__{base}"
+
+                if out_path.exists() and out_path.stat().st_size > 0:
+                    # already extracted this file
+                    continue
+
+                # Stream copy instead of extractall (lets us flatten safely)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as rf, open(out_path, "wb") as wf:
+                    wf.write(rf.read())
+
+    # final sanity log
+    n = sum(1 for _ in pdb_dir.glob("*.pdb"))
+    logger.info(f"Done. Total .pdb files in {pdb_dir}: {n}")
 
 
 
@@ -176,7 +211,7 @@ def load_pdbch(path: str) -> ProteinDataset:
             if split:
                 pdb_filename = f"{raw_uid}_{row_idx}.pdb"
                 # Check under pdb/{split}/ first, then {split}/ directly
-                for candidate_dir in [pdb_dir / split, data_dir / split]:
+                for candidate_dir in [pdb_dir, data_dir]:
                     candidate = candidate_dir / pdb_filename
                     if candidate.exists():
                         pdb_path = candidate
