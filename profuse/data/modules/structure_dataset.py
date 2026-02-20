@@ -105,13 +105,7 @@ def pyg_to_batch_input(
     #follow_batch: Optional[list[str]] = None,
     exclude_keys: Optional[list[str]] = ["hetatms"],
     ) -> BatchProteinInput:
-    # print(f"Graph,", len(graphs), "keys:", graphs[0].keys() if graphs else "N/A")
-    # for g in graphs:
-    #     # TODO: remove this when graph construction is fixed to produce consistent schema. For now, we just want to ensure that all graphs have the same keys for batching.
-    #     # if not hasattr(g, "hetatms"):
-    #     #     g["hetatms"] = None
-    #     print(f"Graph {getattr(g, 'id', 'N/A')} keys:", g.keys())
-        
+
     pyg_batch = Batch.from_data_list(
         graphs,
         # follow_batch=follow_batch,  # Lightning < 1.6
@@ -134,7 +128,8 @@ def pyg_to_batch_input(
         if y is None:
             y = getattr(g, "y", None)
         if y is None:
-            raise ValueError("Structure graph missing labels: set `graph_y` (or `y`).")
+            logger.warning(f"Graph {getattr(g, 'id', 'unknown')} is missing labels (graph_y/y); defaulting to empty tensor.")
+            y = []
         ys.append(y)
     labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
 
@@ -222,11 +217,12 @@ class StructureDataset(Dataset):
 
 
         raw = _find_raw_file(si, self.raw_dir)
-        if raw is None and si.path and Path(si.path).exists():
-            raw = Path(si.path)
-        else:
-            print(f"No raw file found for {si.structure_id} (chain={si.chain}) in {self.raw_dir}. Cannot build graph.")
-            return None
+        if raw is None: 
+            if si.path and Path(si.path).exists():
+                raw = Path(si.path)
+            else:
+                logger.warning(f"[SKIP] No raw structure file found for {si.structure_id} (chain={si.chain}) in {self.raw_dir}, and no valid path in StructureInfo. Cannot build graph.")
+                return None
 
         chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
 
@@ -290,7 +286,6 @@ class StructureDataset(Dataset):
         # prefer preprocessed .pt if available
         gpath = _find_existing_pt(s_id, self.processed_dir)
         if gpath is None:
-            print(f"No existing .pt found for {s_id.structure_id} (chain={s_id.chain}), trying to build from raw files...")
             gpath = self._build_graph(s_id, r.labels)
 
         if gpath is None or not gpath.exists():
@@ -302,7 +297,7 @@ class StructureDataset(Dataset):
                 f"Provide StructureInfo.path/processed_dir or set build_if_missing=True with raw_dir."
             )
 
-        g: Data = torch.load(gpath, weights_only=False, map_location=self.device)
+        g: Data = torch.load(gpath, weights_only=False, map_location="cpu")
         # make labels optional
         if r.labels is not None:
             assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
