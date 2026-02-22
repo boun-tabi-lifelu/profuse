@@ -153,7 +153,7 @@ class StructureFeaturizer(BaseFeaturizer):
 
         # Vector edge features
         if self.cfg.vector_edge_features:
-            pyg.vector_edge_attr = compute_vector_edge_features(pyg, list(self.cfg.vector_edge_features))
+            pyg = compute_vector_edge_features(pyg, list(self.cfg.vector_edge_features))
 
         if batch.features is None:
             batch.features = {}
