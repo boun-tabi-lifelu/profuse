@@ -1,5 +1,7 @@
 # profuse/models/encoders/structure/gnn.py
-from __future__ import annotations
+import lovely_tensors as lt
+lt.monkey_patch()
+
 from typing import List, Literal, Optional, Set, Union
 import torch
 import torch.nn as nn
@@ -101,6 +103,13 @@ class GNNEncoder(nn.Module):
         self.return_concat = return_concat
         self.source_tag = source_tag  # e.g. "gnn" / "deepfri.gat" / etc.
 
+        # self.in_proj = nn.Sequential(
+        #     nn.LayerNorm(self.n_hid[0]),
+        #     nn.Linear(self.n_hid[0], self.n_hid[0]),
+        #     get_activation(self.activations[0]),
+        #     nn.Dropout(self.dropout),
+        # )
+
         # Build layer stack we can iterate
         self.convs = nn.ModuleList()
         self.acts  = nn.ModuleList()
@@ -161,6 +170,7 @@ class GNNEncoder(nn.Module):
             b = feats
         # Accept the PyG Batch from either .structures (StructureDataset)
         # or .features (if a featuriser copies it there).
+   
         if b is None:
             b = getattr(protein_input, "structures", None)
         if b is None:
@@ -170,6 +180,13 @@ class GNNEncoder(nn.Module):
         self._check_pyg_batch(b)
 
         x = b.x
+
+        if hasattr(b, "residue_mask"):
+            m = b.residue_mask.unsqueeze(-1)  # [N,1] bool
+            x = x * m.to(x.dtype)
+
+        # x = self.in_proj(x)
+
         layer_acts: List[torch.Tensor] = []
         # run stack and record per-layer activations (node embeddings for all graphs)
         for conv, act, drop in zip(self.convs, self.acts, self.drops):

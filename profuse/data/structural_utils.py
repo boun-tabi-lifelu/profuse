@@ -355,7 +355,7 @@ def sequence_and_residue_idx_from_df(
 
     for i, (ch, resseq, res3, icode) in enumerate(zip(chain_ids, resseqs, res3s, icodes)):
         # Handle chain boundary: optionally insert leading X up to start_resseq for that chain
-        if not keep_insertions and icode: # Skip inserted residues if you don't want them in the ESM sequence # (then you must also skip the node; typically not what you want). raise ValueError( "keep_insertions=False would drop nodes. " "If you want to keep nodes, keep_insertions should be True." )
+        if not keep_insertions and icode.strip() != "": # Skip inserted residues if you don't want them in the ESM sequence # (then you must also skip the node; typically not what you want). raise ValueError( "keep_insertions=False would drop nodes. " "If you want to keep nodes, keep_insertions should be True." )
             raise ValueError(
                 "keep_insertions=False would drop nodes. If you want to keep nodes, keep_insertions should be True."
             )
@@ -393,6 +393,7 @@ def protein_to_pyg(
     fill_value_coords: float = 1e-5,
     force_chain_selection: bool = True,
     add_x_for_gaps: bool = True,
+    max_sequence_length: Optional[int] = None, 
 ) -> Data:
     # TODO: unify with your existing protein_to_pyg, or at least share chain selection, het filtering, etc. logic.
     # ID logic: keep exactly your behavior
@@ -479,6 +480,16 @@ def protein_to_pyg(
             add_x_for_gaps=add_x_for_gaps,
             keep_insertions=keep_insertions,
     )
+    if max_sequence_length is not None:
+        maxL = int(max_sequence_length)
+        # truncate the sequence that model will see; this is important for models which has a max input length (e.g. 1024)
+        if len(seq) > maxL:
+            seq = seq[:maxL]
+
+        # IMPORTANT: any node mapping beyond maxL-1 becomes invalid (-1)
+        residue_idx = residue_idx.clone()
+        residue_idx[residue_idx >= maxL] = -1
+
 
     out = Data(
         coords=protein_df_to_tensor(df, atoms_to_keep=atom_types, fill_value=fill_value_coords),
