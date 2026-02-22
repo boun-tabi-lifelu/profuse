@@ -153,15 +153,19 @@ class PrecomputedEmbeddingConfig:
 
         # --------------------------- shard --------------------------- #
         if backend == "shard":
-            if self.manifest_path is None:
-                raise ValueError(
-                    "PrecomputedEmbeddingConfig: manifest_path must be set for "
-                    "backend='shard' and level='residue'."
-                )
-            return ResidueShardStore(
-                manifest_path=Path(self.manifest_path),
-                max_cached_shards=self.max_cached_shards,
+            raise DeprecationWarning(
+                "backend='shard' is deprecated for level='residue'. "
+                "Use 'memmap', 'hdf5', or 'lmdb' instead for better performance and flexibility."
             )
+            # if self.manifest_path is None:
+            #     raise ValueError(
+            #         "PrecomputedEmbeddingConfig: manifest_path must be set for "
+            #         "backend='shard' and level='residue'."
+            #     )
+            # return ResidueShardStore(
+            #     manifest_path=Path(self.manifest_path),
+            #     max_cached_shards=self.max_cached_shards,
+            # )
         
         cache_dir = Path(self.cache_dir)
 
