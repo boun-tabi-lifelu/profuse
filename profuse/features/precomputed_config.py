@@ -10,7 +10,7 @@ from .precomputed_store import (
     InMemoryEmbeddingStore,
     MemmapEmbeddingStore,
 )
-from .residue_store import ResidueShardStore, ResidueMemmapStore
+from .residue_store import ResidueShardStore, ResidueMemmapStore, ResidueHDF5Store, ResidueLMDBStore
 
 
 @dataclass
@@ -27,9 +27,9 @@ class PrecomputedEmbeddingConfig:
 
     feature_key: str = "hf"
     level: Literal["protein", "residue"] = "protein"
-    backend: Literal["memmap", "in_memory", "shard"] = "memmap"
+    backend: Literal["memmap", "in_memory", "shard", "hdf5", "lmdb"] = "memmap"
 
-    # Where memmap lives (protein or residue)
+    # Where caches live (memmap/hdf5/lmdb)
     cache_dir: Optional[str] = None
     base_name: str = "embeddings"
 
@@ -52,6 +52,12 @@ class PrecomputedEmbeddingConfig:
     manifest_path: Optional[str] = None
     max_cached_shards: int = 2
 
+    # (Optional) HDF5 knobs
+    hdf5_compression: Optional[str] = "lzf"
+    hdf5_chunk_rows: int = 8192
+
+    # (Optional) LMDB knobs
+    lmdb_map_size_gb: float = 64.0
     # ------------------------------------------------------------------ #
     # Public API
     # ------------------------------------------------------------------ #
@@ -134,10 +140,13 @@ class PrecomputedEmbeddingConfig:
 
         raise ValueError(f"Unknown backend for protein level: {self.backend}")
 
+    
     def _build_residue_store(self) -> BaseEmbeddingStore:
         filter_ids: Optional[Sequence[str]] = self.filter_ids or None
+        backend = (self.backend or "").lower()
 
-        if self.backend == "shard":
+        # --------------------------- shard --------------------------- #
+        if backend == "shard":
             if self.manifest_path is None:
                 raise ValueError(
                     "PrecomputedEmbeddingConfig: manifest_path must be set for "
@@ -148,22 +157,23 @@ class PrecomputedEmbeddingConfig:
                 max_cached_shards=self.max_cached_shards,
             )
 
-        if self.backend == "memmap":
+        # --------------------------- memmap -------------------------- #
+        if backend == "memmap":
             if self.cache_dir is None:
                 raise ValueError(
                     "PrecomputedEmbeddingConfig: cache_dir must be set for "
                     "backend='memmap' and level='residue'."
                 )
-            memmap_dir = Path(self.cache_dir)
+            cache_dir = Path(self.cache_dir)
 
             try:
                 return ResidueMemmapStore.load_existing(
-                    out_dir=memmap_dir,
+                    out_dir=cache_dir,
                     base_name=self.base_name,
                 )
             except FileNotFoundError:
                 if not self.build_if_missing:
-                    raise # Don't build if missing, just raise the error
+                    raise
 
             if self.manifest_path is None:
                 raise ValueError(
@@ -173,16 +183,70 @@ class PrecomputedEmbeddingConfig:
 
             return ResidueMemmapStore.build_from_shards(
                 manifest_path=Path(self.manifest_path),
-                out_dir=memmap_dir,
+                out_dir=cache_dir,
                 base_name=self.base_name,
                 filter_ids=filter_ids,
                 overwrite=self.overwrite,
             )
 
-        if self.backend == "in_memory":
-            raise NotImplementedError(
-                "backend='in_memory' + level='residue' is not supported. "
-                "Residue embeddings are ragged; use 'shard' or 'memmap'."
+          # --------------------------- hdf5 ---------------------------- #
+        if backend == "hdf5":
+            out_path = cache_dir / f"{self.base_name}.h5"
+            if out_path.exists():
+                return ResidueHDF5Store(out_path)
+
+            if not self.build_if_missing:
+                raise FileNotFoundError(
+                    f"Residue HDF5 store not found: {out_path} (build_if_missing=False)"
+                )
+
+            if self.manifest_path is None:
+                raise ValueError(
+                    "PrecomputedEmbeddingConfig: manifest_path must be set to build "
+                    "residue HDF5 from shards."
+                )
+
+            return ResidueHDF5Store.build_from_shards(
+                manifest_path=Path(self.manifest_path),
+                out_path=out_path,
+                filter_ids=filter_ids,
+                overwrite=self.overwrite,
+                compression=getattr(self, "hdf5_compression", "lzf"),
+                chunk_rows=int(getattr(self, "hdf5_chunk_rows", 8192)),
             )
 
-        raise ValueError(f"Unknown backend for residue level: {self.backend}")
+        # --------------------------- lmdb ---------------------------- #
+        if backend == "lmdb":
+            out_path = cache_dir / f"{self.base_name}.lmdb"
+            if out_path.exists():
+                return ResidueLMDBStore(out_path, readonly=True, lock=False)
+
+            if not self.build_if_missing:
+                raise FileNotFoundError(
+                    f"Residue LMDB store not found: {out_path} (build_if_missing=False)"
+                )
+
+            if self.manifest_path is None:
+                raise ValueError(
+                    "PrecomputedEmbeddingConfig: manifest_path must be set to build "
+                    "residue LMDB from shards."
+                )
+
+            return ResidueLMDBStore.build_from_shards(
+                manifest_path=Path(self.manifest_path),
+                out_path=out_path,
+                filter_ids=filter_ids,
+                overwrite=self.overwrite,
+                map_size_gb=float(getattr(self, "lmdb_map_size_gb", 64.0)),
+            )
+
+
+
+        # ------------------------- in_memory ------------------------- #
+        if backend == "in_memory":
+            raise NotImplementedError(
+                "backend='in_memory' + level='residue' is not supported. "
+                "Residue embeddings are ragged; use 'shard', 'memmap', 'hdf5', or 'lmdb'."
+            )
+
+        raise ValueError(f"Unknown backend for residue level: {self.backend!r}")

@@ -2,12 +2,23 @@ import json
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+
 import logging
 import numpy as np
 import torch
 
 from profuse.features.precomputed_store import BaseEmbeddingStore
+
+try: 
+    import h5py
+except ImportError:
+    h5py = None  # type: ignore
+
+try: 
+    import lmdb
+except ImportError:
+    lmdb = None  # type: ignore
 
 
 logging.basicConfig(level=logging.INFO)
@@ -609,3 +620,335 @@ class ResidueMemmapStore(BaseEmbeddingStore):
             total_residues=total_residues,
             dtype=np.float32,
         )
+
+
+class ResidueHDF5Store(BaseEmbeddingStore):
+    """
+    HDF5 store for residue-level embeddings.
+
+    Layout:
+      /embeddings  float32 [total_residues, D] (extendable)
+      /ids         vlen str [n_proteins]
+      /offsets     int64    [n_proteins]
+      /lengths     int32    [n_proteins]
+
+    Random access:
+      id -> i -> (offsets[i], lengths[i]) -> slice embeddings
+    """
+
+    def __init__(self, h5_path: Path) -> None:
+        if h5py is None:
+            raise ImportError("h5py is required for ResidueHDF5Store. pip install h5py")
+
+        self.h5_path = Path(h5_path)
+        if not self.h5_path.exists():
+            raise FileNotFoundError(f"HDF5 file not found: {self.h5_path}")
+
+        with h5py.File(self.h5_path, "r") as f:
+            if "embeddings" not in f or "ids" not in f or "offsets" not in f or "lengths" not in f:
+                raise ValueError(f"Invalid HDF5 layout in {self.h5_path}")
+            emb = f["embeddings"]
+            self.embedding_dim = int(emb.shape[1])
+            self.level = f.attrs.get("level", "residue")
+
+            ids = f["ids"][:]
+            # h5py may return bytes
+            ids = [x.decode("utf-8") if isinstance(x, (bytes, np.bytes_)) else str(x) for x in ids]
+            self._id_to_i: Dict[str, int] = {pid: i for i, pid in enumerate(ids)}
+
+        super().__init__(embedding_dim=self.embedding_dim)
+
+    def __len__(self) -> int:
+        return len(self._id_to_i)
+
+    def has_id(self, protein_id: str) -> bool:
+        return protein_id in self._id_to_i
+
+    def get(self, protein_id: str) -> torch.Tensor:
+        if protein_id not in self._id_to_i:
+            raise KeyError(f"id '{protein_id}' not found in HDF5 store")
+
+        i = self._id_to_i[protein_id]
+        with h5py.File(self.h5_path, "r") as f:
+            off = int(f["offsets"][i])
+            ln = int(f["lengths"][i])
+            arr = f["embeddings"][off : off + ln]  # (L, D), numpy
+        return torch.from_numpy(np.array(arr, copy=True))  # copy out of h5py
+
+    def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        # Simple version: open once, do many reads
+        missing = [pid for pid in ids if pid not in self._id_to_i]
+        if missing:
+            raise KeyError(f"{len(missing)} ids not found in HDF5 store. First: {missing[0]}")
+
+        out: List[torch.Tensor] = []
+        with h5py.File(self.h5_path, "r") as f:
+            offsets = f["offsets"]
+            lengths = f["lengths"]
+            emb = f["embeddings"]
+            for pid in ids:
+                i = self._id_to_i[pid]
+                off = int(offsets[i])
+                ln = int(lengths[i])
+                arr = emb[off : off + ln]
+                out.append(torch.from_numpy(np.array(arr, copy=True)))
+        return out
+
+    @classmethod
+    def build_from_shards(
+        cls,
+        manifest_path: Path,
+        out_path: Path,
+        *,
+        filter_ids: Optional[Sequence[str]] = None,
+        overwrite: bool = False,
+        compression: Optional[str] = "lzf",
+        chunk_rows: int = 8192,
+    ) -> "ResidueHDF5Store":
+        """
+        One-pass build: append to extendable embeddings dataset.
+        """
+        if h5py is None:
+            raise ImportError("h5py is required. pip install h5py")
+
+        out_path = Path(out_path)
+        if out_path.exists() and not overwrite:
+            raise FileExistsError(f"{out_path} exists. Pass overwrite=True to rebuild.")
+
+        # Load embedding_dim + level from manifest (optional but recommended)
+        manifest = _load_manifest(Path(manifest_path))
+        D = int(manifest.embedding_dim)
+        level = manifest.level
+
+        # HDF5 vlen string dtype
+        vlen_str = h5py.string_dtype(encoding="utf-8")
+
+        # Create file + datasets
+        with h5py.File(out_path, "w") as f:
+            f.attrs["embedding_dim"] = D
+            f.attrs["level"] = level
+
+            emb_ds = f.create_dataset(
+                "embeddings",
+                shape=(0, D),
+                maxshape=(None, D),
+                dtype=np.float32,
+                chunks=(max(1, chunk_rows), D),
+                compression=compression,
+            )
+            ids_ds = f.create_dataset("ids", shape=(0,), maxshape=(None,), dtype=vlen_str)
+            off_ds = f.create_dataset("offsets", shape=(0,), maxshape=(None,), dtype=np.int64)
+            len_ds = f.create_dataset("lengths", shape=(0,), maxshape=(None,), dtype=np.int32)
+
+            cursor = 0
+            n = 0
+
+            for pid, e in _iter_residue_shards(manifest_path=Path(manifest_path), shard_root=None, filter_ids=filter_ids):
+                e = torch.as_tensor(e, dtype=torch.float32)
+                if e.ndim != 2 or e.shape[1] != D:
+                    raise ValueError(f"Bad embedding shape for {pid}: {tuple(e.shape)} expected (*,{D})")
+                L = int(e.shape[0])
+
+                # append embeddings
+                emb_ds.resize((cursor + L, D))
+                emb_ds[cursor : cursor + L] = e.cpu().numpy()
+
+                # append index row
+                ids_ds.resize((n + 1,))
+                off_ds.resize((n + 1,))
+                len_ds.resize((n + 1,))
+                ids_ds[n] = pid
+                off_ds[n] = cursor
+                len_ds[n] = L
+
+                cursor += L
+                n += 1
+
+            f.flush()
+
+        return cls(out_path)
+    
+def _encode_array_f32(arr: np.ndarray) -> bytes:
+    """
+    Store as: uint32 L, uint32 D, then raw float32 bytes.
+    """
+    if arr.dtype != np.float32:
+        arr = arr.astype(np.float32, copy=False)
+    if arr.ndim != 2:
+        raise ValueError(f"Expected 2D array, got {arr.ndim}D")
+
+    L, D = arr.shape
+    header = np.array([L, D], dtype=np.uint32).tobytes()
+    return header + arr.tobytes(order="C")
+
+
+def _decode_array_f32(buf: bytes) -> np.ndarray:
+    header = np.frombuffer(buf[:8], dtype=np.uint32)
+    L = int(header[0])
+    D = int(header[1])
+    data = np.frombuffer(buf[8:], dtype=np.float32)
+    if data.size != L * D:
+        raise ValueError(f"Corrupt LMDB value: expected {L*D} floats, got {data.size}")
+    return data.reshape((L, D))
+
+
+class ResidueLMDBStore(BaseEmbeddingStore):
+    """
+    LMDB store for residue-level embeddings.
+    """
+
+    META_KEY = b"__meta__"
+    IDS_KEY = b"__ids__"  # optional: store list of ids for iteration
+
+    def __init__(self, db_path: Path, *, readonly: bool = True, lock: bool = False) -> None:
+        if lmdb is None:
+            raise ImportError("lmdb is required for ResidueLMDBStore. pip install lmdb")
+
+        self.db_path = Path(db_path)
+        if not self.db_path.exists():
+            raise FileNotFoundError(f"LMDB path not found: {self.db_path}")
+
+        self.env = lmdb.open(
+            str(self.db_path),
+            readonly=readonly,
+            lock=lock,
+            readahead=readonly,
+            max_readers=256,
+        )
+
+        with self.env.begin(write=False) as txn:
+            meta_raw = txn.get(self.META_KEY)
+            if meta_raw is None:
+                raise ValueError("LMDB missing __meta__")
+            meta = json.loads(meta_raw.decode("utf-8"))
+            self.embedding_dim = int(meta["embedding_dim"])
+            self.level = meta.get("level", "residue")
+
+            ids_raw = txn.get(self.IDS_KEY)
+            if ids_raw is not None:
+                ids = json.loads(ids_raw.decode("utf-8"))
+                self._ids = list(ids)
+                self._id_set = set(self._ids)
+            else:
+                # If you didn’t store ids, has_id() still works via txn.get,
+                # but iteration/len becomes expensive. Strongly recommended to store ids.
+                self._ids = None
+                self._id_set = None
+
+        super().__init__(embedding_dim=self.embedding_dim)
+
+    def close(self) -> None:
+        try:
+            self.env.close()
+        except Exception:
+            pass
+
+    def __len__(self) -> int:
+        if self._ids is None:
+            raise RuntimeError("LMDB store was built without __ids__; len() not available cheaply.")
+        return len(self._ids)
+
+    def has_id(self, protein_id: str) -> bool:
+        if self._id_set is not None:
+            return protein_id in self._id_set
+        # fallback: probe DB
+        k = protein_id.encode("utf-8")
+        with self.env.begin(write=False) as txn:
+            return txn.get(k) is not None
+
+    def get(self, protein_id: str) -> torch.Tensor:
+        k = protein_id.encode("utf-8")
+        with self.env.begin(write=False) as txn:
+            buf = txn.get(k)
+        if buf is None:
+            raise KeyError(f"id '{protein_id}' not found in LMDB store")
+        arr = _decode_array_f32(buf)
+        return torch.from_numpy(arr.copy())
+
+    def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        out: List[torch.Tensor] = []
+        with self.env.begin(write=False) as txn:
+            for pid in ids:
+                buf = txn.get(pid.encode("utf-8"))
+                if buf is None:
+                    raise KeyError(f"id '{pid}' not found in LMDB store")
+                arr = _decode_array_f32(buf)
+                out.append(torch.from_numpy(arr.copy()))
+        return out
+
+    @classmethod
+    def build_from_shards(
+        cls,
+        manifest_path: Path,
+        out_path: Path,
+        *,
+        filter_ids: Optional[Sequence[str]] = None,
+        overwrite: bool = False,
+        map_size_gb: float = 64.0,
+        write_frequency: int = 2048,
+    ) -> "ResidueLMDBStore":
+        """
+        One-pass build.
+
+        map_size must be big enough. A rule of thumb:
+          bytes ~= total_residues * D * 4 + overhead
+        """
+        if lmdb is None:
+            raise ImportError("lmdb is required. pip install lmdb")
+
+        out_path = Path(out_path)
+        if out_path.exists():
+            if overwrite:
+                # LMDB is a directory or file depending on config; safest: refuse if non-empty dir
+                # You can rm -rf it externally.
+                raise FileExistsError(f"{out_path} exists; please delete it manually before overwrite rebuild.")
+            else:
+                raise FileExistsError(f"{out_path} exists. Pass overwrite=True (and delete manually) to rebuild.")
+
+        manifest = _load_manifest(Path(manifest_path))
+        D = int(manifest.embedding_dim)
+        level = manifest.level
+
+        env = lmdb.open(
+            str(out_path),
+            map_size=int(map_size_gb * (1024**3)),
+            subdir=True,
+            lock=True,
+            sync=True,
+            metasync=True,
+            readahead=False,
+            meminit=False,
+            max_dbs=1,
+        )
+
+        ids_written: List[str] = []
+        meta = {"embedding_dim": D, "level": level, "dtype": "float32"}
+
+        txn = env.begin(write=True)
+        txn.put(cls.META_KEY, json.dumps(meta).encode("utf-8"))
+
+        n = 0
+        try:
+            for pid, e in _iter_residue_shards(manifest_path=Path(manifest_path), shard_root=None, filter_ids=filter_ids):
+                e = torch.as_tensor(e, dtype=torch.float32)
+                if e.ndim != 2 or e.shape[1] != D:
+                    raise ValueError(f"Bad embedding shape for {pid}: {tuple(e.shape)} expected (*,{D})")
+                arr = e.cpu().numpy().astype(np.float32, copy=False)
+                txn.put(pid.encode("utf-8"), _encode_array_f32(arr))
+                ids_written.append(pid)
+                n += 1
+
+                if n % write_frequency == 0:
+                    txn.commit()
+                    txn = env.begin(write=True)
+
+            # store id list for fast len/iteration
+            txn.put(cls.IDS_KEY, json.dumps(ids_written).encode("utf-8"))
+            txn.commit()
+        except Exception:
+            txn.abort()
+            env.close()
+            raise
+
+        env.close()
+        return cls(out_path, readonly=True, lock=False)
