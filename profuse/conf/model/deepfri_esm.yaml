@@ -50,9 +50,9 @@ featuriser:
       _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
       feature_key: esm
       level: residue
-      manifest_path: data/embeddings/pdb_esm2_8m/manifest.json
-      cache_dir: data/embeddings/pdb_esm2_8m/cache
-      max_cache_size: 1000
+      manifest_path: data/embeddings/pdb_esm2_650m/manifest.json
+      cache_dir: data/embeddings/pdb_esm2_650m/cache
+      overwrite: true
 
 go_featuriser: null
 task_transform:

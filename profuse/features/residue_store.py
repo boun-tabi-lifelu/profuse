@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -120,6 +118,7 @@ def _iter_residue_shards(
     root = Path(shard_root) if shard_root is not None else manifest.path.parent
 
     for shard_rel in manifest.shard_names:
+        logger.info(f"Loading residue shard: {shard_rel}...")
         shard_path = (root / shard_rel).resolve()
         if not shard_path.exists():
             raise FileNotFoundError(f"Shard file not found: {shard_path}")
@@ -432,7 +431,22 @@ class ResidueMemmapStore(BaseEmbeddingStore):
     def memmap(self) -> np.memmap:
         if self._memmap is None:
             if not self.data_path.exists():
-                raise FileNotFoundError(f"Memmap file not found: {self.data_path}")
+                if self.manifest_path is None:
+                    raise FileNotFoundError(
+                        f"Memmap file and manifest not found: {self.data_path}\n"
+                        "Cannot build ResidueMemmapStore without source data."
+                    )
+                else:
+                    logger.warning(
+                        f"Memmap file not found: {self.data_path}\n"
+                        "Attempting to build from shards as fallback..."
+                    )
+                    ResidueMemmapStore.build_from_shards(
+                        manifest_path=self.manifest_path,
+                        out_dir=self.data_path.parent,
+                        base_name=self.data_path.stem,
+                    )
+
             self._memmap = np.memmap(
                 self.data_path,
                 mode="r",
@@ -480,6 +494,7 @@ class ResidueMemmapStore(BaseEmbeddingStore):
 
         Input shards must match the archival format used by `_iter_residue_shards`.
         """
+        logger.info(f"Building ResidueMemmapStore from shards listed in {manifest_path}...")
         manifest_path = Path(manifest_path)
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
