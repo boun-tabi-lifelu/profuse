@@ -796,7 +796,6 @@ class MetricsCalculator:
         for ns, group in metrics_df.groupby("ns"):
             results[ns] = {}
             for metric in BEST_METRICS:
-            for metric in BEST_METRICS:
                 if metric not in group.columns:
                     continue
                 # Grade metrics are global (not threshold-dependent), so just use first value
@@ -1112,7 +1111,6 @@ class MetricsCalculator:
             
             # Save best rows for all metrics in a single file
             all_best_rows = []
-            for metric in BEST_METRICS:
             for metric in BEST_METRICS:
                 if metric not in dfs.columns:
                     continue
