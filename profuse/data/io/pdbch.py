@@ -54,65 +54,38 @@ def _iter_pdb_members(zf: zipfile.ZipFile) -> Iterable[zipfile.ZipInfo]:
             yield info
 
 def _extract_pdb_zips(data_dir: Path) -> None:
-    """Extract train.zip, val.zip, test.zip into data_dir/pdb/ if not already done.
-    
-    The Zenodo GeneOntology.zip archive contains these split-level zip files,
-    each holding PDB chain files like: train/2CBT-A_7208.pdb
+    """Extract train.zip, val.zip, test.zip flat into data_dir/pdb/.
+
+    Files land as: pdb/{PDB}-{CHAIN}_{row_idx}.pdb  (original zip filename, no subdir).
+    e.g. pdb/2CBT-A_7208.pdb
     """
     pdb_dir = data_dir / "pdb"
     pdb_dir.mkdir(parents=True, exist_ok=True)
     zip_names = ["train.zip", "valid.zip", "test.zip"]
 
-    # simple "already extracted" heuristic: any pdb file exists in pdb_dir
+    # Already extracted heuristic: any .pdb files present in flat pdb_dir
     if any(pdb_dir.glob("*.pdb")):
-        logger.info(f"PDB chain files already present (flat): {pdb_dir}")
+        logger.info(f"PDB chain files already present: {pdb_dir}")
         return
 
     for zip_name in zip_names:
         zip_path = data_dir / zip_name
-        
-        # In the downloaded archive, zips are often grouped into a GeneOntology folder
         if not zip_path.exists():
             zip_path = data_dir / "GeneOntology" / zip_name
-            
         if not zip_path.exists():
             logger.warning(f"Missing zip: {zip_path} (skip)")
             continue
 
-        split = zip_name.replace(".zip", "")
-        split = "val" if split == "valid" else split
-
-        logger.info(f"Extracting .pdb from {zip_path} → {pdb_dir} (flat)")
-
+        logger.info(f"Extracting {zip_path} → {pdb_dir} (flat)")
         with zipfile.ZipFile(zip_path, "r") as zf:
             for info in _iter_pdb_members(zf):
-                src = info.filename
-                base = Path(src).name  # drop any train/ or nested dirs
-                
-                # Base is expected to be {PDB}-{CHAIN}_{idx}.pdb
-                # Extract original {PDB} and {CHAIN} to form canonical uid
-                if "-" in base and "_" in base:
-                    pdb_part, rest = base.split("-", 1)
-                    chain_part = rest.split("_", 1)[0]
-                    canonical_base = f"{pdb_part.lower()}_{chain_part}.pdb"
-                else:
-                    canonical_base = base
-                    
-                out_path = pdb_dir / canonical_base
-
-                # If collisions can happen, uncomment this to namespace by split:
-                # out_path = pdb_dir / f"{split}__{base}"
-
+                base = Path(info.filename).name   # strip any leading train/ dir component
+                out_path = pdb_dir / base
                 if out_path.exists() and out_path.stat().st_size > 0:
-                    # already extracted this file
                     continue
-
-                # Stream copy instead of extractall (lets us flatten safely)
-                out_path.parent.mkdir(parents=True, exist_ok=True)
                 with zf.open(info, "r") as rf, open(out_path, "wb") as wf:
                     wf.write(rf.read())
 
-    # final sanity log
     n = sum(1 for _ in pdb_dir.glob("*.pdb"))
     logger.info(f"Done. Total .pdb files in {pdb_dir}: {n}")
 
@@ -219,19 +192,18 @@ def load_pdbch(path: str) -> ProteinDataset:
             uid = f'{pdb.lower()}_{chain}'
 
 
-            # Files are extracted as {uid}.pdb
+            # Files are extracted as {PDB}-{CHAIN}_{row_idx}.pdb (flat in pdb/)
+            # row_idx is the 0-based data row index from the annotation file
             split = uid_to_split.get(uid)
             pdb_path = None
             if split:
-                pdb_filename = f"{uid}.pdb"
-                # Check under pdb/
+                pdb_filename = f"{raw_uid}_{row_idx}.pdb"
                 for candidate_dir in [pdb_dir, data_dir]:
                     candidate = candidate_dir / pdb_filename
                     if candidate.exists():
                         pdb_path = candidate
                         break
             if pdb_path is None:
-                # Only warn if it's supposed to be in a split
                 if split:
                     logger.warning(f"Skipping: PDB chain file not found for UID {uid} (expected {pdb_filename} in {pdb_dir} or {data_dir})")
                 continue
@@ -276,7 +248,7 @@ def load_pdbch(path: str) -> ProteinDataset:
         logger.warning(
             f"{n_missing}/{n_total} records have no PDB chain file. "
             f"Ensure train.zip/val.zip/test.zip are present in {data_dir} "
-            f"or PDB chain files exist under train/, val/, test/ subdirectories."
+            f"and have been extracted flat into {data_dir / 'pdb'}/."
         )
     else:
         logger.info(f"All {n_total} records have PDB chain file paths set.")
