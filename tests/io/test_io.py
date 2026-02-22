@@ -300,6 +300,13 @@ cellular_component\tcellular_component\tcellular_component
         (data_dir / "nrPDB-GO_valid.txt").write_text("3DEF-C\n")
         (data_dir / "nrPDB-GO_test.txt").write_text("")
 
+        # Create mock PDB files for loader
+        pdb_dir = data_dir / "pdb"
+        pdb_dir.mkdir()
+        (pdb_dir / "1abc_A.pdb").touch()
+        (pdb_dir / "2xyz_B.pdb").touch()
+        (pdb_dir / "3def_C.pdb").touch()
+
         return data_dir
 
     def test_load_pdbch_success(self, sample_pdbch_dir):
@@ -398,6 +405,10 @@ cellular_component\tcellular_component\tcellular_component
         (data_dir / "nrPDB-GO_train.txt").write_text("1ABC-A\n")
         (data_dir / "nrPDB-GO_valid.txt").write_text("")
         (data_dir / "nrPDB-GO_test.txt").write_text("")
+
+        pdb_dir = data_dir / "pdb"
+        pdb_dir.mkdir()
+        (pdb_dir / "1abc_A.pdb").touch()
 
         dataset = pdbch.load_pdbch(str(data_dir))
 

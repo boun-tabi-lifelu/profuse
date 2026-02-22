@@ -112,11 +112,6 @@ class ReducePooling(BasePooling):
         Returns:
         - (B, D)
         """
-        #print(batch_info)
-        unique_vals, counts = torch.unique(batch_info, return_counts=True)
-
-        #print(unique_vals)  # tensor([0, 1, 2, 3])
-        #print(counts)       # tensor([1, 2, 3, 1])
 
         if embeddings.dim() == 3:
             # (B, L, D)

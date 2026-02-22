@@ -84,7 +84,6 @@ def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
         ),
         featuriser=ProteinFeaturizerConfig(
             mode="sequence",
-            device=cfg.device, 
             seq_cfg=SequenceConfig(
                 amino_acid_one_hot=True,
                 use_positional_encoding=False,

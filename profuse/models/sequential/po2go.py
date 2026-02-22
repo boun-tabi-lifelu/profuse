@@ -41,13 +41,13 @@ def _infer_label_dim(go_encoder: BaseGOEncoder) -> Optional[int]:
 
 @dataclass
 class PO2GOConfig:
-    protein_encoder: ESMEncoderConfig = ESMEncoderConfig(
+    protein_encoder: ESMEncoderConfig = field(default_factory=lambda: ESMEncoderConfig(
         path="~/.cache/profuse/esm",
         model="ESM-2-8M",
         finetune=False,
         layers=None,
-    )
-    pooling: ReducePoolingConfig = ReducePoolingConfig("mean")
+    ))
+    pooling: ReducePoolingConfig = field(default_factory=lambda: ReducePoolingConfig("mean"))
     go_encoder: Dict[str, Any] = field(default_factory=dict)
     fusion: Dict[str, Any] = field(default_factory=dict)
     head: Dict[str, Any] = field(default_factory=dict)

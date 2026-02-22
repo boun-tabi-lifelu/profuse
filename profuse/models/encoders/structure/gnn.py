@@ -157,6 +157,8 @@ class GNNEncoder(nn.Module):
         feats = getattr(protein_input, "features", None)
         if isinstance(feats, dict):
             b = feats.get("struct", None)
+        elif isinstance(feats, Batch):
+            b = feats
         # Accept the PyG Batch from either .structures (StructureDataset)
         # or .features (if a featuriser copies it there).
         if b is None:
