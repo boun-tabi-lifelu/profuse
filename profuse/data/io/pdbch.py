@@ -213,7 +213,7 @@ def load_pdbch(path: str) -> ProteinDataset:
                     structure_id=pdb.lower(),
                     chain=chain,
                     path=str(pdb_path),
-                    file_key=uid
+                    file_key=f"{raw_uid}_{row_idx}"
                 )
             
             annotations = []
