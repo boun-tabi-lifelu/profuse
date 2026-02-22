@@ -4,36 +4,24 @@ from profuse.models.schema.inputs import BatchProteinInput
 
 
 class InjectNodeFeatures(nn.Module):
-    """
-    Task transform: gather residue embeddings from features[source_key] into
-    PyG Batch .x on features[graph_key] using an explicit node→sequence index.
-
-    Requires ``pyg.residue_idx`` (LongTensor[num_nodes]) on the PyG Batch: for
-    each graph node, its 0-based position in the embedding sequence used for the
-    source modality.  This eliminates all truncation/padding heuristics and makes
-    the correspondence exact even when PDB structures have missing residues.
-
-    With Option B (resolved-only sequences), ``residue_idx = arange(num_nodes)``
-    and is set automatically by ``protein_to_pyg``.  With Option A (full-polymer
-    sequences including 'X' for unresolved positions) the same gather logic works
-    unchanged — only the values of ``residue_idx`` differ.
-
-    Sequence lengths per sample are read from
-    ``batch.features["{source_key}__lengths"]`` (set by
-    ``PrecomputedEmbeddingFeaturizer``) and used for an optional bounds check.
-    """
-
     def __init__(
         self,
         source_key: str = "esm",
         graph_key: str = "struct",
         *,
         require_residue_idx: bool = True,
+        strict: bool = False,   
+        fill_value: float = 0.0 
     ) -> None:
+        """
+        Injects per-residue features from batch.features[source_key] into pyg.x of the graph in batch.features[graph_key].
+        """
         super().__init__()
         self.source_key = source_key
         self.graph_key = graph_key
         self.require_residue_idx = require_residue_idx
+        self.strict = strict
+        self.fill_value = float(fill_value)
 
     def forward(self, batch: BatchProteinInput) -> BatchProteinInput:
         if batch.features is None:
@@ -43,55 +31,55 @@ class InjectNodeFeatures(nn.Module):
         if self.graph_key not in batch.features:
             return batch
 
-        source = batch.features[self.source_key]  # [B, Lmax, D]
+        source = batch.features[self.source_key]   # [B, Lmax, D]
         pyg = batch.features[self.graph_key]       # PyG Batch
 
         if self.require_residue_idx and not hasattr(pyg, "residue_idx"):
             raise ValueError(
-                f"InjectNodeFeatures: pyg.residue_idx is required for residue alignment "
-                f"but was not found on the PyG Batch (graph_key='{self.graph_key}'). "
-                f"Ensure graphs are built with protein_to_pyg (which sets residue_idx), "
-                f"or pass require_residue_idx=False to disable this check."
+                f"InjectNodeFeatures: pyg.residue_idx is required but missing "
+                f"(graph_key='{self.graph_key}')."
             )
-
         if not hasattr(pyg, "batch") or pyg.batch is None:
-            raise ValueError(
-                f"InjectNodeFeatures: PyG Batch (graph_key='{self.graph_key}') must "
-                f"have a pyg.batch attribute. Got None."
-            )
+            raise ValueError("InjectNodeFeatures: PyG Batch must have pyg.batch.")
 
-        B = source.size(0)
+        B, Lmax, D = source.shape
         n_graphs = int(pyg.batch.max().item()) + 1
         if n_graphs != B:
             raise ValueError(
-                f"InjectNodeFeatures: batch size mismatch: source has B={B} but "
-                f"PyG batch has {n_graphs} graphs."
+                f"InjectNodeFeatures: batch size mismatch: source B={B}, pyg graphs={n_graphs}"
             )
 
-        g = pyg.batch.long()         # [N] — node → graph index
-        r = pyg.residue_idx.long()   # [N] — node → sequence position
+        g = pyg.batch.long()        # [N]
+        r = pyg.residue_idx.long()  # [N] can include -1
 
-        # Optional bounds check using per-key lengths stored by PrecomputedEmbeddingFeaturizer.
+        # Get per-protein true lengths if available, else fall back to Lmax
         lengths_key = f"{self.source_key}__lengths"
-        lengths = (
-            batch.features.get(lengths_key)
-            if isinstance(batch.features, dict)
-            else None
-        )
-        if lengths is not None:
-            lengths = lengths.long()
-            oob = (r < 0) | (r >= lengths[g])
-            if oob.any():
-                bad = oob.nonzero(as_tuple=False).squeeze(-1)
-                raise ValueError(
-                    f"InjectNodeFeatures: residue_idx out of bounds for "
-                    f"{oob.sum().item()} node(s). "
-                    f"First bad node: idx={bad[0].item()}, "
-                    f"residue_idx={r[bad[0]].item()}, "
-                    f"sequence length={lengths[g[bad[0]]].item()}."
-                )
+        lengths = None
+        if isinstance(batch.features, dict) and lengths_key in batch.features:
+            lengths = batch.features[lengths_key].long()  # [B]
+        else:
+            lengths = torch.full((B,), Lmax, device=g.device, dtype=torch.long)
 
-        # Gather: each node gets the embedding at its sequence position.
-        pyg.x = source[g, r, :]  # [N, D]
+        # Valid node mask: r in [0, lengths[g)-1]
+        valid = (r >= 0) & (r < lengths[g])
+
+        if self.strict and (~valid).any():
+            bad = (~valid).nonzero(as_tuple=False).squeeze(-1)
+            i0 = int(bad[0].item())
+            raise ValueError(
+                f"InjectNodeFeatures: invalid residue_idx for {bad.numel()} node(s). "
+                f"First bad node idx={i0}, residue_idx={int(r[i0])}, "
+                f"seq_len={int(lengths[int(g[i0])])}."
+            )
+
+        # Allocate x and fill only valid nodes
+        x = torch.full((pyg.num_nodes, D), self.fill_value, device=source.device, dtype=source.dtype)
+        if valid.any():
+            gv = g[valid]
+            rv = r[valid]
+            x[valid] = source[gv, rv, :]
+
+        pyg.x = x
+        pyg.residue_mask = valid  # handy for debugging / later pooling
         batch.features[self.graph_key] = pyg
         return batch
