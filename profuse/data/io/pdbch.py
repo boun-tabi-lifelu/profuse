@@ -70,6 +70,11 @@ def _extract_pdb_zips(data_dir: Path) -> None:
 
     for zip_name in zip_names:
         zip_path = data_dir / zip_name
+        
+        # In the downloaded archive, zips are often grouped into a GeneOntology folder
+        if not zip_path.exists():
+            zip_path = data_dir / "GeneOntology" / zip_name
+            
         if not zip_path.exists():
             logger.warning(f"Missing zip: {zip_path} (skip)")
             continue
@@ -83,7 +88,17 @@ def _extract_pdb_zips(data_dir: Path) -> None:
             for info in _iter_pdb_members(zf):
                 src = info.filename
                 base = Path(src).name  # drop any train/ or nested dirs
-                out_path = pdb_dir / base
+                
+                # Base is expected to be {PDB}-{CHAIN}_{idx}.pdb
+                # Extract original {PDB} and {CHAIN} to form canonical uid
+                if "-" in base and "_" in base:
+                    pdb_part, rest = base.split("-", 1)
+                    chain_part = rest.split("_", 1)[0]
+                    canonical_base = f"{pdb_part.lower()}_{chain_part}.pdb"
+                else:
+                    canonical_base = base
+                    
+                out_path = pdb_dir / canonical_base
 
                 # If collisions can happen, uncomment this to namespace by split:
                 # out_path = pdb_dir / f"{split}__{base}"
@@ -204,27 +219,29 @@ def load_pdbch(path: str) -> ProteinDataset:
             uid = f'{pdb.lower()}_{chain}'
 
 
-            # Construct PDB chain file path using annotation row index
-            # Files are named: {PDB}-{CHAIN}_{row_idx}.pdb
+            # Files are extracted as {uid}.pdb
             split = uid_to_split.get(uid)
             pdb_path = None
             if split:
-                pdb_filename = f"{raw_uid}_{row_idx}.pdb"
-                # Check under pdb/{split}/ first, then {split}/ directly
+                pdb_filename = f"{uid}.pdb"
+                # Check under pdb/
                 for candidate_dir in [pdb_dir, data_dir]:
                     candidate = candidate_dir / pdb_filename
                     if candidate.exists():
                         pdb_path = candidate
                         break
             if pdb_path is None:
-                logger.warning(f"Skipping:PDB chain file not found for UID {uid} (expected {pdb_filename} in {pdb_dir}/{split} or {data_dir}/{split})")
+                # Only warn if it's supposed to be in a split
+                if split:
+                    logger.warning(f"Skipping: PDB chain file not found for UID {uid} (expected {pdb_filename} in {pdb_dir} or {data_dir})")
                 continue
             else:
                 st = StructureInfo(
                     source="pdb",
                     structure_id=pdb.lower(),
                     chain=chain,
-                    path=str(pdb_path)
+                    path=str(pdb_path),
+                    file_key=uid
                 )
             
             annotations = []

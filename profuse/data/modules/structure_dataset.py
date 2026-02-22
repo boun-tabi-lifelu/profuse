@@ -57,46 +57,26 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
                 return p
     if not raw_dir:
         return None
-    stem = si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id
-    candidates = []
+        
+    name = _infer_graph_name(si)
+    
+    candidates = [
+        raw_dir / f"{name}.pdb",
+        raw_dir / f"{name}.pdb.gz",
+        raw_dir / f"{name}.cif",
+        raw_dir / f"{name}.cif.gz",
+    ]
+    
+    # Fallback for full PDB models downloaded from RCSB
     if si.source == "pdb":
-        # Chain-specific file names (e.g. "1a0h_A.pdb")
-        chain_stem = f"{stem}_{si.chain}" if si.chain else None
-        if chain_stem:
-            candidates += [
-                raw_dir / f"{chain_stem}.pdb",
-                raw_dir / f"{chain_stem}.pdb.gz",
-                raw_dir / f"{chain_stem}.cif",
-                raw_dir / f"{chain_stem}.cif.gz",
-            ]
-        # Whole-structure file names (e.g. "1a0h.cif" from RCSB)
-        candidates += [
-            raw_dir / f"{stem}.cif.gz",
-            raw_dir / f"{stem}.cif",
-            raw_dir / f"{stem}.pdb.gz",
-            raw_dir / f"{stem}.pdb",
-        ]
-        # Check static candidates first
-        result = next((c for c in candidates if c.exists()), None)
-        if result:
-            return result
-        # Glob fallback: Zenodo PDBch naming "{PDB}-{CHAIN}_*.pdb" in subdirs
-        if si.chain:
-            glob_pattern = f"{stem.upper()}-{si.chain}_*.pdb"
-            matches = list(raw_dir.rglob(glob_pattern))
-            if matches:
-                return matches[0]
-        return None
-    else:  # afdb
-        # TODO: implement AFDB file finding more robustly
-        candidates = [
-            raw_dir / f"{stem}.cif.gz",
-            raw_dir / f"{stem}.cif",
-            # permissive AFDB naming
-            raw_dir / f"{stem}-model_v6.cif.gz",
-            raw_dir / f"{stem}-model_v6.cif",
-        ]
-        return next((c for c in candidates if c.exists()), None)
+        candidates.extend([
+            raw_dir / f"{si.structure_id.lower()}.cif.gz",
+            raw_dir / f"{si.structure_id.lower()}.cif",
+            raw_dir / f"{si.structure_id.lower()}.pdb.gz",
+            raw_dir / f"{si.structure_id.lower()}.pdb",
+        ])
+        
+    return next((c for c in candidates if c.exists()), None)
 
 
 def pyg_to_batch_input(
@@ -154,6 +134,7 @@ class StructureDataset(Dataset):
         device: str = "cpu",
         raw_dir: Optional[Union[str, Path]] = None,       # where raw .cif/.pdb live (PDB/AFDB)
         processed_dir: Optional[Union[str, Path]] = None, # where .pt graphs live
+        strict_paths: bool = True,                        # strict path resolution
         build_if_missing: bool = True,                    # build PyG graphs if .pt missing
         keep_insertions: bool = True,                     # whether to keep insertion codes in residue numbering
         store_het: bool = False,                          # whether to include HETATM residues in the graph
@@ -177,6 +158,7 @@ class StructureDataset(Dataset):
         self.processed_dir = Path(processed_dir) if processed_dir else None
         if self.processed_dir:
             self.processed_dir.mkdir(parents=True, exist_ok=True)
+        self.strict_paths = strict_paths
         self.build_if_missing = build_if_missing
         self.keep_insertions = keep_insertions
         self.store_het = store_het
@@ -199,7 +181,35 @@ class StructureDataset(Dataset):
     def __len__(self):
         return len(self.records)
 
-    def _build_graph(self, si: "StructureInfo", labels: Optional[List[int]]) -> Optional[Path]:
+    def _get_cache_name(self, si: "StructureInfo") -> str:
+        """Get deterministic cache name based on strictness."""
+        if self.strict_paths:
+            if getattr(si, "file_key", None):
+                return si.file_key
+            if si.path:
+                return Path(si.path).stem
+        # Fallback if strict mode somehow has no path or file_key
+        return _infer_graph_name(si)
+
+    def _require_raw(self, si: "StructureInfo", uid: str) -> Path:
+        if not si.path:
+            raise FileNotFoundError(
+                f"Cannot build graph: missing structure file.\n"
+                f"uid={uid} structure_id={si.structure_id} chain={si.chain}\n"
+                f"expected path={si.path}\n"
+                f"Fix: set StructureInfo.path in the dataset loader or run the prep step that canonicalizes raw files."
+            )
+        p = Path(si.path)
+        if not p.exists():
+            raise FileNotFoundError(
+                f"Cannot build graph: missing structure file.\n"
+                f"uid={uid} structure_id={si.structure_id} chain={si.chain}\n"
+                f"expected path={si.path} (NOT FOUND)\n"
+                f"Fix: set StructureInfo.path in the dataset loader or run the prep step that canonicalizes raw files."
+            )
+        return p
+
+    def _build_graph(self, si: "StructureInfo", uid: str, labels: Optional[List[int]]) -> Optional[Path]:
         # print(f"Attempting to build graph for {si.structure_id} (chain={si.chain})...")
         # print(f"build_if_missing={self.build_if_missing}, raw_dir={self.raw_dir}, processed_dir={self.processed_dir}")
         if not self.build_if_missing:
@@ -216,13 +226,16 @@ class StructureDataset(Dataset):
             )
 
 
-        raw = _find_raw_file(si, self.raw_dir)
-        if raw is None: 
-            if si.path and Path(si.path).exists():
-                raw = Path(si.path)
-            else:
-                logger.warning(f"[SKIP] No raw structure file found for {si.structure_id} (chain={si.chain}) in {self.raw_dir}, and no valid path in StructureInfo. Cannot build graph.")
-                return None
+        if self.strict_paths:
+            raw = self._require_raw(si, uid)
+        else:
+            raw = _find_raw_file(si, self.raw_dir)
+            if raw is None: 
+                if si.path and Path(si.path).exists():
+                    raw = Path(si.path)
+                else:
+                    logger.warning(f"[SKIP] No raw structure file found for {si.structure_id} (chain={si.chain}) in {self.raw_dir}, and no valid path in StructureInfo. Cannot build graph.")
+                    return None
 
         chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
 
@@ -244,8 +257,9 @@ class StructureDataset(Dataset):
         if labels is not None:
             g.graph_y = torch.as_tensor(labels, dtype=torch.float32)
 
-        out = self.processed_dir / f"{_infer_graph_name(si)}.pt"
-        g.id = out.stem if chain == "all" else out.stem + "_" + chain
+        cache_name = self._get_cache_name(si)
+        out = self.processed_dir / f"{cache_name}.pt"
+        g.id = cache_name if chain == "all" else cache_name + "_" + chain
         torch.save(g, out)
         return out
 
@@ -284,9 +298,23 @@ class StructureDataset(Dataset):
         s_id = r.structures[r.preferred_structure_id] if r.preferred_structure_id else next(iter(r.structures.values()))
 
         # prefer preprocessed .pt if available
-        gpath = _find_existing_pt(s_id, self.processed_dir)
+        cache_name = self._get_cache_name(s_id)
+        gpath = None
+        
+        # Check explicit path
+        if s_id.path:
+            p = Path(s_id.path)
+            if p.suffix == ".pt" and p.exists():
+                gpath = p
+                
+        # Check cached path if not found
+        if gpath is None and self.processed_dir:
+            cand = self.processed_dir / f"{cache_name}.pt"
+            if cand.exists():
+                gpath = cand
+
         if gpath is None:
-            gpath = self._build_graph(s_id, r.labels)
+            gpath = self._build_graph(s_id, r.uid, r.labels)
 
         if gpath is None or not gpath.exists():
 
