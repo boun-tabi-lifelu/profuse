@@ -1,5 +1,4 @@
 # profuse/features/precomputed_config.py
-from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,7 +33,7 @@ class PrecomputedEmbeddingConfig:
     cache_dir: Optional[str] = None
     base_name: str = "embeddings"
 
-    build_if_missing: bool = False
+    build_if_missing: bool = True
     overwrite: bool = False
 
     # HF dataset source (protein-level)
@@ -164,7 +163,7 @@ class PrecomputedEmbeddingConfig:
                 )
             except FileNotFoundError:
                 if not self.build_if_missing:
-                    raise
+                    raise # Don't build if missing, just raise the error
 
             if self.manifest_path is None:
                 raise ValueError(
