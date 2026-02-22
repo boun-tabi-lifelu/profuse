@@ -11,7 +11,7 @@ from typing import Optional, Union, List
 
 import numpy as np
 
-from graphein.protein.resi_atoms import PROTEIN_ATOMS, STANDARD_AMINO_ACID_MAPPING_1_TO_3
+from graphein.protein.resi_atoms import PROTEIN_ATOMS, STANDARD_AMINO_ACID_MAPPING_1_TO_3, STANDARD_AMINO_ACID_MAPPING_3_TO_1
 from graphein.protein.tensor.io import protein_df_to_tensor
 from graphein.protein.tensor.data import (
     get_sequence,
@@ -263,6 +263,7 @@ def read_pdb_to_dataframe_robust(
                 "atom_name": atom_name,
                 "alt_loc": alt_loc,
                 "residue_name": residue_name,
+                "residue_name_1letter": STANDARD_AMINO_ACID_MAPPING_3_TO_1.get(residue_name.upper(), "X"),
                 "chain_id": chain_id if chain_id else "?",  # keep non-empty
                 "residue_number": residue_number,
                 "insertion": insertion if insertion else "",
@@ -294,6 +295,87 @@ def read_pdb_to_dataframe_robust(
     return df
 
 
+
+def sequence_and_residue_idx_from_df(
+    df: pd.DataFrame,
+    rid: List[str],
+    *,
+    add_x_for_gaps: bool = True,
+    keep_insertions: bool = True,
+
+) -> Tuple[str, torch.LongTensor]:
+    """
+    Build:
+      - ESM-ready sequence string, inserting 'X' for missing residue_number gaps
+      - residue_idx: LongTensor[n_residues], mapping each residue (node) to its 0-based
+        position in that sequence (after inserting X).
+
+    """
+    if len(rid) == 0:
+        return "", torch.empty((0,), dtype=torch.long)
+
+    # Build a residue-level table keyed by residue_id, keeping the first occurrence
+    # (df is atom-level; each residue_id appears multiple times)
+    # We want values aligned to rid order.
+    cols_needed = ["residue_id", "chain_id", "residue_number", "residue_name"]
+    missing_cols = [c for c in cols_needed if c not in df.columns]
+    if missing_cols:
+        raise ValueError(f"df missing required columns: {missing_cols}")
+
+    cols = cols_needed + (["insertion"] if "insertion" in df.columns else [])
+
+    res_tbl = (
+        df.loc[:, cols]
+        .drop_duplicates(subset=["residue_id"], keep="first")
+        .set_index("residue_id")
+    )
+
+    # Ensure all rid exist in df
+    missing = [r for r in rid if r not in res_tbl.index]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} residue_id entries from get_residue_id(df) not found in residue table. "
+            f"First missing: {missing[0]!r}"
+        )
+
+    chain_ids = res_tbl.loc[rid, "chain_id"].astype(str).tolist()
+    resseqs = res_tbl.loc[rid, "residue_number"].astype(int).tolist()
+    res3s = res_tbl.loc[rid, "residue_name"].astype(str).str.upper().tolist()
+    # If insertion is missing, treat as empty insertion everywhere
+    if "insertion" in res_tbl.columns:
+        icodes = res_tbl.loc[rid, "insertion"].fillna("").astype(str).tolist()
+    else:
+        icodes = [""] * len(rid)
+
+    seq_chars: List[str] = []
+    residue_idx = torch.empty((len(rid),), dtype=torch.long)
+
+    prev_chain: Optional[str] = None
+    prev_resseq: Optional[int] = None
+
+    for i, (ch, resseq, res3, icode) in enumerate(zip(chain_ids, resseqs, res3s, icodes)):
+        # Handle chain boundary: optionally insert leading X up to start_resseq for that chain
+        if not keep_insertions and icode: # Skip inserted residues if you don't want them in the ESM sequence # (then you must also skip the node; typically not what you want). raise ValueError( "keep_insertions=False would drop nodes. " "If you want to keep nodes, keep_insertions should be True." )
+            raise ValueError(
+                "keep_insertions=False would drop nodes. If you want to keep nodes, keep_insertions should be True."
+            )
+        # Insert internal gaps within a chain
+        if add_x_for_gaps and prev_resseq is not None and ch == prev_chain:
+            gap = resseq - prev_resseq - 1
+            if gap > 0:
+                seq_chars.extend(["X"] * gap)
+
+        # Node -> sequence position after any X insertions
+        residue_idx[i] = len(seq_chars)
+
+        aa1 = STANDARD_AMINO_ACID_MAPPING_3_TO_1.get(res3, "X")
+        seq_chars.append(aa1)
+
+        prev_chain = ch
+        prev_resseq = resseq
+
+    return "".join(seq_chars), residue_idx
+
 def protein_to_pyg(
     path: Optional[Union[str, os.PathLike]] = None,
     pdb_code: Optional[str] = None,
@@ -310,11 +392,13 @@ def protein_to_pyg(
     store_bfactor: bool = False,
     fill_value_coords: float = 1e-5,
     force_chain_selection: bool = True,
+    add_x_for_gaps: bool = True,
 ) -> Data:
+    # TODO: unify with your existing protein_to_pyg, or at least share chain selection, het filtering, etc. logic.
     # ID logic: keep exactly your behavior
     if path is not None:
         base = os.path.splitext(os.fspath(path))[0].split("/")[-1]
-        id = base + ("_" + "".join(chain_selection) if chain_selection != "all" else "")
+        id = base
     elif pdb_code is not None:
         id = pdb_code + ("_" + "".join(chain_selection) if chain_selection != "all" else "")
     elif uniprot_id is not None:
@@ -380,27 +464,31 @@ def protein_to_pyg(
     df["residue_id"] = (
         df["chain_id"] + ":" + df["residue_name"] + ":" + df["residue_number"].astype(str)
     )
+
     if keep_insertions:
-        # insertion is now correctly 'd' not merged into chain id
-        df["residue_id"] = df["residue_id"] + ":" + df["insertion"].fillna("").astype(str)
+        if "insertion" in df.columns:
+            df["residue_id"] = df["residue_id"] + ":" + df["insertion"].fillna("").astype(str)
+        else:
+            # keep the trailing ":" style if that’s what downstream expects
+            df["residue_id"] = df["residue_id"] + ":"
 
-    # print(f"{path} Final structure has {len(df)} atoms and {df['residue_id'].nunique()} residues.")
-
-    _residue_type = residue_type_tensor(df)
-    _num_nodes = int(_residue_type.size(0))
-    out = Data(
-        coords=protein_df_to_tensor(df, atoms_to_keep=atom_types, fill_value=fill_value_coords),
-        residues=get_sequence(df, chains=chain_selection, insertions=keep_insertions, list_of_three=True),
-        id=id,
-        residue_id=get_residue_id(df),
-        residue_type=_residue_type,
-        chains=protein_df_to_chain_tensor(df),
-        # Dense 0-based index into the embedding sequence for each resolved node.
-        # Option B (resolved-only): residue_idx[i] == i for all nodes.
-        # Replace with polymer-order indices (Option A) when full-polymer sequences are available.
-        residue_idx=torch.arange(_num_nodes, dtype=torch.long),
+    rid = get_residue_id(df) 
+    seq, residue_idx = sequence_and_residue_idx_from_df(
+            df,
+            rid,
+            add_x_for_gaps=add_x_for_gaps,
+            keep_insertions=keep_insertions,
     )
 
+    out = Data(
+        coords=protein_df_to_tensor(df, atoms_to_keep=atom_types, fill_value=fill_value_coords),
+        sequence=seq,                
+        id=id,
+        residue_id=rid,
+        chains=protein_df_to_chain_tensor(df),
+        residue_idx=residue_idx,      # <-- node -> seq position
+    )
+    
     out.hetatms = [het_data] if store_het else []
     
     if store_bfactor:
