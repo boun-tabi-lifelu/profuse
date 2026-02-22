@@ -35,20 +35,6 @@ def _infer_graph_name(si: "StructureInfo") -> str:
     else:
         raise ValueError(f"Unknown structure source: {si.source}")
 
-
-def _find_existing_pt(si: "StructureInfo", processed_dir: Optional[Path]) -> Optional[Path]:
-    # explicit path on the structure info
-    if si.path:
-        p = Path(si.path)
-        if p.suffix == ".pt" and p.exists():
-            return p
-    # processed_dir/<name>.pt
-    if processed_dir:
-        cand = processed_dir / f"{_infer_graph_name(si)}.pt"
-        if cand.exists():
-            return cand
-    return None
-
 def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Path]:
     if si.path:
         p = Path(si.path)
@@ -91,14 +77,17 @@ def pyg_to_batch_input(
         # follow_batch=follow_batch,  # Lightning < 1.6
         exclude_keys=exclude_keys,  # Lightning < 1.6
     )
-    # print("Batched graph keys:", pyg_batch.keys())
-    # print(f"PyG Batch batch info", getattr(pyg_batch, "batch", None))
+
 
     # Collect protein IDs (try .id, fallback)
     protein_ids = []
+    protein_sequences = []
     for i, g in enumerate(graphs):
         pid = getattr(g, "id", None) or getattr(g, "uid", None) or f"graph_{i}"
         protein_ids.append(pid)
+        # Try to get sequence from graph; if not present, use empty string
+        seq = getattr(g, "sequence", None) or getattr(g, "seq", None) or ""
+        protein_sequences.append(seq)
 
     # Extract labels from individual graphs BEFORE Batch.from_data_list,
     # which concatenates graph_y along dim=0 (flat [B*C] instead of [B, C]).
@@ -108,7 +97,6 @@ def pyg_to_batch_input(
         if y is None:
             y = getattr(g, "y", None)
         if y is None:
-            logger.warning(f"Graph {getattr(g, 'id', 'unknown')} is missing labels (graph_y/y); defaulting to empty tensor.")
             y = []
         ys.append(y)
     labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
@@ -121,8 +109,8 @@ def pyg_to_batch_input(
     # Wrap as BatchProteinInput (structures holds the PyG Batch)
     return BatchProteinInput(
         protein_ids=protein_ids,
-        sequences=None,
-        structures=pyg_batch,   # <— single batched graph
+        sequences=protein_sequences,
+        structures=pyg_batch,   
         labels=labels,
     )
 
@@ -178,6 +166,8 @@ class StructureDataset(Dataset):
             if self.processed_dir is not None:
                 self.processed_dir.mkdir(parents=True, exist_ok=True)
 
+        self.missing_labels = []
+        
     def __len__(self):
         return len(self.records)
 
@@ -219,11 +209,11 @@ class StructureDataset(Dataset):
             return None
 
         # If the record already points to an existing structure file, mention it (optional)
-        if si.path and Path(si.path).exists():
-            logger.info(
-                f"Graph .pt missing for {si.structure_id} (chain={si.chain}) "
-                f"but a structure file exists at {si.path}; will try building from raw_dir."
-            )
+        # if si.path and Path(si.path).exists():
+        #     logger.info(
+        #         f"Graph .pt missing for {si.structure_id} (chain={si.chain}) "
+        #         f"but a structure file exists at {si.path}; will try building from raw_dir."
+        #     )
 
 
         if self.strict_paths:
@@ -259,7 +249,7 @@ class StructureDataset(Dataset):
 
         cache_name = self._get_cache_name(si)
         out = self.processed_dir / f"{cache_name}.pt"
-        g.id = cache_name if chain == "all" else cache_name + "_" + chain
+        g.id = cache_name 
         torch.save(g, out)
         return out
 
