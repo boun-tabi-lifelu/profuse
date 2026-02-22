@@ -317,26 +317,26 @@ cellular_component\tcellular_component\tcellular_component
         assert len(dataset.records) == 3  # 3 proteins
 
         # IDs are normalized to lowercase PDB + '_' + chain
-        assert "1abc-A_0" in dataset.records
-        assert "2xyz-B_1" in dataset.records
-        assert "3def-C_2" in dataset.records
+        assert "1abc_A" in dataset.records
+        assert "2xyz_B" in dataset.records
+        assert "3def_C" in dataset.records
 
         # Check 1abc-A_0 annotations
-        record1 = dataset.records["1abc-A_0"]
+        record1 = dataset.records["1abc_A"]
         assert len(record1.go_annotations) == 5  # 2 MFO + 1 BPO + 2 CCO
         go_terms = {ann.term_id for ann in record1.go_annotations}
         assert {"GO:0003674", "GO:0003824", "GO:0008150", "GO:0005575", "GO:0005622"} <= go_terms
         assert record1.metadata["split"] == "train"
 
         # Check 2xyz-B_1 annotations
-        record2 = dataset.records["2xyz-B_1"]
+        record2 = dataset.records["2xyz_B"]
         assert len(record2.go_annotations) == 4  # 1 MFO + 2 BPO + 1 CCO
         go_terms = {ann.term_id for ann in record2.go_annotations}
         assert {"GO:0005488", "GO:0009987", "GO:0019538", "GO:0005737"} <= go_terms
         assert record2.metadata["split"] == "train"
 
         # Check 3def-C_2 (no annotations)
-        record3 = dataset.records["3def-C_2"]
+        record3 = dataset.records["3def_C"]
         assert len(record3.go_annotations) == 0
         assert record3.metadata["split"] == "val"
 
@@ -414,8 +414,8 @@ cellular_component\tcellular_component\tcellular_component
 
         assert len(dataset.records) == 1
         print(dataset.records)
-        assert "1abc-A_0" in dataset.records
-        rec = dataset.records["1abc-A_0"]
+        assert "1abc_A" in dataset.records
+        rec = dataset.records["1abc_A"]
         assert len(rec.go_annotations) == 1
         assert rec.go_annotations[0].term_id == "GO:0003674"
         assert rec.go_annotations[0].aspect == "MFO"
