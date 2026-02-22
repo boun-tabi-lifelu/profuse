@@ -5,12 +5,12 @@ dataset_name: profuse-cafa5
 download_if_missing: True
 transform_labels: True
 report_stats: True
-num_classes: 883 # MF, BP, CC
+num_classes: null # MF, BP, CC
 dataset_type: sequence
 batch_size: 16
 num_workers: 4
 pin_memory: True
 shuffle_train: True
 go_obo_path: ${env.paths.benchmarks_dir}/cafa5/Train/go-basic.obo
-support_threshold: 50
+support_threshold: null
 label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json

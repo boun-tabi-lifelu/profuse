@@ -6,10 +6,8 @@ dataset_name: null
 download_if_missing: null
 transform_labels: null
 num_classes: null
-report_stats: null
+report_stats: True
 dataset_type: sequence
 batch_size: 16
 num_workers: 4
-report_stats: True
 device: null
-num_classes: null

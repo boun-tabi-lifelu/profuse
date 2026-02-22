@@ -1,0 +1,10 @@
+members:
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: file1
+    filepath: /path/to/file1_predictions.tsv
+    weight: 0.5
+
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: file2
+    filepath: /path/to/file2_predictions.tsv
+    weight: 0.5

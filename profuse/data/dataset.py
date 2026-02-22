@@ -53,6 +53,7 @@ class StructureInfo:
     method: Optional[str] = None
     length: Optional[int] = None
     path: Optional[str] = None
+    file_key: Optional[str] = None
     metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
 
 @dataclass

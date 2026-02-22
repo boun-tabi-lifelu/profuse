@@ -168,6 +168,13 @@ class ProteinDatasetManager:
                 val_ds = ProteinDataset.load_proteins(self.root, "val")
                 test_ds = ProteinDataset.load_proteins(self.root, "test")
                 self.dataset = train_ds + val_ds + test_ds
+                
+                # Set up splits metadata for the merged dataset
+                self.dataset.metadata["splits"] = {
+                    "train": set(train_ds.records.keys()),
+                    "val": set(val_ds.records.keys()),
+                    "test": set(test_ds.records.keys())
+                }
             # TODO: consider repurposing loader registry, with formats rather than dataset names
             # else:
             #     loader = get_loader(self.dataset_name)

@@ -1,5 +1,4 @@
 # profuse/models/encoders/structure/gnn.py
-from __future__ import annotations
 from typing import List, Literal, Optional, Set, Union
 import torch
 import torch.nn as nn
@@ -101,6 +100,13 @@ class GNNEncoder(nn.Module):
         self.return_concat = return_concat
         self.source_tag = source_tag  # e.g. "gnn" / "deepfri.gat" / etc.
 
+        # self.in_proj = nn.Sequential(
+        #     nn.LayerNorm(self.n_hid[0]),
+        #     nn.Linear(self.n_hid[0], self.n_hid[0]),
+        #     get_activation(self.activations[0]),
+        #     nn.Dropout(self.dropout),
+        # )
+
         # Build layer stack we can iterate
         self.convs = nn.ModuleList()
         self.acts  = nn.ModuleList()
@@ -152,17 +158,33 @@ class GNNEncoder(nn.Module):
                 raise ValueError(f"structures Batch missing '{k}'. Got: {list(b.keys()) if hasattr(b,'keys') else dir(b)}")
 
     def forward(self, protein_input: BatchProteinInput) -> BatchResidueEmbeddingOutput:
-        b = protein_input.features
-        # print(b.x)
-        # print(b.edge_index)
-        # print(b.edge_weight)
+        # new convention: protein_input["features"]["struct"]
+        b = None
+        feats = getattr(protein_input, "features", None)
+        if isinstance(feats, dict):
+            b = feats.get("struct", None)
+        elif isinstance(feats, Batch):
+            b = feats
+        # Accept the PyG Batch from either .structures (StructureDataset)
+        # or .features (if a featuriser copies it there).
+   
         if b is None:
-            raise ValueError("Expected `BatchProteinInput.features` to be a PyG Batch; got None.")
+            b = getattr(protein_input, "structures", None)
+        if b is None:
+            raise ValueError("Expected PyG Batch in `protein_input.structures` or `.features`; both are None.")
         if not isinstance(b, Batch):
-            raise TypeError(f"`features` must be torch_geometric.data.Batch; got {type(b)}")
+            raise TypeError(f"Expected torch_geometric.data.Batch; got {type(b)}")
         self._check_pyg_batch(b)
 
         x = b.x
+
+        m = getattr(b, "residue_mask", None)
+        if isinstance(m, torch.Tensor):
+            m = m.unsqueeze(-1)  # [N,1] bool
+            x = x * m.to(x.dtype)
+
+        # x = self.in_proj(x)
+
         layer_acts: List[torch.Tensor] = []
         # run stack and record per-layer activations (node embeddings for all graphs)
         for conv, act, drop in zip(self.convs, self.acts, self.drops):
@@ -186,9 +208,18 @@ class GNNEncoder(nn.Module):
             h = layer_acts[-1]
             src = [f"{self.source_tag}.layer{len(layer_acts)}"]
 
+        # Reconstruct batch_info if .batch is None (some PyG versions lose
+        # ._batch during .to(device); .ptr is always preserved).
+        batch_idx = b.batch
+        if batch_idx is None and hasattr(b, "ptr") and b.ptr is not None:
+            counts = b.ptr[1:] - b.ptr[:-1]
+            batch_idx = torch.arange(counts.size(0), device=h.device).repeat_interleave(counts)
+        if batch_idx is None:
+            raise ValueError("Could not reconstruct batch index from PyG Batch. Ensure it has a 'batch' attribute or 'ptr' for reconstruction.")
+
         return BatchResidueEmbeddingOutput(
             embeddings=h,             # Tensor [N_total, D]
-            batch_info=b.batch,       # LongTensor [N_total] with values 0..B-1
+            batch_info=batch_idx,     # LongTensor [N_total] with values 0..B-1
             sources=src
         )
 

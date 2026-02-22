@@ -1,0 +1,14 @@
+# TransformerGOEncoder: contextualised GO term embeddings via self-attention.
+# Uses OneHotGOFeaturizer → embedding → transformer encoder.
+_target_: profuse.models.encoders.go.transformer_go.TransformerGOEncoder
+num_embeddings: ${dataset.num_classes}
+embedding_dim: 256
+num_heads: 4
+num_layers: 2
+dim_feedforward: 512
+dropout: 0.1
+activation: "relu"
+pre_norm: false
+output_dim: null         # defaults to embedding_dim
+feature_key: "indices"
+freeze_embedding: false

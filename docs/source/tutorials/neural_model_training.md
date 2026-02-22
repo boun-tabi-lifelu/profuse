@@ -1,6 +1,11 @@
 # Training Neural Models
 
-This tutorial provides an in-depth guide to training deep learning models for protein function prediction using ProFuSE. We'll focus on DeepGOPlus that combines protein sequence embeddings with neural networks, and introduce the support threshold mechanism for label space pruning.
+This tutorial provides an in-depth guide to training deep learning models for protein function prediction using ProFuSE. We cover two complementary approaches:
+
+- **DeepGOPlus** — A CNN-based model that operates on raw protein sequences (one-hot encoded amino acids).
+- **PO2GO** — A multi-modal model that fuses protein language model (PLM) embeddings with GO-term embeddings, enabling GO-aware predictions through a learned encoding of the Gene Ontology.
+
+We also introduce the **support threshold** mechanism for label-space pruning, which is shared by both approaches.
 
 ## Overview
 
@@ -78,20 +83,78 @@ Neural models in ProFuSE leverage pre-trained protein language models (PLMs) to 
 - Saves predictions and models
 
 **2. DeepGOPlus Model** (`profuse/models/sequential/deepgoplus.py`)
-- Multi-layer perceptron with configurable depth and width
+- Multi-kernel CNN encoder with one-hot amino acid input
 - Dropout for regularization
 - Sigmoid output for multi-label classification
 
-**3. Protein DataModule** (`profuse/data/modules/datamodule.py`)
+**3. PO2GO Model** (`profuse/models/sequential/po2go.py`)
+- Multi-modal fusion of protein and GO-term embeddings
+- Supports interchangeable GO encoders (Simple, Transformer, Pretrained, SBert)
+- LatentFusion with batch-normalised MLP for cross-modal interaction
+
+**4. GO Featurizer** (`profuse/features/go_featurizer.py`)
+- `OneHotGOFeaturizer`: maps GO term strings to integer indices via `term2id`
+- `term2id` mapping injected at runtime from the dataset manager
+
+**5. Protein DataModule** (`profuse/data/modules/datamodule.py`)
 - Loads and preprocesses datasets
 - Handles train/val/test splits
 - Manages batch creation and augmentation
 - Passes support_threshold to ProteinDatasetManager for filtering
 
-**4. Protein Features** (`profuse/features/`)
+**6. Protein Features** (`profuse/features/`)
 - Manages pre-computed embeddings (ESM-2, ProtT5)
 - Embedding archive and registry for efficient loading
 - Featurizer for handling variable-length sequences
+
+### PO2GO Architecture
+
+PO2GO fuses two modalities — a protein sequence (processed by ESM-2) and a set of candidate GO terms (processed by a learned GO encoder) — through a **LatentFusion** module:
+
+```
+Protein branch:                                   GO branch:
+┌─────────────────────┐                   ┌──────────────────────────┐
+│ Protein Sequence    │                   │ Candidate GO terms       │
+│ "MKVLWAALLV..."     │                   │ ["GO:0003677", ...]      │
+└─────────┬───────────┘                   └─────────┬────────────────┘
+          │                                         │
+          ↓                                         ↓
+┌─────────────────────┐                   ┌──────────────────────────┐
+│ ESM-2 Encoder (8M)  │                   │ OneHotGOFeaturizer       │
+│ (frozen by default) │                   │  term → integer index    │
+└─────────┬───────────┘                   └─────────┬────────────────┘
+          │                                         │
+          ↓                                         ↓
+┌─────────────────────┐                   ┌──────────────────────────┐
+│ Mean Pooling        │                   │ GO Encoder               │
+│ [B,L,320] → [B,320] │                   │  • SimpleGOEncoder (emb) │
+└─────────┬───────────┘                   │  • TransformerGOEncoder  │
+          │                               └─────────┬────────────────┘
+          │                                         │
+          └───────────────┬─────────────────────────┘
+                          │
+                          ↓
+             ┌────────────────────────┐
+             │ LatentFusion           │
+             │ protein_proj + go_proj │ → shared latent dim
+             │ element-wise multiply  │ → cross-modal interaction
+             │ joint MLP + BatchNorm  │ → non-linear mixing
+             └────────────┬───────────┘
+                          │
+                          ↓
+             ┌────────────────────────┐
+             │ FunctionPredictionHead │
+             │ Linear → Sigmoid      │ → per-GO-term probabilities
+             └────────────────────────┘
+```
+
+**GO Encoder variants for PO2GO**:
+
+| Variant | Config | GO Encoder | Description |
+|---------|--------|------------|-------------|
+| PO2GO OneHot | `po2go_onehot` | `SimpleGOEncoder` | Embedding lookup — each GO term gets an independent, learned vector |
+| PO2GO Transformer | `po2go_transformer` | `TransformerGOEncoder` | Embedding + self-attention — GO terms attend to each other for contextualised representations |
+
 
 ## Support Threshold Mechanism
 
@@ -651,9 +714,169 @@ for ASPECT in "${ASPECTS[@]}"; do
         --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
         --save-dir results/cafa3/deepgoplus_s${SUPPORT_THRESHOLD}/${ASPECT,,}/
 done
+## Example 3: PO2GO with OneHot GO Encoder (s50)
+
+PO2GO uses multi-modal fusion to combine protein and GO-term embeddings. The **OneHot variant** uses a `SimpleGOEncoder` (learnable embedding lookup).
+
+### Complete Script Walkthrough
+
+```bash
+#!/bin/bash
+set -euo pipefail
+cd ~/profuse
+
+pip install -e ".[training]"
+
+export PROFUSE_DATA_DIR=~/profuse/profuse_data/
+export TMPDIR=/tmp/profuse_tmp_$$
+mkdir -p $TMPDIR
+trap "rm -rf $TMPDIR" EXIT
+
+echo "Training PO2GO OneHot (s50) - MFO"
+
+python profuse/train.py \
+    model=po2go_onehot \
+    dataset=cafa3 \
+    dataset.aspect=MFO \
+    dataset.go_obo_path=go.obo \
+    exp_name=po2go_onehot_cafa3_bce_s50_mfo \
+    trainer.max_epochs=20 \
+    dataset.batch_size=128 \
+    +dataset.support_threshold=50 \
+    output_dir=predictions/cafa3/po2go_onehot_s50 \
+    logger.offline=True
+
+profuse benchmark run cafa3 \
+    predictions/cafa3/po2go_onehot_s50/predictions_MFO_po2go_onehot_cafa3_bce_s50_mfo.csv \
+    --n-cpu 8 \
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/po2go_onehot_s50/mfo/
 ```
 
+### PO2GO OneHot Config Deep Dive
+
+```yaml
+# profuse/conf/model/po2go_onehot.yaml
+_target_: profuse.models.sequential.po2go.PO2GO
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+  model: ESM-2-8M           # Frozen ESM-2 (320-dim output)
+  finetune: false
+
+pooling:
+  _target_: profuse.models.pooling.base.ReducePooling
+  reduce_fn: mean            # [B, L, 320] → [B, 320]
+
+go_encoder:
+  _target_: profuse.models.encoders.go.simple.SimpleGOEncoder
+  num_embeddings: ${dataset.num_classes}    # Number of filtered GO terms
+  embedding_dim: 256                        # Learnable embedding dimension
+  feature_key: "indices"                    # Reads integer indices from featurizer
+
+go_featuriser:
+  _target_: profuse.features.go_featurizer.OneHotGOFeaturizer
+  term2id: null              # Injected at runtime from dataset manager
+
+fusion:
+  _target_: profuse.models.fusion.latent_fusion.LatentFusion
+  latent_dim: 512
+  hidden_dims: [768]
+  dropout: 0.2
+  protein_dim: 320           # ESM-2-8M output dim
+  label_dim: 256             # GO embedding dim
+
+head:
+  _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+  input_dim: ${dataset.num_classes}
+  output_dim: ${dataset.num_classes}
+  hidden_dims: [512]
+  dropout: 0.1
+```
+
+**Key architectural choices**:
+- **Frozen ESM-2-8M**: Protein sequences encoded with the smallest ESM-2 checkpoint (fast, low memory).
+- **SimpleGOEncoder**: Each GO term gets its own learnable 256-dim vector. No inter-term interaction.
+- **LatentFusion**: Projects protein (320-dim) and GO (256-dim) into a shared 512-dim latent space, then element-wise multiplies and passes through an MLP for cross-modal interaction.
+
+## Example 4: PO2GO with Transformer GO Encoder (s50)
+
+The **Transformer variant** replaces `SimpleGOEncoder` with `TransformerGOEncoder`, allowing GO terms to **attend to each other** via self-attention. This captures inter-term relationships (e.g., co-occurring terms, parent-child dependencies).
+
+### Complete Script Walkthrough
+
+```bash
+#!/bin/bash
+set -euo pipefail
+cd ~/profuse
+
+pip install -e ".[training]"
+
+export PROFUSE_DATA_DIR=~/profuse/profuse_data/
+export TMPDIR=/tmp/profuse_tmp_$$
+mkdir -p $TMPDIR
+trap "rm -rf $TMPDIR" EXIT
+
+echo "Training PO2GO Transformer (s50) - MFO"
+
+python profuse/train.py \
+    model=po2go_transformer \
+    dataset=cafa3 \
+    dataset.aspect=MFO \
+    dataset.go_obo_path=go.obo \
+    exp_name=po2go_transformer_cafa3_bce_s50_mfo \
+    trainer.max_epochs=20 \
+    dataset.batch_size=128 \
+    +dataset.support_threshold=50 \
+    output_dir=predictions/cafa3/po2go_transformer_s50 \
+    logger.offline=True
+
+profuse benchmark run cafa3 \
+    predictions/cafa3/po2go_transformer_s50/predictions_MFO_po2go_transformer_cafa3_bce_s50_mfo.csv \
+    --n-cpu 8 \
+    --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
+    --save-dir results/cafa3/po2go_transformer_s50/mfo/
+```
+
+### PO2GO Transformer Config Deep Dive
+
+The only difference from `po2go_onehot` is the `go_encoder` section:
+
+```yaml
+# profuse/conf/model/po2go_transformer.yaml (go_encoder section)
+go_encoder:
+  _target_: profuse.models.encoders.go.transformer_go.TransformerGOEncoder
+  num_embeddings: ${dataset.num_classes}
+  embedding_dim: 256          # Token embedding dimension (= d_model)
+  num_heads: 4                # Multi-head self-attention
+  num_layers: 2               # Stacked transformer encoder layers
+  dim_feedforward: 512        # FFN inner dimension
+  dropout: 0.1
+  activation: "relu"
+  pre_norm: false             # Post-LayerNorm (PyTorch default)
+  output_dim: null            # Defaults to embedding_dim (256)
+  feature_key: "indices"      # Same input format as SimpleGOEncoder
+  freeze_embedding: false
+```
+
+**Transformer GO encoder details**:
+- **Self-attention**: Each GO term attends to all other candidate terms. Captures co-occurrence patterns and DAG relationships.
+- **Sinusoidal positional encoding**: Added to distinguish term ordering (generalises to unseen sequence lengths).
+- **Same input/output interface**: Drop-in replacement for `SimpleGOEncoder` — reads `features["indices"]`, outputs `BatchGOEmbeddingOutput`.
+- **Higher computational cost**: O(N²) self-attention where N is the number of GO terms. Mitigated by label-space pruning (support threshold).
+
+### When to Choose Which Variant
+
+| Aspect | PO2GO OneHot | PO2GO Transformer |
+|--------|-------------|-------------------|
+| **GO encoding** | Independent embeddings | Contextualised (self-attention) |
+| **Training speed** | Faster | ~20-30% slower per epoch |
+| **Memory** | Lower | Higher (attention matrices) |
+| **Best for** | Quick experiments, baselines | Capturing GO-term interactions |
+| **Label space** | Any size | Benefits from pruning (s50+) |
+
 ## Advanced Topics
+
 
 ### Hyperparameter Tuning
 
@@ -786,7 +1009,8 @@ KeyError: 'model.linear.weight'
 ## Summary
 
 This tutorial covered:
-- Neural model architecture (DeepGOPlus)
+- Neural model architectures (DeepGOPlus, PO2GO with SimpleGOEncoder and TransformerGOEncoder)
+- GO encoder-based multi-modal fusion for incorporating ontology structure into predictions
 - Support threshold mechanism for label space pruning
 - Complete training pipeline from data loading to evaluation
 - Configuration options and their impact
@@ -796,12 +1020,15 @@ This tutorial covered:
 **Key takeaways**:
 1. Support threshold significantly improves performance and efficiency
 2. s50 is recommended for most experiments
-3. Use precomputed embeddings for faster training
-4. Monitor validation metrics to prevent overfitting
-5. Checkpoint best models based on val/fmax
+3. PO2GO adds GO-term awareness via multi-modal fusion — choose `po2go_onehot` for speed or `po2go_transformer` for contextualised GO representations
+4. Use precomputed embeddings for faster training
+5. Monitor validation metrics to prevent overfitting
+6. Checkpoint best models based on val/fmax
 
 **Next steps**:
 - Experiment with different support thresholds
+- Compare DeepGOPlus vs PO2GO OneHot vs PO2GO Transformer on your dataset
 - Try hyperparameter tuning with sweeps
 - Combine neural predictions with baselines in ensembles (see Ensemble Tutorial)
 - Train on custom datasets
+

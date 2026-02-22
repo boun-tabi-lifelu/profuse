@@ -116,7 +116,7 @@ class EmbeddingMLP(HubBaseModel):
 
     Expected pipeline:
       ProteinFeaturizer(precomputed_cfg=...) → BatchProteinInput with
-      precomputed embeddings → PrecomputedProteinEncoder(source_name="esm1b_hf")
+      precomputed embeddings → PrecomputedProteinEncoder(feature_key="esm1b_hf")
       → (protein-level embedding) → MLP head.
     """
 
@@ -157,7 +157,9 @@ class EmbeddingMLP(HubBaseModel):
                 raise TypeError(f"Unsupported featuriser type: {type(featuriser)}")
 
         # Encoder reads precomputed embeddings from source_name
-        encoder = PrecomputedProteinEncoder(source_name=source_name)
+        encoder = PrecomputedProteinEncoder(
+            feature_key=source_name, source_name=source_name
+        )
 
         # Determine head input dimension:
         # if encoder has output_dim attribute, use it; otherwise fallback to encoder_dim

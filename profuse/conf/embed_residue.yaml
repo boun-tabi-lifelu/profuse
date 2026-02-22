@@ -54,6 +54,12 @@ embedding:
   write_shards: true            # write .pt shards
   write_parquet: false           # write protein_embeddings.parquet (protein-level only)
 
+  # Push to Hugging Face Hub as a dataset repository (optional; see
+  push_to_hub: false           # set true to auto-upload
+  repo_id: null                # e.g. "your-org/profuse-embeddings-esm2_650m"
+  private: true
+  hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var
+
 
 hydra:
   job:

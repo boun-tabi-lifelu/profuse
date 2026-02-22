@@ -222,9 +222,37 @@ class TestMaxPooling:
             torch.testing.assert_close(result.embeddings[i], expected_max)
 
 
+class TestPoolingScatterErrors:
+    """Tests for scatter-style pooling edge cases."""
+
+    def test_2d_without_batch_info_raises(self):
+        """2D embeddings without batch_info must raise, not silently pass through."""
+        pool = MeanPooling()
+        residue_emb = BatchResidueEmbeddingOutput(
+            embeddings=torch.randn(16, 64),  # [N_total, D] — scatter-style
+            sources=["gnn"],
+            batch_info=None,
+        )
+        with pytest.raises(ValueError, match="batch_info is None"):
+            pool(residue_emb)
+
+    def test_2d_with_batch_info_reduces(self):
+        """2D embeddings with batch_info scatter-reduces to [B, D]."""
+        pool = MeanPooling()
+        batch_info = torch.tensor([0, 0, 0, 1, 1, 1, 1, 2])  # 3 proteins
+        residue_emb = BatchResidueEmbeddingOutput(
+            embeddings=torch.randn(8, 32),
+            sources=["gnn"],
+            batch_info=batch_info,
+        )
+        result = pool(residue_emb)
+        assert isinstance(result, BatchProteinEmbeddingOutput)
+        assert result.embeddings.shape == (3, 32)
+
+
 class TestPoolingIntegration:
     """Integration tests for pooling architectures."""
-    
+
     @pytest.fixture
     def mock_encoder_output(self):
         """Create mock encoder output."""

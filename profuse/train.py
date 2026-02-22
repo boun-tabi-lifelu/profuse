@@ -13,6 +13,8 @@ from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
 
+
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -43,15 +45,26 @@ def main(cfg: DictConfig):
         logger.info(f"Auto-detected num_classes: {num_classes}")
         cfg.dataset.num_classes = num_classes
 
-    # TODO: revise the following logic for label2id/id2label injection
-    if hasattr(cfg.model, "id2label"):
-        logger.warning("Overriding cfg.model.label2id from dataset manager")
-        cfg.model.id2label = copy.deepcopy(loader.mgr.id_mapping())
-        cfg.model.label2id = {v: k for k, v in cfg.model.id2label.items()}
+    # Inject go_featuriser.term2id from runtime label map (supports data filtering)
+    if OmegaConf.select(cfg, "model.go_featuriser") is not None and OmegaConf.select(cfg, "model.go_featuriser.term2id") is None:
+        OmegaConf.update(
+            cfg, "model.go_featuriser.term2id",
+            loader.mgr.go_terms_to_ids, force_add=True,
+        )
 
-   
+    # Inject label2id/id2label into model config for models that need it at instantiation
+    # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
+    if hasattr(cfg.model, "id2label") or hasattr(cfg.model, "label2id"):
+        label2id = copy.deepcopy(loader.mgr.go_terms_to_ids)       # {"GO:xxx": 0}
+        id2label = {v: k for k, v in label2id.items()}              # {0: "GO:xxx"}
+        OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
+        OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
+
 
     lightning_module = BaseLightningModule(cfg) # model, objective)
+
+    # Bind runtime dataset info (label maps, etc.) — each model pulls what it needs
+    lightning_module.model.bind_dataset(loader.mgr)
     logger.info("Lightning module initialized %s", lightning_module)
 
     
@@ -90,7 +103,7 @@ def main(cfg: DictConfig):
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path, weights_only=False)
+        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")
@@ -143,4 +156,6 @@ def main(cfg: DictConfig):
         logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()
