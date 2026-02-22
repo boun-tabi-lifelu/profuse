@@ -78,21 +78,24 @@ class BaseLightningModule(pl.LightningModule):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
-        self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
+        batch_size = len(batch.protein_ids) if batch.protein_ids else 1
+        self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True, batch_size=batch_size)
         return loss
     
     def validation_step(self, batch: BatchProteinInput, batch_idx):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
-        self.log("val_loss", loss, prog_bar=True, logger=True)
+        batch_size = len(batch.protein_ids) if batch.protein_ids else 1
+        self.log("val_loss", loss, prog_bar=True, logger=True, batch_size=batch_size)
         return loss
     
     def test_step(self, batch: BatchProteinInput, batch_idx):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
-        self.log("test_loss", loss)
+        batch_size = len(batch.protein_ids) if batch.protein_ids else 1
+        self.log("test_loss", loss, batch_size=batch_size)
         return loss
 
     def predict_step(self, batch: BatchProteinInput, batch_idx):
