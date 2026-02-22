@@ -156,6 +156,8 @@ class PrecomputedEmbeddingConfig:
                 manifest_path=Path(self.manifest_path),
                 max_cached_shards=self.max_cached_shards,
             )
+        
+        cache_dir = Path(self.cache_dir)
 
         # --------------------------- memmap -------------------------- #
         if backend == "memmap":
@@ -164,7 +166,7 @@ class PrecomputedEmbeddingConfig:
                     "PrecomputedEmbeddingConfig: cache_dir must be set for "
                     "backend='memmap' and level='residue'."
                 )
-            cache_dir = Path(self.cache_dir)
+            
 
             try:
                 return ResidueMemmapStore.load_existing(
