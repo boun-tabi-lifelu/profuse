@@ -408,7 +408,7 @@ cellular_component\tcellular_component\tcellular_component
 
         pdb_dir = data_dir / "pdb"
         pdb_dir.mkdir()
-        (pdb_dir / "1abc-A_0.pdb").touch()
+        (pdb_dir / "1ABC-A_0.pdb").touch()
 
         dataset = pdbch.load_pdbch(str(data_dir))
 

@@ -60,6 +60,18 @@ class InjectNodeFeatures(nn.Module):
         else:
             lengths = torch.full((B,), Lmax, device=g.device, dtype=torch.long)
 
+        # Positive out-of-range residue indices indicate a broken alignment and
+        # should always fail fast, regardless of strict mode.
+        oob = r >= lengths[g]
+        if oob.any():
+            bad = oob.nonzero(as_tuple=False).squeeze(-1)
+            i0 = int(bad[0].item())
+            raise ValueError(
+                f"InjectNodeFeatures: residue_idx out of bounds for {bad.numel()} node(s). "
+                f"First bad node idx={i0}, residue_idx={int(r[i0])}, "
+                f"seq_len={int(lengths[int(g[i0])])}."
+            )
+
         # Valid node mask: r in [0, lengths[g)-1]
         valid = (r >= 0) & (r < lengths[g])
 
