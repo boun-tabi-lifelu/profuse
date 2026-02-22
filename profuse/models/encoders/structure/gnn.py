@@ -178,8 +178,9 @@ class GNNEncoder(nn.Module):
 
         x = b.x
 
-        if hasattr(b, "residue_mask"):
-            m = b.residue_mask.unsqueeze(-1)  # [N,1] bool
+        m = getattr(b, "residue_mask", None)
+        if isinstance(m, torch.Tensor):
+            m = m.unsqueeze(-1)  # [N,1] bool
             x = x * m.to(x.dtype)
 
         # x = self.in_proj(x)
