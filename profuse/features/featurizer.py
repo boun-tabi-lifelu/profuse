@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import List, Literal, Optional, Sequence, Union
 import torch
 import torch.nn as nn
@@ -85,7 +84,6 @@ class PPICfg:
 @dataclass
 class ProteinFeaturizerConfig:
     mode: ModeType = "structure"  # "sequence" | "structure" | "ppi" | "both"
-    device: Optional[str] = None
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
@@ -102,12 +100,8 @@ class SequenceFeaturizer(BaseFeaturizer):
         if not batch.sequences:
             return batch
 
-        device = None
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
-
         if self.cfg.amino_acid_one_hot:
-            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(device)
+            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(self.device)
         else:
             return batch  # nothing to do
 
@@ -143,7 +137,7 @@ class StructureFeaturizer(BaseFeaturizer):
 
         # Vector node features
         if self.cfg.vector_node_features:
-            pyg = compute_vector_node_features(pyg, list(self.cfg.vector_node_features))
+            pyg.vector_x = compute_vector_node_features(pyg, list(self.cfg.vector_node_features))
 
         # Edges
         if self.cfg.edge_types:
@@ -163,6 +157,13 @@ class StructureFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
+        dev = self.device
+
+        for attr in ("x", "pos", "edge_index", "edge_type", "edge_attr", "edge_weight", "batch"):
+            val = getattr(pyg, attr, None)
+            if val is not None and isinstance(val, torch.Tensor):
+                setattr(pyg, attr, val.to(dev))
+            
         batch.features[self.feature_key] = pyg  # PyG Batch
 
         return batch
@@ -239,7 +240,7 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
-        device = self._infer_device(batch)
+        device = self.device
         ids = batch.protein_ids
 
         for src in self._sources:
@@ -302,8 +303,8 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                     padded = padded.to(device)
                     lengths = lengths.to(device)
 
-                batch.features[fk] = padded           # Tensor[B, L_max, D]
-                batch.lengths = lengths               # Tensor[B]
+                batch.features[fk] = padded                    # Tensor[B, L_max, D]
+                batch.features[f"{fk}__lengths"] = lengths    # Tensor[B] — per-key, not overwritten
 
             else:
                 raise ValueError(
@@ -312,32 +313,6 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                 )
 
         return batch
-
-    # ------------------------------------------------------------------ #
-    # Helpers
-    # ------------------------------------------------------------------ #
-    @staticmethod
-    def _infer_device(batch: BatchProteinInput) -> Optional[torch.device]:
-        """
-        Heuristic to pick a target device:
-
-          1. PyG Batch (structures.x or .batch),
-          2. labels tensor,
-          3. otherwise None (leave on CPU).
-        """
-        # 1) Graph structures
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            if getattr(batch.structures, "x", None) is not None:
-                return batch.structures.x.device
-            if hasattr(batch.structures, "batch"):
-                return batch.structures.batch.device
-
-        # 2) Labels
-        if isinstance(batch.labels, torch.Tensor):
-            return batch.labels.device
-
-        return None
-
 
 class ProteinFeaturizer(BaseFeaturizer):
     def __init__(self, cfg: ProteinFeaturizerConfig):
@@ -364,12 +339,6 @@ class ProteinFeaturizer(BaseFeaturizer):
         if self.precomputed_featurizer is not None:
             batch = self.precomputed_featurizer(batch)
 
-        if self.cfg.device is not None:
-            if isinstance(batch.features, dict):
-                for key in batch.features:
-                    batch.features[key] = batch.features[key].to(self.cfg.device)
-            else: 
-                batch.features = batch.features.to(self.cfg.device)
         return batch
 
 

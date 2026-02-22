@@ -3,8 +3,7 @@ from typing import Any, Dict, List, Optional, Union
 
 import torch.nn as nn
 
-from profuse.models.base_model import BaseModel
-from profuse.models.hub import register_model, ProfuseHubMixin
+from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig, FunctionPredictionHead
 from profuse.models.encoders.structure.gnn import GNNEncoder, GNNEncoderConfig
@@ -79,7 +78,7 @@ def build_deepfri(cfg: DeepFRIPresetConfig) -> "DeepFRI":
 # Model
 # -----------------------------
 @register_model("deepfri")
-class DeepFRI(BaseModel, ProfuseHubMixin):
+class DeepFRI(HubBaseModel):
     """
     DeepFRI = Protein structure GNN encoder (residue-level) → ReducePooling → MLP head.
     Expects PyG Batch in BatchProteinInput.features with (x, edge_index, batch[, edge_weight/edge_attr]).
@@ -173,7 +172,8 @@ class DeepFRI(BaseModel, ProfuseHubMixin):
             })
             return base
         # DI fallback
-        h = self.heads
+        h = self.heads[0]
+        h_cfg = h.get_config() if hasattr(h, "get_config") else {}
         base.update({
             "kind": "di",
             "di": {
@@ -181,10 +181,10 @@ class DeepFRI(BaseModel, ProfuseHubMixin):
                 "pooling": {"reduce_fn": getattr(self.pooling, "reduce_fn", "sum")},
                 "head": {
                     "type": "FunctionPredictionHead",
-                    "input_dim": getattr(h, "input_dim", None),
-                    "output_dim": getattr(h, "output_dim", None),
-                    "hidden_dims": getattr(h, "hidden_dims", None),
-                    "dropout": getattr(h, "dropout", None),
+                    "input_dim": h_cfg.get("input_dim"),
+                    "output_dim": h_cfg.get("output_dim"),
+                    "hidden_dims": h_cfg.get("hidden_dims"),
+                    "dropout": h_cfg.get("dropout"),
                 },
                 "ontology": self.ontology,
                 "label_map": self.label_map,

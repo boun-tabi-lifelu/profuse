@@ -3,6 +3,9 @@ outs/
 outputs/
 data/benchmarks/*
 data/raw/
+*.pt 
+*.pdb
+models/*
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
