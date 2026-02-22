@@ -50,6 +50,11 @@ class ProteinDataModule(LightningDataModule):
         pin_memory: bool = True,
         shuffle_train: bool = True,
         device: Optional[str] = None,
+
+        # Structure-specific params (forwarded to StructureDataset)
+        structure_raw_dir: Optional[str] = None,
+        structure_processed_dir: Optional[str] = None,
+        structure_build_if_missing: bool = False,
     ) -> None:
         """
         Args:
@@ -101,6 +106,9 @@ class ProteinDataModule(LightningDataModule):
         self.pin_memory = pin_memory
         self.shuffle_train = shuffle_train
         self.device = device
+        self.structure_raw_dir = structure_raw_dir
+        self.structure_processed_dir = structure_processed_dir
+        self.structure_build_if_missing = structure_build_if_missing
         self._train = self._val = self._test = None
 
 
@@ -125,9 +133,19 @@ class ProteinDataModule(LightningDataModule):
         ds_cls = DATASET_BY_TYPE[self.dataset_type]
         logger.info(f"Using dataset class: {ds_cls.__name__} for type: {self.dataset_type}")
         logger.info("Preparing train, val, test datasets...")
-        self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device)
-        self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device)
-        self._test  = ds_cls(self.mgr.get_split_records("test"), device=self.device)
+
+        # Build kwargs dict; structure-specific args are only meaningful for StructureDataset
+        extra_kwargs = {}
+        if self.dataset_type == "structure":
+            if self.structure_raw_dir is not None:
+                extra_kwargs["raw_dir"] = self.structure_raw_dir
+            if self.structure_processed_dir is not None:
+                extra_kwargs["processed_dir"] = self.structure_processed_dir
+            extra_kwargs["build_if_missing"] = self.structure_build_if_missing
+
+        self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device, **extra_kwargs)
+        self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device, **extra_kwargs)
+        self._test  = ds_cls(self.mgr.get_split_records("test"), device=self.device, **extra_kwargs)
 
         logger.info(f"Datasets - Train: {len(self._train)}, Val: {len(self._val)}, Test: {len(self._test)}")
         if len(self._train) == 0:

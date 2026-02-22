@@ -300,6 +300,13 @@ cellular_component\tcellular_component\tcellular_component
         (data_dir / "nrPDB-GO_valid.txt").write_text("3DEF-C\n")
         (data_dir / "nrPDB-GO_test.txt").write_text("")
 
+        # Create mock PDB files for loader
+        pdb_dir = data_dir / "pdb"
+        pdb_dir.mkdir()
+        (pdb_dir / "1ABC-A_0.pdb").touch()
+        (pdb_dir / "2XYZ-B_1.pdb").touch()
+        (pdb_dir / "3DEF-C_2.pdb").touch()
+
         return data_dir
 
     def test_load_pdbch_success(self, sample_pdbch_dir):
@@ -314,21 +321,21 @@ cellular_component\tcellular_component\tcellular_component
         assert "2xyz_B" in dataset.records
         assert "3def_C" in dataset.records
 
-        # Check 1abc_A annotations
+        # Check 1abc-A_0 annotations
         record1 = dataset.records["1abc_A"]
         assert len(record1.go_annotations) == 5  # 2 MFO + 1 BPO + 2 CCO
         go_terms = {ann.term_id for ann in record1.go_annotations}
         assert {"GO:0003674", "GO:0003824", "GO:0008150", "GO:0005575", "GO:0005622"} <= go_terms
         assert record1.metadata["split"] == "train"
 
-        # Check 2xyz_B annotations
+        # Check 2xyz-B_1 annotations
         record2 = dataset.records["2xyz_B"]
         assert len(record2.go_annotations) == 4  # 1 MFO + 2 BPO + 1 CCO
         go_terms = {ann.term_id for ann in record2.go_annotations}
         assert {"GO:0005488", "GO:0009987", "GO:0019538", "GO:0005737"} <= go_terms
         assert record2.metadata["split"] == "train"
 
-        # Check 3def_C (no annotations)
+        # Check 3def-C_2 (no annotations)
         record3 = dataset.records["3def_C"]
         assert len(record3.go_annotations) == 0
         assert record3.metadata["split"] == "val"
@@ -399,9 +406,14 @@ cellular_component\tcellular_component\tcellular_component
         (data_dir / "nrPDB-GO_valid.txt").write_text("")
         (data_dir / "nrPDB-GO_test.txt").write_text("")
 
+        pdb_dir = data_dir / "pdb"
+        pdb_dir.mkdir()
+        (pdb_dir / "1abc-A_0.pdb").touch()
+
         dataset = pdbch.load_pdbch(str(data_dir))
 
         assert len(dataset.records) == 1
+        print(dataset.records)
         assert "1abc_A" in dataset.records
         rec = dataset.records["1abc_A"]
         assert len(rec.go_annotations) == 1

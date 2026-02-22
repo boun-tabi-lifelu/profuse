@@ -5,7 +5,6 @@ from safetensors.torch import save_file as st_save_file, load_file as st_load_fi
 import hashlib
 from typing import Dict, Any, Optional, Union, Type
 import abc
-from typing import Dict, Any
 from omegaconf import OmegaConf
 from profuse.models.base_model import BaseModel
 from huggingface_hub import ModelHubMixin, hf_hub_download
@@ -141,19 +140,25 @@ class ProfuseHubMixin(ModelHubMixin,
         st_save_model(self, weights_path)
         
     @classmethod
-    def from_pretrained(cls, repo_or_path: str, *args, **kwargs):
+    def from_pretrained(cls, repo_or_path: str, **kwargs):
         """
         Accepts EITHER a Hub repo_id ('user/model' or 'org/model') OR a local directory.
         If it's a directory with a config.json, load locally; otherwise delegate to Hub.
         """
-        print("Loading model from:", repo_or_path)
-        print( os.path.isdir(repo_or_path) 
-               , os.path.exists(os.path.join(repo_or_path, "config.json")) )
         if os.path.isdir(repo_or_path) and os.path.exists(os.path.join(repo_or_path, "config.json")):
             # Local directory: call our hook directly with the folder path
-            return cls._from_pretrained(repo_or_path, *args, **kwargs)
+            return cls._from_pretrained(
+                model_id=repo_or_path,
+                revision=kwargs.get("revision", None),
+                cache_dir=kwargs.get("cache_dir", None),
+                force_download=kwargs.get("force_download", False),
+                local_files_only=kwargs.get("local_files_only", True),
+                token=kwargs.get("token", None),
+                **{k: v for k, v in kwargs.items()
+                   if k not in ("revision", "cache_dir", "force_download", "local_files_only", "token")},
+            )
         # Hub path: use HF mixin to download to cache, then it will call _from_pretrained
-        return super().from_pretrained(repo_or_path, *args, **kwargs)
+        return super().from_pretrained(repo_or_path, **kwargs)
 
     @classmethod
     def _from_pretrained(cls, 

@@ -46,7 +46,7 @@ def main(cfg: DictConfig):
         cfg.dataset.num_classes = num_classes
 
     # Inject go_featuriser.term2id from runtime label map (supports data filtering)
-    if OmegaConf.select(cfg, "model.go_featuriser.term2id") is None:
+    if OmegaConf.select(cfg, "model.go_featuriser") is not None and OmegaConf.select(cfg, "model.go_featuriser.term2id") is None:
         OmegaConf.update(
             cfg, "model.go_featuriser.term2id",
             loader.mgr.go_terms_to_ids, force_add=True,
