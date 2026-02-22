@@ -255,15 +255,10 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
             #         f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists "
             #         f"(source name='{src.name}')."
             #     )
-            # If feature already present, **trust the upstream DataModule** and skip.
-            if batch.features is not None and fk in batch.features:
-                # optional: log once
-                # logger.debug(
-                #     "PrecomputedEmbeddingFeaturizer: features['%s'] already exists; "
-                #     "skipping re-loading embeddings.",
-                #     fk,
-                # )
-                return batch
+            # If feature already present, trust the upstream DataModule and skip this source.
+            # Use `continue` (not `return`) so remaining sources still load.
+            if fk in batch.features:
+                continue
             embs = src.store.get_batch(ids)
 
             if src.level == "protein":
@@ -309,10 +304,8 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                     padded = padded.to(device)
                     lengths = lengths.to(device)
 
-                batch.features[fk] = padded           # Tensor[B, L_max, D]
-                batch.lengths = lengths               # Tensor[B]
-
-                print(batch.features[fk].shape)
+                batch.features[fk] = padded                    # Tensor[B, L_max, D]
+                batch.features[f"{fk}__lengths"] = lengths    # Tensor[B] — per-key, not overwritten
 
             else:
                 raise ValueError(

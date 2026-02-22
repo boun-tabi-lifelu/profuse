@@ -386,13 +386,19 @@ def protein_to_pyg(
 
     # print(f"{path} Final structure has {len(df)} atoms and {df['residue_id'].nunique()} residues.")
 
+    _residue_type = residue_type_tensor(df)
+    _num_nodes = int(_residue_type.size(0))
     out = Data(
         coords=protein_df_to_tensor(df, atoms_to_keep=atom_types, fill_value=fill_value_coords),
         residues=get_sequence(df, chains=chain_selection, insertions=keep_insertions, list_of_three=True),
         id=id,
         residue_id=get_residue_id(df),
-        residue_type=residue_type_tensor(df),
+        residue_type=_residue_type,
         chains=protein_df_to_chain_tensor(df),
+        # Dense 0-based index into the embedding sequence for each resolved node.
+        # Option B (resolved-only): residue_idx[i] == i for all nodes.
+        # Replace with polymer-order indices (Option A) when full-polymer sequences are available.
+        residue_idx=torch.arange(_num_nodes, dtype=torch.long),
     )
 
     out.hetatms = [het_data] if store_het else []
