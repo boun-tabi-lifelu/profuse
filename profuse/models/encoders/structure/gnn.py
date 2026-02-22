@@ -1,7 +1,4 @@
 # profuse/models/encoders/structure/gnn.py
-import lovely_tensors as lt
-lt.monkey_patch()
-
 from typing import List, Literal, Optional, Set, Union
 import torch
 import torch.nn as nn
