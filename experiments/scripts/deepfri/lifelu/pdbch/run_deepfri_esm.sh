@@ -18,8 +18,17 @@
 set -euo pipefail
 cd ~/profuse
 
+echo "========================================"
+echo "NOTE: This script trains DeepFRI using only ESM residue embeddings (no structural features)"
+echo "Make sure you have pre-computed ESM embeddings and updated the ESM_EMB_DIR variable in this script!"
+echo "========================================"
+
+
+echo "Downloading GO annotations for PDBch benchmark (if not already downloaded)..."
+profuse download-dataset --go-version 2020-06-01
+
 # ── Environment ──────────────────────────────────────────────────────────────
-export PROFUSE_DATA_DIR=~/profuse/profuse_data/
+export PROFUSE_DATA_DIR=~/profuse/data/
 export TMPDIR=/tmp/profuse_tmp_$$
 export TEMP=$TMPDIR TMP=$TMPDIR
 mkdir -p "$TMPDIR"
@@ -28,7 +37,7 @@ trap "rm -rf $TMPDIR" EXIT
 # ── ESM embedding location ──────────────────────────────────────────────────
 # Set this to the directory containing pre-computed ESM residue embeddings.
 # Each protein should have a .pt file with shape (L, D).
-ESM_EMB_DIR="${PROFUSE_DATA_DIR}/embeddings/esm2_8m/pdbch"
+ESM_EMB_DIR="${PROFUSE_DATA_DIR}/embeddings/pdb_esm2_650m/"
 ESM_DIM=320   # ESM-2-8M = 320, ESM-2-650M = 1280
 
 echo "========================================"
@@ -56,7 +65,7 @@ echo "[MFO] Benchmarking..."
 profuse benchmark run pdbch \
     predictions/pdbch/deepfri_esm/predictions_MFO_deepfri_esm_pdbch_mfo.csv \
     --n-cpu 8 \
-    --go-obo "$PROFUSE_DATA_DIR/benchmarks/PDBch/go.obo" \
+    --go-obo "$PROFUSE_DATA_DIR/raw/go/2020-06-01/go-basic.obo" \
     --save-dir results/pdbch/deepfri_esm/mfo/
 
 echo "[MFO] Benchmarking complete: $(date)"
@@ -81,7 +90,7 @@ echo "[BPO] Benchmarking..."
 profuse benchmark run pdbch \
     predictions/pdbch/deepfri_esm/predictions_BPO_deepfri_esm_pdbch_bpo.csv \
     --n-cpu 8 \
-    --go-obo "$PROFUSE_DATA_DIR/benchmarks/PDBch/go.obo" \
+    --go-obo "$PROFUSE_DATA_DIR/raw/go/2020-06-01/go-basic.obo" \
     --save-dir results/pdbch/deepfri_esm/bpo/
 
 echo "[BPO] Benchmarking complete: $(date)"
@@ -106,7 +115,7 @@ echo "[CCO] Benchmarking..."
 profuse benchmark run pdbch \
     predictions/pdbch/deepfri_esm/predictions_CCO_deepfri_esm_pdbch_cco.csv \
     --n-cpu 8 \
-    --go-obo "$PROFUSE_DATA_DIR/benchmarks/PDBch/go.obo" \
+    --go-obo "$PROFUSE_DATA_DIR/raw/go/2020-06-01/go-basic.obo" \
     --save-dir results/pdbch/deepfri_esm/cco/
 
 echo "[CCO] Benchmarking complete: $(date)"
