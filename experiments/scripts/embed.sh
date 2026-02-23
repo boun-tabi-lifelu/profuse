@@ -26,7 +26,7 @@ set -euo pipefail
 
 PROFUSE_DIR="${PROFUSE_DIR:-/cta/users/guludogan/profuse}"
 DEVICE="${DEVICE:-cuda}"
-BATCH_SIZE="${BATCH_SIZE:-32}"
+BATCH_SIZE="${BATCH_SIZE:-64}"
 NUM_WORKERS="${NUM_WORKERS:-32}"
 SHARD_SIZE="${SHARD_SIZE:-4096}"
 LEVEL="${LEVEL:-protein}"
@@ -60,6 +60,7 @@ cd "$PROFUSE_DIR"
 CMD=(
   python profuse/embed_protein.py
   dataset="$DATASET_NAME"
+  +dataset.dataset_name="$DATASET_NAME"
   encoder="$ENCODER"
   pooling="$POOLING"
   device="$DEVICE"
