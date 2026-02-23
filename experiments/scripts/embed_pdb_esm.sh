@@ -12,9 +12,9 @@ python profuse/embed_protein.py \
     dataset.structure_raw_dir=data/benchmarks/PDBch/pdb \
     dataset.structure_processed_dir=data/benchmarks/PDBch/pdb/processed/ \
     dataset.structure_build_if_missing=true \
-    encoder=esm \
+    encoder=esm1b \
     embedding.level=residue \
-    embedding.output_dir=data/embeddings/pdb_esm2_650m \
-    embedding.model_name=esm2_650m \
+    embedding.output_dir=data/embeddings/pdb_esm1b \
+    embedding.model_name=esm1b \
     embedding.push_to_hub=false \
     embedding.write_parquet=false
