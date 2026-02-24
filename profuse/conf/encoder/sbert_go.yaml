@@ -1,0 +1,7 @@
+# conf/encoder/sbert_go.yaml
+# Sentence-BERT GO term encoder
+_target_: profuse.models.encoders.go.sbert.SBertGOEncoder
+model_name: "pritamdeka/S-BioBert-snli-multinli-stsb"
+freeze: true
+use_cache: true
+device: null                # null → auto-detect

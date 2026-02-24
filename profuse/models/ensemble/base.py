@@ -452,6 +452,15 @@ class NeuralEnsembleMember(EnsembleMember):
             "model": self.model.to_config() if hasattr(self.model, "to_config") else None,
         }
 
+    @property
+    def expected_feature_key(self) -> Optional[str]:
+        """The feature_key this member's encoder expects, if applicable."""
+        enc = getattr(self.model, 'protein_encoder', None)
+        return getattr(enc, 'feature_key', None)
+
+# ============================================================
+# Baseline member wrapper (alignment-based baselines → triples)
+# ============================================================
 
 class BaselineEnsembleMember(EnsembleMember):
     """
@@ -1124,8 +1133,18 @@ class EnsembleModel(nn.Module):
         self.conf_thresholds = self._bcast(confidence_thresholds, 0.0)
         self.noise_std = self._bcast(noise_std, 0.0)
 
-    # ── helpers ────────────────────────────────────────────────
+        # Log per-member feature_key expectations for debugging
+        for m in self.members:
+            fk = getattr(m, 'expected_feature_key', None)
+            if fk is not None:
+                logger.info(
+                    "Ensemble member '%s' expects feature_key='%s'",
+                    m.name, fk,
+                )
 
+    # --------------------------------------------------------
+    # Helper: broadcast member-specific scalars
+    # --------------------------------------------------------
     def _bcast(self, val, default: float):
         n = len(self.members)
         if val is None:

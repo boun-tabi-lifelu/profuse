@@ -4,7 +4,7 @@ import logging
 import torch
 from torch.utils.data import Dataset
 from torch_geometric.data import Data
-from graphein.protein.tensor.io import protein_to_pyg
+from profuse.data.structural_utils import protein_to_pyg
 from profuse.data.dataset import ProteinRecord, StructureInfo
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.features.sequence import amino_acid_one_hot
@@ -35,20 +35,6 @@ def _infer_graph_name(si: "StructureInfo") -> str:
     else:
         raise ValueError(f"Unknown structure source: {si.source}")
 
-
-def _find_existing_pt(si: "StructureInfo", processed_dir: Optional[Path]) -> Optional[Path]:
-    # explicit path on the structure info
-    if si.path:
-        p = Path(si.path)
-        if p.suffix == ".pt" and p.exists():
-            return p
-    # processed_dir/<name>.pt
-    if processed_dir:
-        cand = processed_dir / f"{_infer_graph_name(si)}.pt"
-        if cand.exists():
-            return cand
-    return None
-
 def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Path]:
     if si.path:
         p = Path(si.path)
@@ -57,26 +43,25 @@ def _find_raw_file(si: "StructureInfo", raw_dir: Optional[Path]) -> Optional[Pat
                 return p
     if not raw_dir:
         return None
-    stem = si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id
-    # AFDB files are typically like: AF-P00533-F1-model_v4.cif (or .cif.gz)
-    logger.info(f"Looking for raw files for {stem} in {raw_dir}")
-    candidates = []
+        
+    name = _infer_graph_name(si)
+    
+    candidates = [
+        raw_dir / f"{name}.pdb",
+        raw_dir / f"{name}.pdb.gz",
+        raw_dir / f"{name}.cif",
+        raw_dir / f"{name}.cif.gz",
+    ]
+    
+    # Fallback for full PDB models downloaded from RCSB
     if si.source == "pdb":
-        candidates = [
-            raw_dir / f"{stem}.cif.gz",
-            raw_dir / f"{stem}.cif",
-            raw_dir / f"{stem}.pdb.gz",
-            raw_dir / f"{stem}.pdb",
-        ]
-    else:  # afdb
-        # TODO: implement AFDB file finding more robustly
-        candidates = [
-            raw_dir / f"{stem}.cif.gz",
-            raw_dir / f"{stem}.cif",
-            # permissive AFDB naming
-            raw_dir / f"{stem}-model_v6.cif.gz",
-            raw_dir / f"{stem}-model_v6.cif",
-        ]
+        candidates.extend([
+            raw_dir / f"{si.structure_id.lower()}.cif.gz",
+            raw_dir / f"{si.structure_id.lower()}.cif",
+            raw_dir / f"{si.structure_id.lower()}.pdb.gz",
+            raw_dir / f"{si.structure_id.lower()}.pdb",
+        ])
+        
     return next((c for c in candidates if c.exists()), None)
 
 
@@ -84,35 +69,37 @@ def pyg_to_batch_input(
     graphs: List[Data],
     device: Optional[str] = None,
     #follow_batch: Optional[list[str]] = None,
-    #exclude_keys: Optional[list[str]] = None,
+    exclude_keys: Optional[list[str]] = ["hetatms"],
     ) -> BatchProteinInput:
-    # Build a PyG Batch (supports follow_batch/exclude_keys in PyG >= 2.3)
-    # print(graphs[0])
+
     pyg_batch = Batch.from_data_list(
         graphs,
         # follow_batch=follow_batch,  # Lightning < 1.6
-        # exclude_keys=exclude_keys,  # Lightning < 1.6
+        exclude_keys=exclude_keys,  # Lightning < 1.6
     )
+
 
     # Collect protein IDs (try .id, fallback)
     protein_ids = []
+    protein_sequences = []
     for i, g in enumerate(graphs):
         pid = getattr(g, "id", None) or getattr(g, "uid", None) or f"graph_{i}"
         protein_ids.append(pid)
+        # Try to get sequence from graph; if not present, use empty string
+        seq = getattr(g, "sequence", None) or getattr(g, "seq", None) or ""
+        protein_sequences.append(seq)
 
-    # Labels: prefer per-graph 'graph_y'; otherwise stack from each item
-    if hasattr(pyg_batch, "graph_y"):
-        labels = pyg_batch.graph_y
-    else:
-        ys = []
-        for g in graphs:
-            y = getattr(g, "graph_y", None)
-            if y is None:
-                y = getattr(g, "y", None)
-            if y is None:
-                raise ValueError("Structure graph missing labels: set `graph_y` (or `y`).")
-            ys.append(y)
-        labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
+    # Extract labels from individual graphs BEFORE Batch.from_data_list,
+    # which concatenates graph_y along dim=0 (flat [B*C] instead of [B, C]).
+    ys = []
+    for g in graphs:
+        y = getattr(g, "graph_y", None)
+        if y is None:
+            y = getattr(g, "y", None)
+        if y is None:
+            y = []
+        ys.append(y)
+    labels = torch.stack(ys, dim=0) if isinstance(ys[0], torch.Tensor) else torch.tensor(ys, dtype=torch.float32)
 
     # Move to device if requested
     if device is not None:
@@ -122,8 +109,8 @@ def pyg_to_batch_input(
     # Wrap as BatchProteinInput (structures holds the PyG Batch)
     return BatchProteinInput(
         protein_ids=protein_ids,
-        sequences=None,
-        structures=pyg_batch,   # <— single batched graph
+        sequences=protein_sequences,
+        structures=pyg_batch,   
         labels=labels,
     )
 
@@ -135,9 +122,10 @@ class StructureDataset(Dataset):
         device: str = "cpu",
         raw_dir: Optional[Union[str, Path]] = None,       # where raw .cif/.pdb live (PDB/AFDB)
         processed_dir: Optional[Union[str, Path]] = None, # where .pt graphs live
-        build_if_missing: bool = False,                   # build PyG graphs if .pt missing
-        keep_insertions: bool = True,
-        store_het: bool = True,
+        strict_paths: bool = True,                        # strict path resolution
+        build_if_missing: bool = True,                    # build PyG graphs if .pt missing
+        keep_insertions: bool = True,                     # whether to keep insertion codes in residue numbering
+        store_het: bool = False,                          # whether to include HETATM residues in the graph
     ):
         """Dataset that loads structure graphs as PyG Data objects.
 
@@ -152,49 +140,147 @@ class StructureDataset(Dataset):
         """
 
         self.records = records
-        self.device = device
+        # Normalize device: "auto" and None are not valid torch device strings
+        self.device = device if device and device != "auto" else "cpu"
         self.raw_dir = Path(raw_dir) if raw_dir else None
         self.processed_dir = Path(processed_dir) if processed_dir else None
         if self.processed_dir:
             self.processed_dir.mkdir(parents=True, exist_ok=True)
+        self.strict_paths = strict_paths
         self.build_if_missing = build_if_missing
         self.keep_insertions = keep_insertions
         self.store_het = store_het
 
+        if self.build_if_missing:
+            if self.raw_dir is None or self.processed_dir is None:
+                raise ValueError(
+                    "build_if_missing=True requires both raw_dir and processed_dir."
+                )
+            if not self.raw_dir.exists() or not self.raw_dir.is_dir():
+                raise FileNotFoundError(
+                    f"raw_dir does not exist or is not a directory: {self.raw_dir}"
+                )
+            self.processed_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            # building disabled: processed_dir is optional, but if provided, ensure it exists
+            if self.processed_dir is not None:
+                self.processed_dir.mkdir(parents=True, exist_ok=True)
+
+        self.missing_labels = []
+        
     def __len__(self):
         return len(self.records)
 
-    def _build_graph(self, si: "StructureInfo", labels: Optional[List[int]]) -> Optional[Path]:
-        if not self.build_if_missing or not self.raw_dir or not self.processed_dir:
+    def _get_cache_name(self, si: "StructureInfo") -> str:
+        """Get deterministic cache name based on strictness."""
+        if self.strict_paths:
+            if getattr(si, "file_key", None):
+                return si.file_key
+            if si.path:
+                return Path(si.path).stem
+        # Fallback if strict mode somehow has no path or file_key
+        return _infer_graph_name(si)
+
+    def _require_raw(self, si: "StructureInfo", uid: str) -> Path:
+        if not si.path:
+            raise FileNotFoundError(
+                f"Cannot build graph: missing structure file.\n"
+                f"uid={uid} structure_id={si.structure_id} chain={si.chain}\n"
+                f"expected path={si.path}\n"
+                f"Fix: set StructureInfo.path in the dataset loader or run the prep step that canonicalizes raw files."
+            )
+        p = Path(si.path)
+        if not p.exists():
+            raise FileNotFoundError(
+                f"Cannot build graph: missing structure file.\n"
+                f"uid={uid} structure_id={si.structure_id} chain={si.chain}\n"
+                f"expected path={si.path} (NOT FOUND)\n"
+                f"Fix: set StructureInfo.path in the dataset loader or run the prep step that canonicalizes raw files."
+            )
+        return p
+
+    def _build_graph(self, si: "StructureInfo", uid: str, labels: Optional[List[int]]) -> Optional[Path]:
+        # print(f"Attempting to build graph for {si.structure_id} (chain={si.chain})...")
+        # print(f"build_if_missing={self.build_if_missing}, raw_dir={self.raw_dir}, processed_dir={self.processed_dir}")
+        if not self.build_if_missing:
             return None
-        raw = _find_raw_file(si, self.raw_dir)
-        logger.info(f"Found raw file for {si.structure_id}: {raw}")
-        logger.info(f"Building graph for {si.structure_id} from raw file: {raw}")
-        if raw is None:
+        if self.raw_dir is None or self.processed_dir is None:
+            # should not happen due to __init__ validation, but keep defensive
             return None
+
+        # If the record already points to an existing structure file, mention it (optional)
+        # if si.path and Path(si.path).exists():
+        #     logger.info(
+        #         f"Graph .pt missing for {si.structure_id} (chain={si.chain}) "
+        #         f"but a structure file exists at {si.path}; will try building from raw_dir."
+        #     )
+
+
+        if self.strict_paths:
+            raw = self._require_raw(si, uid)
+        else:
+            raw = _find_raw_file(si, self.raw_dir)
+            if raw is None: 
+                if si.path and Path(si.path).exists():
+                    raw = Path(si.path)
+                else:
+                    logger.warning(f"[SKIP] No raw structure file found for {si.structure_id} (chain={si.chain}) in {self.raw_dir}, and no valid path in StructureInfo. Cannot build graph.")
+                    return None
+
         chain = si.chain if si.chain else ("all" if si.source == "pdb" else "all")
-        g = protein_to_pyg(
-            path=str(raw),
-            pdb_code=si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id,
-            chain_selection=chain,
-            keep_insertions=self.keep_insertions,
-            store_het=self.store_het,
-        )
-        # labels
+
+        try:
+            g = protein_to_pyg(
+                path=str(raw),
+                pdb_code=si.structure_id.split("_")[0].lower() if si.source == "pdb" else si.structure_id,
+                chain_selection=chain,
+                keep_insertions=self.keep_insertions,
+                store_het=self.store_het,
+            )
+        except TypeError as e:
+            logger.warning(f"[SKIP] protein_to_pyg failed for {si.structure_id} ({raw}): {e}")
+            return None
+        except Exception as e:
+            logger.warning(f"[SKIP] Unexpected build error for {si.structure_id} ({raw}): {e}")
+            return None
+        
         if labels is not None:
             g.graph_y = torch.as_tensor(labels, dtype=torch.float32)
-        out = self.processed_dir / f"{_infer_graph_name(si)}.pt"
-        g.id = out.stem if chain == 'all' else out.stem + '_' + chain
+
+        cache_name = self._get_cache_name(si)
+        out = self.processed_dir / f"{cache_name}.pt"
+        g.id = cache_name 
         torch.save(g, out)
         return out
 
+
     def _batch_format(self, x: Data) -> Data:
-        # Set this to ensure proper batching behaviour
-        x.x = torch.zeros(x.coords.shape[0])  # type: ignore
-        x.amino_acid_one_hot = amino_acid_one_hot(x)
-        x.seq_pos = torch.arange(x.coords.shape[0]).unsqueeze(
-            -1
-        )  # Add sequence position
+        """Minimal preprocessing of a raw Graphein graph.
+
+        The heavy lifting (edge construction, node features, representation
+        transform) is done by the StructureFeaturizer during model forward.
+        This method only ensures dtype compatibility.
+        """
+
+        if hasattr(x, "residue_type") and isinstance(x.residue_type, torch.Tensor):
+            N = x.residue_type.size(0)
+        elif hasattr(x, "chains") and isinstance(x.chains, torch.Tensor):
+            N = x.chains.size(0)
+        elif hasattr(x, "coords") and isinstance(x.coords, torch.Tensor):
+            N = x.coords.size(0)
+        else:
+            raise ValueError("Cannot infer num_nodes (no residue_type/chains/coords).")
+
+        x.num_nodes = int(N)
+
+        # TODO: this will be removed when graph construction is fixed to produce consistent schema. For now, we just want to ensure that all graphs have the same keys for batching.
+        if not hasattr(x, "hetatms"):
+            x.hetatms = None 
+
+        # already (N, 3)
+        # Ensure edge_index is int64 if already present
+        if hasattr(x, "edge_index") and x.edge_index is not None:
+            x.edge_index = x.edge_index.long()
         return x
     
     def __getitem__(self, idx):
@@ -202,9 +288,23 @@ class StructureDataset(Dataset):
         s_id = r.structures[r.preferred_structure_id] if r.preferred_structure_id else next(iter(r.structures.values()))
 
         # prefer preprocessed .pt if available
-        gpath = _find_existing_pt(s_id, self.processed_dir)
+        cache_name = self._get_cache_name(s_id)
+        gpath = None
+        
+        # Check explicit path
+        if s_id.path:
+            p = Path(s_id.path)
+            if p.suffix == ".pt" and p.exists():
+                gpath = p
+                
+        # Check cached path if not found
+        if gpath is None and self.processed_dir:
+            cand = self.processed_dir / f"{cache_name}.pt"
+            if cand.exists():
+                gpath = cand
+
         if gpath is None:
-            gpath = self._build_graph(s_id, r.labels)
+            gpath = self._build_graph(s_id, r.uid, r.labels)
 
         if gpath is None or not gpath.exists():
 
@@ -215,7 +315,7 @@ class StructureDataset(Dataset):
                 f"Provide StructureInfo.path/processed_dir or set build_if_missing=True with raw_dir."
             )
 
-        g: Data = torch.load(gpath, weights_only=False, map_location=self.device)
+        g: Data = torch.load(gpath, weights_only=False, map_location="cpu")
         # make labels optional
         if r.labels is not None:
             assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
@@ -225,7 +325,7 @@ class StructureDataset(Dataset):
 
     def collate_fn(self, batch: List[Data], ) ->  BatchProteinInput:
         return pyg_to_batch_input(batch)
-        
+
 
 # if __name__ == "__main__":
 #     # simple test

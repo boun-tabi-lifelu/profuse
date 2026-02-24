@@ -245,7 +245,7 @@ class TestStructureDataset:
     def test_structure_dataset_initialization(self, sample_protein_dataset):
         """Test StructureDataset initialization."""
         try:
-            dataset = StructureDataset(sample_protein_dataset, device="cpu")
+            dataset = StructureDataset(sample_protein_dataset, device="cpu", build_if_missing=False)
             assert len(dataset.records) == 2
             assert dataset.device == "cpu"
             assert dataset.raw_dir is None
@@ -257,7 +257,7 @@ class TestStructureDataset:
     def test_structure_dataset_getitem_missing_files(self, sample_protein_dataset):
         """Test StructureDataset __getitem__ method with missing structure files."""
         try:
-            dataset = StructureDataset(sample_protein_dataset, device="cpu")
+            dataset = StructureDataset(sample_protein_dataset, device="cpu", build_if_missing=False)
             # Should raise FileNotFoundError when trying to access structure files
             with pytest.raises(FileNotFoundError):
                 _ = dataset[0]
@@ -267,7 +267,7 @@ class TestStructureDataset:
     def test_structure_dataset_collate_fn(self, sample_protein_dataset):
         """Test StructureDataset collate_fn method."""
         try:
-            dataset = StructureDataset(sample_protein_dataset, device="cpu")
+            dataset = StructureDataset(sample_protein_dataset, device="cpu", build_if_missing=False)
             # Test with mock data since we can't easily create real PyG graphs
             mock_data = [torch.tensor([[1, 2, 3]]), torch.tensor([[4, 5, 6]])]
             result = dataset.collate_fn(mock_data)

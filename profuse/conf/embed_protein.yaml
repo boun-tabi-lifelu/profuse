@@ -25,6 +25,12 @@ dataset:
   aspect: null
   num_classes: null
   transform_labels: false
+  source: null
+  format: null
+  dataset_name: null
+  structure_raw_dir: null
+  structure_processed_dir: null
+  structure_build_if_missing: true
 # Embedding-generation options
 embedding:
   # "protein" → BatchProteinEmbeddingOutput
@@ -53,6 +59,14 @@ embedding:
   # Write embeddings/manifest.json (for HF dataset builder)
   write_shards: true            # write .pt shards
   write_parquet: true           # write protein_embeddings.parquet (protein-level only)
+
+  # Push to Hugging Face Hub as a dataset repository (optional; see
+  push_to_hub: false           # set true to auto-upload
+  repo_id: null                # e.g. "your-org/profuse-embeddings-esm2_650m"
+  private: true
+  hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var
+
+
 
 
 hydra:

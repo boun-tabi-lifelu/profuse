@@ -1,0 +1,44 @@
+# conf/model/po2go.yaml
+# PO2GO: Zero-Shot Protein Function Prediction
+# Pipeline: ESM encoder → Pooling → LatentFusion (crossmodal) → FunctionPredictionHead
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+  model: ESM-2-8M
+  path: ~/.cache/profuse/esm
+  finetune: false
+  layers: null
+  save_backbone: null
+
+pooling:
+  _target_: profuse.models.pooling.base.ReducePooling
+  reduce_fn: mean
+
+go_encoder:
+  _target_: profuse.models.encoders.go.sbert.SBertGOEncoder
+  model_name: "pritamdeka/S-BioBert-snli-multinli-stsb"
+  freeze: true
+  use_cache: true
+
+fusion:
+  crossmodal:
+    _target_: profuse.models.fusion.latent_fusion.LatentFusion
+    latent_dim: 768
+    hidden_dims: [1024]
+    dropout: 0.2
+    activation: "relu"
+    pre_norm: "bn"
+    protein_dim: 320          # ESM-2-8M output dim
+    label_dim: 768            # S-BioBert hidden size
+
+heads:
+  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: ${dataset.num_classes}   # matches dot-product output (B, C)
+    output_dim: ${dataset.num_classes}
+    hidden_dims: [512]
+    dropout: 0.1
+    activation: "relu"
+
+featuriser: null
+task_transform: null

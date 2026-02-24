@@ -1,7 +1,7 @@
 _target_: profuse.models.base_model.BaseModel
 protein_encoder:
   _target_: profuse.models.encoders.sequence.cnn.ProteinCNNEncoder
-  in_channels: 1280
+  in_channels: 320 # ESM-2 8M residue embeddings are 320-dim
   nb_filters: 512
   max_kernel: 129  
   initializer: glorot_normal
@@ -20,30 +20,22 @@ featuriser:
   cfg: 
     _target_: profuse.features.featurizer.ProteinFeaturizerConfig
     mode: sequence
-    device: ${trainer.accelerator}
     precomputed_cfg:
       _target_: profuse.features.featurizer.PrecomputedEmbeddingConfig
       # identification
       feature_key: "hf"
       level: "residue"
-      backend: "shard"
-
-      # where residue shards + cache live
-      manifest_path: "data/embeddings/profuse-cafa5-esm1b-residue-all/manifest.json"
-      max_cached_shards: 2
-      cache_dir: "data/embeddings/profuse-cafa5-esm1b-residue-all"
-      base_name: "embeddings"
-
-      # shard (re)build behaviour
-      build_if_missing: false
-      overwrite: false
+      manifest_path: "data/embeddings/cafa3_esm2_8m/manifest.json"
+      cache_dir: "data/embeddings/cafa3_esm2_8m/cache"
+      build_if_missing: true
+      overwrite: true
 
       # HF source (still here in case shard backend uses it)
-      #hf_repo_id: "${env.HF_HUB_REPO_PREFIX}/profuse-embeddings-profuse-cafa5-esm1b-residue-all"
+      #hf_repo_id: "${env.HF_HUB_REPO_PREFIX}/profuse-embeddings-profuse-cafa3-esm2-8m-residue-all"
       #hf_config_name: "default"
       #hf_split: "train"
-      #hf_cache_dir: "data/embeddings/profuse-cafa5-esm1b-residue-all"
+      #hf_cache_dir: "data/embeddings/profuse-cafa3-esm2-8m-residue-all"
 
       # optional / leave default
-      local_dir: data/embeddings/profuse-cafa5-esm1b-residue-all
+      local_dir: data/embeddings/cafa3_esm2_8m/
       # filter_ids: []

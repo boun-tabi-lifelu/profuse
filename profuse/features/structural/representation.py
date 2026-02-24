@@ -23,6 +23,8 @@ def _transform_representation(
         # From [L, 37, 3] → keep CA coordinate per residue into [L, 3]
         if x.coords.ndim == 3:
             x.coords = x.coords[:, 1, :]
+        # Also set pos for graphein compatibility (compute_edges uses x.pos)
+        x.pos = x.coords
         return x
 
     if representation_type in ["bb", "fa", "bb_sc", "ca_sc"]:
