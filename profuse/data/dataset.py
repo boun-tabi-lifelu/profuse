@@ -1185,11 +1185,32 @@ class ProteinDataset:
         finally:
             env.close()
 
+    @staticmethod
+    def _infer_save_format_from_suffix(output_path: Path, fmt: DatasetSaveFormat) -> DatasetSaveFormat:
+        """
+        Infer save format from file extension when one is present.
+
+        This keeps explicit `fmt` support while making calls like
+        `dataset.save(path / "dataset.json")` behave as expected.
+        """
+        suffix = output_path.suffix.lower()
+        suffix_to_fmt: Dict[str, DatasetSaveFormat] = {
+            ".json": "json",
+            ".csv": "csv",
+            ".parquet": "parquet",
+            ".h5": "hdf5",
+            ".hdf5": "hdf5",
+            ".lmdb": "lmdb",
+        }
+        inferred = suffix_to_fmt.get(suffix)
+        return inferred if inferred is not None else fmt
+
     def save(self, output_path: Path, *, fmt: DatasetSaveFormat = "hdf5") -> None:
         """
         Save the dataset in one of the supported formats.
         """
         output_path = Path(output_path)
+        fmt = self._infer_save_format_from_suffix(output_path, fmt)
         logger.info("Saving dataset to %s with format %s", output_path, fmt)
 
         if fmt == "csv":
