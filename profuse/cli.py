@@ -739,8 +739,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         from profuse.data.benchmarks.registry import benchmark_registry
         from profuse.data.benchmarks.downloader import BenchmarkDownloader
+        from profuse.data.dataset_manager import ProteinDatasetManager
 
-        benchmark_list = [name.strip().lower() for name in benchmark.split(',')]
+        benchmark_list = [name.strip().lower() for name in benchmark.split(',') if name.strip()]
+        if not benchmark_list:
+            raise click.BadParameter("No valid benchmark name provided.")
+        merged_benchmark_dataset = ProteinDataset()
+        benchmark_go_obo_path: Optional[Path] = None
         
         for benchmark_name in benchmark_list:
             if benchmark_name not in benchmark_registry.names():
@@ -753,18 +758,41 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
             benchmark_path = benchmark_downloader.download(benchmark_name)
             click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
-            from profuse.data.dataset_manager import ProteinDatasetManager
-     
-            go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
-            if go_obo_path is None:
-                go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
 
-        click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
+            local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
+            if local_go_obo_path is None:
+                local_go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
+            if benchmark_go_obo_path is None and local_go_obo_path is not None:
+                benchmark_go_obo_path = local_go_obo_path
 
-        mgr = ProteinDatasetManager(dataset_name=benchmark_name, transform_labels=False, go_obo_path=str(go_obo_path) if go_obo_path else None)
-        mgr.ensure_ready()
-        dataset = mgr.dataset
-        click.echo(f"Loaded {benchmark_name} dataset with {len(dataset.records)} proteins")
+            mgr = ProteinDatasetManager(
+                source=benchmark_path,
+                dataset_name=benchmark_name,
+                transform_labels=False,
+                go_obo_path=str(local_go_obo_path) if local_go_obo_path else None,
+            )
+            mgr.ensure_ready()
+            benchmark_dataset = mgr.dataset
+
+            added_count = 0
+            for uid, record in benchmark_dataset.records.items():
+                if uid in merged_benchmark_dataset.records:
+                    continue
+                merged_benchmark_dataset.records[uid] = record
+                added_count += 1
+
+            click.echo(
+                f"Loaded {benchmark_name} dataset with {len(benchmark_dataset.records)} proteins "
+                f"({added_count} new, {len(benchmark_dataset.records) - added_count} duplicates)"
+            )
+
+        if go_obo_path is None and benchmark_go_obo_path is not None:
+            go_obo_path = benchmark_go_obo_path
+        if go_obo_path is not None:
+            click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
+
+        dataset = merged_benchmark_dataset
+        click.echo(f"Merged benchmark dataset contains {len(dataset.records)} proteins")
 
     if go_obo_path and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
