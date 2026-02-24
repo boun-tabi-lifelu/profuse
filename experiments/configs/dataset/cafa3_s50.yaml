@@ -1,0 +1,16 @@
+
+source: ${env.paths.benchmarks_dir}/cafa3_s50
+format: hdf5  # or other supported formats
+aspect: MFO
+dataset_name: cafa3_s50
+download_if_missing: True
+transform_labels: True
+report_stats: True
+num_classes: null  # Auto-detect from label space
+dataset_type: sequence
+batch_size: 16
+num_workers: 4
+pin_memory: True
+shuffle_train: True
+label_map_path: null
+go_obo_path: null

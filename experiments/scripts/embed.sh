@@ -7,8 +7,8 @@
 # Assumes you have: conf/embed_protein.yaml with defaults including dataset: profuse-cafa5.
 #
 # Usage:
-#   ./embed_dataset.sh profuse-cafa5 data/embeddings/profuse-cafa5-esm1b-all
-#   ./embed_dataset.sh profuse-cafa3 data/embeddings/profuse-cafa3-esm1b-all
+#   ./embed.sh profuse-cafa5 data/embeddings/profuse-cafa5-esm1b-all
+#   ./embed.sh cafa3 data/embeddings/cafa3-esm1b-all
 #
 # Optional env:
 #   PROFUSE_DIR=/cta/share/users/profuse

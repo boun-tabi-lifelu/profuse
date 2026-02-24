@@ -13,16 +13,15 @@ set -euo pipefail
 DATASET="${1:-cafa3}"          # cafa3 | profuse-cafa5
 SUPPORT_THRESHOLD="${2:-50}"   # integer | 0 | none
 N_CPU="${N_CPU:-8}"
-MAX_EPOCHS="${MAX_EPOCHS:-20}"
+MAX_EPOCHS="${MAX_EPOCHS:-100}"
 BATCH_SIZE="${BATCH_SIZE:-128}"
 
 TERM_FILTERS="${TERM_FILTERS:-ic:0-5;ic:5-10;ic:10-max;depth:0-3;depth:4-7;depth:8-max}"
-
 # -----------------------------
 # Paths / env
 # -----------------------------
 PROFUSE_PROJECT_DIR="${PROFUSE_PROJECT_DIR:-$HOME/profuse}"
-RUN_ROOT="/cta/share/users/profuse"
+RUN_ROOT="/cta/share/users/profuse/neurips26"
 
 PRED_ROOT="$RUN_ROOT/predictions"
 RES_ROOT="$RUN_ROOT/results"
@@ -51,15 +50,7 @@ pip install -e ".[training]"
 # -----------------------------
 timestamp() { date; }
 
-validate_dataset() {
-  case "$1" in
-    cafa3|profuse-cafa5) ;;
-    *)
-      echo "ERROR: Unsupported dataset '$1' (use cafa3 | profuse-cafa5)" >&2
-      exit 2
-      ;;
-  esac
-}
+
 
 support_override_args() {
   local st="$1"
@@ -88,6 +79,7 @@ run_train() {
   python profuse/train.py \
     model="$model" \
     dataset="$DATASET" \
+    dataset.source=data/benchmarks/"$DATASET" \
     dataset.aspect="$aspect" \
     dataset.go_obo_path=go.obo \
     exp_name="$exp_name" \
@@ -113,20 +105,21 @@ run_benchmark() {
   echo "Date: $(timestamp)"
   echo "========================================"
 
-  if [[ -n "$TERM_FILTERS" ]]; then
-    profuse benchmark run "$DATASET" \
-      "$pred_csv" \
-      --n-cpu "$N_CPU" \
-      --go-obo "$GO_OBO_BENCH" \
-      --term-filters "$TERM_FILTERS" \
-      --save-dir "$save_dir"
-  else
-    profuse benchmark run "$DATASET" \
-      "$pred_csv" \
-      --n-cpu "$N_CPU" \
-      --go-obo "$GO_OBO_BENCH" \
-      --save-dir "$save_dir"
-  fi
+  # if [[ -n "$TERM_FILTERS" ]]; then
+  #   profuse benchmark run data/benchmarks/"$DATASET" \
+  #     "$pred_csv" \
+  #     --n-cpu "$N_CPU" \
+  #     --go-obo "$GO_OBO_BENCH" \
+  #     --term-filters "$TERM_FILTERS" \
+  #     --save-dir "$save_dir"
+  # else
+  profuse benchmark run data/benchmarks/"$DATASET" \
+    "$pred_csv" \
+    --n-cpu "$N_CPU" \
+    --go-obo "$GO_OBO_BENCH" \
+    --save-dir "$save_dir" \ 
+    --ia-file data/benchmarks/cafa3/IA_computed.txt
+  # fi
 
   echo "Benchmark done (${aspect}), date: $(timestamp)"
 }
@@ -134,7 +127,6 @@ run_benchmark() {
 # -----------------------------
 # Main
 # -----------------------------
-validate_dataset "$DATASET"
 
 SUPPORT_ARGS_STR="$(support_override_args "$SUPPORT_THRESHOLD")"
 SUPPORT_ARGS=()
