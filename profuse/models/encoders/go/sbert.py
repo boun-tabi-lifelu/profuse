@@ -49,12 +49,17 @@ class SBertGOEncoder(BaseGOEncoder):
         if go_input.descriptions is None:
             if self.term2desc is None:
                 raise ValueError("SBertGOEncoder requires descriptions in BatchGOInput.")
+            if go_input.go_terms is None:
+                raise ValueError(
+                    "SBertGOEncoder requires go_terms when descriptions are not provided."
+                )
             # Map GO IDs to descriptions
             go_input = BatchGOInput(
+                go_terms=go_input.go_terms,
                 descriptions=[
-                    [self.term2desc.get(go_id, "unknown") for go_id in desc_list]
-                    for desc_list in go_input.descriptions
-                ]
+                    [self.term2desc.get(go_id, "unknown") for go_id in go_list]
+                    for go_list in go_input.go_terms
+                ],
             )
         all_descs = []
         lengths = []
