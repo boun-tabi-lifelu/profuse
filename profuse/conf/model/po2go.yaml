@@ -18,7 +18,35 @@ protein_encoder:
   _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
   feature_key: "esm1b"
 pooling: null  # already protein-level
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg: 
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: sequence
+    precomputed_cfg:
+      _target_: profuse.features.featurizer.PrecomputedEmbeddingConfig
+      # identification
+      feature_key: "esm1b"
+      level: "protein"
+      backend: "in_memory"
 
+      # where protein shards + cache live
+      manifest_path: "data/embeddings/cafa3-esm1b-all/manifest.json"
+      cache_dir: "data/embeddings/cafa3-esm1b-all"
+      base_name: "embeddings"
+
+      # shard (re)build behaviour
+      build_if_missing: false
+      overwrite: false
+
+      # HF source (still here in case shard backend uses it)
+      #hf_repo_id: "${env.HF_HUB_REPO_PREFIX}/profuse-embeddings-profuse-cafa5-esm1b-all"
+      #hf_config_name: "default"
+      #hf_split: "train"
+      #hf_cache_dir: "data/embeddings/profuse-cafa5-esm1b-all"
+
+      # optional / leave default
+      local_dir: data/embeddings/cafa3-esm1b-all
 go_encoder:
   _target_: profuse.models.encoders.go.sbert.SBertGOEncoder
   model_name: "pritamdeka/S-BioBert-snli-multinli-stsb"
