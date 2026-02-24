@@ -13,7 +13,7 @@ set -euo pipefail
 DATASET="${1:-cafa3}"          # cafa3 | profuse-cafa5
 SUPPORT_THRESHOLD="${2:-50}"   # integer | 0 | none
 N_CPU="${N_CPU:-8}"
-MAX_EPOCHS="${MAX_EPOCHS:-100}"
+MAX_EPOCHS="${MAX_EPOCHS:-50}"
 BATCH_SIZE="${BATCH_SIZE:-128}"
 
 TERM_FILTERS="${TERM_FILTERS:-ic:0-5;ic:5-10;ic:10-max;depth:0-3;depth:4-7;depth:8-max}"
