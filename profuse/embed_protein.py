@@ -63,15 +63,8 @@ def _encode_batch(
             # Single protein residue embeddings (L, D) -> batched (1, L, D)
             embeddings = embeddings.unsqueeze(0)
 
-        residue_indices = (
-            [protein_repr.residue_indices]
-            if protein_repr.residue_indices is not None
-            else None
-        )
-
         protein_repr = BatchResidueEmbeddingOutput(
             embeddings=embeddings,
-            residue_indices=residue_indices,
             sources=protein_repr.sources,
         )
     elif isinstance(protein_repr, ProteinEmbeddingOutput):

@@ -327,7 +327,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--output-format', 
               type=click.Choice(['json', 'parquet', 'hdf5', 'lmdb']), 
-              default='hdf5',
+              default='json',
               show_default=True,
               help='Output format for the dataset file')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
