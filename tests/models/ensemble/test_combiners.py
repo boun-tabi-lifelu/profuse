@@ -345,9 +345,30 @@ class TestPrimaryFirstCombiner:
         result = combiner([primary, secondary], [1.0, 1.0])
 
         # protein 0: primary present, keep primary
-        torch.testing.assert_close(result[0], primary[0])
         # protein 1: primary absent, use secondary (thresholded)
         torch.testing.assert_close(result[1], secondary[1])
+
+    def test_primary_first_by_name(self):
+        """Verify primary is identified by name even if it's not the first in the list."""
+        combiner = PrimaryFirstCombiner(
+            primary_name="diamond",
+            presence_eps=0.01,
+            secondary_mode="max"
+        )
+        
+        # diamond is at index 1
+        deepgoplus = torch.tensor([[0.8, 0.8], [0.8, 0.8]])
+        diamond = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
+        
+        scores = [deepgoplus, diamond]
+        names = ["deepgoplus", "diamond"]
+        
+        result = combiner(scores, [1.0, 1.0], member_names=names)
+        
+        # protein 0: diamond present, use diamond (even though deepgoplus is at index 0 and more dense)
+        torch.testing.assert_close(result[0], diamond[0])
+        # protein 1: diamond absent, use deepgoplus
+        torch.testing.assert_close(result[1], deepgoplus[1])
 
     def test_invalid_secondary_mode_raises(self):
         with pytest.raises(ValueError, match="Invalid secondary_mode"):

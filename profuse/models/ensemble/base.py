@@ -972,11 +972,13 @@ class PrimaryFirstCombiner(EnsembleCombiner):
 
     def __init__(
         self,
+        primary_name: Optional[str] = None,
         presence_eps: float = 0.01,
         secondary_threshold: float = 0.1,
         secondary_mode: str = "max",
     ):
         super().__init__()
+        self.primary_name = primary_name
         self.presence_eps = presence_eps
         self.secondary_threshold = secondary_threshold
         allowed = {"max", "mean"}
@@ -989,13 +991,29 @@ class PrimaryFirstCombiner(EnsembleCombiner):
     def forward(self, member_scores, member_weights, *, member_names=None):
         if not member_scores:
             raise ValueError("PrimaryFirstCombiner: no member_scores.")
-        primary = member_scores[0]
+        
+        # Identify primary index
+        primary_idx = 0
+        if self.primary_name is not None and member_names is not None:
+            if self.primary_name in member_names:
+                primary_idx = member_names.index(self.primary_name)
+            else:
+                logger.warning(
+                    "PrimaryFirstCombiner: primary_name '%s' not found in %s. Falling back to index 0.",
+                    self.primary_name, member_names
+                )
+
+        primary = member_scores[primary_idx]
         if len(member_scores) == 1:
             return primary
 
         primary_present = primary.max(dim=1).values > self.presence_eps
 
-        stacked_secondary = torch.stack(member_scores[1:], dim=0)
+        # Identify secondaries
+        secondary_scores = [
+            s for i, s in enumerate(member_scores) if i != primary_idx
+        ]
+        stacked_secondary = torch.stack(secondary_scores, dim=0)
         if self.secondary_threshold > 0:
             stacked_secondary = torch.where(
                 stacked_secondary >= self.secondary_threshold,
@@ -1016,6 +1034,7 @@ class PrimaryFirstCombiner(EnsembleCombiner):
     def to_config(self):
         return {
             "_target_": f"{__name__}.PrimaryFirstCombiner",
+            "primary_name": self.primary_name,
             "presence_eps": self.presence_eps,
             "secondary_threshold": self.secondary_threshold,
             "secondary_mode": self.secondary_mode,
