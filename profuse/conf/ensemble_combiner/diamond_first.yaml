@@ -1,16 +1,19 @@
 # Diamond-First (Primary-First) Combiner
 # Uses Diamond predictions when available, falls back to DeepGOPlus only for gaps
 #
-# IMPORTANT: Diamond must be listed FIRST in ensemble_members config!
-# Order: [Diamond, DeepGOPlus, ...]
+# Note: Since the PrimaryFirstCombiner now supports 'primary_name', 
+# the order of members in 'ensemble_members' no longer matters as long 
+# as one of them is named 'diamond'.
 #
 # Parameters:
-#   presence_eps: If Diamond score > this, use Diamond (default: 0.01)
-#   secondary_threshold: Filter low DeepGOPlus predictions (default: 0.1)
+#   primary_name: The name of the member to treat as primary (e.g., "diamond")
+#   presence_eps: If primary score > this, use primary (default: 0.01)
+#   secondary_threshold: Filter low secondary predictions (default: 0.1)
 #   secondary_mode: How to combine multiple secondary members ("max" or "mean")
 
 combiner:
   _target_: profuse.models.ensemble.base.PrimaryFirstCombiner
+  primary_name: diamond
   presence_eps: 0.01
   secondary_threshold: 0.1
   secondary_mode: max
