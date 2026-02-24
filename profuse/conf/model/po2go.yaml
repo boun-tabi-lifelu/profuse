@@ -3,17 +3,21 @@
 # Pipeline: ESM encoder → Pooling → LatentFusion (crossmodal) → FunctionPredictionHead
 _target_: profuse.models.base_model.BaseModel
 
-protein_encoder:
-  _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
-  model: ESM-2-8M
-  path: ~/.cache/profuse/esm
-  finetune: false
-  layers: null
-  save_backbone: null
+# protein_encoder:
+#   _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+#   model: ESM-2-8M
+#   path: ~/.cache/profuse/esm
+#   finetune: false
+#   layers: null
+#   save_backbone: null
 
-pooling:
-  _target_: profuse.models.pooling.base.ReducePooling
-  reduce_fn: mean
+# pooling:
+#   _target_: profuse.models.pooling.base.ReducePooling
+#   reduce_fn: mean
+protein_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
+  feature_key: "esm1b"
+pooling: null  # already protein-level
 
 go_encoder:
   _target_: profuse.models.encoders.go.sbert.SBertGOEncoder
