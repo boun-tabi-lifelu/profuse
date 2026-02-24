@@ -46,12 +46,15 @@ echo "========================================"
 # - diamond: models/cafa3/MFO/diamond/predictions.csv
 
 python profuse/ensemble.py \
-    exp_name=deepgoplus_diamond_ensemble_cafa3_mfo \
+    exp_name=diamond_first_cafa3_mfo \
     ensemble_members=cafa3_deepgoplus_diamond_mfo \
+    ensemble_combiner=diamond_first \
     dataset=cafa3 \
     dataset.aspect=MFO \
     dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    output_dir=predictions/cafa3/deepgoplus_diamond_ensemble
+    output_dir=predictions/cafa3/diamond_first_ensemble \
+    dataset.num_workers=8 \
+    inference.num_workers=8
 
 echo "MFO ensemble completed, date: $(date)"
 
@@ -61,10 +64,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/deepgoplus_diamond_ensemble/predictions_MFO_deepgoplus_diamond_ensemble_cafa3_mfo.csv \
+    predictions/cafa3/diamond_first_ensemble/predictions_MFO_diamond_first_cafa3_mfo.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    --save-dir results/cafa3/deepgoplus_diamond_ensemble/mfo/
+    --save-dir results/cafa3/diamond_first_ensemble/mfo/
 
 echo "MFO benchmarking completed, date: $(date)"
 
@@ -78,12 +81,15 @@ echo "========================================"
 # - Diamond weight: 0.59
 
 python profuse/ensemble.py \
-    exp_name=deepgoplus_diamond_ensemble_cafa3_bpo \
+    exp_name=diamond_first_cafa3_bpo \
     ensemble_members=cafa3_deepgoplus_diamond_bpo \
+    ensemble_combiner=diamond_first \
     dataset=cafa3 \
     dataset.aspect=BPO \
     dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    output_dir=predictions/cafa3/deepgoplus_diamond_ensemble
+    output_dir=predictions/cafa3/diamond_first_ensemble \
+    dataset.num_workers=8 \
+    inference.num_workers=8
 
 echo "BPO ensemble completed, date: $(date)"
 
@@ -93,10 +99,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/deepgoplus_diamond_ensemble/predictions_BPO_deepgoplus_diamond_ensemble_cafa3_bpo.csv \
+    predictions/cafa3/diamond_first_ensemble/predictions_BPO_diamond_first_cafa3_bpo.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    --save-dir results/cafa3/deepgoplus_diamond_ensemble/bpo/
+    --save-dir results/cafa3/diamond_first_ensemble/bpo/
 
 echo "BPO benchmarking completed, date: $(date)"
 
@@ -110,12 +116,15 @@ echo "========================================"
 # - Diamond weight: 0.46
 
 python profuse/ensemble.py \
-    exp_name=deepgoplus_diamond_ensemble_cafa3_cco \
+    exp_name=diamond_first_cafa3_cco \
     ensemble_members=cafa3_deepgoplus_diamond_cco \
+    ensemble_combiner=diamond_first \
     dataset=cafa3 \
     dataset.aspect=CCO \
     dataset.go_obo_path=$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    output_dir=predictions/cafa3/deepgoplus_diamond_ensemble
+    output_dir=predictions/cafa3/diamond_first_ensemble \
+    dataset.num_workers=8 \
+    inference.num_workers=8
 
 echo "CCO ensemble completed, date: $(date)"
 
@@ -125,10 +134,10 @@ echo "Date: $(date)"
 echo "========================================"
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/deepgoplus_diamond_ensemble/predictions_CCO_deepgoplus_diamond_ensemble_cafa3_cco.csv \
+    predictions/cafa3/diamond_first_ensemble/predictions_CCO_diamond_first_cafa3_cco.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
-    --save-dir results/cafa3/deepgoplus_diamond_ensemble/cco/
+    --save-dir results/cafa3/diamond_first_ensemble/cco/
 
 echo "CCO benchmarking completed, date: $(date)"
 

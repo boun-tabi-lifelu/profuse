@@ -1,32 +1,66 @@
+"""
+Ensemble prediction system for combining multiple protein function annotation models.
+
+Architecture
+============
+The system has four layers, each with a single responsibility:
+
+1. **Members** produce raw (protein_id, go_term_id, score) triples.
+   ``EnsembleMember`` → ``NeuralEnsembleMember``, ``BaselineEnsembleMember``,
+   ``FilePredictionEnsembleMember``.
+
+2. **Label-space policies** align heterogeneous triples into dense [B, L] tensors.
+   ``LabelSpacePolicy`` → ``GlobalFixedLabelSpace``, ``GlobalDynamicLabelSpace``,
+   ``BatchLocalLabelSpace``.
+
+3. **Weight resolvers** decide *who gets a say*:  effective per-member weights
+   computed from member **names** and base weights.
+   ``WeightResolver`` → ``DefaultWeightResolver``, ``AlphaWeightResolver``,
+   ``PrimaryFallbackWeightResolver``.
+
+4. **Combiners** perform the mathematical aggregation (*how they are merged*).
+   ``EnsembleCombiner`` → ``WeightedSumCombiner``, ``LogitMeanCombiner``,
+   ``NoisyORCombiner``, ``MaxCombiner``, ``LabelwiseReliabilityLogitCombiner``,
+   ``MetaLearnerCombiner``.
+
+Scenario Quick-Reference
+========================
++--------------------+---------------------+----------------------------------------------+-------------------+
+| Scenario           | Combiner            | Weight Resolver                              | Key Config        |
++====================+=====================+==============================================+===================+
+| Homology-first     | WeightedSumCombiner | PrimaryFallbackWeightResolver("diamond")     | —                 |
+| Independent evid.  | NoisyORCombiner     | DefaultWeightResolver                        | ignore_missing    |
+| Expert voting      | WeightedSumCombiner | DefaultWeightResolver(normalize=True)        | normalize_weights |
+| Conflict resolut.  | LogitMeanCombiner   | DefaultWeightResolver(normalize=True)        | normalize_weights |
+| Discovery/Recall   | MaxCombiner         | (N/A)                                        | ignore_missing    |
+| Alpha-weighting    | WeightedSumCombiner | AlphaWeightResolver(alpha_map={…})           | —                 |
++--------------------+---------------------+----------------------------------------------+-------------------+
+"""
+
+
+
 import abc
-import csv
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from pathlib import Path
-from typing import List, Dict, Optional, Any, Sequence, Union, Tuple
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from tqdm import tqdm
-from dataclasses import is_dataclass
-from typing import Any, Dict, List, Optional, Literal
-from hydra.utils import instantiate
-from omegaconf import DictConfig
+from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+from hydra.utils import instantiate
+from omegaconf import DictConfig
+from tqdm import tqdm
 
-logger = logging.getLogger(__name__)
-
+from profuse.data.dataset import ProteinRecord
 from profuse.models.base_model import BaseModel
 from profuse.models.baselines.base import Baseline
-from profuse.data.dataset import ProteinRecord
-from profuse.models.schema.inputs import BatchProteinInput, BatchGOInput
+from profuse.models.schema.inputs import BatchGOInput, BatchProteinInput
 from profuse.models.schema.outputs import BatchAnnotationOutput
 
 logger = logging.getLogger(__name__)
-
 
 UnknownLabelPolicy = Literal["drop", "warn", "error"]
 
@@ -67,6 +101,8 @@ In all cases:
 
 @dataclass
 class MemberPrediction:
+    """One (protein, GO-term, score) triple emitted by an ensemble member."""
+
     protein_id: str
     go_term_id: str
     score: float
@@ -138,9 +174,8 @@ class LabelSpacePolicy(abc.ABC):
 
     @property
     @abc.abstractmethod
-    def num_labels(self) -> int:
-        pass
-    
+    def num_labels(self) -> int: ...
+
 
 class _BaseLabelSpaceCore(LabelSpacePolicy):
     """
@@ -157,66 +192,40 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
         self.label_map: Dict[str, int] = {}
         self.idx_to_go: List[str] = []
         self.unknown_label_policy = unknown_label_policy
-        self._unknown_label_seen = False  # to avoid spammy logs
-
+        self._warned = False
 
     @property
     def num_labels(self) -> int:
         return len(self.label_map)
 
-    def _tensor_common(
-        self,
-        triples: Sequence["MemberPrediction"],
-        batch_ids: Sequence[str],
-        device: torch.device
-    ) -> torch.Tensor:
-        B = len(batch_ids)
-        L = len(self.label_map)
-        scores = torch.zeros(B, L, dtype=torch.float32, device=device)
+    # ── triples → tensor ──────────────────────────────────────
 
+    def map_triples_to_tensor(self, triples, batch_ids, device):
+        B, L = len(batch_ids), len(self.label_map)
+        scores = torch.zeros(B, L, dtype=torch.float32, device=device)
         pid2idx = {pid: i for i, pid in enumerate(batch_ids)}
 
         for t in triples:
             b = pid2idx.get(t.protein_id)
-            l = self.label_map.get(t.go_term_id)
-
             if b is None:
-                # protein not in this batch → ignore
                 continue
-
+            l = self.label_map.get(t.go_term_id)
             if l is None:
-                # label not in label_map → handle according to policy
-                if self.unknown_label_policy == "drop":
-                    continue
-                elif self.unknown_label_policy == "warn":
-                    if not self._unknown_label_seen:
-                        logger.warning(
-                            "Unknown label %s encountered; dropping. "
-                            "Enable GlobalDynamicLabelSpace or update label_map "
-                            "if this is unexpected.",
-                            t.go_term_id,
-                        )
-                        self._unknown_label_seen = True
-                    continue
-                elif self.unknown_label_policy == "error":
+                if self.unknown_label_policy == "error":
                     raise ValueError(
                         f"Unknown label {t.go_term_id!r} encountered in _tensor_common. "
                         "Use GlobalDynamicLabelSpace or include it in the fixed label_map."
                     )
-                else:
-                    # defensive fallback
-                    continue
-
-            # max pooling across duplicates
+                if self.unknown_label_policy == "warn" and not self._warned:
+                    logger.warning("Unknown label %s encountered; dropping.", t.go_term_id)
+                    self._warned = True
+                continue
             if t.score > scores[b, l]:
                 scores[b, l] = float(t.score)
-
         return scores
-    
-    def map_triples_to_tensor(self, triples, batch_ids, device):
-        return self._tensor_common(triples, batch_ids, device)
 
-    
+    # ── tensor → triples ──────────────────────────────────────
+
     def tensor_to_triples(
         self,
         tensor: torch.Tensor,
@@ -247,24 +256,14 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
                 # get indices of topk scores above min_score
                 vals, idxs = torch.topk(row, k=min(topk, L))
                 for score, l in zip(vals.tolist(), idxs.tolist()):
-                    if score < min_score:
-                        continue
-                    triples.append(MemberPrediction(
-                        protein_id=pid,
-                        go_term_id=self.idx_to_go[l],
-                        score=float(score),
-                    ))
+                    if score >= min_score:
+                        triples.append(MemberPrediction(pid, self.idx_to_go[l], score))
             else:
                 # dense scan with threshold
                 for l in range(L):
-                    score = float(row[l].item())
-                    if score < min_score:
-                        continue
-                    triples.append(MemberPrediction(
-                        protein_id=pid,
-                        go_term_id=self.idx_to_go[l],
-                        score=score,
-                    ))
+                    s = float(row[l].item())
+                    if s >= min_score:
+                        triples.append(MemberPrediction(pid, self.idx_to_go[l], s))
         return triples
 
 
@@ -288,21 +287,22 @@ class GlobalFixedLabelSpace(_BaseLabelSpaceCore):
         below) during development.
     """
 
-    def __init__(self, label_map: Dict[str, int], unknown_label_policy: UnknownLabelPolicy = "warn"):
+    def __init__(
+        self,
+        label_map: Dict[str, int],
+        unknown_label_policy: UnknownLabelPolicy = "warn",
+    ):
         super().__init__(unknown_label_policy=unknown_label_policy)
         self.label_map = label_map
-        self.idx_to_go = [None] * len(label_map)
+        self.idx_to_go = [""] * len(label_map)
         for go_id, idx in label_map.items():
             self.idx_to_go[idx] = go_id
 
     def build_label_space(self, triples):
-        # no-op
-        pass
-    
+        pass  # no-op
+
     def to_config(self):
-        return {
-            "label_map": self.label_map,
-        }
+        return {"label_map": self.label_map}
 
 
 class GlobalDynamicLabelSpace(_BaseLabelSpaceCore):
@@ -324,13 +324,11 @@ class GlobalDynamicLabelSpace(_BaseLabelSpaceCore):
     def build_label_space(self, triples):
         for t in triples:
             if t.go_term_id not in self.label_map:
-                idx = len(self.label_map)
-                self.label_map[t.go_term_id] = idx
+                self.label_map[t.go_term_id] = len(self.label_map)
                 self.idx_to_go.append(t.go_term_id)
 
 
-
-class BatchLocalLabelSpace(_BaseLabelSpaceCore):    
+class BatchLocalLabelSpace(_BaseLabelSpaceCore):
     """
     Label space that is rebuilt *per batch*.
 
@@ -353,19 +351,17 @@ class BatchLocalLabelSpace(_BaseLabelSpaceCore):
 
 
     def build_label_space(self, triples):
-        # reset each batch
-        self.label_map = {}
-        self.idx_to_go = []
+        self.label_map, self.idx_to_go = {}, []
         for t in triples:
             if t.go_term_id not in self.label_map:
-                idx = len(self.label_map)
-                self.label_map[t.go_term_id] = idx
+                self.label_map[t.go_term_id] = len(self.label_map)
                 self.idx_to_go.append(t.go_term_id)
 
 
-# ============================================================
-# Base Ensemble Member
-# ============================================================
+# ════════════════════════════════════════════════════════════════
+# Ensemble members
+# ════════════════════════════════════════════════════════════════
+
 
 class EnsembleMember(nn.Module, abc.ABC):
     """
@@ -387,20 +383,8 @@ class EnsembleMember(nn.Module, abc.ABC):
         protein_input: BatchProteinInput,
         *,
         go_input: Optional[BatchGOInput],
-    ) -> List[MemberPrediction]:
-        """
-        Return a flat list of MemberPrediction triples.
+    ) -> List[MemberPrediction]: ...
 
-        - protein_id: must be one of the batch protein_ids (or extra, ignored)
-        - go_term_id: GO term ID string
-        - score: float score (probability, logit, etc.)
-        """
-        raise NotImplementedError
-
-
-# ============================================================
-# Neural member wrapper (BaseModel → triples)
-# ============================================================
 
 class NeuralEnsembleMember(EnsembleMember):
     """
@@ -437,56 +421,27 @@ class NeuralEnsembleMember(EnsembleMember):
         if id2label is None and hasattr(model, "id2label"):
             self.id2label = model.id2label
         elif id2label is None:
-            raise ValueError(
-                f"NeuralEnsembleMember '{name}': id2label must be provided if model has no id2label."
-            )
+            raise ValueError(f"NeuralEnsembleMember '{name}': id2label required.")
+        elif isinstance(id2label, str):
+            with open(id2label) as f:
+                self.id2label = json.load(f)
         else:
-            if isinstance(id2label, str):
-                self.id2label = json.load(open(id2label))
-            else:
-                assert isinstance(id2label, dict)   
-                self.id2label = id2label
+            self.id2label = id2label
 
-    def predict_triples(
-        self,
-        protein_input: BatchProteinInput,
-        *,
-        go_input: Optional[BatchGOInput],
-    ) -> List[MemberPrediction]:
+    def predict_triples(self, protein_input, *, go_input=None):
         self.model.eval()
         with torch.no_grad():
             out: BatchAnnotationOutput = self.model.predict(protein_input, go_input)
-            logits = out.logits  # [B, L_internal]
-            
-            if self.use_probabilities:
-                scores = torch.sigmoid(logits)
-            else:
-                scores = logits
+            scores = torch.sigmoid(out.logits) if self.use_probabilities else out.logits
         scores = scores.detach().cpu()
-        triples: List[MemberPrediction] = []
-        batch_ids = list(protein_input.protein_ids)
-
-
-        # Validate dimensions
         if scores.size(1) != len(self.id2label):
             raise ValueError(
-                f"{self.name}: scores second dimension {scores.size(1)} "
-                f"!= self.model.id2label {len(self.id2label)}"
+                f"{self.name}: logits dim {scores.size(1)} != id2label len {len(self.id2label)}"
             )
-
-        for b_idx, pid in enumerate(batch_ids):
-            row = scores[b_idx]
-
-            for go_id, l_idx in self.id2label.items():
-                s = float(row[l_idx].item())
-                triples.append(
-                    MemberPrediction(
-                        protein_id=pid,
-                        go_term_id=go_id,
-                        score=s,
-                        member_name=self.name,
-                    )
-                )
+        triples: List[MemberPrediction] = []
+        for b, pid in enumerate(protein_input.protein_ids):
+            for go_id, l in self.id2label.items():
+                triples.append(MemberPrediction(pid, go_id, float(scores[b, l]), self.name))
         return triples
 
     def to_config(self):
@@ -528,10 +483,6 @@ class BaselineEnsembleMember(EnsembleMember):
         self._baseline: Baseline = self._normalize_baseline(baseline)
         self.id_to_record: Dict[str, ProteinRecord] = id_to_record or {}
 
-    # --------------------------
-    # Baseline normalization
-    # --------------------------
-    # TODO: revise to remove hydra and make it consistent with other profuse baseline handling
     @staticmethod
     def _normalize_baseline(baseline: Any) -> Baseline:
         """
@@ -546,74 +497,42 @@ class BaselineEnsembleMember(EnsembleMember):
         # 1) Already a runtime Baseline instance
         if hasattr(baseline, "predict") or hasattr(baseline, "predict_with_scores"):
             return baseline  # type: ignore[return-value]
-
-        # 2) Hydra DictConfig
-        if isinstance(baseline, DictConfig):
+        if isinstance(baseline, (DictConfig, dict)) or is_dataclass(baseline):
             return instantiate(baseline)
-
-        # 3) Dataclass or plain dict with _target_
-        if is_dataclass(baseline) or isinstance(baseline, dict):
-            return instantiate(baseline)  # type: ignore[arg-type]
-
-        raise TypeError(
-            f"Unsupported baseline type {type(baseline)!r}; "
-            "expected a Baseline instance or a Hydra config (DictConfig/dataclass/dict)."
-        )
+        raise TypeError(f"Unsupported baseline type {type(baseline)!r}")
 
     @property
     def baseline(self) -> Baseline:
         return self._baseline
 
-    def _predict_single(self, protein_id: str, seq: str=None) -> List[MemberPrediction]:
-        # TODO: revise this part to make it consistent with other profuse baseline handling
-        if seq is not None:
-            record = ProteinRecord(uid=protein_id, sequence=seq)
-        else:
-            record = self.id_to_record.get(protein_id, None)
-
-        # Prefer predict_with_scores if available
+    def _predict_single(self, protein_id: str, seq: str = None) -> List[MemberPrediction]:
+        record = (
+            ProteinRecord(uid=protein_id, sequence=seq)
+            if seq is not None
+            else self.id_to_record.get(protein_id)
+        )
         if hasattr(self.baseline, "predict_with_scores"):
             try:
-                preds = self.baseline.predict_with_scores(protein_id, record)  # type: ignore[arg-type]
+                preds = self.baseline.predict_with_scores(protein_id, record)
             except TypeError:
-                preds = self.baseline.predict_with_scores(protein_id)  # type: ignore[call-arg]
-            # preds: Iterable[(go_term_id, score)]
+                preds = self.baseline.predict_with_scores(protein_id)
         else:
             try:
-                terms = self.baseline.predict(protein_id, record)  # type: ignore[arg-type]
+                terms = self.baseline.predict(protein_id, record)
             except TypeError:
-                terms = self.baseline.predict(protein_id)  # type: ignore[call-arg]
-            # Convert ranking into scores
+                terms = self.baseline.predict(protein_id)
             preds = [(go, 1.0 / (i + 1)) for i, go in enumerate(terms)]
+        return [
+            MemberPrediction(protein_id, str(go), float(s), self.name)
+            for go, s in preds
+        ]
 
-
-        triples: List[MemberPrediction] = []
-        for go_id, s in preds:
-            triples.append(
-                MemberPrediction(
-                    protein_id=protein_id,
-                    go_term_id=str(go_id),
-                    score=float(s),
-                    member_name=self.name,
-                )
-            )
-        return triples
-
-    def predict_triples(
-        self,
-        protein_input: BatchProteinInput,
-        *,
-        go_input: Optional[BatchGOInput],
-    ) -> List[MemberPrediction]:
+    def predict_triples(self, protein_input, *, go_input=None):
         triples: List[MemberPrediction] = []
         for pid, seq in zip(protein_input.protein_ids, protein_input.sequences):
             triples.extend(self._predict_single(pid, seq))
         return triples
 
-
-# ============================================================
-# File-based member (triples from file only)
-# ============================================================
 
 class FilePredictionEnsembleMember(EnsembleMember):
     """
@@ -626,89 +545,199 @@ class FilePredictionEnsembleMember(EnsembleMember):
     Other columns are ignored. Predictions are returned as triples.
     """
 
-    def __init__(
-        self,
-        name: str,
-        filepath: str,
-        *,
-        weight: float = 1.0,
-        delimiter: Optional[str] = None,
-    ):
+    def __init__(self, name: str, filepath: str, *, weight: float = 1.0, delimiter: str = None):
         super().__init__(name=name, weight=weight)
         self.filepath = filepath
         self.delimiter = delimiter
-        self._preds = self._load_predictions(filepath, delimiter)
+        self._preds = self._load(filepath, delimiter)
+        self._df = self._preds
 
-
-
-    def _load_predictions(
-        self,
-        filepath: str,
-        delimiter: Optional[str],
-    ) -> Dict[str, Dict[str, float]]:
-
+    @staticmethod
+    def _load(filepath: str, delimiter: Optional[str]) -> pd.DataFrame:
         path = Path(filepath)
         if not path.exists():
             raise FileNotFoundError(
                 f"FilePredictionEnsembleMember: '{filepath}' does not exist."
             )
-
-  
-        delim = delimiter if delimiter is not None else ("," if path.suffix.lower() == ".csv" else "\t")
-
-        # Read file
-        try:
-            df = pd.read_csv(path, sep=delim)
-        except Exception as e:
-            raise RuntimeError(
-                f"Failed to read prediction file '{filepath}' with pandas: {e}"
-            )
-
-        required_cols = {"protein_id", "go_term", "score"}
-        missing = required_cols - set(df.columns)
+        delim = delimiter or ("," if path.suffix.lower() == ".csv" else "\t")
+        df = pd.read_csv(path, sep=delim)
+        missing = {"protein_id", "go_term_id", "score"} - set(df.columns)
         if missing:
+            required = {"protein_id", "go_term_id", "score"}
             raise ValueError(
-                f"File '{filepath}' must contain columns {required_cols}, missing={missing}"
+                f"File '{filepath}' must contain columns {required}, missing={missing}"
             )
-
-        num_preds = len(df)
-        logger.info(f"Loaded {num_preds} predictions from '{filepath}'")
-
-        # Convert score to float (coerce invalid → NaN → drop)
+        n = len(df)
         df["score"] = pd.to_numeric(df["score"], errors="coerce")
         df = df.dropna(subset=["score"])
-        logger.info("Droppped %d invalid score rows.", num_preds - len(df))
-
+        logger.info("Loaded %d predictions from '%s' (%d invalid dropped).", n, filepath, n - len(df))
         return df
 
-    # TODO: not sure if filtering is needed here, but keeping for now
-    # predictions file may contain extra proteins
-    def predict_triples(
-        self,
-        protein_input: BatchProteinInput,
-        *,
-        go_input: Optional[BatchGOInput],
-    ) -> List[MemberPrediction]:
-        
-
-        # Filter dataframe by batch protein_ids
-        batch_ids = set(str(pid) for pid in protein_input.protein_ids)
-        df_subset = self._preds[self._preds["protein_id"].isin(batch_ids)]
-
-        # Convert rows → MemberPrediction objects
+    def predict_triples(self, protein_input, *, go_input=None):
+        batch_ids = {str(pid) for pid in protein_input.protein_ids}
+        sub = self._preds[self._preds["protein_id"].isin(batch_ids)]
         return [
-            MemberPrediction(
-                protein_id=row.protein_id,
-                go_term_id=row.go_term,
-                score=float(row.score),
-            )
-            for row in df_subset.itertuples(index=False)
+            MemberPrediction(row.protein_id, row.go_term_id, float(row.score))
+            for row in sub.itertuples(index=False)
         ]
 
 
-# ============================================================
-# Combiners 
-# ============================================================
+# ════════════════════════════════════════════════════════════════
+# Weight resolvers  ("who gets a say")
+# ════════════════════════════════════════════════════════════════
+
+
+class WeightResolver(abc.ABC):
+    """
+    Computes effective per-member weights from member **names** and base weights.
+
+    Returns:
+            - ``[M]``       – scalar per-member weights
+            - ``[M, B, 1]``  – per-member, per-protein weights (protein-level gating)
+            - ``[M, L]``     – per-member, per-label weights (labelwise gating)
+            - ``[M, B, L]``  – per-member, per-protein, per-label weights
+    """
+
+    @abc.abstractmethod
+    def resolve(
+        self,
+        member_names: List[str],
+        base_weights: List[float],
+        member_scores: List[torch.Tensor],
+    ) -> torch.Tensor: ...
+
+
+class DefaultWeightResolver(WeightResolver):
+    """
+    Pass-through resolver: returns base weights (optionally normalized).
+
+    This preserves the original behaviour when no resolver is specified.
+    """
+
+    def __init__(self, normalize: bool = False):
+        self.normalize = normalize
+
+    def resolve(self, member_names, base_weights, member_scores):
+        device = member_scores[0].device if member_scores else torch.device("cpu")
+        w = torch.tensor(base_weights, dtype=torch.float32, device=device)
+        if self.normalize:
+            s = w.sum()
+            if s > 0:
+                w = w / s
+        return w
+
+
+class AlphaWeightResolver(WeightResolver):
+    """
+    Name-based alpha weighting (the classic DeepGOPlus trade-off).
+
+    ``alpha_map = {"diamond": 0.6, "cnn": 0.4}``
+    Members not in the map fall back to their base weight.
+    """
+
+    def __init__(self, alpha_map: Dict[str, float]):
+        if not alpha_map:
+            raise ValueError("alpha_map must be a non-empty dict.")
+        self.alpha_map = alpha_map
+
+    def resolve(self, member_names, base_weights, member_scores):
+        device = member_scores[0].device if member_scores else torch.device("cpu")
+        w = [self.alpha_map.get(n, bw) for n, bw in zip(member_names, base_weights)]
+        return torch.tensor(w, dtype=torch.float32, device=device)
+
+
+class PrimaryFallbackWeightResolver(WeightResolver):
+    """
+    Protein-level gating: if the primary member is present, silence others.
+
+    When the primary has any score > presence_eps for a protein, its predictions
+    are trusted for that protein and all secondary members are zero-weighted.
+    Otherwise, fall back to secondary members.
+    """
+
+    def __init__(self, primary_name: str, presence_eps: float = 0.01):
+        self.primary_name = primary_name
+        self.presence_eps = presence_eps
+
+    def resolve(self, member_names, base_weights, member_scores):
+        if self.primary_name not in member_names:
+            raise ValueError(
+                f"PrimaryFallbackWeightResolver: primary '{self.primary_name}' not in members {member_names}"
+            )
+        device = member_scores[0].device
+        M = len(member_names)
+        B = member_scores[0].shape[0]
+
+        primary_idx = member_names.index(self.primary_name)
+        primary_max = member_scores[primary_idx].max(dim=1).values
+        primary_active = primary_max > self.presence_eps
+
+        w = (
+            torch.tensor(base_weights, dtype=torch.float32, device=device)
+            .view(M, 1, 1)
+            .expand(-1, B, 1)
+            .clone()
+        )
+        secondary_idx = [i for i in range(M) if i != primary_idx]
+        if secondary_idx:
+            w[secondary_idx, primary_active, :] = 0.0
+        return w
+
+
+class IdentityVetoWeightResolver(WeightResolver):
+    """
+    Advanced Name-Based Gating.
+
+    Logic:
+    If any member in 'veto_members' has a score > 'presence_eps' for a protein,
+    all members NOT in 'veto_members' (the 'standard' members) are silenced (weight=0).
+    """
+
+    def __init__(
+        self,
+        veto_members: List[str],
+        presence_eps: float = 0.01,
+    ):
+        self.veto_members = set(veto_members)
+        self.presence_eps = presence_eps
+
+    def resolve(
+        self,
+        member_names: List[str],
+        base_weights: List[float],
+        member_scores: List[torch.Tensor],
+    ) -> torch.Tensor:
+        device = member_scores[0].device
+        M = len(member_names)
+        B = member_scores[0].shape[0]
+        
+        # 1. Map names to indices
+        veto_indices = [i for i, name in enumerate(member_names) if name in self.veto_members]
+        standard_indices = [i for i, name in enumerate(member_names) if name not in self.veto_members]
+        
+        # 2. Compute the Veto Signal (Protein-level)
+        # Check if ANY veto member has a max score > eps for each protein in batch
+        veto_active = torch.zeros(B, dtype=torch.bool, device=device)
+        for idx in veto_indices:
+            # [B, L] -> [B]
+            member_max = member_scores[idx].max(dim=1).values
+            veto_active |= (member_max > self.presence_eps)
+
+        # 3. Build [M, B, 1] weight tensor
+        # Start with base weights broadcasted
+        w = torch.tensor(base_weights, dtype=torch.float32, device=device).view(M, 1, 1).expand(-1, B, 1).clone()
+        
+        # 4. Apply Veto: If veto_active is True, set standard members to 0
+        if standard_indices:
+            # We use indexing to zero out the weights of secondary models
+            w[standard_indices, veto_active, :] = 0.0
+            
+        return w # Returns [M, B, 1] for the Combiner to use
+
+
+# ════════════════════════════════════════════════════════════════
+# Combiners
+# ════════════════════════════════════════════════════════════════
 
 
 class EnsembleCombiner(abc.ABC, nn.Module):
@@ -717,20 +746,15 @@ class EnsembleCombiner(abc.ABC, nn.Module):
         self,
         member_scores: List[torch.Tensor],
         member_weights: List[float],
+        *,
+        member_names: Optional[List[str]] = None,
     ) -> torch.Tensor:
         raise NotImplementedError
 
-
 class _BaseWeightedCombiner(EnsembleCombiner):
     """
-    Abstract base for weight-aware combiners.
-
-    Handles:
-      - stacking member scores,
-      - checking shapes,
-      - normalizing base weights,
-      - ignore_missing + presence_eps,
-    then delegates to _combine(stacked, w_eff).
+    Stacks member scores into ``[M, B, L]``, resolves weights, applies
+    ignore-missing masking, then delegates to ``_combine``.
     """
 
     def __init__(
@@ -738,53 +762,74 @@ class _BaseWeightedCombiner(EnsembleCombiner):
         normalize_weights: bool = True,
         ignore_missing: bool = False,
         presence_eps: float = 0.0,
+        weight_resolver: Optional[WeightResolver] = None,
     ):
         super().__init__()
         self.normalize_weights = normalize_weights
         self.ignore_missing = ignore_missing
         self.presence_eps = presence_eps
+        self.weight_resolver = weight_resolver
 
-    def _stack_and_prepare(
+    def _stack_and_resolve(
         self,
         member_scores: List[torch.Tensor],
         member_weights: List[float],
+        member_names: Optional[List[str]] = None,
     ):
+        """Stack to ``[M, B, L]`` and resolve base weights."""
         if not member_scores:
-            raise ValueError(f"{self.__class__.__name__}: no member_scores provided.")
-
+            raise ValueError(f"{type(self).__name__}: no member_scores provided.")
         device = member_scores[0].device
-        member_scores = [s.to(device) for s in member_scores]
-        stacked = torch.stack(member_scores, dim=0)  # [M,B,L]
-        M, B, L = stacked.shape
-
+        stacked = torch.stack([s.to(device) for s in member_scores], dim=0)  # [M,B,L]
+        M = stacked.shape[0]
         if len(member_weights) != M:
-            raise ValueError(
-                f"{self.__class__.__name__}: expected {M} member_weights, got {len(member_weights)}"
-            )
+            raise ValueError(f"Expected {M} weights, got {len(member_weights)}.")
 
-        base_w = torch.tensor(member_weights, dtype=torch.float32, device=device)
-
-        if self.normalize_weights:
-            w_sum = base_w.sum()
-            if w_sum > 0:
-                base_w = base_w / w_sum
-
-        return stacked, base_w, device
+        if self.weight_resolver is not None and member_names:
+            base_w = self.weight_resolver.resolve(member_names, member_weights, member_scores)
+        else:
+            base_w = torch.tensor(member_weights, dtype=torch.float32, device=device)
+            if self.normalize_weights and (s := base_w.sum()) > 0:
+                base_w = base_w / s
+        return stacked, base_w
 
     def _effective_weights(self, stacked: torch.Tensor, base_w: torch.Tensor):
         """
-        Turn base scalar weights [M] into effective per-(m,b,l) weights [M,B,L],
+        Turn base weights into effective per-(m,b,l) weights [M,B,L],
         applying ignore_missing / presence_eps if enabled.
+
+        base_w may be:
+          - [M]      -> broadcast to [M,1,1]
+          - [M,B,1]  -> already per-protein (from PrimaryFallbackWeightResolver)
+          - [M,L]    -> labelwise (broadcast across batch)
+          - [M,B,L]  -> already per-protein, per-label
         """
         M, B, L = stacked.shape
-        base_w_3d = base_w.view(M, 1, 1)  # [M,1,1]
+        if base_w.dim() == 1:
+            w = base_w.view(M, 1, 1)
+        elif base_w.dim() == 2:
+            if base_w.shape != (M, L):
+                raise ValueError(
+                    f"Expected base_w shape ({M}, {L}) for labelwise weights, got {tuple(base_w.shape)}"
+                )
+            w = base_w.view(M, 1, L)
+        elif base_w.dim() == 3:
+            if base_w.shape not in {(M, B, 1), (M, B, L), (M, 1, L)}:
+                raise ValueError(
+                    f"Expected base_w shape ({M}, {B}, 1), ({M}, {B}, {L}) or ({M}, 1, {L}); got {tuple(base_w.shape)}"
+                )
+            w = base_w
+        else:
+            raise ValueError(f"base_w must have 1, 2 or 3 dims; got {base_w.dim()} dims")
 
+        if w.dim() == 3 and w.shape == (M, 1, L):
+            w = w.expand(M, B, L)
+        elif w.dim() == 3 and w.shape == (M, B, 1):
+            w = w.expand(M, B, L)
         if not self.ignore_missing or self.presence_eps <= 0.0:
-            return base_w_3d
-
-        # mark entries as "present" if |score| > eps (for probs: p>eps)
-        mask = (stacked.abs() > self.presence_eps).float()  # [M,B,L]
-        return base_w_3d * mask  # zero weight where missing
+            return w
+        mask = (stacked.abs() > self.presence_eps).float()
+        return w * mask
 
     @abc.abstractmethod
     def _combine(
@@ -805,14 +850,9 @@ class _BaseWeightedCombiner(EnsembleCombiner):
         """
         raise NotImplementedError
 
-    def forward(
-        self,
-        member_scores: List[torch.Tensor],
-        member_weights: List[float],
-    ) -> torch.Tensor:
-        stacked, base_w, device = self._stack_and_prepare(member_scores, member_weights)
-        w_eff = self._effective_weights(stacked, base_w)
-        return self._combine(stacked, w_eff)
+    def forward(self, member_scores, member_weights, *, member_names=None):
+        stacked, base_w = self._stack_and_resolve(member_scores, member_weights, member_names)
+        return self._combine(stacked, self._effective_weights(stacked, base_w))
 
     def to_config(self):
         return {
@@ -822,27 +862,190 @@ class _BaseWeightedCombiner(EnsembleCombiner):
         }
 
 
+# ── concrete combiners ────────────────────────────────────────
+
+
+class WeightedSumCombiner(_BaseWeightedCombiner):
+    """Weighted sum (``normalize_weights=False``) or weighted mean (``True``)."""
+
+    def _combine(self, stacked, w_eff):
+        combined = (stacked * w_eff).sum(dim=0)  # [B,L]
+        if not self.normalize_weights:
+            return combined
+        denom = w_eff.sum(dim=0)
+        safe = torch.where(denom > 0, denom, torch.ones_like(denom))
+        return torch.where(denom > 0, combined / safe, torch.zeros_like(combined))
+
+    def to_config(self):
+        return {**super().to_config(), "_target_": f"{__name__}.WeightedSumCombiner"}
+
+
+class LogitMeanCombiner(_BaseWeightedCombiner):
+    """
+    Weighted mean in logit space — strong opinions dominate.
+
+    Assumes member scores are probabilities in ``[0, 1]``.
+    """
+
+    def _combine(self, stacked, w_eff):
+        eps = 1e-6
+        p = stacked.clamp(eps, 1.0 - eps)
+        logits = torch.log(p / (1.0 - p))
+        num = (logits * w_eff).sum(dim=0)
+        denom = w_eff.sum(dim=0)
+        safe = torch.where(denom > 0, denom, torch.ones_like(denom))
+        mean = torch.where(denom > 0, num / safe, torch.zeros_like(num))
+        return torch.sigmoid(mean)
+
+    def to_config(self):
+        return {**super().to_config(), "_target_": f"{__name__}.LogitMeanCombiner"}
+
+
+class NoisyORCombiner(_BaseWeightedCombiner):
+    """
+    Noisy-OR: ``p = 1 − ∏_m (1 − p_m)^{w_m}``.
+
+    Defaults to ``normalize_weights=False`` because weights act as exponents.
+    """
+
+    def __init__(
+        self,
+        normalize_weights: bool = False,
+        ignore_missing: bool = True,
+        presence_eps: float = 0.0,
+        temperature: float = 1.0,
+        **kw,
+    ):
+        super().__init__(
+            normalize_weights=normalize_weights,
+            ignore_missing=ignore_missing,
+            presence_eps=presence_eps,
+            **kw,
+        )
+        self.temperature = float(temperature)
+
+    def _combine(self, stacked, w_eff):
+        eps = 1e-6
+        p = stacked.clamp(eps, 1.0 - eps)
+        if self.temperature != 1.0:
+            p = torch.sigmoid(torch.log(p / (1.0 - p)) / self.temperature)
+        return 1.0 - ((1.0 - p) ** w_eff).prod(dim=0)
+
+    def to_config(self):
+        return {**super().to_config(), "temperature": self.temperature,
+                "_target_": f"{__name__}.NoisyORCombiner"}
+
+
+class MaxCombiner(EnsembleCombiner):
+    """Element-wise max over members (weights are ignored)."""
+
+    def __init__(self, ignore_missing: bool = False, presence_eps: float = 0.0):
+        super().__init__()
+        self.ignore_missing = ignore_missing
+        self.presence_eps = presence_eps
+
+    def forward(self, member_scores, member_weights, *, member_names=None):
+        if not member_scores:
+            raise ValueError("MaxCombiner: no member_scores.")
+        device = member_scores[0].device
+        stacked = torch.stack([s.to(device) for s in member_scores], dim=0)
+        if not self.ignore_missing or self.presence_eps <= 0.0:
+            return stacked.max(dim=0).values
+        mask = stacked.abs() > self.presence_eps
+        sentinel = torch.full_like(stacked, -1e9)
+        vals = torch.where(mask, stacked, sentinel).max(dim=0).values
+        return torch.where(mask.any(dim=0), vals, torch.zeros_like(vals))
+
+    def to_config(self):
+        return {"_target_": f"{__name__}.MaxCombiner",
+                "ignore_missing": self.ignore_missing, "presence_eps": self.presence_eps}
+
+
+class PrimaryFirstCombiner(EnsembleCombiner):
+    """
+    Use the primary member when present; otherwise fall back to secondary members.
+
+    Primary is member_scores[0]. Presence is evaluated per protein:
+      if max(primary_scores[b, :]) > presence_eps → use primary for that protein.
+      else → use combined secondary scores.
+    """
+
+    def __init__(
+        self,
+        primary_name: Optional[str] = None,
+        presence_eps: float = 0.01,
+        secondary_threshold: float = 0.1,
+        secondary_mode: str = "max",
+    ):
+        super().__init__()
+        self.primary_name = primary_name
+        self.presence_eps = presence_eps
+        self.secondary_threshold = secondary_threshold
+        allowed = {"max", "mean"}
+        if secondary_mode not in allowed:
+            raise ValueError(
+                f"Invalid secondary_mode '{secondary_mode}'. Allowed values are {sorted(allowed)}."
+            )
+        self.secondary_mode = secondary_mode
+
+    def forward(self, member_scores, member_weights, *, member_names=None):
+        if not member_scores:
+            raise ValueError("PrimaryFirstCombiner: no member_scores.")
+        
+        # Identify primary index
+        primary_idx = 0
+        if self.primary_name is not None and member_names is not None:
+            if self.primary_name in member_names:
+                primary_idx = member_names.index(self.primary_name)
+            else:
+                logger.warning(
+                    "PrimaryFirstCombiner: primary_name '%s' not found in %s. Falling back to index 0.",
+                    self.primary_name, member_names
+                )
+
+        primary = member_scores[primary_idx]
+        if len(member_scores) == 1:
+            return primary
+
+        primary_present = primary.max(dim=1).values > self.presence_eps
+
+        # Identify secondaries
+        secondary_scores = [
+            s for i, s in enumerate(member_scores) if i != primary_idx
+        ]
+        stacked_secondary = torch.stack(secondary_scores, dim=0)
+        if self.secondary_threshold > 0:
+            stacked_secondary = torch.where(
+                stacked_secondary >= self.secondary_threshold,
+                stacked_secondary,
+                torch.zeros_like(stacked_secondary),
+            )
+
+        if self.secondary_mode == "max":
+            secondary = stacked_secondary.max(dim=0).values
+        else:
+            secondary = stacked_secondary.mean(dim=0)
+
+        combined = primary.clone()
+        if (~primary_present).any():
+            combined[~primary_present] = secondary[~primary_present]
+        return combined
+
+    def to_config(self):
+        return {
+            "_target_": f"{__name__}.PrimaryFirstCombiner",
+            "primary_name": self.primary_name,
+            "presence_eps": self.presence_eps,
+            "secondary_threshold": self.secondary_threshold,
+            "secondary_mode": self.secondary_mode,
+        }
+
+
 class LabelwiseReliabilityLogitCombiner(_BaseWeightedCombiner):
     """
-    Label-wise reliability combiner with logit-space averaging.
+    Logit-mean weighted by a per-(member, label) reliability matrix ``[M, L]``.
 
-    Assumes member_scores are probabilities in [0, 1].
-
-    Effective weights per (member m, batch b, label l):
-
-        base_w[m]        : global scalar weight per member
-        reliability[m,l] : label-wise reliability (e.g. F1 on val)
-        presence mask    : 0/1 depending on ignore_missing / presence_eps
-
-        w_eff[m,b,l] = base_w[m] * reliability[m,l] * presence_mask[m,b,l]
-
-    Then combines in logit space:
-
-        logits_m = log(p_m / (1 - p_m))
-        logits_comb[b,l] = sum_m w_eff[m,b,l] * logits_m[b,l] / sum_m w_eff[m,b,l]
-        p_comb[b,l] = sigmoid(logits_comb[b,l])
-
-    Where sum_m w_eff[m,b,l] == 0 (no opinions), p_comb[b,l] = 0.5.
+    ``w_eff[m,b,l] = base_w[m] × reliability[m,l] × presence_mask[m,b,l]``
     """
 
     def __init__(
@@ -853,126 +1056,47 @@ class LabelwiseReliabilityLogitCombiner(_BaseWeightedCombiner):
         ignore_missing: bool = False,
         presence_eps: float = 0.0,
     ):
-        """
-        Args
-        ----
-        reliability:
-            Shape [M, L] matrix of label-wise reliabilities per member.
-            Typical source: validation metrics (F1 / AUPR per GO term).
-
-        normalize_weights:
-            If True, base member weights are normalized to sum to 1
-            BEFORE multiplying by reliability. The final per-(b,l)
-            normalization is still done via sum of w_eff[m,b,l].
-
-        ignore_missing:
-            If True and presence_eps > 0, scores with |score| <= presence_eps
-            are treated as "missing" and their weight is zeroed for that
-            (m,b,l). Zeros from members that simply don't predict a label
-            can thus be ignored.
-
-        presence_eps:
-            Threshold for deciding if a score is "present".
-            For probabilities, a tiny >0 value (e.g. 1e-8) means
-            "exact zero ≈ missing".
-        """
         super().__init__(
             normalize_weights=normalize_weights,
             ignore_missing=ignore_missing,
             presence_eps=presence_eps,
         )
-
-        if isinstance(reliability, torch.Tensor):
-            self._reliability = reliability.float()
-        else:
-            self._reliability = torch.tensor(reliability, dtype=torch.float32)
-
-        if self._reliability.dim() != 2:
-            raise ValueError(
-                f"reliability must be 2D [M, L], got shape {tuple(self._reliability.shape)}"
-            )
+        r = reliability if isinstance(reliability, torch.Tensor) else torch.tensor(reliability)
+        if r.dim() != 2:
+            raise ValueError(f"reliability must be [M, L], got {tuple(r.shape)}")
+        self._reliability = r.float()
 
     @property
     def reliability(self) -> torch.Tensor:
         return self._reliability
 
-    def _combine(
-        self,
-        stacked: torch.Tensor,      # [M,B,L] scores
-        w_eff_base: torch.Tensor,   # [M,B,L] effective weights from _BaseWeightedCombiner
-    ) -> torch.Tensor:
-        """
-        stacked:   [M,B,L] scores (probabilities)
-        w_eff_base:[M,B,L] effective weights = base_w[m] * presence_mask(m,b,l)
-                   (already normalized if normalize_weights=True)
-
-        We now inject label-wise reliability [M,L] into the weights and do
-        logit-mean with those adjusted weights.
-        """
-        device = stacked.device
+    def _combine(self, stacked, w_eff_base):
         M, B, L = stacked.shape
-
-        # reliability: [M,L] → [M,1,L] → broadcast to [M,B,L]
-        if self._reliability.shape[0] != M:
-            raise ValueError(
-                f"LabelwiseReliabilityLogitCombiner: reliability rows (M={self._reliability.shape[0]}) "
-                f"must match number of members (M={M})"
-            )
-        if self._reliability.shape[1] != L:
-            raise ValueError(
-                f"LabelwiseReliabilityLogitCombiner: reliability cols (L={self._reliability.shape[1]}) "
-                f"must match number of labels (L={L})"
-            )
-
-        reliability = self._reliability.to(device=device)  # [M,L]
-        rel_3d = reliability.view(M, 1, L)                 # [M,1,L]
-
-        # Adjust effective weights with label-wise reliability
-        w_eff = w_eff_base * rel_3d  # [M,B,L]
-
-        # Convert probabilities → logits
+        r = self._reliability.to(stacked.device)
+        if r.shape != (M, L):
+            raise ValueError(f"reliability shape {tuple(r.shape)} != ({M}, {L})")
+        w_eff = w_eff_base * r.view(M, 1, L)
         eps = 1e-6
-        p = torch.clamp(stacked, eps, 1.0 - eps)
-        logits = torch.log(p / (1.0 - p))  # [M,B,L]
+        p = stacked.clamp(eps, 1.0 - eps)
+        logits = torch.log(p / (1.0 - p))
+        num = (logits * w_eff).sum(dim=0)
+        denom = w_eff.sum(dim=0)
+        safe = torch.where(denom > 0, denom, torch.ones_like(denom))
+        mean = torch.where(denom > 0, num / safe, torch.zeros_like(num))
+        return torch.sigmoid(mean)
 
-        weighted_logits = logits * w_eff   # [M,B,L]
-        denom = w_eff.sum(dim=0)           # [B,L]
-        denom_safe = torch.where(denom > 0, denom, torch.ones_like(denom))
-
-        mean_logits = weighted_logits.sum(dim=0) / denom_safe  # [B,L]
-        # Where denom == 0 (no opinions), use logit(0.5) = 0
-        mean_logits = torch.where(
-            denom > 0,
-            mean_logits,
-            torch.zeros_like(mean_logits),
-        )
-        return torch.sigmoid(mean_logits)
-
-    def forward(
-        self,
-        member_scores: List[torch.Tensor],
-        member_weights: List[float],
-    ) -> torch.Tensor:
-        # Use _BaseWeightedCombiner to handle stacking & base weights
-        stacked, base_w, device = self._stack_and_prepare(member_scores, member_weights)
+    def forward(self, member_scores, member_weights, *, member_names=None):
+        stacked, base_w = self._stack_and_resolve(member_scores, member_weights, member_names)
         w_eff_base = self._effective_weights(stacked, base_w)
         return self._combine(stacked, w_eff_base)
 
     def to_config(self):
-        # You probably don't want to serialize the whole reliability matrix in config.
-        # Instead, store a path or a key. Here we just indicate the class + flags.
-        return {
-            "_target_": f"{self.__class__.__module__}.{self.__class__.__name__}",
-            "normalize_weights": self.normalize_weights,
-            "ignore_missing": self.ignore_missing,
-            "presence_eps": self.presence_eps,
-            # e.g., you could add "reliability_path" here and load it in __init__
-        }
+        return {**super().to_config(),
+                "_target_": f"{__name__}.LabelwiseReliabilityLogitCombiner"}
+
 
 class MetaLearnerCombiner(EnsembleCombiner):
-    """
-    Example meta-learner on concatenated member scores.
-    """
+    """Concatenates member scores and delegates to a scikit-learn meta-estimator."""
 
     def __init__(self, meta_estimator: Any = None, meta_estimator_path: Optional[str] = None):
         super().__init__()
@@ -982,211 +1106,17 @@ class MetaLearnerCombiner(EnsembleCombiner):
         else:
             self.meta_estimator = meta_estimator
 
-    def forward(
-        self,
-        member_scores: List[torch.Tensor],
-        member_weights: List[float],
-    ) -> torch.Tensor:
+    def forward(self, member_scores, member_weights, *, member_names=None):
         if not member_scores:
-            raise ValueError("MetaLearnerCombiner: no member_scores provided.")
-        concatenated = torch.cat(member_scores, dim=1)  # [B, M*L]
-        X = concatenated.detach().cpu().numpy()
-        proba = self.meta_estimator.predict_proba(X)    # [B, L]
-        return torch.from_numpy(proba).to(concatenated.device).float()
+            raise ValueError("MetaLearnerCombiner: no member_scores.")
+        cat = torch.cat(member_scores, dim=1)
+        proba = self.meta_estimator.predict_proba(cat.detach().cpu().numpy())
+        return torch.from_numpy(proba).to(cat.device).float()
 
-class WeightedSumCombiner(_BaseWeightedCombiner):
-    """
-    Weighted sum / mean combiner.
 
-    - With normalize_weights=True:
-        behaves like a weighted mean in score space (old behavior).
-    - With normalize_weights=False:
-        behaves like a weighted sum.
-
-    ignore_missing + presence_eps:
-        If enabled, members whose |score| <= presence_eps for a label
-        do not contribute weight to that (b,l) entry.
-    """
-
-    def _combine(
-        self,
-        stacked: torch.Tensor,
-        w_eff: torch.Tensor,
-    ) -> torch.Tensor:
-        # [M,B,L] * [M,B,L] -> [M,B,L]
-        weighted = stacked * w_eff
-        combined = weighted.sum(dim=0)  # [B,L]
-
-        if not self.normalize_weights:
-            # Already a true weighted sum
-            return combined
-
-        # For normalized weights, w_eff.sum(dim=0) ~ 1 on present entries.
-        # But with ignore_missing, some entries can have sum<1 → renormalize.
-        denom = w_eff.sum(dim=0)  # [B,L]
-        denom_safe = torch.where(denom > 0, denom, torch.ones_like(denom))
-        combined = combined / denom_safe
-        combined = torch.where(denom > 0, combined, torch.zeros_like(combined))
-        return combined
-
-    def to_config(self):
-        cfg = super().to_config()
-        cfg["_target_"] = f"{self.__class__.__module__}.{self.__class__.__name__}"
-        return cfg
-
-class LogitMeanCombiner(_BaseWeightedCombiner):
-    """
-    Weighted mean in logit space.
-
-    Assumes member_scores are probabilities in [0,1] and does:
-
-        logits_m = log(p_m / (1 - p_m))
-        logits_comb = ∑_m w_eff(m,b,l) * logits_m
-                      / ∑_m w_eff(m,b,l)
-        p_comb = sigmoid(logits_comb)
-
-    This respects strong opinions more than a simple mean in prob space.
-    """
-
-    def __init__(
-        self,
-        normalize_weights: bool = True,
-        ignore_missing: bool = False,
-        presence_eps: float = 0.0,
-    ):
-        super().__init__(
-            normalize_weights=normalize_weights,
-            ignore_missing=ignore_missing,
-            presence_eps=presence_eps,
-        )
-
-    def _combine(
-        self,
-        stacked: torch.Tensor,
-        w_eff: torch.Tensor,
-    ) -> torch.Tensor:
-        eps = 1e-6
-        p = torch.clamp(stacked, eps, 1.0 - eps)
-        logits = torch.log(p / (1.0 - p))  # [M,B,L]
-
-        weighted_logits = logits * w_eff
-        denom = w_eff.sum(dim=0)  # [B,L]
-        denom_safe = torch.where(denom > 0, denom, torch.ones_like(denom))
-
-        mean_logits = weighted_logits.sum(dim=0) / denom_safe
-        # Where denom == 0 (no opinions) → logit(0.5) = 0
-        mean_logits = torch.where(
-            denom > 0,
-            mean_logits,
-            torch.zeros_like(mean_logits),
-        )
-        return torch.sigmoid(mean_logits)
-
-    def to_config(self):
-        cfg = super().to_config()
-        cfg["_target_"] = f"{self.__class__.__module__}.{self.__class__.__name__}"
-        return cfg
-
-class NoisyORCombiner(_BaseWeightedCombiner):
-    """
-    Noisy-OR combiner for probabilities.
-
-    Assumes member_scores are probabilities in [0,1].
-
-    For each (b,l):
-
-        p_comb = 1 - ∏_m (1 - p_m)^{w_eff(m,b,l)}
-
-    If w_eff(m,b,l) == 0 (e.g., missing), that member has no effect.
-    """
-
-    def __init__(
-        self,
-        normalize_weights: bool = False,  # weights are exponents, not convex
-        ignore_missing: bool = True,
-        presence_eps: float = 0.0,
-        temperature: float = 1.0,
-    ):
-        super().__init__(
-            normalize_weights=normalize_weights,
-            ignore_missing=ignore_missing,
-            presence_eps=presence_eps,
-        )
-        self.temperature = float(temperature)
-
-    def _combine(
-        self,
-        stacked: torch.Tensor,
-        w_eff: torch.Tensor,
-    ) -> torch.Tensor:
-        eps = 1e-6
-        p = torch.clamp(stacked, eps, 1.0 - eps)
-
-        # Optional sharpening / smoothing in logit space
-        if self.temperature != 1.0:
-            logits = torch.log(p / (1.0 - p))
-            logits = logits / self.temperature
-            p = torch.sigmoid(logits)
-
-        # Noisy-OR: 1 - ∏_m (1 - p_m)^{w_eff}
-        p_not = (1.0 - p) ** w_eff       # [M,B,L]
-        p_comb = 1.0 - p_not.prod(dim=0) # [B,L]
-        return p_comb
-
-    def to_config(self):
-        cfg = super().to_config()
-        cfg["temperature"] = self.temperature
-        cfg["_target_"] = f"{self.__class__.__module__}.{self.__class__.__name__}"
-        return cfg
-
-class MaxCombiner(EnsembleCombiner):
-    """
-    Elementwise max over members.
-
-        combined[b,l] = max_m scores[m,b,l]
-
-    If ignore_missing=True and presence_eps>0, entries with |score|<=eps
-    are treated as missing and ignored; if *all* are missing, result is 0.
-    """
-
-    def __init__(
-        self,
-        ignore_missing: bool = False,
-        presence_eps: float = 0.0,
-    ):
-        super().__init__()
-        self.ignore_missing = ignore_missing
-        self.presence_eps = presence_eps
-
-    def forward(
-        self,
-        member_scores: List[torch.Tensor],
-        member_weights: List[float],  # ignored
-    ) -> torch.Tensor:
-        if not member_scores:
-            raise ValueError("MaxCombiner: no member_scores provided.")
-        device = member_scores[0].device
-        stacked = torch.stack([s.to(device) for s in member_scores], dim=0)  # [M,B,L]
-
-        if not self.ignore_missing or self.presence_eps <= 0.0:
-            return stacked.max(dim=0).values
-
-        mask = (stacked.abs() > self.presence_eps)
-        # Very negative sentinel for missing
-        sentinel = torch.full_like(stacked, -1e9)
-        masked_vals = torch.where(mask, stacked, sentinel)
-        max_vals, _ = masked_vals.max(dim=0)  # [B,L]
-        # If all missing → max of sentinel → treat as 0
-        any_present = mask.any(dim=0)
-        max_vals = torch.where(any_present, max_vals, torch.zeros_like(max_vals))
-        return max_vals
-
-    def to_config(self):
-        return {
-            "_target_": f"{self.__class__.__module__}.{self.__class__.__name__}",
-            "ignore_missing": self.ignore_missing,
-            "presence_eps": self.presence_eps,
-        }
+# ════════════════════════════════════════════════════════════════
+# Ensemble model
+# ════════════════════════════════════════════════════════════════
 
 
 class EnsembleModel(nn.Module):
@@ -1202,32 +1132,25 @@ class EnsembleModel(nn.Module):
 
     def __init__(
         self,
-        members: List["EnsembleMember"],
+        members: List[EnsembleMember],
         *,
-        combiner: "EnsembleCombiner",
-        label_space: Optional["LabelSpacePolicy"]= None,
+        combiner: EnsembleCombiner,
+        label_space: Optional[LabelSpacePolicy] = None,
         apply_sigmoid: bool = False,
-
-        # per-member modifiers
         diversity_bonuses: Optional[List[float]] = None,
         confidence_thresholds: Optional[List[float]] = None,
         noise_std: Optional[List[float]] = None,
     ):
         super().__init__()
-
         if not members:
             raise ValueError("EnsembleModel requires at least one member.")
-        if label_space is None:
-            label_space = BatchLocalLabelSpace()
-        self.label_space = label_space
+        self.label_space = label_space or BatchLocalLabelSpace()
         self.members = nn.ModuleList(members)
         self.combiner = combiner
         self.apply_sigmoid = apply_sigmoid
-
-        # Broadcast modifiers
-        self.diversity_bonuses = self._broadcast(diversity_bonuses, default=0.0)
-        self.conf_thresholds = self._broadcast(confidence_thresholds, default=0.0)
-        self.noise_std = self._broadcast(noise_std, default=0.0)
+        self.diversity_bonuses = self._bcast(diversity_bonuses, 0.0)
+        self.conf_thresholds = self._bcast(confidence_thresholds, 0.0)
+        self.noise_std = self._bcast(noise_std, 0.0)
 
         # Log per-member feature_key expectations for debugging
         for m in self.members:
@@ -1241,198 +1164,110 @@ class EnsembleModel(nn.Module):
     # --------------------------------------------------------
     # Helper: broadcast member-specific scalars
     # --------------------------------------------------------
-    def _broadcast(self, value, *, default):
+    def _bcast(self, val, default: float):
         n = len(self.members)
-        if value is None:
+        if val is None:
             return [default] * n
-        if isinstance(value, (float, int)):
-            return [float(value)] * n
-        if len(value) != n:
-            raise ValueError(
-                f"Expected {n} member values but got {len(value)}"
-            )
-        return [float(v) for v in value]
+        if isinstance(val, (float, int)):
+            return [float(val)] * n
+        if len(val) != n:
+            raise ValueError(f"Expected {n} values, got {len(val)}")
+        return [float(v) for v in val]
 
-    # --------------------------------------------------------
     @property
     def member_weights(self) -> List[float]:
-        """Base weight + diversity bonus."""
-        base = [m.weight for m in self.members]
-        return [b + d for b, d in zip(base, self.diversity_bonuses)]
+        return [m.weight + d for m, d in zip(self.members, self.diversity_bonuses)]
 
-    # --------------------------------------------------------
-    def _get_device(self):
+    def _device(self):
         try:
             return next(self.parameters()).device
         except StopIteration:
             return torch.device("cpu")
 
-    # --------------------------------------------------------
-    # Per-member score modifiers
-    # --------------------------------------------------------
-    def _apply_member_effects(self, scores: torch.Tensor, idx: int):
-        # noise injection
+    def _apply_effects(self, scores: torch.Tensor, idx: int):
         std = self.noise_std[idx]
         if std > 0:
             scores = scores + torch.randn_like(scores) * std
-
-        # confidence thresholding
         thr = self.conf_thresholds[idx]
         if thr > 0:
             scores = torch.where(scores >= thr, scores, 0.0)
-
         return scores
 
-    # --------------------------------------------------------
-    # Collect member score tensors (the core of ensemble logic)
-    # --------------------------------------------------------
-    def _collect_member_scores(
-        self,
-        protein_input,
-        go_input: Optional[Any],
-    ) -> List[torch.Tensor]:
-        """
-        Steps:
-        1. Collect triples from ALL members
-        2. Update label_space (global dynamic or batch-local)
-        3. Map each member's triples to aligned [B, L] scores
-        4. Apply member effects (noise, thresholds)
-        """
+    # ── core pipeline ──────────────────────────────────────────
 
-        device = self._get_device()
+    def _collect_member_scores(self, protein_input, go_input) -> List[torch.Tensor]:
+        device = self._device()
         batch_ids = list(protein_input.protein_ids)
 
-        # Collect ALL triples from all members
-        all_triples_per_member = []
-        flat_triples = []
-
-        for idx, member in enumerate(self.members):
+        per_member, flat = [], []
+        for member in self.members:
             t = member.predict_triples(protein_input, go_input=go_input)
-            all_triples_per_member.append(t)
-            flat_triples.extend(t)   # for label-space update
+            per_member.append(t)
+            flat.extend(t)
 
-        # Update global or batch-local label space
-        self.label_space.build_label_space(flat_triples)
-  
-        # Map each member's triples to aligned tensor
-        tensors = []
-        for idx, triples in enumerate(all_triples_per_member):
-            scores = self.label_space.map_triples_to_tensor(
-                triples, batch_ids, device
+        self.label_space.build_label_space(flat)
+        return [
+            self._apply_effects(
+                self.label_space.map_triples_to_tensor(triples, batch_ids, device), i
             )
-
-            scores_ = self._apply_member_effects(scores, idx)
-            tensors.append(scores_)
-
-        return tensors
+            for i, triples in enumerate(per_member)
+        ]
 
     def forward(self, protein_input, go_input=None):
-        member_scores = self._collect_member_scores(protein_input, go_input)
-        combined = self.combiner(member_scores, self.member_weights)
-           
+        scores = self._collect_member_scores(protein_input, go_input)
+        names = [m.name for m in self.members]
+        combined = self.combiner(scores, self.member_weights, member_names=names)
         if self.apply_sigmoid:
-            combined = torch.logit(torch.clamp(combined, 1e-6, 1 - 1e-6))
+            combined = torch.logit(combined.clamp(1e-6, 1 - 1e-6))
+        return combined
 
-        return combined  # raw [B, L] tensor
-
-
-    def predict(self, protein_input, go_input=None, min_score: float = 0.0, topk: Optional[int] = None):
+    def predict(self, protein_input, go_input=None, min_score=0.0, topk=None):
         combined = self.forward(protein_input, go_input)
-        batch_ids = list(protein_input.protein_ids)
-        return self.label_space.tensor_to_triples(combined, batch_ids, min_score=min_score, topk=topk)
+        return self.label_space.tensor_to_triples(
+            combined, list(protein_input.protein_ids), min_score=min_score, topk=topk,
+        )
 
-
-    def predict_loader(
-        self,
-        dataloader,
-        *,
-        go_input: Optional[Any] = None,
-        device: Optional[torch.device] = None,
-    ) -> List[MemberPrediction]:
-
-        device = device or self._get_device()
-        self.eval()
-        self.to(device)
-
-        all_triples = []
-
+    def predict_loader(self, dataloader, *, go_input=None, device=None):
+        device = device or self._device()
+        self.eval().to(device)
+        all_triples: List[MemberPrediction] = []
         with torch.no_grad():
             for batch in tqdm(dataloader, desc="Ensemble prediction"):
                 if hasattr(batch, "to"):
                     batch = batch.to(device)
-
-                triples = self.predict(batch, go_input=go_input)
-                all_triples.extend(triples)
-
+                all_triples.extend(self.predict(batch, go_input=go_input))
         return all_triples
 
-
-    def collect_scores_(
-        self,
-        dataloader,
-        *,
-        go_input=None,
-        device=None,
-    ):
-        """
-        Returns:
-            member_scores_full: list of [N, L] tensors (one per member)
-            labels_full: [N, ...]
-        """
-        device = device or self._get_device()
-        self.eval()
-        self.to(device)
-
-        num_members = len(self.members)
-        per_member_all_batches = [[] for _ in range(num_members)]
+    def collect_scores_(self, dataloader, *, go_input=None, device=None):
+        """Collect per-member ``[N, L]`` score tensors and labels across all batches."""
+        device = device or self._device()
+        self.eval().to(device)
+        n = len(self.members)
+        buckets = [[] for _ in range(n)]
         all_labels = []
-
         with torch.no_grad():
             for batch in dataloader:
                 if hasattr(batch, "to"):
                     batch = batch.to(device)
-
-                # full aligned score maps per member
-                member_scores = self._collect_member_scores(batch, go_input)
-
-                for m_idx, s in enumerate(member_scores):
-                    per_member_all_batches[m_idx].append(s.cpu())
-
+                for i, s in enumerate(self._collect_member_scores(batch, go_input)):
+                    buckets[i].append(s.cpu())
                 labels = getattr(batch, "labels", None)
                 if labels is None:
-                    raise ValueError("Dataset must provide batch.labels for meta-learning.")
-                if not isinstance(labels, torch.Tensor):
-                    labels = torch.as_tensor(labels)
-                all_labels.append(labels.cpu())
+                    raise ValueError("batch.labels required for meta-learning.")
+                all_labels.append(labels if isinstance(labels, torch.Tensor) else torch.as_tensor(labels))
+        return (
+            [torch.cat(b, dim=0) for b in buckets],
+            torch.cat([l.cpu() for l in all_labels], dim=0),
+        )
 
-        member_scores_full = [
-            torch.cat(per_member_all_batches[m], dim=0)
-            for m in range(num_members)
-        ]
-        labels_full = torch.cat(all_labels, dim=0)
+    # ── serialisation ──────────────────────────────────────────
 
-        return member_scores_full, labels_full
-    
     @classmethod
     def from_config(cls, cfg: dict):
-        """
-        Instantiate EnsembleModel and all submodules from a pure Python dict.
-        """
-        # Instantiate label space
-        label_space_cfg = cfg.get("label_space")
-        label_space = None
-        if label_space_cfg is not None:
-            label_space = cls._instantiate_from_dict(label_space_cfg)
-
-        # Instantiate combiner
-        combiner_cfg = cfg.get("combiner")
-        combiner = cls._instantiate_from_dict(combiner_cfg)
-
-        # Instantiate members
-        members_cfg = cfg.get("members", [])
-        members = [cls._instantiate_from_dict(m) for m in members_cfg]
-
-        # Build model
+        ls_cfg = cfg.get("label_space")
+        label_space = cls._instantiate(ls_cfg) if ls_cfg else None
+        combiner = cls._instantiate(cfg["combiner"])
+        members = [cls._instantiate(m) for m in cfg.get("members", [])]
         return cls(
             members=members,
             label_space=label_space,
@@ -1444,192 +1279,24 @@ class EnsembleModel(nn.Module):
         )
 
     @staticmethod
-    def _instantiate_from_dict(cfg: dict):
-        """
-        Generic utility:
-        cfg = {"_target_": "module.Class", <kwargs...>}
-        """
-        if "_target_" not in cfg:
-            raise ValueError("Config entry missing _target_: " + str(cfg))
-
-        target = cfg["_target_"]
-        module_name, class_name = target.rsplit(".", 1)
-
-        module = __import__(module_name, fromlist=[class_name])
-        cls = getattr(module, class_name)
-
-        # Remaining keys are construction kwargs
+    def _instantiate(cfg: dict):
+        target = cfg.get("_target_")
+        if not target:
+            raise ValueError("Config missing _target_: " + str(cfg))
+        mod, cls_name = target.rsplit(".", 1)
+        klass = getattr(__import__(mod, fromlist=[cls_name]), cls_name)
         kwargs = {k: v for k, v in cfg.items() if k != "_target_"}
-        return cls.from_config(kwargs) if hasattr(cls, "from_config") else cls(**kwargs)
-
+        return klass.from_config(kwargs) if hasattr(klass, "from_config") else klass(**kwargs)
 
     def to_config(self) -> dict:
+        _cfg = lambda o: o.to_config() if hasattr(o, "to_config") else None
         return {
             "_target_": f"{self.__class__.__module__}.{self.__class__.__name__}",
             "apply_sigmoid": self.apply_sigmoid,
             "diversity_bonuses": self.diversity_bonuses,
             "confidence_thresholds": self.conf_thresholds,
             "noise_std": self.noise_std,
-
-            "label_space": (
-                self.label_space.to_config()
-                if hasattr(self.label_space, "to_config")
-                else None
-            ),
-
-            "combiner": (
-                self.combiner.to_config()
-                if hasattr(self.combiner, "to_config")
-                else None
-            ),
-
-            "members": [
-                m.to_config() if hasattr(m, "to_config")
-                else None
-                for m in self.members
-            ],
+            "label_space": _cfg(self.label_space),
+            "combiner": _cfg(self.combiner),
+            "members": [_cfg(m) for m in self.members],
         }
-
-if __name__ == "__main__":
-    # smoke test
-    from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
-    baseline = MMSeqs2Baseline(
-        db_basename="database",
-        work_dir="./models/profuse-cafa5/MFO/mmseqs2_baseline/",
-    )
-    from profuse.data.dataset_manager import ProteinDatasetManager
-    from profuse.data.dataset import ProteinDataset
-    logger.info("Running in TRAIN_EVAL mode.")
-    mgr = ProteinDatasetManager(
-        format="parquet",
-        aspect="MFO",
-        dataset_name="profuse-cafa5",
-        download_if_missing =True,
-    )
-    mgr.ensure_ready()
-    logger.info("Dataset loaded and ready.")
-
-    train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
-
-    baseline.train(train_dataset)
-    member = BaselineEnsembleMember(
-        name="mmseqs2",
-        baseline=baseline,
-    )
-
-    ensemble = EnsembleModel(
-        members=[member, member],
-        combiner=WeightedSumCombiner(),
-    )
-
-    
-    seq = """MSGGGVIRGPAGNNDCRIYVGNLPPDIRTKDIEDVFYKYGAIRDIDLKNRRGGPPFAFVE
-    FEDPRDAEDAVYGRDGYDYDGYRLRVEFPRSGRGTGRGGGGGGGGGAPRGRYGPPSRRSE
-    NRVVVSGLPPSGSWQDLKDHMREAGDVCYADVYRDGTGVVEFVRKEDMTYAVRKLDNTKF
-    RSHEGETAYIRVKVDGPRSPSYGRSRSRSRSRSRSRSRSNSRSRSYSPRRSRGSPRYSPR
-    HSRSRSRT""".split()
-
-    seq= ''.join(seq)
-
-    ensemble(protein_input=BatchProteinInput(
-        protein_ids=["A6HHW7", "Q67890"],
-        sequences=[seq, "GAVLILLLAVAVAFVSG"],
-    ))
-
-    print("Smoke test passed.")
-
-    # Two members, 2 proteins, 1 label
-    # m0 confident, m1 "missing or low" for first protein
-    m0 = torch.tensor([[0.9], [0.1]])   # new_esm1b
-    m1 = torch.tensor([[0.0], [0.5]])   # old_esm1b
-    member_scores = [m0, m1]
-    member_weights = [1.0, 1.0]
-
-    print("Member 0:\n", m0)
-    print("Member 1:\n", m1)
-
-    # 1) WeightedSumCombiner, behaves like prob mean (old behavior)
-    comb_mean = WeightedSumCombiner(
-        normalize_weights=True,
-        ignore_missing=False,
-    )
-    print("\nWeightedSumCombiner (mean, ignore_missing=False):")
-    print(comb_mean(member_scores, member_weights))  # ~ [[0.45], [0.3]]
-
-    # 2) WeightedSumCombiner, but treat zero as missing
-    comb_mean_ign = WeightedSumCombiner(
-        normalize_weights=True,
-        ignore_missing=True,
-        presence_eps=1e-8,
-    )
-    print("\nWeightedSumCombiner (mean, ignore_missing=True):")
-    print(comb_mean_ign(member_scores, member_weights))
-    # protein 0 ~ 0.9 (only m0 counts), protein 1 ~ 0.3
-
-    # 3) LogitMeanCombiner (probabilities)
-    comb_logit = LogitMeanCombiner(
-        normalize_weights=True,
-        ignore_missing=True,
-        presence_eps=1e-8,
-    )
-    print("\nLogitMeanCombiner (ignore_missing=True):")
-    print(comb_logit(member_scores, member_weights))
-
-    # 4) NoisyORCombiner
-    comb_noisy = NoisyORCombiner(
-        ignore_missing=True,
-        presence_eps=1e-8,
-    )
-    print("\nNoisyORCombiner (ignore_missing=True):")
-    print(comb_noisy(member_scores, member_weights))
-
-    # 5) MaxCombiner
-    comb_max = MaxCombiner(ignore_missing=True, presence_eps=1e-8)
-    print("\nMaxCombiner (ignore_missing=True):")
-    print(comb_max(member_scores, member_weights))
-
-        # Member 0: good at label 0, mediocre at label 1
-    m0 = torch.tensor([
-        [0.9, 0.3],   # protein 0
-        [0.8, 0.4],   # protein 1
-    ])
-
-    # Member 1: mediocre at both
-    m1 = torch.tensor([
-        [0.6, 0.5],
-        [0.5, 0.6],
-    ])
-
-    # Member 2: good at label 1, bad at label 0
-    m2 = torch.tensor([
-        [0.2, 0.9],
-        [0.3, 0.95],
-    ])
-
-    member_scores = [m0, m1, m2]
-    member_weights = [1.0, 1.0, 1.0]  # equal global weights
-
-    # Reliability matrix per member per label: [M=3, L=2]
-    # - member 0 is very reliable on label 0, weak on label 1
-    # - member 1 is mediocre everywhere
-    # - member 2 is weak on label 0, very reliable on label 1
-    reliability = [
-        [0.9, 0.2],   # member 0
-        [0.5, 0.5],   # member 1
-        [0.2, 0.9],   # member 2
-    ]
-
-    print("Member scores:")
-    for i, s in enumerate(member_scores):
-        print(f"Member {i}:\n{s}\n")
-
-    comb = LabelwiseReliabilityLogitCombiner(
-        reliability=reliability,
-        normalize_weights=True,
-        ignore_missing=True,
-        presence_eps=1e-8,
-    )
-
-    combined = comb(member_scores, member_weights)
-    print("Combined scores (LabelwiseReliabilityLogitCombiner):")
-    print(combined)

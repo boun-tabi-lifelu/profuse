@@ -31,6 +31,9 @@ inference:
 exp_name: profuse_model
 
 hydra:
+  searchpath:
+    - file://${oc.env:PWD}/experiments/configs
+
   run:
     # e.g. outputs/cafa5/MFO/esm2_8m_mlp_v1/2025-11-18_23-09-30
     dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ #${now:%Y-%m-%d_%H-%M-%S}
