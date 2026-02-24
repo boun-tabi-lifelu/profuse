@@ -47,6 +47,7 @@ hf = [
     "transformers>=4.35",
     "datasets",
     "pyarrow",
+    "h5py",
     "tokenizers",
     "sentencepiece",
     "accelerate",
