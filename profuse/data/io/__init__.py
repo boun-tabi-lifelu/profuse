@@ -1,8 +1,12 @@
 from profuse.data.io.loader_registry import register_loader
-from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa, load_cafa_auto, load_cafa_files
+from profuse.data.io.cafa import load_cafa3, load_cafa5, load_cafa6, load_cafa, load_cafa_auto, load_cafa_files
 from profuse.data.io.pdbch import load_pdbch
 from profuse.data.io.blastknn import load_blastknn
 from profuse.data.dataset import ProteinDataset
+
+@register_loader("cafa3")
+def _load_cafa3(path: str) -> ProteinDataset:
+    return load_cafa3(path)
 
 @register_loader("cafa5")
 def _load_cafa5(path: str) -> ProteinDataset:
