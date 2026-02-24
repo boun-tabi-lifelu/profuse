@@ -353,6 +353,10 @@ class TemporalSplit(BaseSplitStrategy):
 
         test_ds, test_info, NK_ids, LK_ids, nk_aspects, lk_aspects = self._classify_interval(t0, t1)
         self.test_dataset = test_ds
+        self.test_subsets = {
+            "NK": self.test_dataset.filter_by_protein_ids(sorted(NK_ids), inplace=False) if NK_ids else ProteinDataset(),
+            "LK": self.test_dataset.filter_by_protein_ids(sorted(LK_ids), inplace=False) if LK_ids else ProteinDataset(),
+        }
 
         # train: t0 minus any test ids (if they exist at t0)
         train_ids = list(set(t0.get_protein_ids()) - set(test_info.keys()))
@@ -385,7 +389,8 @@ class TemporalSplit(BaseSplitStrategy):
             f"val={len(self.val_dataset.records)} "
             f"test_total={len(self.test_dataset.records)} "
             f"NK={len(NK_ids)}(MFO={_count_by_aspect(nk_aspects,'MFO')},BPO={_count_by_aspect(nk_aspects,'BPO')},CCO={_count_by_aspect(nk_aspects,'CCO')}) "
-            f"LK={len(LK_ids)}(MFO={_count_by_aspect(lk_aspects,'MFO')},BPO={_count_by_aspect(lk_aspects,'BPO')},CCO={_count_by_aspect(lk_aspects,'CCO')})"
+            f"LK={len(LK_ids)}(MFO={_count_by_aspect(lk_aspects,'MFO')},BPO={_count_by_aspect(lk_aspects,'BPO')},CCO={_count_by_aspect(lk_aspects,'CCO')}) "
+            f"subsets(NK={len(self.test_subsets['NK'].records)},LK={len(self.test_subsets['LK'].records)})"
         )
 
         return self._finalize_and_label()
@@ -412,6 +417,10 @@ class ThreeWayTemporalSplit(TemporalSplit):
 
         self.val_dataset = val_ds
         self.test_dataset = test_ds
+        self.test_subsets = {
+            "NK": self.test_dataset.filter_by_protein_ids(sorted(test_NK), inplace=False) if test_NK else ProteinDataset(),
+            "LK": self.test_dataset.filter_by_protein_ids(sorted(test_LK), inplace=False) if test_LK else ProteinDataset(),
+        }
 
         # train: t0 minus anything that becomes eval target (val or test) IF present at t0
         eval_ids = set(val_info.keys()) | set(test_info.keys())
@@ -438,7 +447,8 @@ class ThreeWayTemporalSplit(TemporalSplit):
             f"val={len(self.val_dataset.records)}(NK={len(val_NK)},LK={len(val_LK)}) "
             f"test={len(self.test_dataset.records)}(NK={len(test_NK)},LK={len(test_LK)}) "
             f"val_NK_MFO={_count_by_aspect(val_nk_aspects,'MFO')} "
-            f"test_NK_MFO={_count_by_aspect(test_nk_aspects,'MFO')}"
+            f"test_NK_MFO={_count_by_aspect(test_nk_aspects,'MFO')} "
+            f"subsets(NK={len(self.test_subsets['NK'].records)},LK={len(self.test_subsets['LK'].records)})"
         )
 
         return self._finalize_and_label()
@@ -966,7 +976,7 @@ def load_dataset_any(
     go_obo_path: Optional[str | Path] = None,
     support_threshold: Optional[int] = None,
     transform_labels: bool = False,
-    prepared: bool = False,
+    prepared: bool = False,  # kept for API compatibility
     download_if_missing: bool = True,
     fmt: Optional[DatasetFormat] = None,
 ) -> ProteinDataset:
@@ -981,8 +991,8 @@ def load_dataset_any(
             transform_labels=transform_labels,
             download_if_missing=download_if_missing,
         )
-        mgr.ensure_ready(prepared=prepared)
-        return mgr.dataset.get_split("test")
+        mgr.ensure_ready()
+        return mgr.dataset
 
     # Otherwise treat as filesystem path
     p = Path(src)
@@ -1003,8 +1013,18 @@ def load_dataset_any(
             ds = ProteinDataset()
             ds.load(str(dj), format="json")
             return ds
-        # fallback to split layout
-        return ProteinDataset.load_proteins(p, "test")
+        # fallback to split layout under this directory
+        mgr = ProteinDatasetManager(
+            source=p,
+            format="split_proteins",
+            aspect=aspect,
+            go_obo_path=Path(go_obo_path) if go_obo_path else None,
+            support_threshold=support_threshold,
+            transform_labels=transform_labels,
+            download_if_missing=False,
+        )
+        mgr.ensure_ready()
+        return mgr.dataset
 
     raise FileNotFoundError(f"Dataset not found: {p}")
 

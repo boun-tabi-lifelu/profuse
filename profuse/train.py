@@ -7,6 +7,7 @@ from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
 from profuse.models.losses.base import BaseObjective
 from profuse.data.modules.datamodule import ProteinDataModule
+from profuse.data.runtime_split import run_runtime_split
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
@@ -28,6 +29,18 @@ def main(cfg: DictConfig):
     # Ensure trainer.default_root_dir points to Hydrating run dir ---
     if "default_root_dir" not in cfg.trainer or cfg.trainer.default_root_dir is None:
         cfg.trainer.default_root_dir = str(run_dir)
+
+    split_dir = run_runtime_split(
+        cfg.get("split_runtime"),
+        cfg.dataset,
+        default_output_dir=run_dir / "splits",
+    )
+    if split_dir is not None:
+        logger.info("Using runtime-generated split at %s", split_dir)
+        OmegaConf.update(cfg, "dataset.source", str(split_dir), force_add=True)
+        OmegaConf.update(cfg, "dataset.format", None, force_add=True)
+        OmegaConf.update(cfg, "dataset.dataset_name", None, force_add=True)
+        OmegaConf.update(cfg, "dataset.download_if_missing", False, force_add=True)
 
     logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
 

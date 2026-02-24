@@ -5,11 +5,12 @@ from typing import List, Tuple
 import hydra
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from tqdm import tqdm
 
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.data.dataset import ProteinDataset
+from profuse.data.runtime_split import run_runtime_split
 from profuse.models.baselines.factory import BaselineConfig, create_baseline
 from profuse.models.baselines.base import Baseline
 
@@ -58,6 +59,25 @@ def main(cfg: DictConfig):
     model = create_baseline(baseline_cfg)
     aspect = cfg.dataset.get("aspect", "MFO/BPO/CCO")
 
+    if mode == "train_eval":
+        output_dir_cfg = cfg.get("output_dir")
+        if output_dir_cfg and output_dir_cfg != "/path/to/custom/output":
+            default_split_dir = Path(output_dir_cfg) / "splits"
+        else:
+            default_split_dir = Path(baseline_cfg.work_dir) / "splits"
+
+        split_dir = run_runtime_split(
+            cfg.get("split_runtime"),
+            cfg.dataset,
+            default_output_dir=default_split_dir,
+        )
+        if split_dir is not None:
+            logger.info("Using runtime-generated split at %s", split_dir)
+            OmegaConf.update(cfg, "dataset.source", str(split_dir), force_add=True)
+            OmegaConf.update(cfg, "dataset.format", None, force_add=True)
+            OmegaConf.update(cfg, "dataset.dataset_name", None, force_add=True)
+            OmegaConf.update(cfg, "dataset.download_if_missing", False, force_add=True)
+
     # ------------------------------------------------------------------ #
     # INFERENCE MODE: load queries from FASTA, no training (if DB not exist, train to create DB)
     # ------------------------------------------------------------------ #
@@ -93,6 +113,7 @@ def main(cfg: DictConfig):
             
             # Load training dataset
             mgr = ProteinDatasetManager(
+                source=cfg.dataset.get("source", None),
                 format=cfg.dataset.get("format", None),
                 aspect=aspect,
                 dataset_name=dataset_name,
@@ -175,6 +196,7 @@ def main(cfg: DictConfig):
     # ------------------------------------------------------------------ #
     logger.info("Running in TRAIN_EVAL mode.")
     mgr = ProteinDatasetManager(
+        source=cfg.dataset.get("source", None),
         format=cfg.dataset.get("format", None),
         aspect=aspect,
         dataset_name=cfg.dataset.get("dataset_name", None),

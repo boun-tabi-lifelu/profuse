@@ -2,6 +2,7 @@ defaults:
   - model: default_model
   - trainer: gpu
   - dataset: default
+  - split_runtime: none
   - objective: bce
   - logger: default
   - callbacks: default

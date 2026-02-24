@@ -1,0 +1,40 @@
+enabled: false
+
+# Strategy: random | temporal | three_way_temporal | sequence_similarity
+#           structural_similarity | temporal_similarity_stratified
+type: random
+
+# Optional dataset references (name under <data_root>/benchmarks or filesystem path)
+dataset: null
+dataset_t1: null
+dataset_t2: null
+
+# Where generated split artifacts are written
+output_dir: null
+
+# Required for structure-aware split types
+structures_dir: null
+work_dir: null
+query_suffix: .cif
+
+test_ratio: 0.1
+val_ratio: 0.1
+seed: 42
+num_workers: 8
+
+# Similarity thresholds for sequence/structural split types
+thresholds: [0.4, 0.5, 0.7, 0.95]
+
+# Stratified temporal similarity options
+seq_thr: 50.0
+struct_thr: 0.5
+
+# Saved files (must keep annotations+sequences true for runtime loading)
+protein_ids: true
+annotations: true
+sequences: true
+annotation_format: cafa5
+
+# Optional preprocessing options for loading source datasets
+go_obo_path: null
+support_threshold: null

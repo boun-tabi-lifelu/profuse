@@ -32,6 +32,10 @@ experiments/configs/
 │   ├── blastknn_split.yaml
 │   ├── cafa5_split.yaml
 │   └── cafa6_split.yaml
+├── split_runtime/           # Runtime split presets for train/baseline scripts
+│   ├── cafa3_random.yaml
+│   ├── cafa3_sequence_similarity_s50.yaml
+│   └── cafa5_three_way_temporal.yaml
 └── README.md
 ```
 
@@ -77,6 +81,12 @@ Example: `my_custom_dataset.yaml`
 ```
 Example: `cafa5_split.yaml`
 
+### Runtime Split Presets
+```
+{dataset}_{split_type}.yaml
+```
+Example: `cafa3_sequence_similarity_s50.yaml`
+
 ## Library vs Experiment Configs
 
 | Location | Purpose | Examples |
@@ -97,5 +107,6 @@ Example: `cafa5_split.yaml`
 | `profuse/conf/pooling/` | `default.yaml` |
 | `profuse/conf/dataset_creation/` | `custom.yaml` |
 | `profuse/conf/split_creation/` | `default.yaml` |
+| `profuse/conf/split_runtime/` | `default.yaml`, `none.yaml` |
 | `profuse/conf/pipeline/` | `default.yaml` |
 | `profuse/conf/ensemble_members/` | `file_neural.yaml` |
