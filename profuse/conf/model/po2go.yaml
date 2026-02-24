@@ -72,5 +72,4 @@ heads:
     dropout: 0.1
     activation: "relu"
 
-featuriser: null
 task_transform: null
