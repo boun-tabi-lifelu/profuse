@@ -340,12 +340,18 @@ class BaseModel(nn.Module, abc.ABC):
 
             go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
 
-            # Handle single fusion or dict of fusions
+            # Handle either:
+            # - fusion: {_target_: ...}                      (single fusion module)
+            # - fusion: {crossmodal: {_target_: ...}, ...}  (named fusion map)
             if "fusion" in config and config.fusion:
-                if isinstance(config.fusion, dict):
-                    fusion = {k: instantiate(v) for k, v in config.fusion.items()}
+                fusion_cfg = config.fusion
+                if isinstance(fusion_cfg, (dict, DictConfig)):
+                    if "_target_" in fusion_cfg:
+                        fusion = instantiate(fusion_cfg)
+                    else:
+                        fusion = {k: instantiate(v) for k, v in fusion_cfg.items()}
                 else:
-                    fusion = instantiate(config.fusion)
+                    fusion = instantiate(fusion_cfg)
             else:
                 fusion = None
 

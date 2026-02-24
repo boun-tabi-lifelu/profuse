@@ -2,6 +2,7 @@
 
 import pytest
 import torch
+from omegaconf import OmegaConf
 
 from profuse.models.base_model import BaseModel
 from profuse.models.pooling.base import MeanPooling, SumPooling
@@ -42,6 +43,12 @@ class _StubProteinEncoder(torch.nn.Module):
         B = len(protein_input.protein_ids)
         emb = self.linear(torch.randn(B, self.dim))
         return BatchProteinEmbeddingOutput(embeddings=emb, sources=["stub"])
+
+
+class _StubFusion(torch.nn.Module):
+    """Identity fusion used to validate Hydra config instantiation."""
+    def forward(self, protein_repr, go_repr=None):
+        return protein_repr
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -117,3 +124,31 @@ class TestBaseModelMismatch:
         )
         with pytest.raises(ValueError):
             model(batch_input)
+
+
+class TestBaseModelFromConfig:
+
+    def test_from_config_with_named_fusion_dictconfig(self):
+        cfg = OmegaConf.create({
+            "_target_": "profuse.models.base_model.BaseModel",
+            "protein_encoder": {
+                "_target_": "tests.models.test_base_model._StubProteinEncoder",
+                "dim": 32,
+            },
+            "pooling": None,
+            "heads": {
+                "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                "input_dim": 32,
+                "output_dim": 4,
+                "hidden_dims": [],
+            },
+            "fusion": {
+                "late": {
+                    "_target_": "tests.models.test_base_model._StubFusion",
+                }
+            },
+        })
+
+        model = BaseModel.from_config(cfg)
+        assert "late" in model.fusions
+        assert isinstance(model.fusions["late"], _StubFusion)
