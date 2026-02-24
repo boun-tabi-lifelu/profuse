@@ -52,6 +52,7 @@ go_encoder:
   model_name: "pritamdeka/S-BioBert-snli-multinli-stsb"
   freeze: true
   use_cache: true
+  obo_path: "data/benchmarks/cafa3/go.obo"
 
 fusion:
   crossmodal:
@@ -61,8 +62,8 @@ fusion:
     dropout: 0.2
     activation: "relu"
     pre_norm: "bn"
-    protein_dim: 320          # ESM-2-8M output dim
-    label_dim: 768            # S-BioBert hidden size
+    protein_dim: 1280          # ESM-1b output dim
+    label_dim: 768             # S-BioBert hidden size
 
 heads:
   - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
