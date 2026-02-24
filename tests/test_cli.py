@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, mock_open
 from click.testing import CliRunner
 from profuse.data.split import RandomSplit, SpeciesSplit, SequenceSimilaritySplit, StructuralSimilaritySplit
-from profuse.cli import cli
+from profuse.cli import cli, _resolve_benchmark_resources
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 class TestCLIBase:
@@ -952,6 +952,90 @@ class TestBenchmarkCommand(TestCLIBase):
                 str(pred_file)
             ])
         
+        assert result.exit_code == 0
+        mock_evaluator.assert_called_once()
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch("profuse.evaluation.downloader.EvaluationDownloader.download_go_obo")
+    def test_resolve_benchmark_resources_local_dir_prefers_go_obo(self, mock_download_go_obo, tmp_output_dir):
+        """Local benchmark folders should work without registry and prefer go.obo."""
+        mock_download_go_obo.return_value = None
+
+        local_benchmark = tmp_output_dir / "cafa3_s50"
+        local_benchmark.mkdir(parents=True, exist_ok=True)
+        go_obo = local_benchmark / "go.obo"
+        go_basic = local_benchmark / "go-basic.obo"
+        ia_file = local_benchmark / "IA.txt"
+        go_obo.write_text("[Term]\nid: GO:0003674\n")
+        go_basic.write_text("[Term]\nid: GO:0008150\n")
+        ia_file.write_text("GO:0003674\t1.0\n")
+
+        with patch("profuse.data.benchmarks.registry.benchmark_registry.get", side_effect=AssertionError("registry lookup should not run for local dir")):
+            benchmark_root, dataset_ref, split, resolved_go_obo, resolved_ia = _resolve_benchmark_resources(
+                name=str(local_benchmark),
+                split="test",
+                go_obo=None,
+                go_obo_version=None,
+                ia_file=None,
+                valid_rel=("is_a",),
+                allow_orphans=True,
+            )
+
+        assert benchmark_root == local_benchmark.resolve()
+        assert dataset_ref == str(local_benchmark.resolve())
+        assert split == "test"
+        assert resolved_go_obo == go_obo
+        assert resolved_ia == ia_file
+
+    @patch("profuse.evaluation.downloader.EvaluationDownloader.download_go_obo")
+    def test_resolve_benchmark_resources_local_dir_uses_go_basic_obo(self, mock_download_go_obo, tmp_output_dir):
+        """Local benchmark folders should also accept go-basic.obo when go.obo is absent."""
+        mock_download_go_obo.return_value = None
+
+        local_benchmark = tmp_output_dir / "cafa3_s50"
+        local_benchmark.mkdir(parents=True, exist_ok=True)
+        go_basic = local_benchmark / "go-basic.obo"
+        ia_file = local_benchmark / "IA.txt"
+        go_basic.write_text("[Term]\nid: GO:0008150\n")
+        ia_file.write_text("GO:0008150\t1.0\n")
+
+        benchmark_root, dataset_ref, split, resolved_go_obo, resolved_ia = _resolve_benchmark_resources(
+            name=str(local_benchmark),
+            split="test",
+            go_obo=None,
+            go_obo_version=None,
+            ia_file=None,
+            valid_rel=("is_a",),
+            allow_orphans=True,
+        )
+
+        assert benchmark_root == local_benchmark.resolve()
+        assert dataset_ref == str(local_benchmark.resolve())
+        assert split == "test"
+        assert resolved_go_obo == go_basic
+        assert resolved_ia == ia_file
+
+    @patch("profuse.evaluation.Evaluator")
+    def test_benchmark_run_local_folder_path(self, mock_evaluator, runner, tmp_output_dir):
+        """benchmark run should accept a local benchmark directory path."""
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+
+        local_benchmark = tmp_output_dir / "cafa3_s50"
+        local_benchmark.mkdir(parents=True, exist_ok=True)
+        (local_benchmark / "go-basic.obo").write_text("[Term]\nid: GO:0003674\n")
+        (local_benchmark / "IA.txt").write_text("GO:0003674\t1.0\n")
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"precision": 0.9}
+        mock_evaluator.return_value = mock_eval_instance
+
+        with patch("profuse.data.benchmarks.registry.benchmark_registry._reg", {}):
+            result = runner.invoke(
+                cli,
+                ["benchmark", "run", str(local_benchmark), str(pred_file)],
+            )
+
         assert result.exit_code == 0
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()

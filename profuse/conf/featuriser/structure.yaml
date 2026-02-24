@@ -1,0 +1,16 @@
+_target_: profuse.features.featurizer.ProteinFeaturizer
+cfg:
+  _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+  mode: structure
+  seq_cfg: null
+  str_cfg:
+    _target_: profuse.features.featurizer.StructureConfig
+    representation: ca
+    scalar_node_features: []
+    vector_node_features: []
+    edge_types: []
+    scalar_edge_features: []
+    vector_edge_features: []
+    nan_to_num: true
+  ppi_cfg: null
+  precomputed_cfg: null

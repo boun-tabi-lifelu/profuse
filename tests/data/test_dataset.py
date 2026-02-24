@@ -446,6 +446,45 @@ class TestProteinDataset:
         assert loaded_record.taxon_id == original_record.taxon_id
         assert len(loaded_record.go_annotations) == len(original_record.go_annotations)
         assert len(loaded_record.structures) == len(original_record.structures)
+
+    def test_save_and_load_hdf5(self, sample_dataset, tmp_path):
+        """Test saving and loading dataset to/from HDF5."""
+        pytest.importorskip("h5py")
+
+        sample_dataset.metadata = {"source": "unit_test", "version": 1}
+        hdf5_path = tmp_path / "dataset.h5"
+        sample_dataset.save(hdf5_path, fmt="hdf5")
+
+        assert hdf5_path.exists()
+
+        loaded_dataset = ProteinDataset()
+        loaded_dataset.load(hdf5_path, format="hdf5")
+
+        assert len(loaded_dataset.records) == len(sample_dataset.records)
+        assert loaded_dataset.metadata == sample_dataset.metadata
+        assert loaded_dataset.records["P00533"].sequence == sample_dataset.records["P00533"].sequence
+        assert len(loaded_dataset.records["P00533"].go_annotations) == len(sample_dataset.records["P00533"].go_annotations)
+        assert len(loaded_dataset.records["P00533"].structures) == len(sample_dataset.records["P00533"].structures)
+
+    def test_save_and_load_lmdb(self, sample_dataset, tmp_path):
+        """Test saving and loading dataset to/from LMDB."""
+        pytest.importorskip("lmdb")
+
+        sample_dataset.metadata = {"source": "unit_test", "version": 1}
+        lmdb_path = tmp_path / "dataset.lmdb"
+        sample_dataset.save(lmdb_path, fmt="lmdb")
+
+        assert lmdb_path.exists()
+        assert (lmdb_path / "data.mdb").exists()
+
+        loaded_dataset = ProteinDataset()
+        loaded_dataset.load(lmdb_path, format="lmdb")
+
+        assert len(loaded_dataset.records) == len(sample_dataset.records)
+        assert loaded_dataset.metadata == sample_dataset.metadata
+        assert loaded_dataset.records["P00533"].sequence == sample_dataset.records["P00533"].sequence
+        assert len(loaded_dataset.records["P00533"].go_annotations) == len(sample_dataset.records["P00533"].go_annotations)
+        assert len(loaded_dataset.records["P00533"].structures) == len(sample_dataset.records["P00533"].structures)
     
     def test_save_sequences_as_fasta(self, sample_dataset, tmp_path):
         """Test saving sequences as FASTA file."""

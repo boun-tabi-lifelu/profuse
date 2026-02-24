@@ -1,7 +1,7 @@
 defaults:
   - model: default_model
-  - trainer: gpu 
-  - dataset: profuse-cafa5
+  - trainer: gpu
+  - dataset: default
   - objective: bce
   - logger: default
   - callbacks: default
@@ -10,27 +10,20 @@ defaults:
   - scheduler: none
   - _self_
 
-# Any other global settings (e.g., training loop, dataset)
-train:
-  # batch_size: 16
-
 test: true
-
 exp_name: profuse_model
-
-output_dir: null  # If provided, predictions will be saved here instead of checkpoint dir
+output_dir: null
 
 hydra:
   run:
-    # e.g. outputs/cafa5/MFO/esm2_8m_mlp_v1/2025-11-18_23-09-30
-    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ #${now:%Y-%m-%d_%H-%M-%S}
+    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/
   sweep:
-    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ # ${now:%Y-%m-%d_%H-%M-%S}
+    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/
     subdir: ${hydra.job.num}
   job:
-    chdir: False
+    chdir: false
 
 save_model:
   repo_name: ${dataset.dataset_name}-${dataset.aspect}-${exp_name}
   organization: ${env.HF_HUB_REPO_PREFIX}
-  private: True
+  private: true

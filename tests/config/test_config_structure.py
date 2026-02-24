@@ -25,12 +25,20 @@ class TestConfigStructure:
     """Test that config directories have the expected structure."""
 
     def test_library_dataset_has_only_default(self):
-        """Library dataset/ should contain default.yaml and benchmark configs."""
+        """Library dataset/ should only contain default.yaml."""
         dataset_dir = LIBRARY_CONF / "dataset"
-        yaml_files = [f.name for f in dataset_dir.glob("*.yaml")]
-        
-        assert "default.yaml" in yaml_files, "Missing default.yaml in library dataset config"
-        # We now allow other files (benchmark configs), so we don't enforce only default.yaml
+        yaml_files = list(dataset_dir.glob("*.yaml"))
+
+        assert len(yaml_files) == 1, f"Expected only default.yaml, found: {[f.name for f in yaml_files]}"
+        assert yaml_files[0].name == "default.yaml"
+
+    def test_library_model_has_only_default_model(self):
+        """Library model/ should only contain default_model.yaml."""
+        model_dir = LIBRARY_CONF / "model"
+        yaml_files = list(model_dir.glob("*.yaml"))
+
+        assert len(yaml_files) == 1, f"Expected only default_model.yaml, found: {[f.name for f in yaml_files]}"
+        assert yaml_files[0].name == "default_model.yaml"
 
     def test_library_dataset_creation_has_only_custom(self):
         """Library dataset_creation/ should only contain custom.yaml."""
@@ -69,6 +77,23 @@ class TestConfigStructure:
         assert len(yaml_files) == 1, f"Expected only default.yaml, found: {[f.name for f in yaml_files]}"
         assert yaml_files[0].name == "default.yaml"
 
+    def test_library_prediction_head_group_exists(self):
+        """Library prediction_head/ should provide reusable head templates."""
+        dir_path = LIBRARY_CONF / "prediction_head"
+        assert dir_path.exists(), "profuse/conf/prediction_head/ does not exist"
+
+        yaml_files = [f.name for f in dir_path.glob("*.yaml")]
+        assert "default.yaml" in yaml_files, "Missing default prediction_head config"
+        assert "linear.yaml" in yaml_files, "Missing linear prediction_head config"
+
+    def test_library_fusion_group_has_default(self):
+        """Library fusion/ should provide generic fusion defaults."""
+        dir_path = LIBRARY_CONF / "fusion"
+        assert dir_path.exists(), "profuse/conf/fusion/ does not exist"
+
+        yaml_files = [f.name for f in dir_path.glob("*.yaml")]
+        assert "default.yaml" in yaml_files, "Missing fusion/default.yaml"
+
     def test_experiments_pipeline_exist(self):
         """Experiment configs should contain pipeline configs."""
         dir_path = EXPERIMENTS_CONF / "pipeline"
@@ -91,8 +116,27 @@ class TestConfigStructure:
         assert dir_path.exists(), "experiments/configs/dataset/ does not exist"
         
         yaml_files = [f.name for f in dir_path.glob("*.yaml")]
-        # cafa3/cafa5 moved to library, we now check for example.yaml
+        # example template should always be present for custom datasets
         assert "example.yaml" in yaml_files, "Missing example.yaml"
+
+    def test_experiments_model_exist(self):
+        """Experiment configs should contain model presets."""
+        dir_path = EXPERIMENTS_CONF / "model"
+        assert dir_path.exists(), "experiments/configs/model/ does not exist"
+
+        yaml_files = [f.name for f in dir_path.glob("*.yaml")]
+        assert len(yaml_files) >= 1, "No experiment model configs found"
+
+    def test_experiments_reusable_groups_exist(self):
+        """Experiment configs should include reusable component groups."""
+        pred_head_dir = EXPERIMENTS_CONF / "prediction_head"
+        fusion_dir = EXPERIMENTS_CONF / "fusion"
+
+        assert pred_head_dir.exists(), "experiments/configs/prediction_head/ does not exist"
+        assert fusion_dir.exists(), "experiments/configs/fusion/ does not exist"
+
+        assert len(list(pred_head_dir.glob("*.yaml"))) >= 1, "No reusable prediction head configs found"
+        assert len(list(fusion_dir.glob("*.yaml"))) >= 1, "No reusable fusion configs found"
 
     def test_experiments_split_creation_exist(self):
         """Experiment configs should contain split creation configs."""
@@ -167,7 +211,12 @@ class TestConfigYamlValidity:
         for yaml_file in yaml_files:
             try:
                 cfg = OmegaConf.load(yaml_file)
-                assert cfg is not None, f"Failed to load {yaml_file}"
+                if cfg is None:
+                    # Allow intentional placeholder configs:
+                    # - none.yaml: explicit null config-group option
+                    # - example.yaml: comments-only starter template
+                    assert yaml_file.name in {"none.yaml", "example.yaml"}, \
+                        f"Unexpected null YAML document in {yaml_file}"
             except Exception as e:
                 pytest.fail(f"Invalid YAML in {yaml_file}: {e}")
 

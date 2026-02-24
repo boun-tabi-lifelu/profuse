@@ -1,0 +1,3 @@
+_target_: profuse.features.go_featurizer.OneHotGOFeaturizer
+term2id: null
+unknown_index: null

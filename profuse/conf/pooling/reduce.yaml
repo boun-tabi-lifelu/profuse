@@ -1,0 +1,2 @@
+_target_: profuse.models.pooling.base.ReducePooling
+reduce_fn: mean

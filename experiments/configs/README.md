@@ -6,15 +6,24 @@ This directory contains experiment-specific Hydra configurations that extend the
 
 ```
 experiments/configs/
-├── dataset/                 # Experiment-specific dataset overrides
+├── dataset/                 # Experiment-specific datasets (benchmarks/custom)
+│   ├── cafa3.yaml
+│   ├── cafa5.yaml
+│   ├── blast_knn.yaml
 │   └── example.yaml         # Template for custom dataset configs
 ├── dataset_creation/        # Experiment-specific dataset creation configs
 │   ├── blastknn.yaml
 │   ├── cafa5.yaml
 │   └── cafa6.yaml
+├── embed_protein/           # Experiment-specific embedding presets
+├── embed_residue/           # Experiment-specific residue embedding presets
 ├── ensemble_members/        # Experiment-specific ensemble member configs
 │   ├── cafa3_deepgoplus_diamond_*.yaml
 │   └── cafa3_deepgoplus_mmseqs2_*.yaml
+├── features/                # Experiment-specific feature presets (e.g. precomputed ESM)
+├── fusion/                  # Reusable experiment fusion presets
+├── model/                   # Experiment-specific model presets
+├── prediction_head/         # Reusable experiment head presets
 ├── pipeline/                # Experiment-specific data pipeline configs
 │   ├── blastknn.yaml
 │   ├── cafa5.yaml
@@ -54,8 +63,8 @@ Example: `cafa3_deepgoplus_diamond_mfo.yaml`
 
 ### Dataset Configs
 
-The library provides standard benchmark configs in `profuse/conf/dataset/` (e.g., `cafa3.yaml`).
-To add a custom dataset or override a default, copy `experiments/configs/dataset/example.yaml`:
+Benchmark and custom datasets live in `experiments/configs/dataset/`.
+To add a custom dataset, copy `experiments/configs/dataset/example.yaml`:
 
 ```
 {dataset_name}.yaml
@@ -80,6 +89,12 @@ Example: `cafa5_split.yaml`
 | Directory | Template |
 |-----------|----------|
 | `profuse/conf/dataset/` | `default.yaml` |
+| `profuse/conf/model/` | `default_model.yaml` |
+| `profuse/conf/features/` | `default.yaml` |
+| `profuse/conf/featuriser/` | `default.yaml` |
+| `profuse/conf/prediction_head/` | `default.yaml` |
+| `profuse/conf/fusion/` | `default.yaml` |
+| `profuse/conf/pooling/` | `default.yaml` |
 | `profuse/conf/dataset_creation/` | `custom.yaml` |
 | `profuse/conf/split_creation/` | `default.yaml` |
 | `profuse/conf/pipeline/` | `default.yaml` |
