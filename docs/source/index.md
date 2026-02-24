@@ -4,6 +4,7 @@ ProFuSE is a modular benchmarking framework for protein function prediction.
 
 It provides end-to-end workflows for:
 - Dataset download and curation
+- Embedding creation (protein or residue level)
 - Split creation (random, similarity-based, temporal, species)
 - Baseline and neural model training
 - Ensemble inference

@@ -4,6 +4,7 @@ Protein Function prediction through Sequence and Structure-based Evaluation.
 
 ProFuSE is a benchmarking and experimentation framework for protein function prediction with:
 - Dataset download and curation
+- Protein/residue embedding generation
 - Split creation (random/similarity/temporal/species)
 - Baseline training (BLAST/DIAMOND/MMseqs2/Naive)
 - Neural model training with modular components
@@ -66,6 +67,7 @@ If unset, ProFuSE uses `./data` (or config defaults from `profuse/conf/env/defau
 - `profuse create-split`: split creation (CLI)
 - `python -m profuse.create_split`: Hydra-based split creation
 - `python -m profuse.data_pipeline`: end-to-end dataset+split pipeline
+- `python -m profuse.embed_protein`: embedding generation (protein or residue level)
 
 ### Models and Training
 - Neural training entrypoint: `python -m profuse.train`
@@ -129,6 +131,42 @@ Hydra split creation:
 ```bash
 python -m profuse.create_split split_creation=cafa5_split
 python -m profuse.create_split split_creation=blastknn_split
+```
+
+## 2.5 Create embeddings (optional)
+
+Protein-level embeddings:
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  +embed_protein=profuse_cafa5_esm1b
+```
+
+Residue-level embeddings:
+
+```bash
+python -m profuse.embed_protein \
+  --config-name embed_residue \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=none \
+  +embed_residue=profuse_cafa5_esm1b
+```
+
+Hugging Face Hub upload during embedding generation:
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  embedding.push_to_hub=true \
+  embedding.hf_repo_id=your-org/profuse-embeddings-profuse-cafa5-esm1b-all \
+  embedding.hf_private=true \
+  embedding.hf_token=${HF_TOKEN}
 ```
 
 ## 3. Train models (multiple approaches)
@@ -227,6 +265,7 @@ Main docs live under `docs/source/`.
 Start with:
 - `docs/source/installation.md`
 - `docs/source/quickstart.md`
+- `docs/source/tutorials/embedding_creation.md`
 - `docs/source/tutorials/index.md`
 
 ## Citation

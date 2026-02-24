@@ -279,15 +279,17 @@ def _push_to_hub_from_local(
             -> push a tiny "manifest dataset" with a single train row:
                    {"shards": [...], "model_name": "...", "level": "..."}
     """
-    repo_id: str | None = embed_cfg.get("hf_repo_id", None)
+    # Support both current (`hf_*`) and legacy (`repo_id` / `private`) keys.
+    repo_id: str | None = embed_cfg.get("hf_repo_id", embed_cfg.get("repo_id", None))
     if not repo_id:
         raise ValueError(
-            "embedding.push_to_hub=True requires embedding.hf_repo_id to be set."
+            "embedding.push_to_hub=True requires embedding.hf_repo_id "
+            "(or legacy embedding.repo_id) to be set."
         )
 
-    repo_type: str = embed_cfg.get("hf_repo_type", "dataset")
-    private: bool = bool(embed_cfg.get("hf_private", False))
-    token: str | None = embed_cfg.get("hf_token", None)
+    repo_type: str = embed_cfg.get("hf_repo_type", embed_cfg.get("repo_type", "dataset"))
+    private: bool = bool(embed_cfg.get("hf_private", embed_cfg.get("private", False)))
+    token: str | None = embed_cfg.get("hf_token", embed_cfg.get("token", None))
 
     try:
         from datasets import Dataset, DatasetDict, load_dataset
