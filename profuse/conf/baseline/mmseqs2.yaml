@@ -10,5 +10,13 @@ mmseqs_exe: mmseqs
 work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ 
 db_basename: database
 hub_repo_prefix: ${env.HF_HUB_REPO_PREFIX}
+hub_repo_id: null
+hub_revision: null
+hub_cache_dir: null
+hub_local_files_only: false
+hub_private: true
+hub_commit_message: Alignment-based baseline artifacts
+hub_token: null
+push_to_hub: false
+load_from_hub: false
 num_workers: 20
-

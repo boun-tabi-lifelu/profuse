@@ -4,15 +4,32 @@ inference:
   # --- MODEL LOADING ---
   ######################################################################
 
+  # Source for loading model weights:
+  #   - local: load from a local training run directory
+  #   - hf:    load from Hugging Face Hub via model config/weights
+  model_source: "local"   # "local" or "hf"
+
   # Path to the trained run directory
   # (contains model.pt and training-time config.yaml)
+  # Used only when model_source="local"
   model_dir: "models/profuse_example/2025-01-01_12-00-00"
 
   # Name of the saved model file inside model_dir
+  # Used only when model_source="local"
   model_filename: "model.pt"
 
   # CPU / CUDA device for loading model weights
   map_location: "cuda:0"
+
+  # strict state_dict loading (applies to local load; for hf defaults to false)
+  strict: true
+
+  # HF model repo (required when model_source="hf")
+  hf_repo_id: null
+  hf_revision: null
+  hf_cache_dir: null
+  hf_local_files_only: false
+  hf_token: null
 
   ######################################################################
   # --- INPUT SOURCE ---
@@ -34,6 +51,7 @@ inference:
   #
   # If you override dataset config here → the script will use this.
   # If this block is omitted → fallback to the dataset used in training.
+  # Note: for model_source="hf", set this block when source="dataset".
   ######################################################################
   dataset: null
 

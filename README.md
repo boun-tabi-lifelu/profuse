@@ -200,6 +200,39 @@ Other builder-style preset APIs include:
 - `build_embedding_mlp`
 - `build_deepfri`
 
+### C.1) Save trained models locally and/or push to HF Hub
+
+`train.yaml` now supports explicit save/push controls under `save_model`.
+
+Save locally only:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=false
+```
+
+Save and push to HF Hub:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=true \
+  save_model.repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  save_model.private=true \
+  save_model.token=${HF_TOKEN}
+```
+
 ### D) Baselines
 
 CLI baseline (single command):
@@ -217,6 +250,43 @@ python -m profuse.baseline \
   dataset.dataset_name=cafa3 \
   dataset.aspect=MFO \
   exp_name=diamond_cafa3_mfo
+```
+
+Push baseline artifacts to HF Hub:
+
+```bash
+python -m profuse.baseline \
+  mode=train_eval \
+  baseline=mmseqs2 \
+  dataset.dataset_name=cafa5 \
+  dataset.aspect=MFO \
+  baseline.push_to_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  baseline.hub_private=true \
+  baseline.hub_token=${HF_TOKEN}
+```
+
+Load baseline artifacts from HF Hub for inference:
+
+```bash
+python -m profuse.baseline \
+  mode=inference \
+  baseline=mmseqs2 \
+  baseline.load_from_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  dataset.fasta_path=data/queries.fasta \
+  output_dir=predictions/mmseqs2_hf
+```
+
+Load a neural model from HF Hub at inference time:
+
+```bash
+python -m profuse.inference \
+  inference.model_source=hf \
+  inference.hf_repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  inference.source=fasta \
+  inference.fasta_path=data/queries.fasta \
+  inference.output_csv=predictions_hf.csv
 ```
 
 ## 4. Evaluate and benchmark
