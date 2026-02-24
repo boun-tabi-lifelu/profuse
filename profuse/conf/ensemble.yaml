@@ -29,6 +29,9 @@ inference:
 exp_name: ensemble_model
 
 hydra:
+  searchpath:
+    - file://${oc.env:PWD}/experiments/configs
+
   run:
     dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/
   sweep:

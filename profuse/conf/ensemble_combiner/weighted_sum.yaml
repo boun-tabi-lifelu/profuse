@@ -1,7 +1,5 @@
 combiner:
   _target_: profuse.models.ensemble.base.WeightedSumCombiner
   normalize_weights: true
-  # ignore_missing: true
-  # presence_eps: 1.0e-8
-
-
+  ignore_missing: true
+  presence_eps: 0.01

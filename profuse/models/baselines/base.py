@@ -179,9 +179,9 @@ class Baseline(ABC):
         )
 
         if with_scores:
-            df = pd.DataFrame(preds, columns=["protein_id", "go_term", "score"])
+            df = pd.DataFrame(preds, columns=["protein_id", "go_term_id", "score"])
         else:
-            df = pd.DataFrame(preds, columns=["protein_id", "go_term"])
+            df = pd.DataFrame(preds, columns=["protein_id", "go_term_id"])
 
         df.to_csv(output_path, index=False)
         return str(output_path)

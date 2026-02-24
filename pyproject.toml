@@ -41,6 +41,8 @@ dependencies = [
     "goatools",
     "cafaeval",
     "biopython",
+    "lmdb",
+    "h5py"
 ]
 [project.optional-dependencies]
 hf = [
