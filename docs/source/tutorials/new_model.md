@@ -50,7 +50,7 @@ cfg:
 
 Train with:
 ```bash
-profuse train model=my_esm_model dataset=blast_knn
+python -m profuse.train model=my_esm_model dataset=blast_knn
 ```
 
 ### Example 2: Multi-Layer ESM with Concatenation
@@ -81,7 +81,6 @@ Now let's build a completely custom model from scratch. We'll create a **Bidirec
 Create `profuse/models/sequential/lstm_model.py`:
 
 ```python
-from __future__ import annotations
 from typing import Any, Dict, List, Optional, Union
 from dataclasses import dataclass, field, asdict, is_dataclass
 
@@ -410,13 +409,13 @@ cfg:
 
 ```bash
 # Train on CAFA5 MFO
-profuse train model=lstm_preset dataset=cafa5 dataset.aspect=MFO
+python -m profuse.train model=lstm_preset dataset=cafa5 dataset.aspect=MFO
 
 # Train on BlastKNN
-profuse train model=lstm_preset dataset=blast_knn dataset.aspect=BPO
+python -m profuse.train model=lstm_preset dataset=blast_knn dataset.aspect=BPO
 
 # Custom training parameters
-profuse train model=lstm_preset dataset=cafa5 \
+python -m profuse.train model=lstm_preset dataset=cafa5 \
   model.cfg.hidden_dim=1024 \
   model.cfg.num_layers=3 \
   trainer.max_epochs=50
@@ -645,7 +644,7 @@ Test with actual training:
 
 ```bash
 # Quick training test (3 batches)
-profuse train model=lstm_preset dataset=blast_knn \
+python -m profuse.train model=lstm_preset dataset=blast_knn \
   trainer.limit_train_batches=3 \
   trainer.limit_val_batches=3 \
   trainer.max_epochs=2
@@ -793,7 +792,7 @@ summary(model, input_size=(4, 100, 23))  # (batch, seq_len, features)
 
 ```bash
 # Test with limited batches
-profuse train model=my_model dataset=blast_knn \
+python -m profuse.train model=my_model dataset=blast_knn \
   trainer.fast_dev_run=true  # Run 1 batch of train/val/test
 ```
 
@@ -867,7 +866,7 @@ head = FunctionPredictionHead(input_dim=encoder_output_dim, ...)
 ls profuse/conf/model/my_model.yaml
 
 # Test config loading
-profuse train model=my_model --cfg job
+python -m profuse.train model=my_model --cfg job
 ```
 
 ### Issue: "Out of memory during training"
@@ -917,4 +916,3 @@ Write comprehensive tests
 Follow best practices and design patterns  
 
 ProFuSE's modular architecture makes it easy to experiment with novel architectures while maintaining compatibility with the training pipeline, evaluation framework, and model hub ecosystem.
-

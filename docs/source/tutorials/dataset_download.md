@@ -293,7 +293,7 @@ python -m profuse.data_pipeline pipeline=cafa5 \
   dataset_creation.processing.max_workers=16
 
 # Step 4: Train model
-profuse train model=esm_mlp_preset dataset=profuse-cafa5
+python -m profuse.train model=esm_mlp_preset dataset=profuse-cafa5
 ```
 
 This approach is recommended for:
