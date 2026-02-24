@@ -88,6 +88,7 @@ class ProteinFeaturizerConfig:
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
     precomputed_cfg: Optional[Union[PrecomputedEmbeddingConfig, List[PrecomputedEmbeddingConfig]]] = None
+    device: Optional[str] = None  # deprecated, kept for checkpoint compatibility
 
 
 class SequenceFeaturizer(BaseFeaturizer):

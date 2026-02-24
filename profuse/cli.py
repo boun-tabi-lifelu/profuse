@@ -1397,7 +1397,7 @@ def train_baseline(
         num_workers=8,  # or 0/1 for sequential
     )
 
-    df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
+    df = pd.DataFrame(predictions, columns=["protein_id", "go_term_id", "score"])
 
 
     output_path.mkdir(parents=True, exist_ok=True)
