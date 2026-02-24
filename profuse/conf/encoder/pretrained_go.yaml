@@ -1,0 +1,6 @@
+# GO encoder backed by a pretrained embedding matrix.
+# Provide `embeddings` at runtime (Tensor with shape [num_terms, embedding_dim]).
+_target_: profuse.models.encoders.go.pretrained.PretrainedGOEncoder
+embeddings: ???
+freeze: true
+
