@@ -1580,7 +1580,7 @@ def benchmark():
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
 def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: str, plot: bool):
     """
-    Run evaluation for a registered benchmark dataset.
+    Run evaluation for a benchmark dataset.
 
     This command evaluates predictions for a specified registered benchmark dataset using the Profuse evaluation framework.
     The dataset will be automatically downloaded if not available locally, and the appropriate loader will be used
@@ -1588,7 +1588,9 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
 
     Parameters:
         NAME (argument, required)
-            Name of the registered benchmark dataset (e.g., cafa5, blast_knn)
+            Either:
+            - Name of a registered benchmark dataset (e.g., cafa5, blast_knn), or
+            - Path to a local benchmark directory.
 
         PREDICTIONS (argument, required)
             Path to prediction file or directory containing prediction files
@@ -1669,11 +1671,6 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             --term-filters "frequency:0-100;frequency:100-max"
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
-    from profuse.data.benchmarks.registry import benchmark_registry
-
-    if not benchmark_registry._reg:
-        click.echo("No benchmark datasets are currently registered.")
-        return
 
     EvaluationValidator.validate_benchmark_param(
         ia_file=ia_file,
@@ -2222,24 +2219,36 @@ def _resolve_benchmark_resources(
     from profuse.data.dataset import ProteinDataset
     from profuse.data.goontology import GOOntology, IACalculator
 
-    # validate benchmark exists
-    _ = benchmark_registry.get(name)
+    requested = Path(name).expanduser()
+    is_local_dir = requested.exists() and requested.is_dir()
 
-    benchmarks_dir = _get_data_root() / "benchmarks"
-    benchmark_root = benchmarks_dir / name
-    benchmark_root.mkdir(parents=True, exist_ok=True)
+    if is_local_dir:
+        benchmark_root = requested.resolve()
+        dataset_ref = str(benchmark_root)
+    else:
+        # validate benchmark exists (registered benchmark mode)
+        _ = benchmark_registry.get(name)
 
-    # ensure dataset is present
-    downloader = BenchmarkDownloader(benchmark_root)
-    _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
+        benchmarks_dir = _get_data_root() / "benchmarks"
+        benchmark_root = benchmarks_dir / name
+        benchmark_root.mkdir(parents=True, exist_ok=True)
+
+        # ensure dataset is present
+        downloader = BenchmarkDownloader(benchmark_root)
+        _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
+        dataset_ref = name
 
     # GO OBO: explicit path > download by version > bundled file
     resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)
     if resolved_go_obo is None:
-        bundled = benchmark_root / "go-basic.obo"
-        if not bundled.exists():
+        bundled_candidates = [
+            benchmark_root / "go.obo",
+            benchmark_root / "go-basic.obo",
+        ]
+        bundled = next((p for p in bundled_candidates if p.exists()), None)
+        if bundled is None:
             raise click.BadParameter(
-                "No GO OBO provided and no bundled go-basic.obo found in the benchmark. "
+                "No GO OBO provided and no bundled go.obo/go-basic.obo found in the benchmark. "
                 "Provide --go-obo or --go-obo-version."
             )
         resolved_go_obo = str(bundled)
@@ -2266,7 +2275,16 @@ def _resolve_benchmark_resources(
             try:
                 ontology = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(obo_file=go_obo_path)
 
-                mgr = ProteinDatasetManager(dataset_name=name, transform_labels=False, go_obo_path=str(go_obo_path))
+                mgr_kwargs = {
+                    "transform_labels": False,
+                    "go_obo_path": str(go_obo_path),
+                }
+                if is_local_dir:
+                    mgr_kwargs["source"] = str(benchmark_root)
+                else:
+                    mgr_kwargs["dataset_name"] = name
+
+                mgr = ProteinDatasetManager(**mgr_kwargs)
                 train_records = mgr.get_split_records("train")
                 train_ds = ProteinDataset.from_records(train_records)
 
@@ -2284,7 +2302,7 @@ def _resolve_benchmark_resources(
                 click.echo("   Continuing without IA (weighted metrics may be unavailable).")
                 ia_path = None
 
-    return benchmark_root, name, split, go_obo_path, ia_path,
+    return benchmark_root, dataset_ref, split, go_obo_path, ia_path
 
 
 
