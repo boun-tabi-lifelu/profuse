@@ -79,9 +79,9 @@ class BaseModel(nn.Module, abc.ABC):
         # Common: inject label2id / id2label if the model has those attributes
         # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
         # id2label needs to be the inverse: {0: "GO:xxxx", ...}  (int → term)
-        if hasattr(self, "label2id"):
+        if not hasattr(self, "label2id") or getattr(self, "label2id") is None:
             self.label2id = dataset_manager.go_terms_to_ids
-        if hasattr(self, "id2label"):
+        if not hasattr(self, "id2label") or getattr(self, "id2label") is None:
             self.id2label = {v: k for k, v in dataset_manager.go_terms_to_ids.items()}
 
     def encode_protein(
@@ -221,6 +221,44 @@ class BaseModel(nn.Module, abc.ABC):
         else:
             raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
 
+        # If crossmodal fusion is configured but no GO batch is provided,
+        # auto-construct a shared candidate GO set from available vocab.
+        if go_input is None and "crossmodal" in self.fusions:
+            if self.go_encoder is None:
+                raise ValueError(
+                    "Fusion 'crossmodal' is configured, but go_encoder is None."
+                )
+
+            candidate_terms = None
+            if self.go_featuriser is not None and hasattr(self.go_featuriser, "term2id"):
+                term2id = getattr(self.go_featuriser, "term2id", None)
+                if isinstance(term2id, dict) and term2id:
+                    candidate_terms = list(term2id.keys())
+
+            if candidate_terms is None and hasattr(self, "label2id"):
+                label2id = getattr(self, "label2id", None)
+                if isinstance(label2id, dict) and label2id:
+                    candidate_terms = list(label2id.keys())
+
+            if candidate_terms is None:
+                raise ValueError(
+                    "Fusion 'crossmodal' requires GO terms. Provide go_input explicitly "
+                    "or set go_featuriser.term2id / model.label2id (e.g. via bind_dataset)."
+                )
+
+            if protein_input.protein_ids is not None:
+                batch_size = len(protein_input.protein_ids)
+            elif protein_input.sequences is not None:
+                batch_size = len(protein_input.sequences)
+            elif isinstance(protein_input.labels, torch.Tensor):
+                batch_size = int(protein_input.labels.shape[0])
+            else:
+                raise ValueError(
+                    "Cannot infer batch size to auto-construct GO input for crossmodal fusion."
+                )
+
+            go_input = BatchGOInput(go_terms=[candidate_terms] * batch_size)
+
         go_repr = None
         if go_input is not None:
             if self.go_encoder is None:
@@ -230,9 +268,6 @@ class BaseModel(nn.Module, abc.ABC):
             go_repr = self.go_encoder(go_input)
             if "crossmodal" in self.fusions:
                 protein_repr = self.fusions["crossmodal"](protein_repr, go_repr)
-            else:
-                if "crossmodal" in self.fusions:
-                    raise ValueError("Fusion 'crossmodal' requires GO input")
     
         if "late" in self.fusions:
             protein_repr = self.fusions["late"](protein_repr)

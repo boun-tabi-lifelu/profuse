@@ -5,12 +5,14 @@ import torch
 from omegaconf import OmegaConf
 
 from profuse.models.base_model import BaseModel
+from profuse.models.fusion.latent_fusion import LatentFusion
 from profuse.models.pooling.base import MeanPooling, SumPooling
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import (
     BatchResidueEmbeddingOutput,
     BatchProteinEmbeddingOutput,
+    BatchGOEmbeddingOutput,
     BatchAnnotationOutput,
 )
 
@@ -49,6 +51,45 @@ class _StubFusion(torch.nn.Module):
     """Identity fusion used to validate Hydra config instantiation."""
     def forward(self, protein_repr, go_repr=None):
         return protein_repr
+
+
+class _StubGOFeaturiser(torch.nn.Module):
+    """Minimal GO featuriser that maps GO IDs to index tensor."""
+    def __init__(self, term2id):
+        super().__init__()
+        self.term2id = term2id
+
+    def forward(self, go_input):
+        unique_terms = list(dict.fromkeys(t for terms in go_input.go_terms for t in terms))
+        indices = [self.term2id[t] for t in unique_terms]
+        go_input.features = {"indices": torch.tensor(indices, dtype=torch.long)}
+        return go_input
+
+
+class _StubGOEncoder(torch.nn.Module):
+    """Minimal GO encoder that embeds integer indices."""
+    def __init__(self, num_embeddings=16, embedding_dim=8):
+        super().__init__()
+        self.emb = torch.nn.Embedding(num_embeddings=num_embeddings, embedding_dim=embedding_dim)
+
+    def forward(self, go_input):
+        idx = go_input.features["indices"]
+        return BatchGOEmbeddingOutput(embeddings=self.emb(idx), sources=["stub_go"])
+
+
+class _StubTextGOEncoder(torch.nn.Module):
+    """GO encoder that works directly from go_terms (no featuriser needed)."""
+    def __init__(self, embedding_dim=8):
+        super().__init__()
+        self.embedding_dim = embedding_dim
+
+    def forward(self, go_input):
+        unique_terms = list(dict.fromkeys(t for terms in go_input.go_terms for t in terms))
+        C = len(unique_terms)
+        return BatchGOEmbeddingOutput(
+            embeddings=torch.randn(C, self.embedding_dim),
+            sources=["stub_text_go"],
+        )
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -124,6 +165,56 @@ class TestBaseModelMismatch:
         )
         with pytest.raises(ValueError):
             model(batch_input)
+
+    def test_crossmodal_without_go_input_and_vocab_raises(self, batch_input):
+        model = BaseModel(
+            protein_encoder=_StubProteinEncoder(dim=16),
+            pooling=None,
+            heads=[FunctionPredictionHead(input_dim=5, output_dim=5, hidden_dims=[])],
+            go_encoder=_StubGOEncoder(num_embeddings=5, embedding_dim=8),
+            fusion={"crossmodal": LatentFusion(protein_dim=16, label_dim=8, latent_dim=4, hidden_dims=[8])},
+            go_featuriser=None,
+        )
+        with pytest.raises(ValueError, match="requires GO terms"):
+            model(batch_input)
+
+
+class TestBaseModelCrossmodalAutoGO:
+
+    def test_crossmodal_auto_builds_go_input_from_featuriser_vocab(self, batch_input):
+        num_terms = 5
+        term2id = {f"GO:{i:07d}": i for i in range(num_terms)}
+
+        model = BaseModel(
+            protein_encoder=_StubProteinEncoder(dim=16),
+            pooling=None,
+            heads=[FunctionPredictionHead(input_dim=num_terms, output_dim=num_terms, hidden_dims=[])],
+            go_encoder=_StubGOEncoder(num_embeddings=num_terms, embedding_dim=8),
+            go_featuriser=_StubGOFeaturiser(term2id=term2id),
+            fusion={"crossmodal": LatentFusion(protein_dim=16, label_dim=8, latent_dim=4, hidden_dims=[8])},
+        )
+
+        out = model(batch_input)
+        assert out.logits.shape == (3, num_terms)
+
+    def test_crossmodal_auto_builds_go_input_from_bound_label_vocab(self, batch_input):
+        num_terms = 4
+        term2id = {f"GO:{i:07d}": i for i in range(num_terms)}
+
+        model = BaseModel(
+            protein_encoder=_StubProteinEncoder(dim=16),
+            pooling=None,
+            heads=[FunctionPredictionHead(input_dim=num_terms, output_dim=num_terms, hidden_dims=[])],
+            go_encoder=_StubTextGOEncoder(embedding_dim=8),
+            go_featuriser=None,
+            fusion={"crossmodal": LatentFusion(protein_dim=16, label_dim=8, latent_dim=4, hidden_dims=[8])},
+        )
+        # Simulate runtime binding performed in train.py
+        mgr = type("DummyMgr", (), {"go_terms_to_ids": term2id})()
+        model.bind_dataset(mgr)
+
+        out = model(batch_input)
+        assert out.logits.shape == (3, num_terms)
 
 
 class TestBaseModelFromConfig:
