@@ -117,7 +117,7 @@ run_benchmark() {
     "$pred_csv" \
     --n-cpu "$N_CPU" \
     --go-obo "$GO_OBO_BENCH" \
-    --save-dir "$save_dir" \ 
+    --save-dir "$save_dir" \
     --ia-file data/benchmarks/cafa3/IA_computed.txt
   # fi
 
