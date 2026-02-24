@@ -1,0 +1,9 @@
+crossmodal:
+  _target_: profuse.models.fusion.latent_fusion.LatentFusion
+  latent_dim: 512
+  hidden_dims: [768]
+  dropout: 0.2
+  activation: relu
+  pre_norm: bn
+  protein_dim: null
+  label_dim: null

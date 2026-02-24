@@ -1,72 +1,40 @@
-# conf/embed_protein.yaml
-
 defaults:
-  - dataset: profuse-cafa5
-  - encoder: esm1b
+  - dataset: default
+  - encoder: esm
   - pooling: null
   - env: default
-
   - _self_
 
-# Device where the encoder will run.
-device: cuda        # or "cpu"
+device: cuda
 
-# You already pass cfg.dataset into ProteinDataModule(**cfg.dataset).
-# Here we only override/augment some loader-related keys on top of the
-# selected dataset config.
 dataset:
-  # These keys merge into the dataset group config.
-  dataset_type: sequence      # "sequence" or "structure"
+  dataset_type: sequence
   dataset_name: null
   batch_size: 128
-  num_workers: 32
+  num_workers: 4
   pin_memory: true
   shuffle_train: false
   device: ${device}
   aspect: null
   num_classes: null
   transform_labels: false
-# Embedding-generation options
+
 embedding:
-  # "protein" → BatchProteinEmbeddingOutput
-  # "residue" → BatchResidueEmbeddingOutput (requires suitable encoder)
   level: residue
-
-  # Where to write shards + manifest. Typically inside a local clone
-  # of your HF dataset repo, e.g. "<repo_root>/embeddings".
-  output_dir: data/embeddings/profuse-cafa5-esm1b-residue-all
-
-  # Number of proteins per shard .pt file
+  output_dir: data/embeddings/default-residue-embeddings
   shard_size: 256
-
-  # Logical name of the encoder; used in filenames & manifest["model_name"]
   model_name: ${encoder.model}
-
-  # Optional: if None, embed_protein will infer from the first embedding tensor
-  embedding_dim: 1280
-
-  # Which splits of ProteinDataModule to encode
-  include_splits:
-    - train
-    - val
-    - test
-
-  # Write embeddings/manifest.json (for HF dataset builder)
-  write_shards: true            # write .pt shards
-  write_parquet: false           # write protein_embeddings.parquet (protein-level only)
-
-  # Push to Hugging Face Hub as a dataset repository (optional; see
-  push_to_hub: false           # set true to auto-upload
-  repo_id: null                # e.g. "your-org/profuse-embeddings-esm2_650m"
+  embedding_dim: null
+  include_splits: [train, val, test]
+  write_shards: true
+  write_manifest: true
+  write_index: true
+  write_parquet: false
+  push_to_hub: false
+  repo_id: null
   private: true
-  hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var
-
+  hf_token: ${oc.env:HF_TOKEN}
 
 hydra:
   job:
-    chdir: False
-  # # --- Optional Hugging Face Hub upload ---
-  # push_to_hub: true           # set true to auto-upload
-  # repo_id: gokceuludogan/profuse-embeddings-profuse-cafa5-esm1b-residue-all   # e.g. "your-org/profuse-embeddings-esm2_650m"
-  # private: true
-  # hf_token: ${oc.env:HF_TOKEN}    # or rely on HF_TOKEN env var
+    chdir: false

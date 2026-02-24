@@ -62,10 +62,19 @@ class DeepGOPlusPresetConfig:
         return list(range(self.min_kernel, self.max_kernel + 1, self.step))
 
 
-def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
+def build_deepgoplus(
+    cfg: DeepGOPlusPresetConfig,
+    head_cfg: Optional[Dict[str, Any]] = None,
+) -> "DeepGOPlus":
     """
     Beginner-friendly builder that wraps a full DeepGOPlusConfig internally.
     """
+    if isinstance(head_cfg, dict):
+        if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
+            cfg.head_hidden = list(head_cfg["hidden_dims"])
+        if "dropout" in head_cfg and head_cfg["dropout"] is not None:
+            cfg.dropout = float(head_cfg["dropout"])
+
     cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
     full = DeepGOPlusConfig(
         protein_encoder=ProteinCNNEncoderConfig(
