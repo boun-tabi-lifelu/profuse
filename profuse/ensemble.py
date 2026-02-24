@@ -78,6 +78,14 @@ def main(cfg: DictConfig):
     logger.info("Instantiating ensemble model: %s", cfg.ensemble._target_)
     ensemble = instantiate(cfg.ensemble)  # _target_: EnsembleModel
 
+    if hasattr(dm, "mgr") and dm.mgr is not None and hasattr(dm.mgr, "go_terms_to_ids"):
+        id2label_map = dm.mgr.go_terms_to_ids
+        from profuse.models.ensemble.base import NeuralEnsembleMember
+        for member in ensemble.members:
+            if isinstance(member, NeuralEnsembleMember) and member.id2label is None:
+                member.id2label = id2label_map
+                logger.info("Injected id2label into NeuralEnsembleMember '%s'", member.name)
+
     device = torch.device(device_str)
     ensemble.to(device)
     ensemble.eval()

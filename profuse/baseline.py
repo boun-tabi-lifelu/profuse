@@ -180,7 +180,7 @@ def main(cfg: DictConfig):
                 output_path = output_dir / f"predictions_{aspect}_{baseline_cfg.baseline_type}_{counter}.csv"
                 counter += 1
 
-        df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
+        df = pd.DataFrame(predictions, columns=["protein_id", "go_term_id", "score"])
         df.to_csv(output_path, index=False)
 
         logger.info(
@@ -253,7 +253,7 @@ def main(cfg: DictConfig):
             desc="Evaluating baseline (inference)",
     )
 
-    df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
+    df = pd.DataFrame(predictions, columns=["protein_id", "go_term_id", "score"])
 
     dataset_name = cfg.dataset.get("dataset_name", "dataset")
     exp_name = cfg.get("exp_name", baseline_cfg.baseline_type)
