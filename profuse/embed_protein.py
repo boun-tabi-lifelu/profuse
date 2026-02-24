@@ -17,6 +17,8 @@ from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import (
     BatchProteinEmbeddingOutput,
     BatchResidueEmbeddingOutput,
+    ResidueEmbeddingOutput,
+    ProteinEmbeddingOutput
 )
 
 
@@ -55,7 +57,15 @@ def _encode_batch(
     level: "protein" or "residue"
     """
     protein_repr = protein_encoder(batch)
-
+    if isinstance(protein_repr, ResidueEmbeddingOutput):
+        protein_repr = BatchResidueEmbeddingOutput(
+            embeddings=protein_repr.embeddings,
+            mask=protein_repr.mask,
+        )
+    elif isinstance(protein_repr, ProteinEmbeddingOutput):
+        protein_repr = BatchProteinEmbeddingOutput(
+            embeddings=protein_repr.embeddings,
+        )
     if isinstance(protein_repr, BatchResidueEmbeddingOutput):
         if level == "residue":
             return protein_repr
