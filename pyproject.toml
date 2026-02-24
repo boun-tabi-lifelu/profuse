@@ -46,6 +46,7 @@ dependencies = [
 hf = [
     "transformers>=4.35",
     "datasets",
+    "pyarrow",
     "tokenizers",
     "sentencepiece",
     "accelerate",
