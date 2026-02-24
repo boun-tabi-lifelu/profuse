@@ -252,8 +252,32 @@ def test_different_go_aspects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s
 
 
 def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
-    """Test loading different dataset formats (CAFA6, PDBCH, JSON)."""
+    """Test loading different dataset formats (CAFA3/4/6, PDBCH, JSON)."""
     _touch_file(tmp_path)
+
+    # Test CAFA3
+    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa3", lambda root: sample_dataset)
+    mgr_cafa3 = ProteinDatasetManager(
+        source=tmp_path,
+        format="cafa3",
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=True,
+    )
+    mgr_cafa3.ensure_ready()
+    assert mgr_cafa3.num_classes == 2
+
+    # Test CAFA4 (best-effort fallback through load_cafa_auto)
+    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa_auto", lambda root: sample_dataset)
+    mgr_cafa4 = ProteinDatasetManager(
+        source=tmp_path,
+        format="cafa4",
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=True,
+    )
+    mgr_cafa4.ensure_ready()
+    assert mgr_cafa4.num_classes == 2
 
     # Test CAFA6
     monkeypatch.setattr("profuse.data.dataset_manager.load_cafa6", lambda root: sample_dataset)
@@ -294,6 +318,179 @@ def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     )
     mgr_json.ensure_ready()
     assert mgr_json.num_classes == 2
+
+
+@pytest.mark.parametrize(
+    ("dataset_format", "artifact_name", "is_dir"),
+    [
+        ("json", "dataset.json", False),
+        ("hdf5", "dataset.h5", False),
+        ("lmdb", "dataset.lmdb", True),
+    ],
+)
+def test_local_serialized_formats(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_dataset: ProteinDataset,
+    dataset_format: str,
+    artifact_name: str,
+    is_dir: bool,
+):
+    """Test local loading from dataset.{json,h5,lmdb} artifacts."""
+    artifact = tmp_path / artifact_name
+    if is_dir:
+        artifact.mkdir(parents=True, exist_ok=True)
+        (artifact / "data.mdb").write_bytes(b"")
+    else:
+        artifact.write_text("{}")
+
+    load_calls = []
+
+    def fake_load(self, input_path, format=None):
+        load_calls.append((Path(input_path), format))
+        self.records = dict(sample_dataset.records)
+
+    monkeypatch.setattr("profuse.data.dataset.ProteinDataset.load", fake_load)
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format=dataset_format,
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    assert load_calls, "ProteinDataset.load was not called"
+    assert load_calls[-1][1] == dataset_format
+    assert len(mgr.dataset.records) == len(sample_dataset.records)
+
+
+def test_local_file_source_is_supported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_dataset: ProteinDataset,
+):
+    """Test source as a direct dataset file path (not only directories)."""
+    dataset_json = tmp_path / "dataset.json"
+    dataset_json.write_text("{}")
+
+    seen = {}
+
+    def fake_load(self, input_path, format=None):
+        seen["path"] = Path(input_path)
+        seen["format"] = format
+        self.records = dict(sample_dataset.records)
+
+    monkeypatch.setattr("profuse.data.dataset.ProteinDataset.load", fake_load)
+
+    mgr = ProteinDatasetManager(
+        source=dataset_json,
+        format="json",
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    assert seen["path"] == dataset_json
+    assert seen["format"] == "json"
+    assert len(mgr.dataset.records) == len(sample_dataset.records)
+
+
+def test_local_split_style_folder_autodetect(tmp_path: Path):
+    """Test auto-detection/loading of split-style files via load_proteins."""
+    for split, uid in [("train", "PX1"), ("val", "PX2"), ("test", "PX3")]:
+        (tmp_path / f"{split}_sequences.fasta").write_text(f">{uid}\nMAAA\n")
+        (tmp_path / f"{split}_annotations.tsv").write_text(
+            f"EntryID\tterm\taspect\n{uid}\tGO:9000\tMFO\n"
+        )
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format=None,
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    assert set(mgr.dataset.records.keys()) == {"PX1", "PX2", "PX3"}
+    assert [r.uid for r in mgr.get_split_records("train")] == ["PX1"]
+    assert [r.uid for r in mgr.get_split_records("val")] == ["PX2"]
+    assert [r.uid for r in mgr.get_split_records("test")] == ["PX3"]
+    assert mgr.dataset.metadata.get("source_format") == "split_proteins"
+
+
+def test_registry_spec_without_loader_fn_uses_spec_format(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_dataset: ProteinDataset,
+):
+    """Benchmark spec with loader_fn=None should load using spec.format."""
+    _touch_file(tmp_path)
+
+    from profuse.data.benchmarks.registry import BenchmarkSpec
+
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.benchmark_registry.get",
+        lambda _: BenchmarkSpec(
+            name="custom-benchmark",
+            url="",
+            extracted_dir="",
+            format="cafa5",
+            loader_fn=None,
+        ),
+    )
+    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format=None,
+        aspect="MFO",
+        dataset_name="custom-benchmark",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    assert len(mgr.dataset.records) == len(sample_dataset.records)
+
+
+def test_unregistered_dataset_name_falls_back_to_local(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_dataset: ProteinDataset,
+):
+    """If dataset_name is not in registry, manager should still load local source."""
+    dataset_json = tmp_path / "dataset.json"
+    dataset_json.write_text("{}")
+
+    def raise_unknown(_):
+        raise ValueError("Unknown benchmark")
+
+    monkeypatch.setattr("profuse.data.dataset_manager.benchmark_registry.get", raise_unknown)
+
+    called = {}
+
+    def fake_load(self, input_path, format=None):
+        called["format"] = format
+        self.records = dict(sample_dataset.records)
+
+    monkeypatch.setattr("profuse.data.dataset.ProteinDataset.load", fake_load)
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format="json",
+        aspect="MFO",
+        dataset_name="non-registered-benchmark",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    assert called.get("format") == "json"
+    assert len(mgr.dataset.records) == len(sample_dataset.records)
 
 
 def test_transform_labels_false(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
@@ -452,5 +649,4 @@ def test_validation_split_handling(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert train_labels.shape == (1, 2)  # One protein, two classes
     assert val_labels.shape == (1, 2)
     assert test_labels.shape == (1, 2)
-
 
