@@ -45,16 +45,22 @@ def _split_pred_line(raw: str) -> Optional[tuple[str, str, float]]:
 
 class Evaluator:
     """
-    Key invariants:
-      1) Ontology label space is *always* full topo order (never filtered).
-      2) GT and Pred matrices are built in this full space.
-      3) Exclusion is applied only via masks (zero/False out columns) for evaluation.
+    Evaluate GO predictions against ground truth with optional threshold and term slicing.
+
+    Design principles:
+    1) Label space is always built in full ontology topological order.
+    2) Ground truth and predictions are aligned to that full label space.
+    3) Exclusions/slices are implemented as masks, not by rebuilding indices.
+
+    This keeps matrix alignment stable and allows threshold and term-slice evaluations
+    to share a single orchestration path.
     """
 
     @staticmethod
     def _collect_prediction_files(
         predictions: Union[str, Path, Sequence[Union[str, Path]]]
     ) -> List[Path]:
+        """Normalize prediction input into an explicit file list."""
         if isinstance(predictions, (str, Path)):
             p = Path(predictions)
             if p.is_dir():
@@ -68,6 +74,7 @@ class Evaluator:
 
     @staticmethod
     def _prescan_prediction_files(pred_files: List[Path]) -> set[str]:
+        """Read prediction files once to collect unique protein ids."""
         protein_ids: set[str] = set()
         for pred_file in pred_files:
             with pred_file.open("r", encoding="utf-8") as f:
@@ -99,6 +106,28 @@ class Evaluator:
         threshold_split: Optional[str] = None,
         labelspace_terms: Optional[Dict[OntologyAspect, List[str]]] = None,
     ):
+        """
+        Build evaluator state, parse files, and prepare optional threshold split data.
+
+        Args:
+            obo_file: GO ontology file.
+            predictions: Prediction file, directory, or list of files.
+            ground_truth: GT file or dataset name/path loadable by dataset manager.
+            ia_file: Optional IA file used by ontology/weighted metrics.
+            valid_rel: GO edge types used in ontology propagation.
+            allow_orphans: Keep orphan nodes in ontology graph.
+            max_terms: Optional per-protein cap while reading prediction rows.
+            propagate_mode: Propagation mode passed to ontology.
+            th_step: Threshold grid step used by metrics calculator.
+            norm: Normalization mode for CAFA-like metrics.
+            n_cpu: Worker count hint for metrics computation.
+            exclude_generic: Drop ontology root terms via masking.
+            exclude_terms: Explicit GO terms to mask out.
+            split: Main evaluation split.
+            filter_by_predictions: Restrict GT proteins to predicted proteins.
+            threshold_split: Optional split used to choose best taus.
+            labelspace_terms: Optional per-aspect term subset mask.
+        """
         self.obo_file = Path(obo_file)
         self.pred_files = self._collect_prediction_files(predictions)
 
@@ -198,6 +227,7 @@ class Evaluator:
     # Masks (the main fix)
     # -----------------------------
     def _build_keep_mask(self, aspect: OntologyAspect) -> np.ndarray:
+        """Build a per-aspect boolean mask after exclusions and optional label subset."""
         terms = self._terms_full[aspect]
         keep = np.ones(len(terms), dtype=bool)
 
@@ -268,6 +298,7 @@ class Evaluator:
         split: str,
         filter_protein_ids: Optional[set[str]],
     ) -> Dict[OntologyAspect, GroundTruth]:
+        """Load ground truth from a flat file or a dataset-manager source."""
         if ground_truth is None:
             raise ValueError("ground_truth must be a dataset name or a file path.")
 
@@ -296,6 +327,7 @@ class Evaluator:
         pid2gos_per_aspect: Dict[OntologyAspect, Dict[str, List[str]]],
         replaced_count: Dict[OntologyAspect, int],
     ) -> Dict[OntologyAspect, GroundTruth]:
+        """Convert `{aspect -> {protein -> [terms]}}` into aligned GT matrices."""
         gts: Dict[OntologyAspect, GroundTruth] = {}
 
         for a in _ASPECTS:
@@ -339,6 +371,7 @@ class Evaluator:
         filter_protein_ids: Optional[set[str]],
         source: Optional[str] = None,
     ) -> Dict[OntologyAspect, GroundTruth]:
+        """Load GT records from `ProteinDatasetManager` and build per-aspect matrices."""
         pid2gos: Dict[OntologyAspect, Dict[str, List[str]]] = {a: {} for a in _ASPECTS}
         replaced: Dict[OntologyAspect, int] = {a: 0 for a in _ASPECTS}
 
@@ -372,6 +405,7 @@ class Evaluator:
         gt_file: Path,
         filter_protein_ids: Optional[set[str]],
     ) -> Dict[OntologyAspect, GroundTruth]:
+        """Parse `<protein> <go_term>` GT lines and return per-aspect GT matrices."""
         pid2gos: Dict[OntologyAspect, Dict[str, List[str]]] = {a: {} for a in _ASPECTS}
         replaced: Dict[OntologyAspect, int] = {a: 0 for a in _ASPECTS}
 
@@ -416,6 +450,12 @@ class Evaluator:
         pred_file: Path,
         gts: Mapping[OntologyAspect, GroundTruth],
     ) -> Dict[OntologyAspect, Prediction]:
+        """
+        Parse one prediction file into GT-aligned matrices in full label space.
+
+        Invalid rows, proteins outside GT, and terms outside label space are skipped
+        and summarized in logs.
+        """
         logger.info("Parsing predictions from %s", pred_file)
 
         matrices: Dict[OntologyAspect, np.ndarray] = {}
@@ -502,6 +542,7 @@ class Evaluator:
         return preds
 
     def _format_metrics_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Format numeric metrics for CSV readability while keeping column layout."""
         if df is None or df.empty:
             return df
 
@@ -523,10 +564,12 @@ class Evaluator:
 
     @staticmethod
     def _prediction_key(pred_file: Path) -> str:
+        """Return a stable prediction identifier for cross-pass tau lookup."""
         return str(pred_file.resolve())
 
     @staticmethod
     def _model_name(pred_file: Path) -> str:
+        """Derive model label from prediction filename stem."""
         return pred_file.stem
 
     def _output_paths(
@@ -536,6 +579,7 @@ class Evaluator:
         model_name: str,
         threshold_tag: Optional[str] = None,
     ) -> Dict[str, Optional[Path]]:
+        """Plan canonical output paths for full/best/threshold metrics artifacts."""
         save_dir = Path(save_dir)
         if structured:
             all_dir = save_dir / "all"
@@ -568,6 +612,7 @@ class Evaluator:
         }
 
     def _save_formatted_metrics(self, df: Optional[pd.DataFrame], output_path: Optional[Path]) -> None:
+        """Write a dataframe to CSV using evaluator formatting conventions."""
         if df is None or output_path is None:
             return
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -578,6 +623,12 @@ class Evaluator:
         metrics_full_df: pd.DataFrame,
         results_struct,
     ) -> pd.DataFrame:
+        """
+        Build `metrics_best` rows using structured best scores and taus.
+
+        Threshold-based metrics are pulled from `metrics_full_df` by tau.
+        Non-threshold metrics (e.g. calibration/coherence) are emitted directly.
+        """
         if metrics_full_df is None or metrics_full_df.empty:
             return pd.DataFrame()
 
@@ -627,6 +678,7 @@ class Evaluator:
         out_paths: Dict[str, Optional[Path]],
         model_name: str,
     ) -> None:
+        """Persist full/best/term metrics files for one model evaluation run."""
         metrics_best_df = self._build_metrics_best_dataframe(metrics_full_df, results_struct)
         self._save_formatted_metrics(metrics_full_df, out_paths.get("metrics_full"))
         self._save_formatted_metrics(metrics_best_df, out_paths.get("metrics_best"))
@@ -641,6 +693,11 @@ class Evaluator:
         taus_for_file: Dict[str, Dict[str, float]],
         out_path: Optional[Path],
     ) -> None:
+        """
+        Write `metrics_best_tau_<split>.csv` by selecting rows from in-memory metrics.
+
+        This avoids CSV roundtrips and preserves numeric tau matching behavior.
+        """
         if out_path is None or not taus_for_file or metrics_full_df is None or metrics_full_df.empty:
             return
 
@@ -675,6 +732,7 @@ class Evaluator:
 
     @staticmethod
     def _apply_threshold_taus_to_results(results_struct, taus_for_file: Dict[str, Dict[str, float]]) -> None:
+        """Inject externally selected taus into namespace result objects."""
         if not taus_for_file:
             return
         for ns_eval in results_struct.items:
@@ -688,6 +746,7 @@ class Evaluator:
         gts: Dict[OntologyAspect, GroundTruth],
         compute_term_metrics: bool,
     ):
+        """Delegate one metrics-calculator call with evaluator defaults."""
         return self.metrics_calculator.evaluate(
             predictions=preds,
             ground_truth=gts,
@@ -703,6 +762,12 @@ class Evaluator:
         save_root: Optional[Path],
         structured: bool,
     ) -> Dict[str, Dict[str, Dict[str, float]]]:
+        """
+        Evaluate threshold split once per prediction file and extract best taus.
+
+        Returns:
+            `{prediction_key: {namespace: {metric: tau}}}`.
+        """
         if not self.threshold_predictions or not self.threshold_ground_truth:
             return {}
 
@@ -743,6 +808,13 @@ class Evaluator:
         term_filters: Optional[str],
         taus_for_file: Optional[Dict[str, Dict[str, float]]],
     ):
+        """
+        Evaluate a single prediction file, persist artifacts, and optionally run slices.
+
+        Returns either:
+        - `EvaluationResults` when `term_filters` is not set.
+        - `dict[str, EvaluationResults]` with `"All"` and per-slice entries otherwise.
+        """
         model_name = self._model_name(pred_file)
         preds_view, gts_view = self._masked_views(preds, self.ground_truth)
 
@@ -833,6 +905,14 @@ class Evaluator:
         term_filters: Optional[str] = None,
         plot: bool = False,
     ) -> Dict[Path, object]:
+        """
+        Run end-to-end evaluation for all prediction files.
+
+        Phases:
+        1) Optional threshold-split pass to compute best taus.
+        2) Main evaluation pass per prediction file.
+        3) Optional plot generation.
+        """
         save_path = Path(save_dir) if save_dir is not None else None
         is_structured = len(self.predictions) > 1 or plot
 
