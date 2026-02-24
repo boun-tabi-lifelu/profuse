@@ -653,7 +653,7 @@ class UniProtDownloader(BaseDownloader):
                 chain_dataset.add_record(record)
 
         output_path = output_dir / "pdb_chain_dataset.json"
-        chain_dataset.save(output_path)
+        chain_dataset.save(output_path, fmt="json")
         logger.info(f"Saved {len(chain_dataset.records)} chain records to {output_path}")
         return output_path
     
