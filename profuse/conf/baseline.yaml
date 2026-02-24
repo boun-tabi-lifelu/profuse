@@ -1,26 +1,25 @@
-# conf/baseline.yaml
 defaults:
-   - baseline: default
+  - baseline: default
+  - env: default
+  - _self_
 
 dataset:
-  format: parquet
-  aspect: MFO
-  dataset_name: profuse-cafa5
+  format: null
+  aspect: null
+  dataset_name: null
   download_if_missing: true
-  # Used in inference mode (if not null → inference on this FASTA)
   fasta_path: null
+  go_obo_path: null
 
-
-exp_name: mmseqs2_baseline
-mode: inference # train_eval | inference
-output_dir: /path/to/custom/output
+exp_name: baseline_model
+mode: inference
+output_dir: null
 
 hydra:
   run:
-    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ # ${now:%Y-%m-%d_%H-%M-%S}
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/
   sweep:
-    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ #${now:%Y-%m-%d_%H-%M-%S}
+    dir: outputs/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/
     subdir: ${hydra.job.num}
   job:
-    chdir: False
-
+    chdir: false

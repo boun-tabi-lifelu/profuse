@@ -62,11 +62,20 @@ class DeepGOPlusPresetConfig:
         return list(range(self.min_kernel, self.max_kernel + 1, self.step))
 
 
-def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
+def build_deepgoplus(
+    cfg: DeepGOPlusPresetConfig,
+    head_cfg: Optional[Dict[str, Any]] = None,
+) -> "DeepGOPlus":
     """
     Beginner-friendly builder that wraps a full DeepGOPlusConfig internally.
     """
-    cfg.label_map = json.load(open(cfg.label_map)) if isinstance(cfg.label_map, str) else cfg.label_map
+    if isinstance(head_cfg, dict):
+        if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
+            cfg.head_hidden = list(head_cfg["hidden_dims"])
+        if "dropout" in head_cfg and head_cfg["dropout"] is not None:
+            cfg.dropout = float(head_cfg["dropout"])
+
+    cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
     full = DeepGOPlusConfig(
         protein_encoder=ProteinCNNEncoderConfig(
             in_channels=cfg.in_channels,
@@ -84,7 +93,6 @@ def build_deepgoplus(cfg: DeepGOPlusPresetConfig) -> "DeepGOPlus":
         ),
         featuriser=ProteinFeaturizerConfig(
             mode="sequence",
-            device=cfg.device, 
             seq_cfg=SequenceConfig(
                 amino_acid_one_hot=True,
                 use_positional_encoding=False,
@@ -225,16 +233,18 @@ class DeepGOPlus(HubBaseModel):
             return base
 
         # fallback DI snapshot
+        head = self.heads[0]
+        head_cfg = head.get_config() if hasattr(head, "get_config") else {}
         base.update({
             "kind": "di",
             "di": {
                 "protein_encoder": self.protein_encoder.get_config() if hasattr(self.protein_encoder, "get_config") else {},
                 "head": {
                     "type": "FunctionPredictionHead",
-                    "input_dim": getattr(self.heads, "input_dim", None),
-                    "output_dim": getattr(self.heads, "output_dim", None),
-                    "hidden_dims": getattr(self.heads, "hidden_dims", None),
-                    "dropout": getattr(self.heads, "dropout", None),
+                    "input_dim": head_cfg.get("input_dim"),
+                    "output_dim": head_cfg.get("output_dim"),
+                    "hidden_dims": head_cfg.get("hidden_dims"),
+                    "dropout": head_cfg.get("dropout"),
                 },
                 "aspect": self.aspect,
                 "label2id": self.label2id,

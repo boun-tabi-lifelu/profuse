@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytorch_lightning as pl
 import torch
 import os
@@ -28,6 +30,46 @@ class BaseLightningModule(pl.LightningModule):
         self.model = BaseModel.from_config(cfg.model)
         self.objective = BaseObjective.from_config(cfg.objective)
         self.save_hyperparameters(cfg)
+
+    def transfer_batch_to_device(self, batch, device, dataloader_idx):
+        if isinstance(batch, BatchProteinInput):
+            # Create a NEW instance (avoid in-place mutation / mixed references)
+            structures = batch.structures
+            labels = batch.labels
+            features = batch.features
+
+            if hasattr(structures, "to"):
+                # Some PyG versions lose ._batch during .to(); preserve it.
+                _batch_bak = getattr(structures, "batch", None)
+                structures = structures.to(device)
+                if getattr(structures, "batch", None) is None and _batch_bak is not None:
+                    structures.batch = _batch_bak.to(device)
+
+            if isinstance(labels, torch.Tensor):
+                labels = labels.to(device)
+
+            if isinstance(features, dict):
+                features = {
+                    k: (v.to(device) if hasattr(v, "to") else v)
+                    for k, v in features.items()
+                }
+
+            return dataclasses.replace(
+                batch,
+                structures=structures,
+                labels=labels,
+                features=features,
+            )
+
+        # If your dataloader sometimes returns a PyG Batch directly:
+        if hasattr(batch, "to"):
+            try:
+                return batch.to(device)
+            except Exception:
+                pass
+
+        return super().transfer_batch_to_device(batch, device, dataloader_idx)
+
     
     def forward(self, x):
         return self.model(x)
@@ -36,21 +78,24 @@ class BaseLightningModule(pl.LightningModule):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
-        self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
+        batch_size = len(batch.protein_ids) if batch.protein_ids else 1
+        self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True, batch_size=batch_size)
         return loss
     
     def validation_step(self, batch: BatchProteinInput, batch_idx):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
-        self.log("val_loss", loss, prog_bar=True, logger=True)
+        batch_size = len(batch.protein_ids) if batch.protein_ids else 1
+        self.log("val_loss", loss, prog_bar=True, logger=True, batch_size=batch_size)
         return loss
     
     def test_step(self, batch: BatchProteinInput, batch_idx):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
-        self.log("test_loss", loss)
+        batch_size = len(batch.protein_ids) if batch.protein_ids else 1
+        self.log("test_loss", loss, batch_size=batch_size)
         return loss
 
     def predict_step(self, batch: BatchProteinInput, batch_idx):
@@ -63,10 +108,16 @@ class BaseLightningModule(pl.LightningModule):
         logger.info(optimizer)
         optimizer = optimizer(self.parameters())
 
-        if self.cfg.get("scheduler"):
+        scheduler_cfg = self.cfg.get("scheduler")
+        has_scheduler = (
+            scheduler_cfg is not None
+            and (not isinstance(scheduler_cfg, DictConfig) or scheduler_cfg.get("scheduler") is not None)
+        )
+
+        if has_scheduler:
             logger.info("Instantiating scheduler...")
             scheduler = instantiate(
-                self.cfg.scheduler, optimizer
+                scheduler_cfg, optimizer
             )
             scheduler = OmegaConf.to_container(scheduler)
             scheduler["scheduler"] = scheduler["scheduler"](
@@ -134,7 +185,17 @@ class BaseLightningModule(pl.LightningModule):
         logger.info(f"Map location: {map_location}")
 
         module = cls(cfg)
-        checkpoint = torch.load(ckpt_path, map_location=map_location)
+        checkpoint = torch.load(ckpt_path, map_location=map_location, weights_only=False)
         module.load_state_dict(checkpoint["state_dict"])
         module.cfg = cfg
+
+        # Log the effective feature_key for debugging
+        model = getattr(module, 'model', None)
+        encoder = getattr(model, 'protein_encoder', None) if model else None
+        if hasattr(encoder, 'feature_key'):
+            logger.info(
+                "Loaded LightningModule expects protein_encoder.feature_key='%s'",
+                encoder.feature_key,
+            )
+
         return module

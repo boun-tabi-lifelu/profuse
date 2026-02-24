@@ -156,21 +156,24 @@ The models module (`profuse/models/`) provides a flexible, component-based archi
 │ • Custom        │    │ • Custom        │    │ • Custom        │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
         │                                               ▲
-        │               ┌─────────────────┐             │
-        │               │   GO Encoder    │             │
-        │               │                 │             │
-        └──────────────▶│ • GO-ESM        │─────────────┘
-                        │ • Custom        │
-                        └─────────────────┘
-                                │
-                        ┌─────────────────┐
-                        │ Fusion Module   │
-                        │                 │
-                        │ • Cross-Attn    │
-                        │ • AdaAF         │
-                        │ • Late Fusion   │
-                        │ • Custom        │
-                        └─────────────────┘
+        │                                               │
+        │  ┌──────────────┐   ┌─────────────────┐       │
+        │  │ GO Featurizer│──▶│   GO Encoder     │       │
+        │  │              │   │                  │       │
+        │  │ • OneHot     │   │ • Simple (embed) │       │
+        │  │   Featurizer │   │ • Transformer    │       │
+        │  └──────────────┘   │ • SBert (text)   │       │
+        │                     │ • Pretrained     │       │
+        │                     └────────┬─────────┘       │
+        │                              │                 │
+        │                     ┌────────▼─────────┐       │
+        └────────────────────▶│  Fusion Module   │───────┘
+                              │                  │
+                              │ • LatentFusion   │
+                              │ • Cross-Attn     │
+                              │ • AdaAF          │
+                              │ • Custom         │
+                              └──────────────────┘
 ```
 
 ### BaseModel Architecture
@@ -233,14 +236,67 @@ encoders = {
 }
 ```
 
-**GO Encoders** handle Gene Ontology term representations for multi-modal learning:
+**GO Featurizers** convert raw GO term lists into model-ready tensor features:
+
+```python
+# Located in profuse/features/go_featurizer.py
+go_featurizers = {
+    "OneHotGOFeaturizer": "Maps GO terms → integer indices via term2id mapping",
+}
+# A featurizer populates go_input.features["indices"] with a LongTensor
+# of GO term indices, consumed downstream by any index-based GO encoder.
+```
+
+**GO Encoders** transform featurized GO terms into learned representations for multi-modal fusion:
 
 ```python
 class BaseGOEncoder(nn.Module):
     @abstractmethod  
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
         pass
+
+# Available GO encoders (profuse/models/encoders/go/)
+go_encoders = {
+    "SimpleGOEncoder":       "Learnable embedding lookup (nn.Embedding)",
+    "TransformerGOEncoder":  "Embedding + TransformerEncoder — GO terms attend to each other",
+    "SBertGOEncoder":        "Sentence-BERT encoding of GO term descriptions",
+    "PretrainedGOEncoder":   "Pre-computed embeddings (e.g., Node2Vec)",
+    "PrecomputedGOEncoder":  "Wraps pre-loaded embedding tensors",
+}
 ```
+
+### Reusable Architectures
+
+Modality-agnostic building blocks in `profuse/models/architectures/`:
+
+```python
+architectures = {
+    "MLPArchitecture":                  "Multi-layer perceptron (hidden dims, dropout, activation)",
+    "MultiKernelCNN":                   "Multi-kernel 1D CNN for protein sequences",
+    "TransformerEncoderArchitecture":    "Self-attention stack (sinusoidal PE, pre-norm option)",
+    "TransformerDecoderArchitecture":    "Cross-attention stack (memory projection, masks)",
+}
+```
+
+These architectures are wrapped by domain-specific encoders. For example, `TransformerGOEncoder` composes `nn.Embedding` + `TransformerEncoderArchitecture` internally.
+
+### PO2GO Pipeline
+
+PO2GO is a multi-modal model that fuses protein (ESM) and GO (learned embedding) representations:
+
+```
+Protein branch:  Sequence → ESM-2 → MeanPooling → protein embedding
+                                                           │
+                                                     ┌─────▼─────┐
+                                                     │  Latent    │
+GO branch:       GO terms → Featurizer → GOEncoder → │  Fusion    │ → Head → Predictions
+                  (OneHotGOFeaturizer)   (Simple or   │ (MLP + BN) │
+                                         Transformer) └───────────┘
+```
+
+Available PO2GO variants:
+- `po2go_onehot`: SimpleGOEncoder (embedding lookup)
+- `po2go_transformer`: TransformerGOEncoder (self-attention over GO terms)
 
 ### Pooling Strategies
 
@@ -475,86 +531,7 @@ evaluation_metrics = {
 }
 ```
 
-### Hierarchical Evaluation
 
-Unlike traditional classification tasks, protein function prediction must respect the hierarchical structure of Gene Ontology:
-
-```python
-class HierarchicalEvaluator:
-    def __init__(self, go_ontology):
-        self.ontology = go_ontology
-        self.true_path_rule = True  # Enforce GO true path rule
-    
-    def propagate_predictions(self, predictions):
-        # Propagate predictions up the GO hierarchy
-        return propagated_predictions
-    
-    def calculate_hierarchical_metrics(self, predictions, targets):
-        # Account for parent-child relationships in evaluation
-        return hierarchical_scores
-```
-
-### CAFA Compliance
-
-ProFuSE implements CAFA (Critical Assessment of Functional Annotation) evaluation protocols:
-
-```python
-class CAFAEvaluator:
-    def calculate_fmax(self, predictions, targets, thresholds):
-        # Calculate F1-score across multiple thresholds
-        # Return maximum F1 and corresponding threshold
-        
-    def calculate_smin(self, predictions, targets, go_ontology):
-        # Semantic similarity-based evaluation
-        # Uses information content of GO terms
-        
-    def evaluate_cafa_style(self, predictions, benchmark):
-        # Full CAFA evaluation protocol
-        return cafa_results
-```
-
-### Evaluation Pipeline
-
-The evaluation pipeline provides a standardized workflow for assessment:
-
-```python
-class ProteinFunctionEvaluator:
-    def __init__(self, go_ontology, evaluation_mode="cafa"):
-        self.ontology = go_ontology
-        self.mode = evaluation_mode
-        
-    def evaluate(self, predictions, ground_truth):
-        # 1. Input validation and preprocessing
-        validated_data = self._validate_inputs(predictions, ground_truth)
-        
-        # 2. Hierarchy-aware prediction propagation
-        propagated_preds = self._propagate_predictions(validated_data)
-        
-        # 3. Metric calculation with statistical testing
-        metrics = self._calculate_metrics(propagated_preds, ground_truth)
-        
-        # 4. Report generation and visualization
-        report = self._generate_report(metrics)
-        
-        return EvaluationResults(metrics=metrics, report=report)
-```
-
-### Statistical Analysis
-
-ProFuSE includes statistical analysis capabilities for robust evaluation:
-
-```python
-class StatisticalAnalyzer:
-    def bootstrap_confidence_intervals(self, predictions, targets, n_bootstrap=1000):
-        # Bootstrap resampling for confidence intervals
-        
-    def mcnemar_test(self, predictions_a, predictions_b, targets):
-        # Statistical significance testing between methods
-        
-    def perform_significance_testing(self, results_dict):
-        # Comprehensive statistical analysis
-        return statistical_report
-```
 
 ## Extension Points
 

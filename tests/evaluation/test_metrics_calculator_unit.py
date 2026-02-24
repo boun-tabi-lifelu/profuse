@@ -414,7 +414,7 @@ def test_evaluate_method_basic():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result, _ = mc.evaluate(
+    result, _, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -460,7 +460,7 @@ def test_evaluate_method_with_weighted_metrics():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result, _ = mc.evaluate(
+    result, _, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -504,7 +504,7 @@ def test_evaluate_method_multiple_namespaces():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result, _ = mc.evaluate(
+    result, _, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -548,7 +548,7 @@ def test_evaluate_method_with_save_dir(tmp_path):
     
     # Execute with save directory
     save_dir = tmp_path / "results"
-    result, _ = mc.evaluate(
+    result, _, _ = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -729,7 +729,7 @@ def test_aupr_integration_in_evaluate():
     mock_ontology.get_ontology = Mock(return_value=mock_ont_ns)
     
     # Execute
-    result, _ = mc.evaluate(
+    result, metrics_full_df, df_terms = mc.evaluate(
         predictions=predictions,
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
@@ -739,6 +739,7 @@ def test_aupr_integration_in_evaluate():
     
     # Verify AUPR is computed
     assert isinstance(result, EvaluationResults)
+    assert isinstance(metrics_full_df, pd.DataFrame)
     assert len(result.items) == 1
     ns_eval = result.items[0]
     
@@ -747,6 +748,5 @@ def test_aupr_integration_in_evaluate():
     assert isinstance(ns_eval.aupr, float), "AUPR should be a float"
     assert 0.0 <= ns_eval.aupr <= 1.0, f"AUPR should be between 0 and 1, got {ns_eval.aupr}"
     
-    print(f"✅ AUPR successfully integrated: {ns_eval.aupr:.4f}")
-
+    assert df_terms is None or isinstance(df_terms, pd.DataFrame)
 

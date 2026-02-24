@@ -38,6 +38,8 @@ from profuse.data.downloaders import (
 )
 from profuse.data.benchmarks.downloader import BenchmarkDownloader
 
+
+
 logger = logging.getLogger(__name__)
 
 class DatasetCreator:
@@ -262,7 +264,7 @@ class DatasetCreator:
                 # Handle obsolete terms if strategy is provided
                 if go_strategy and load_obsolete:
                     logger.info(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
-                    dataset, obsolete_stats = dataset.handle_obsolete_terms(
+                    dataset, obsolete_stats = dataset.manage_obsolete_terms(
                         go_ontology=go_ontology,
                         strategy=go_strategy,
                         inplace=True
@@ -286,7 +288,7 @@ class DatasetCreator:
                     logger.info(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
                 else:
                     logger.info("  - Mapping GO annotations to aspects without propagation...")
-                    dataset, stats_map = dataset.fix_go_aspects(go_ontology, inplace=True)
+                    dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)
                     logger.info(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
                 
                 unique_final = len(dataset.get_go_terms())
@@ -331,6 +333,14 @@ class DatasetCreator:
             dataset_file = output_path / "dataset.parquet"
             dataset.save_parquet(dataset_file)
             logger.info(f"Saved to: {dataset_file} (Parquet format)")
+        elif output_format == "hdf5":
+            dataset_file = output_path / "dataset.h5"
+            dataset.save(dataset_file, fmt="hdf5")
+            logger.info(f"Saved to: {dataset_file} (HDF5 format)")
+        elif output_format == "lmdb":
+            dataset_file = output_path / "dataset.lmdb"
+            dataset.save(dataset_file, fmt="lmdb")
+            logger.info(f"Saved to: {dataset_file} (LMDB format)")
         else:
             dataset_file = output_path / "dataset.json"
             dataset.save(dataset_file, fmt="json")
@@ -647,4 +657,6 @@ def main(cfg: DictConfig):
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

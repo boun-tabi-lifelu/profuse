@@ -13,6 +13,8 @@ from profuse.data.modules.base_dataset import SequenceDataset
 from torch.utils.data import DataLoader
 from typing import List, Tuple
 
+
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,14 @@ def main(cfg: DictConfig):
 
     logger.info("Instantiating ensemble model: %s", cfg.ensemble._target_)
     ensemble = instantiate(cfg.ensemble)  # _target_: EnsembleModel
+
+    if hasattr(dm, "mgr") and dm.mgr is not None and hasattr(dm.mgr, "go_terms_to_ids"):
+        id2label_map = dm.mgr.go_terms_to_ids
+        from profuse.models.ensemble.base import NeuralEnsembleMember
+        for member in ensemble.members:
+            if isinstance(member, NeuralEnsembleMember) and member.id2label is None:
+                member.id2label = id2label_map
+                logger.info("Injected id2label into NeuralEnsembleMember '%s'", member.name)
 
     device = torch.device(device_str)
     ensemble.to(device)
@@ -195,7 +205,15 @@ def main(cfg: DictConfig):
             device=device,
         )
 
-        output_dir = current_run_dir / "predictions"
+        # Handle output directory similar to train.py
+        output_dir_cfg = cfg.get("output_dir")
+        if output_dir_cfg:
+            output_root = output_dir_cfg
+        else:
+            # Default to run_dir/predictions
+            output_root = current_run_dir / "predictions"
+        
+        output_dir = Path(output_root)
         output_dir.mkdir(parents=True, exist_ok=True)
 
         # Build DataFrame explicitly from MemberPrediction fields
@@ -210,14 +228,22 @@ def main(cfg: DictConfig):
         ]
         df = pd.DataFrame(rows)
 
-        # Output filename
-        output_csv = inf_cfg.get("output_csv", f"{prefix}_predictions.csv")
-        csv_path = output_dir / output_csv
+        # Generate filename with incremental numbering if file exists
+        aspect = cfg.dataset.get("aspect", "MFO")
+        model_name = cfg.get("exp_name", "ensemble")
+        base_filename = f"predictions_{aspect}_{model_name}.csv"
+        output_path = output_dir / base_filename
+        
+        if output_path.exists():
+            counter = 1
+            while output_path.exists():
+                output_path = output_dir / f"predictions_{aspect}_{model_name}_{counter}.csv"
+                counter += 1
 
-        logger.info(f"Saving predictions to {csv_path} ...")
-        df.to_csv(csv_path, index=False)
+        logger.info(f"Saving predictions to {output_path} ...")
+        df.to_csv(output_path, index=False)
 
-        logger.info("Predictions (%s) saved to %s", prefix, csv_path)
+        logger.info("Predictions (%s) saved to %s", prefix, output_path)
 
     # ------------------------------------------------------------------
     # Mode dispatch
@@ -269,4 +295,6 @@ def main(cfg: DictConfig):
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

@@ -14,6 +14,7 @@ from profuse.models.baselines.factory import BaselineConfig, create_baseline
 from profuse.models.baselines.base import Baseline
 
 
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,7 @@ def main(cfg: DictConfig):
                 aspect=aspect,
                 dataset_name=dataset_name,
                 download_if_missing=cfg.dataset.get("download_if_missing", True),
+                go_obo_path=cfg.dataset.get("go_obo_path", None),
             )
             mgr.ensure_ready()
             
@@ -157,7 +159,7 @@ def main(cfg: DictConfig):
                 output_path = output_dir / f"predictions_{aspect}_{baseline_cfg.baseline_type}_{counter}.csv"
                 counter += 1
 
-        df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
+        df = pd.DataFrame(predictions, columns=["protein_id", "go_term_id", "score"])
         df.to_csv(output_path, index=False)
 
         logger.info(
@@ -177,6 +179,7 @@ def main(cfg: DictConfig):
         aspect=aspect,
         dataset_name=cfg.dataset.get("dataset_name", None),
         download_if_missing=cfg.dataset.get("download_if_missing", True),
+        go_obo_path=cfg.dataset.get("go_obo_path", None),
     )
     mgr.ensure_ready()
     logger.info("Dataset loaded and ready.")
@@ -228,7 +231,7 @@ def main(cfg: DictConfig):
             desc="Evaluating baseline (inference)",
     )
 
-    df = pd.DataFrame(predictions, columns=["protein_id", "go_term", "score"])
+    df = pd.DataFrame(predictions, columns=["protein_id", "go_term_id", "score"])
 
     dataset_name = cfg.dataset.get("dataset_name", "dataset")
     exp_name = cfg.get("exp_name", baseline_cfg.baseline_type)
@@ -276,4 +279,6 @@ def main(cfg: DictConfig):
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

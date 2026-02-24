@@ -1,14 +1,13 @@
-from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Tuple
 import json
 import torch
 from torch.utils.data import Dataset, DataLoader
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
-from profuse.data.io import load_cafa5, load_cafa6, load_pdbch
+from profuse.data.io import load_cafa3, load_cafa5, load_cafa6, load_cafa_auto, load_pdbch
 from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -21,7 +20,20 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-DatasetFormat = Literal["cafa3", "cafa5", "cafa6", "pdbch", "json", "parquet"]
+DatasetFormat = Literal[
+    "cafa",
+    "cafa3",
+    "cafa4",
+    "cafa5",
+    "cafa6",
+    "cafa_auto",
+    "pdbch",
+    "blast_knn",
+    "json",
+    "parquet",
+    "hdf5",
+    "lmdb",
+]
 
 # =============================
 # Manager: owns data lifecycle
@@ -34,7 +46,7 @@ class ProteinDatasetManager:
     source : Path | str
         Either a local directory with the dataset, or a base directory where
         the dataset will be downloaded/extracted.
-    format : {"cafa5","cafa6","pdbch","json","parquet"}
+    format : {"cafa","cafa3","cafa4","cafa5","cafa6","pdbch","json","parquet","hdf5","lmdb",...}
         Dataset format loader to use.
     aspect : {"MFO","BPO","CCO"}
         GO aspect filter applied after loading.
@@ -69,6 +81,8 @@ class ProteinDatasetManager:
         report_stats: bool = False,
         support_threshold: Optional[int] = None,
         go_obo_path: Optional[Path] = None,
+        exclude_terms: Optional[List[str]] = None,
+        exclude_generic: bool = True,
     ) -> None:
         self.root = Path(source) if source else None
         self.format = format
@@ -79,8 +93,9 @@ class ProteinDatasetManager:
         self.num_classes = num_classes
         self.report_stats = report_stats
         self.go_obo_path = Path(go_obo_path) if go_obo_path else None
-        self.support_threshold = support_threshold
-  
+        self.exclude_terms: List[str] = exclude_terms if exclude_terms is not None else []
+        self.exclude_generic: bool = exclude_generic
+        self.support_threshold = support_threshold  
 
         self.dataset: ProteinDataset = ProteinDataset()
         self.go_terms_to_ids: Dict[str, int] = {}
@@ -140,71 +155,226 @@ class ProteinDatasetManager:
 
 
     def _exists_locally(self) -> bool:
-        return self.root is not None and self.root.exists() and any(self.root.iterdir())
+        if self.root is None or not self.root.exists():
+            return False
+        if self.root.is_file():
+            return True
+        if self.root.is_dir():
+            return any(self.root.iterdir())
+        return False
+
+    def _infer_local_format(self) -> Optional[str]:
+        """
+        Infer dataset format from the local source path.
+        """
+        if self.root is None:
+            return None
+
+        path = self.root
+        if path.is_file():
+            suffix = path.suffix.lower()
+            if suffix == ".json":
+                return "json"
+            if suffix == ".parquet":
+                return "parquet"
+            if suffix in {".h5", ".hdf5"}:
+                return "hdf5"
+            if suffix == ".lmdb":
+                return "lmdb"
+            if suffix in {".fasta", ".fa", ".fas"}:
+                return "cafa_auto"
+            return None
+
+        if path.is_dir():
+            if (path / "data.mdb").exists():
+                return "lmdb"
+            if (path / "dataset.lmdb").exists():
+                return "lmdb"
+            if (path / "dataset.h5").exists() or (path / "dataset.hdf5").exists():
+                return "hdf5"
+            if (path / "dataset.parquet").exists():
+                return "parquet"
+            if (path / "dataset.json").exists():
+                return "json"
+            if self._has_split_style_files(path):
+                return "split_proteins"
+            if (path / "nrPDB-GO_annot.tsv").exists():
+                return "pdbch"
+            if (path / "Train" / "train_sequences.fasta").exists() and (path / "Train" / "train_terms.tsv").exists():
+                return "cafa_auto"
+        return None
+
+    @staticmethod
+    def _has_split_style_files(root: Path) -> bool:
+        """
+        Return True if any train/val/test pair of sequence+annotation files exists.
+        """
+        for split in ("train", "val", "test"):
+            seq_file = root / f"{split}_sequences.fasta"
+            ann_file = root / f"{split}_annotations.tsv"
+            if seq_file.exists() and ann_file.exists():
+                return True
+        return False
+
+    def _load_split_style_dataset(self, root: Path) -> ProteinDataset:
+        """
+        Load split-wise files:
+            <split>_sequences.fasta, <split>_annotations.tsv, and optional <split>.txt
+        using ProteinDataset.load_proteins.
+        """
+        split_datasets: Dict[str, ProteinDataset] = {}
+        for split in ("train", "val", "test"):
+            seq_file = root / f"{split}_sequences.fasta"
+            ann_file = root / f"{split}_annotations.tsv"
+            if not (seq_file.exists() and ann_file.exists()):
+                continue
+            split_datasets[split] = ProteinDataset.load_proteins(
+                root=root,
+                split=split,
+                log_stats=False,
+            )
+
+        if not split_datasets:
+            raise FileNotFoundError(
+                f"No split files found in {root}. "
+                f"Expected at least one pair of <split>_sequences.fasta and <split>_annotations.tsv."
+            )
+
+        merged = ProteinDataset()
+        for split in ("train", "val", "test"):
+            if split in split_datasets:
+                merged = merged + split_datasets[split]
+
+        merged.metadata["splits"] = {
+            split: set(ds.records.keys()) for split, ds in split_datasets.items()
+        }
+        merged.metadata["source_format"] = "split_proteins"
+        return merged
+
+    def _load_by_format(self, format_name: str) -> ProteinDataset:
+        """
+        Load dataset for a specific format.
+        """
+        if self.root is None:
+            raise FileNotFoundError("Dataset source path is not set.")
+
+        fmt = format_name.lower()
+        source = self.root
+
+        if fmt in {"json", "parquet", "hdf5", "lmdb"}:
+            ds = ProteinDataset()
+            ds.load(source, format=fmt)  # type: ignore[arg-type]
+            return ds
+
+        if fmt == "split_proteins":
+            split_root = source if source.is_dir() else source.parent
+            return self._load_split_style_dataset(split_root)
+
+        specific_loaders: Dict[str, Callable[[str], ProteinDataset]] = {
+            "cafa": lambda p: load_cafa_auto(p),
+            "cafa_auto": lambda p: load_cafa_auto(p),
+            "cafa3": lambda p: load_cafa3(p),
+            "cafa4": lambda p: load_cafa_auto(p),  # best-effort fallback
+            "cafa5": lambda p: load_cafa5(p),
+            "cafa6": lambda p: load_cafa6(p),
+            "pdbch": lambda p: load_pdbch(p),
+        }
+        if fmt in specific_loaders:
+            return specific_loaders[fmt](str(source))
+
+        try:
+            loader = get_loader(fmt)
+        except Exception as exc:
+            raise ValueError(f"Unsupported format: {format_name}") from exc
+        return loader(str(source))
 
     def _load(self) -> None:
         logger.info("Loading dataset %s with %s format from %s", self.dataset_name, self.format, self.root)
-        # TODO: decide on when to use benchmark loader and when to use local loader
-        if self.dataset_name:
-            spec = benchmark_registry.get(self.dataset_name)
-            # Priority order: custom loader_fn > registry format loader > fallback by format string
-            if spec.loader_fn is not None:
-                logger.info("Using custom loader_fn for dataset '%s'", spec.name)
-                loader = spec.loader_fn
-                self.dataset = loader(self.root)
-                if self.go_obo_path is None:
-                    self.go_obo_path = self.root / "go-basic.obo"
-            else: 
-                # TODO: handle format-based loading in registry?
-                logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
-                train_ds = ProteinDataset.load_proteins(self.root, "train")
-                logger.info("Loaded %d training records", len(train_ds.records))
-                val_ds = ProteinDataset.load_proteins(self.root, "val")
-                test_ds = ProteinDataset.load_proteins(self.root, "test")
-                self.dataset = train_ds + val_ds + test_ds
-            # TODO: consider repurposing loader registry, with formats rather than dataset names
-            # else:
-            #     loader = get_loader(self.dataset_name)
-            #     self.dataset = loader(self.root)
-        
-        if not self.dataset.records:
-            if self.format == 'parquet':
-                logger.info("Loading dataset from Parquet format")
-                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="parquet")
-            elif self.format == "json":
-                logger.info("Loading dataset from JSON format")
-                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="json")
-            elif self.format == "cafa5":
-                logger.info("Loading dataset from CAFA5 format")
-                self.dataset = load_cafa5(self.root)
-            elif self.format == "cafa6":
-                logger.info("Loading dataset from CAFA6 format") 
-                self.dataset = load_cafa6(self.root)
-            elif self.format == "pdbch":
-                logger.info("Loading dataset from PDBCH format")
-                self.dataset = load_pdbch(self.root)
-            else:
-                raise ValueError(f"Unsupported format: {self.format}")
-            logger.info("Dataset loaded with %d records", len(self.dataset.records))
+        if self.root is None:
+            raise FileNotFoundError("Dataset source is not set.")
 
+        dataset: Optional[ProteinDataset] = None
+
+        # 1) If a known benchmark name is provided, prefer benchmark spec loading.
+        if self.dataset_name:
+            try:
+                spec = benchmark_registry.get(self.dataset_name)
+            except Exception:
+                spec = None
+
+            if spec is not None:
+                resolved_format = (self.format or spec.format)
+
+                if spec.loader_fn is not None:
+                    logger.info("Using benchmark loader_fn for dataset '%s'", spec.name)
+                    try:
+                        dataset = spec.loader_fn(self.root)
+                    except TypeError:
+                        dataset = spec.loader_fn(str(self.root))
+                else:
+                    if resolved_format is None:
+                        resolved_format = self._infer_local_format()
+                    if resolved_format is None:
+                        raise ValueError(
+                            f"Cannot determine format for benchmark '{spec.name}' at {self.root}."
+                        )
+                    logger.info(
+                        "Benchmark '%s' has no loader_fn; loading with format '%s'",
+                        spec.name,
+                        resolved_format,
+                    )
+                    dataset = self._load_by_format(resolved_format)
+            else:
+                logger.info(
+                    "Benchmark '%s' is not registered; falling back to local source loading.",
+                    self.dataset_name,
+                )
+
+        # 2) Local loading path (or fallback when benchmark is unregistered).
+        if dataset is None:
+            resolved_format = self.format or self._infer_local_format()
+            if resolved_format is None:
+                raise ValueError(
+                    f"Could not infer dataset format from source {self.root}. "
+                    f"Set 'format' explicitly."
+                )
+            logger.info("Loading local dataset with format '%s'", resolved_format)
+            dataset = self._load_by_format(resolved_format)
+
+        self.dataset = dataset
+        logger.info("Dataset loaded with %d records", len(self.dataset.records))
+         
+        logger.info("go_obo_path from spec: %s", self.go_obo_path)
+        go_base = self.root if self.root.is_dir() else self.root.parent
+        if self.go_obo_path is None:
+            self.go_obo_path = go_base / "go-basic.obo"
+        elif not self.go_obo_path.is_absolute():
+            self.go_obo_path = go_base / self.go_obo_path
+
+        logger.info("go_obo_path: %s", self.go_obo_path)
+        logger.info("go_obo_path exists: %s", self.go_obo_path is not None and self.go_obo_path.exists())
         if self.go_obo_path is not None and self.go_obo_path.exists():
             logger.info(f"GO OBO file provided at {self.go_obo_path}, performing annotation aspect fixing and propagation.")
             # Load GO ontology for propagation
             logger.info("Loading GO ontology for annotation propagation...")
-            go_ontology = GOOntology()
-            go_ontology.load(obo_file=self.go_obo_path)
-            self.dataset, stats = self.dataset.fix_go_aspects(go_ontology)
-            logger.info(f" Fixed {stats['aspect_updates']} annotation aspects")
+   
+            go_ontology = GOOntology().load(obo_file=self.go_obo_path)
+            self.dataset, stats = self.dataset.align_go_aspects(go_ontology)
+            logger.info(f"Fixed {stats['aspect_updates']} annotation aspects")
             # Propagate (in place)
             self.dataset, stats_prop = self.dataset.propagate_go_annotations(go_ontology, inplace=True)
-            logger.info(f" Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
-
+            logger.info(f"Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
+            logger.info(f"Excluding specified GO terms from dataset...")
+            self.dataset.filter_go_terms(self.exclude_terms, exclude_generic=self.exclude_generic, inplace=True)
+            logger.info(f"Excluded {len(self.exclude_terms)} GO terms from dataset.")
      
         if self.support_threshold is not None:
             logger.info(f"Pruning low-support GO terms (protein-level support ≥ {self.support_threshold})...")
             self.dataset, stats_prune = self.dataset.prune_go_terms_by_support(min_support=self.support_threshold, inplace=True)
             logger.info(f"Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
                             
+ 
+
         # Filter by aspect and build label space mapping
         logger.info(f"Filtering dataset by aspect: {self.aspect}")
         if self.aspect is not None:

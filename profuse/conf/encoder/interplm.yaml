@@ -1,0 +1,7 @@
+# InterPLM encoder (ESM2 + sparse autoencoder) for protein residues.
+_target_: profuse.models.encoders.sequence.interplm.InterPLMEncoder
+model: ESM2-650M
+layer: 24
+cache_dir: ~/.cache/profuse/interplm
+finetune: false
+

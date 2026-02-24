@@ -1,0 +1,14 @@
+# Default pipeline configuration (library-level)
+# Experiment-specific pipelines like cafa5, cafa6, blastknn are in experiments/configs/pipeline/
+
+defaults:
+  - /dataset_creation: custom
+  - /split_creation: default
+  - _self_
+
+name: "default_pipeline"
+description: "Default data pipeline template - override with experiment-specific pipeline configs"
+
+# Control which stages to run
+run_dataset_creation: true
+run_split_creation: true

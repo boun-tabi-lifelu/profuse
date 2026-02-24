@@ -96,6 +96,11 @@ def amino_acid_one_hot(
         rt = getattr(x, "residue_types")
         return one_hot_aa(rt, num_classes=num_classes, max_len=max_len, device=device)
 
+    # Graphein's protein_to_pyg uses "residue_type" (singular)
+    if hasattr(x, "residue_type"):
+        rt = getattr(x, "residue_type")
+        return one_hot_aa(rt, num_classes=num_classes, max_len=max_len, device=device)
+
     # Direct tensor input (indices) or list[str]
     if isinstance(x, torch.Tensor) or isinstance(x, Sequence):
         return one_hot_aa(x, num_classes=num_classes, device=device)

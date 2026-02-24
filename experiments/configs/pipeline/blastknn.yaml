@@ -1,0 +1,11 @@
+# BLAST-KNN complete pipeline: create datasets → 2-way temporal split
+
+defaults:
+  - /dataset_creation: blastknn
+  - /split_creation: blastknn_split
+  - _self_
+
+name: "blastknn_pipeline"
+
+run_dataset_creation: true
+run_split_creation: true

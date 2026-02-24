@@ -1,9 +1,9 @@
 # profuse/ontology/go_ontology.py
 
-from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Literal, Mapping, TYPE_CHECKING
 from pathlib import Path
+from functools import lru_cache
 import logging
 import re
 import numpy as np
@@ -69,6 +69,8 @@ class _OntologyNS:
     ic: Dict[str, float] = field(default_factory=dict)                       # information content per term id
     ic_arr: Optional[np.ndarray] = None             # information content per term index
     toi_ia: Optional[np.ndarray] = None             # indices with IA>0
+    _ancestor_cache: Dict[str, Set[str]] = field(default_factory=dict, init=False, repr=False)
+
 
     @property
     def N(self) -> int:
@@ -87,6 +89,37 @@ class _OntologyNS:
 
     def get_ic(self, term_id: str) -> float:
         return self.ic.get(term_id, 0.0)
+    
+    def get_parent_ids(self, term_id: str) -> List[str]:
+        """Direct parent GO IDs (within-namespace) for term_id."""
+        idx = self.id_to_index.get(term_id)
+        if idx is None:
+            return []
+        return [self.ids[p] for p in self.parents[idx]]
+
+
+    def get_ancestor_ids(self, term_id: str) -> Set[str]:
+        cached = self._ancestor_cache.get(term_id)
+        if cached is not None:
+            return cached
+
+        idx = self.id_to_index.get(term_id)
+        if idx is None:
+            self._ancestor_cache[term_id] = set()
+            return self._ancestor_cache[term_id]
+
+        visited: Set[int] = set()
+        stack = list(self.parents[idx])
+        while stack:
+            p = stack.pop()
+            if p in visited:
+                continue
+            visited.add(p)
+            stack.extend(self.parents[p])
+
+        out = {self.ids[i] for i in visited}
+        self._ancestor_cache[term_id] = out
+        return out
 
 def _build_ontologies_from_goatools(
     obo_file: Path | str,
@@ -256,7 +289,7 @@ class GOOntology:
     def load(self, obo_file: Path | str, ia_file: Optional[Path | str] = None,
              ia_map: Optional[Mapping[str, float]] = None,
              optional_attrs: Optional[set[str]] = None,
-             load_obsolete: bool = False) -> GOOntology:
+             load_obsolete: bool = False) -> "GOOntology":
         """
         Parse OBO (+ optional IA) and build per-aspect structures.
         Either provide ia_map (GO->float) directly or ia_file to be parsed.
@@ -417,8 +450,6 @@ class GOOntology:
         self,
         aspect: OntologyAspect,
         gos: Iterable[str],
-        exclude_generic: bool = True,
-        extra_exclude: Optional[Iterable[str]] = None,
     ) -> Set[str]:
         """
         Propagate a set of GO IDs to all ancestors within the aspect DAG (true-path rule),
@@ -428,19 +459,10 @@ class GOOntology:
             aspect : {"MFO","BPO","CCO"}
             gos : Iterable[str]
                 Input GO IDs (alt IDs are mapped to primary).
-            exclude_generic : bool
-                If True, exclude:
-                
-                - BPO: GO:0008150 (biological_process) 
-                - MFO: GO:0003674 (molecular_function)
-                - CCO: GO:0005575 (cellular component)
-                
-            extra_exclude : Optional[Iterable[str]]
-                Additional GO IDs to exclude after propagation.
 
         Returns:
             Set[str]
-                Propagated GO IDs with requested exclusions applied.
+                Propagated GO IDs
         """
         o = self._ont[aspect]
 
@@ -458,18 +480,6 @@ class GOOntology:
                     stack.append(p)
 
         out = {o.ids[i] for i in seen}
-
-        # 3) Exclusions (generic umbrellas)
-        if exclude_generic:
-            exclude_map = {
-                "BPO": {"GO:0008150"},      # biological_process root
-                "MFO": {"GO:0003674"},      # molecular_function root
-                "CCO": {"GO:0005575"},      # cellular component root
-            }
-            out -= exclude_map.get(aspect, set())
-
-        if extra_exclude:
-            out -= set(self.map_to_primary(extra_exclude))
 
         return out
 

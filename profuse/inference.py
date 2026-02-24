@@ -19,6 +19,8 @@ from profuse.models.schema.inputs import BatchProteinInput
 
 from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
 
+
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -220,11 +222,13 @@ def main(cfg: DictConfig) -> None:
         out_path = run_dir / out_path
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(all_rows, columns=["protein_id", "go_term", "score"])
+    df = pd.DataFrame(all_rows, columns=["protein_id", "go_term_id", "score"])
     df.to_csv(out_path, index=False)
 
     logger.info("Predictions saved to %s", out_path)
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

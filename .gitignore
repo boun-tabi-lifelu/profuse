@@ -2,6 +2,10 @@
 outs/
 outputs/
 data/benchmarks/*
+data/raw/
+*.pt 
+*.pdb
+models/*
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -20,6 +24,8 @@ eggs/
 .eggs/
 lib/
 lib64/
+!experiments/scripts/lib/
+!experiments/scripts/lib/*.sh
 parts/
 sdist/
 var/
@@ -167,3 +173,4 @@ cython_debug/
 # Ignore test artifacts and local downloads
 .idea/
 cdhit-4.8.1/*
+mmseq*

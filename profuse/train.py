@@ -2,7 +2,7 @@ import hydra
 import logging
 import copy
 from hydra.core.hydra_config import HydraConfig
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
 from profuse.models.losses.base import BaseObjective
@@ -12,7 +12,8 @@ from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
 from pytorch_lightning import Trainer
 from pathlib import Path
-from omegaconf import OmegaConf
+
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -38,15 +39,32 @@ def main(cfg: DictConfig):
     loader.setup()
     logger.info("Dataset loaded: %s", loader)
 
-    # TODO: revise the following logic for label2id/id2label injection
-    if hasattr(cfg.model, "id2label"):
-        logger.warning("Overriding cfg.model.label2id from dataset manager")
-        cfg.model.id2label = copy.deepcopy(loader.mgr.id_mapping())
-        cfg.model.label2id = {v: k for k, v in cfg.model.id2label.items()}
+    # Auto-detect num_classes if not provided
+    if cfg.dataset.num_classes is None:
+        num_classes = len(loader.mgr.go_terms_to_ids)
+        logger.info(f"Auto-detected num_classes: {num_classes}")
+        cfg.dataset.num_classes = num_classes
 
-   
+    # Inject go_featuriser.term2id from runtime label map (supports data filtering)
+    if OmegaConf.select(cfg, "model.go_featuriser") is not None and OmegaConf.select(cfg, "model.go_featuriser.term2id") is None:
+        OmegaConf.update(
+            cfg, "model.go_featuriser.term2id",
+            loader.mgr.go_terms_to_ids, force_add=True,
+        )
+
+    # Inject label2id/id2label into model config for models that need it at instantiation
+    # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
+    if hasattr(cfg.model, "id2label") or hasattr(cfg.model, "label2id"):
+        label2id = copy.deepcopy(loader.mgr.go_terms_to_ids)       # {"GO:xxx": 0}
+        id2label = {v: k for k, v in label2id.items()}              # {0: "GO:xxx"}
+        OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
+        OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
+
 
     lightning_module = BaseLightningModule(cfg) # model, objective)
+
+    # Bind runtime dataset info (label maps, etc.) — each model pulls what it needs
+    lightning_module.model.bind_dataset(loader.mgr)
     logger.info("Lightning module initialized %s", lightning_module)
 
     
@@ -60,6 +78,8 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer,
         callbacks=callbacks,
         logger=trainer_logger,
+        # PyTorch 2.6+ compatibility: allow loading checkpoints with configs/callbacks
+        # Safe for internally generated checkpoints
         # limit_train_batches=3,    #  only 10 training batches
         # limit_val_batches=3,       # only 10 validation batches
         # limit_test_batches=10,      # only 10 test batches
@@ -85,8 +105,35 @@ def main(cfg: DictConfig):
             return
         predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
 
-        output_dir = Path(trainer.checkpoint_callback.dirpath or ".")
-        csv_path = save_predictions_to_csv(predictions, output_dir, loader.mgr.go_terms_to_ids)
+        # Handle output directory similar to baseline.py
+        output_dir_cfg = cfg.get("output_dir")
+        if output_dir_cfg:
+            output_root = output_dir_cfg
+        else:
+            # Default to checkpoint directory
+            output_root = Path(trainer.checkpoint_callback.dirpath or ".")
+        
+        output_dir = Path(output_root)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Generate filename with incremental numbering if file exists
+        aspect = cfg.dataset.get("aspect", "MFO")
+        model_name = cfg.get("exp_name", "model")
+        base_filename = f"predictions_{aspect}_{model_name}.csv"
+        output_path = output_dir / base_filename
+        
+        if output_path.exists():
+            counter = 1
+            while output_path.exists():
+                output_path = output_dir / f"predictions_{aspect}_{model_name}_{counter}.csv"
+                counter += 1
+        
+        csv_path = save_predictions_to_csv(
+            predictions, 
+            output_dir, 
+            loader.mgr.go_terms_to_ids,
+            filename=output_path.name
+        )
         logger.info(f"Predictions saved to {csv_path}")
     
     if cfg.get("save_model"):
@@ -109,4 +156,6 @@ def main(cfg: DictConfig):
         logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

@@ -41,11 +41,15 @@ dependencies = [
     "goatools",
     "cafaeval",
     "biopython",
+    "lmdb",
+    "h5py"
 ]
 [project.optional-dependencies]
 hf = [
     "transformers>=4.35",
     "datasets",
+    "pyarrow",
+    "h5py",
     "tokenizers",
     "sentencepiece",
     "accelerate",

@@ -1,0 +1,7 @@
+# InterProt encoder (ESM2 + sparse autoencoder) for protein residues.
+_target_: profuse.models.encoders.sequence.interprot.InterProtProteinEncoder
+sae_dim: 4096
+layer: 24
+cache_dir: ~/.cache/profuse/interprot
+finetune: false
+

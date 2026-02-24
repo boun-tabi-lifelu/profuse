@@ -1,0 +1,127 @@
+"""Smoke tests for Hydra composition of library + experiment configs."""
+
+from pathlib import Path
+
+import pytest
+from hydra import compose, initialize_config_dir
+from hydra.core.global_hydra import GlobalHydra
+
+from profuse.utils.hydra_plugins import register_experiments_searchpath
+
+
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+LIBRARY_CONF = PROJECT_ROOT / "profuse" / "conf"
+
+
+@pytest.fixture(autouse=True)
+def _reset_hydra():
+    GlobalHydra.instance().clear()
+    register_experiments_searchpath()
+    yield
+    GlobalHydra.instance().clear()
+
+
+@pytest.mark.parametrize(
+    ("model", "dataset"),
+    [
+        ("default_model", "cafa3"),
+        ("deepfri", "pdb"),
+        ("deepfri_esm", "pdb"),
+        ("deepgoplus", "cafa3"),
+        ("deepgoplus_w_esm1b", "profuse-cafa5"),
+        ("interplm", "cafa3"),
+        ("interprot", "cafa3"),
+        ("esm_precomputed", "cafa3"),
+        ("po2go", "cafa3"),
+        ("po2go_precomputed", "cafa3"),
+        ("po2go_onehot", "cafa3"),
+        ("po2go_transformer", "cafa3"),
+        ("deepgoplus_preset", "cafa3"),
+        ("esm_mlp_preset", "cafa3"),
+        ("interlabelgo_preset", "cafa3"),
+        ("esm_precomputed_preset", "profuse-cafa5"),
+    ],
+)
+def test_train_config_composes_with_models(model: str, dataset: str):
+    """train.yaml should compose with representative library + experiment model configs."""
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(
+            config_name="train",
+            overrides=[f"model={model}", f"dataset={dataset}", "callbacks=none", "scheduler=none"],
+        )
+
+    assert cfg.model is not None
+    assert cfg.dataset is not None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ["dataset_creation=custom"],
+        ["dataset_creation=cafa5"],
+        ["dataset_creation=blastknn"],
+    ],
+)
+def test_create_dataset_composes(overrides):
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(config_name="create_dataset", overrides=overrides)
+
+    assert cfg.dataset_creation is not None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ["split_creation=default"],
+        ["split_creation=cafa5_split"],
+        ["split_creation=blastknn_split"],
+    ],
+)
+def test_create_split_composes(overrides):
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(config_name="create_split", overrides=overrides)
+
+    assert cfg.split_creation is not None
+
+
+@pytest.mark.parametrize(
+    "pipeline_name",
+    ["default", "cafa5", "cafa6", "blastknn"],
+)
+def test_data_pipeline_composes(pipeline_name: str):
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(config_name="data_pipeline", overrides=[f"pipeline={pipeline_name}"])
+
+    assert cfg.pipeline is not None
+
+
+def test_embed_protein_with_experiment_overlay_composes():
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(
+            config_name="embed_protein",
+            overrides=[
+                "dataset=profuse-cafa5",
+                "encoder=esm1b",
+                "pooling=mean",
+                "+embed_protein=profuse_cafa5_esm1b",
+            ],
+        )
+
+    assert cfg.embedding.level == "protein"
+    assert "profuse-cafa5-esm1b-all" in cfg.embedding.output_dir
+
+
+def test_embed_residue_with_experiment_overlay_composes():
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(
+            config_name="embed_residue",
+            overrides=[
+                "dataset=profuse-cafa5",
+                "encoder=esm1b",
+                "pooling=none",
+                "+embed_residue=profuse_cafa5_esm1b",
+            ],
+        )
+
+    assert cfg.embedding.level == "residue"
+    assert "profuse-cafa5-esm1b-residue-all" in cfg.embedding.output_dir

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import logging
 import sys
@@ -19,7 +17,11 @@ from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import (
     BatchProteinEmbeddingOutput,
     BatchResidueEmbeddingOutput,
+    ResidueEmbeddingOutput,
+    ProteinEmbeddingOutput
 )
+
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -55,7 +57,20 @@ def _encode_batch(
     level: "protein" or "residue"
     """
     protein_repr = protein_encoder(batch)
+    if isinstance(protein_repr, ResidueEmbeddingOutput):
+        embeddings = protein_repr.embeddings
+        if isinstance(embeddings, torch.Tensor) and embeddings.ndim == 2:
+            # Single protein residue embeddings (L, D) -> batched (1, L, D)
+            embeddings = embeddings.unsqueeze(0)
 
+        protein_repr = BatchResidueEmbeddingOutput(
+            embeddings=embeddings,
+            sources=protein_repr.sources,
+        )
+    elif isinstance(protein_repr, ProteinEmbeddingOutput):
+        protein_repr = BatchProteinEmbeddingOutput(
+            embeddings=protein_repr.embeddings,
+        )
     if isinstance(protein_repr, BatchResidueEmbeddingOutput):
         if level == "residue":
             return protein_repr
@@ -634,4 +649,6 @@ def main(cfg: DictConfig) -> None:
 
 if __name__ == "__main__":
     init_mp()
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

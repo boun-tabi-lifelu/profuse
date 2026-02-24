@@ -1,0 +1,15 @@
+source: ${env.paths.benchmarks_dir}/cafa3
+format: cafa3
+aspect: MFO
+dataset_name: cafa3
+download_if_missing: True
+transform_labels: True
+report_stats: True
+num_classes: null  # Auto-detect from label space
+dataset_type: sequence
+batch_size: 16
+num_workers: 4
+pin_memory: True
+shuffle_train: True
+label_map_path: null # ${dataset.source}/label_map_${dataset.aspect}.json
+go_obo_path: null

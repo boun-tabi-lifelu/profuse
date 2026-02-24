@@ -1,0 +1,14 @@
+# DeepGOPlus-style multi-kernel CNN protein encoder.
+_target_: profuse.models.encoders.sequence.cnn.ProteinCNNEncoder
+in_channels: 23
+nb_filters: 512
+kernel_sizes: null
+min_kernel: 8
+max_kernel: 128
+step: 8
+padding: same
+activation: relu
+use_batch_norm: true
+dropout: 0.0
+initializer: glorot_normal
+default_feature_key: seq

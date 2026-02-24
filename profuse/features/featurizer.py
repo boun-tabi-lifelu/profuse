@@ -1,4 +1,3 @@
-from __future__ import annotations
 from typing import List, Literal, Optional, Sequence, Union
 import torch
 import torch.nn as nn
@@ -85,11 +84,11 @@ class PPICfg:
 @dataclass
 class ProteinFeaturizerConfig:
     mode: ModeType = "structure"  # "sequence" | "structure" | "ppi" | "both"
-    device: Optional[str] = None
     seq_cfg: Optional[SequenceConfig] = None
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
     precomputed_cfg: Optional[Union[PrecomputedEmbeddingConfig, List[PrecomputedEmbeddingConfig]]] = None
+    device: Optional[str] = None  # deprecated, kept for checkpoint compatibility
 
 
 class SequenceFeaturizer(BaseFeaturizer):
@@ -102,12 +101,8 @@ class SequenceFeaturizer(BaseFeaturizer):
         if not batch.sequences:
             return batch
 
-        device = None
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            device = batch.structures.x.device if hasattr(batch.structures, "x") else batch.structures.batch.device
-
         if self.cfg.amino_acid_one_hot:
-            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(device)
+            seq_feats = amino_acid_one_hot(batch, max_len=self.cfg.max_seq_len).float().to(self.device)
         else:
             return batch  # nothing to do
 
@@ -143,7 +138,7 @@ class StructureFeaturizer(BaseFeaturizer):
 
         # Vector node features
         if self.cfg.vector_node_features:
-            pyg = compute_vector_node_features(pyg, list(self.cfg.vector_node_features))
+            pyg.vector_x = compute_vector_node_features(pyg, list(self.cfg.vector_node_features))
 
         # Edges
         if self.cfg.edge_types:
@@ -163,6 +158,13 @@ class StructureFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
+        dev = self.device
+
+        for attr in ("x", "pos", "edge_index", "edge_type", "edge_attr", "edge_weight", "batch"):
+            val = getattr(pyg, attr, None)
+            if val is not None and isinstance(val, torch.Tensor):
+                setattr(pyg, attr, val.to(dev))
+            
         batch.features[self.feature_key] = pyg  # PyG Batch
 
         return batch
@@ -173,6 +175,15 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
 
     Each source is defined by a `PrecomputedEmbeddingConfig` and resolved to
     a `_ResolvedSource` at construction time.
+
+    Duplicate ``feature_key`` handling
+    -----------------------------------
+    - At **init**: if multiple configs share the same ``feature_key``, the
+      *last* config wins (overwrite semantics) and a warning is logged.
+    - At **forward**: if ``batch.features`` already contains a key, that
+      source is **skipped** (trusted as upstream data) and a warning is
+      emitted *once* per key per featurizer lifetime.  Remaining sources
+      are still processed — the featurizer does **not** short-circuit.
     """
 
     def __init__(
@@ -203,34 +214,22 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                 )
             )
 
-        # Enforce unique feature_keys
+        # Deduplicate: keep last occurrence of each feature_key
         keys = [s.feature_key for s in self._sources]
         if len(keys) != len(set(keys)):
             dups = {k for k in keys if keys.count(k) > 1}
-            logger.warning(
-                f"PrecomputedEmbeddingFeaturizer: duplicate feature_key(s) detected: {sorted(dups)}"
-            )
-            # TODO: Reevaluate feature key uniqueness policy: allow duplicates 
-            # overwrite previous ones
+            for k in sorted(dups):
+                logger.warning(
+                    "PrecomputedEmbeddingFeaturizer: duplicate feature_key '%s' — "
+                    "keeping last source, earlier ones will be overwritten.", k
+                )
+            seen: dict[str, _ResolvedSource] = {}
+            for s in self._sources:
+                seen[s.feature_key] = s
+            self._sources = list(seen.values())
 
-            # for k in dups:
-            #     logger.warning(
-            #         f"PrecomputedEmbeddingFeaturizer: overwriting feature_key='{k}'"
-            #     )
-            #     # Overwrite previous ones
-            #     self._sources = [s for s in self._sources if s.feature_key != k]
-            #     self._sources.append(
-            #         _ResolvedSource(
-            #             name=f"{k}_new",
-            #             feature_key=k,
-            #             level="residue",
-            #             store=store,
-            #         )
-            #     )
-
-            # raise ValueError(
-            #     f"PrecomputedEmbeddingFeaturizer: duplicate feature_key(s): {sorted(dups)}"
-            # )
+        # Track keys for which we've already warned (warn-once guard)
+        self._warned_existing_keys: set = set()
 
     # ------------------------------------------------------------------ #
     # Forward
@@ -242,26 +241,26 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
         if batch.features is None:
             batch.features = {}
 
-        device = self._infer_device(batch)
+        device = self.device
         ids = batch.protein_ids
 
         for src in self._sources:
             fk = src.feature_key
-            # TODO: revisit this policy
-            # if fk in batch.features:
-            #     raise ValueError(
-            #         f"PrecomputedEmbeddingFeaturizer: features['{fk}'] already exists "
-            #         f"(source name='{src.name}')."
-            #     )
-            # If feature already present, **trust the upstream DataModule** and skip.
-            if batch.features is not None and fk in batch.features:
-                # optional: log once
-                # logger.debug(
-                #     "PrecomputedEmbeddingFeaturizer: features['%s'] already exists; "
-                #     "skipping re-loading embeddings.",
-                #     fk,
-                # )
-                return batch
+
+            # If feature already present, trust the upstream DataModule and
+            # skip — but warn once so users notice potential mismatches.
+            if fk in batch.features:
+                if fk not in self._warned_existing_keys:
+                    logger.warning(
+                        "PrecomputedEmbeddingFeaturizer: features['%s'] already "
+                        "present; skipping reload (using upstream DataModule "
+                        "value).  If this is unexpected, check that your "
+                        "DataModule and featuriser don't both populate '%s'.",
+                        fk, fk,
+                    )
+                    self._warned_existing_keys.add(fk)
+                continue  # process remaining sources — do NOT short-circuit
+
             embs = src.store.get_batch(ids)
 
             if src.level == "protein":
@@ -302,15 +301,11 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                 # [B, L_max, D], batch_first=True
                 padded = pad_sequence(embs, batch_first=True)
                 if device is not None:
-                    # embs = [e.to(device) for e in embs]
-
                     padded = padded.to(device)
                     lengths = lengths.to(device)
 
-                batch.features[fk] = padded           # Tensor[B, L_max, D]
-                batch.lengths = lengths               # Tensor[B]
-
-                print(batch.features[fk].shape)
+                batch.features[fk] = padded                    # Tensor[B, L_max, D]
+                batch.features[f"{fk}__lengths"] = lengths    # Tensor[B] — per-key, not overwritten
 
             else:
                 raise ValueError(
@@ -319,32 +314,6 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                 )
 
         return batch
-
-    # ------------------------------------------------------------------ #
-    # Helpers
-    # ------------------------------------------------------------------ #
-    @staticmethod
-    def _infer_device(batch: BatchProteinInput) -> Optional[torch.device]:
-        """
-        Heuristic to pick a target device:
-
-          1. PyG Batch (structures.x or .batch),
-          2. labels tensor,
-          3. otherwise None (leave on CPU).
-        """
-        # 1) Graph structures
-        if batch.structures is not None and isinstance(batch.structures, Batch):
-            if getattr(batch.structures, "x", None) is not None:
-                return batch.structures.x.device
-            if hasattr(batch.structures, "batch"):
-                return batch.structures.batch.device
-
-        # 2) Labels
-        if isinstance(batch.labels, torch.Tensor):
-            return batch.labels.device
-
-        return None
-
 
 class ProteinFeaturizer(BaseFeaturizer):
     def __init__(self, cfg: ProteinFeaturizerConfig):
@@ -371,12 +340,6 @@ class ProteinFeaturizer(BaseFeaturizer):
         if self.precomputed_featurizer is not None:
             batch = self.precomputed_featurizer(batch)
 
-        if self.cfg.device is not None:
-            if isinstance(batch.features, dict):
-                for key in batch.features:
-                    batch.features[key] = batch.features[key].to(self.cfg.device)
-            else: 
-                batch.features = batch.features.to(self.cfg.device)
         return batch
 
 

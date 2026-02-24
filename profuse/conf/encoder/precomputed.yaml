@@ -1,0 +1,5 @@
+# Lightweight protein encoder that reads precomputed embeddings from batch features.
+_target_: profuse.models.encoders.base.PrecomputedProteinEncoder
+feature_key: ???
+source_name: null
+
