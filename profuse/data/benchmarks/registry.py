@@ -28,6 +28,9 @@ class BenchmarkRegistry:
 
     def names(self) -> Iterable[str]:
         return list(self._reg)
+    
+    def has(self, name: str) -> bool:
+        return name in self._reg
 
 benchmark_registry = BenchmarkRegistry()
 

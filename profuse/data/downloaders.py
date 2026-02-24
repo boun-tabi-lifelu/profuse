@@ -630,27 +630,29 @@ class UniProtDownloader(BaseDownloader):
                         coverage = parent_structure.coverage
                         length = parent_structure.length
 
-                record = ProteinRecord(
-                    uid=uid,
-                    sequence=subseq,
-                    go_annotations=parent_record.go_annotations if parent_record else [],
-                    taxon_id=parent_record.taxon_id if parent_record else None,
-                    taxon_name=parent_record.taxon_name if parent_record else None,
-                    structures=[
-                        StructureInfo(
-                            source="pdb",
-                            structure_id=pdb_id,
-                            chain=chain_id,
-                            resolution=resolution,
-                            method=method,
-                            coverage=coverage,
-                            length=length,    
-                            metadata={"start": start, "end": end}
-                        )
-                    ],
-                    metadata={"parent_uid": uniprot_id}
-                )
-                chain_dataset.add_record(record)
+            structure_key = f"pdb:{pdb_id}:{chain_id}"
+            
+            record = ProteinRecord(
+                uid=uid,
+                sequence=subseq,
+                go_annotations=parent_record.go_annotations if parent_record else [],
+                taxon_id=parent_record.taxon_id if parent_record else None,
+                taxon_name=parent_record.taxon_name if parent_record else None,
+                structures={
+                    structure_key: StructureInfo(
+                        source="pdb",
+                        structure_id=pdb_id,
+                        chain=chain_id,
+                        resolution=resolution,
+                        method=method,
+                        coverage=coverage,
+                        length=length,    
+                        metadata={"start": start, "end": end}
+                    )
+                },
+                metadata={"parent_uid": uniprot_id}
+            )
+            chain_dataset.add_record(record)
 
         output_path = output_dir / "pdb_chain_dataset.json"
         chain_dataset.save(output_path)

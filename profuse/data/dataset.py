@@ -116,20 +116,26 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
-    # Handle structures - support both dict and list formats for backward compatibility
-    structures_data = d.get("structures", {})
-    if isinstance(structures_data, list):
-        # Legacy format: list of structures, convert to dict
-        structures = {s.get("structure_id", f"struct_{i}"): StructureInfo(**s) for i, s in enumerate(structures_data)}
+    # Handle structures - only support dict format (from JSON)
+    structures_raw = d.get("structures", {})
+    
+    if isinstance(structures_raw, dict):
+        # Proper dict format from JSON
+        structures = {
+            k: StructureInfo(**v) if isinstance(v, dict) else v 
+            for k, v in structures_raw.items()
+        }
     else:
-        # Current format: dict of structures
-        structures = {k: StructureInfo(**s) for k, s in structures_data.items()}
+        # CSV/Parquet format - structures not preserved
+        structures = {}
+        logger.debug(f"Structures field is not in dict format, skipping reconstruction")
     
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
+        labels=d.get("labels"),
         go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures=structures,
+        structures={k: StructureInfo(**s) for k, s in d.get("structures", {}).items()},
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
@@ -1532,7 +1538,7 @@ class ProteinDataset:
         if not output_path:
             output_path = Path("data/structures")
         else:
-            output_path = Path(output_path)
+             output_path = Path(output_path) / "structures"
 
         pdb_codes = []
         afdb_codes = []

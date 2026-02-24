@@ -939,8 +939,23 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
+@click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
+              help='Directory with structures (required for structural similarity split)')
 
-def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None, dataset3: str = None):
+def create_split(
+    split_type: str,
+    dataset: str,
+    output_path: Optional[str],
+    test_ratio: float,
+    val_ratio: float,
+    seed: int,
+    species: Optional[str],
+    test_species: Optional[str],
+    thresholds: str,
+    dataset2: Optional[str] = None,
+    dataset3: Optional[str] = None,
+    structures_dir: Optional[str] = None,
+) -> None:
     """
     Create dataset splits based on specified criteria.
 
@@ -1009,94 +1024,160 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         # NOT IMPLEMENTED
     """
 
+
+    from profuse.data.split import (
+        RunnerConfig,
+        run_split_from_paths,
+        RandomSplit,
+        TemporalSplit,
+        ThreeWayTemporalSplit,
+        SequenceSimilaritySplit,
+        StructuralSimilaritySplit,
+        TemporalSimilarityStratifiedSplit,
+    )
+    from profuse.models.baselines.foldseek import FoldseekBaseline
+    from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
+    from pathlib import Path
+    
     root_path = _get_data_root() / "benchmarks" / dataset
     if output_path is None:
-        output_path = root_path / f"{split_type}_split"
+        output_dir = root_path / f"{split_type}_split"
     else:
-        output_path = Path(output_path)
+        output_dir = Path(output_path)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path.mkdir(parents=True, exist_ok=True)
+    processed_thresholds = [float(t.strip()) for t in thresholds.split(",") if t.strip()]
+    if not processed_thresholds:
+        raise click.BadParameter("No thresholds provided.", param_hint="--thresholds")
 
-    dataset_file_path = root_path / "dataset.json"
-    if not dataset_file_path.exists():
-        raise click.UsageError(
-            f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path."
+    # For proteins, CD-HIT commonly supports >=0.4. If you truly allow lower, remove this.
+    if split_type in ("sequence_similarity",):
+        for t in processed_thresholds:
+            if t < 0.4 or t > 1.0:
+                raise click.BadParameter("For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds")
+
+    # Resolve dataset path: if not a registered benchmark, look under benchmarks dir
+    from profuse.data.benchmarks.registry import benchmark_registry
+
+    if benchmark_registry.has(dataset):
+        resolved_dataset = dataset
+    else:
+        resolved_dataset = str(_get_data_root() / "benchmarks" / dataset)
+
+    # Build runner config (loads datasets, writes artifacts)
+    runner_cfg = RunnerConfig(
+        dataset=resolved_dataset,                 
+        dataset_t1=dataset2,             
+        dataset_t2=dataset3,             
+        output_path=str(output_dir),
+        structures_dir=structures_dir,
+        protein_ids=True,
+        annotations=True,
+        annotation_format="cafa5",
+        sequences=True,
+        go_obo_path=None,                # or expose a CLI flag for this
+        support_threshold=None,           # or expose a CLI flag for this
+    )
+    # Strategy selection
+    if split_type == "random":
+        strategy = RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+
+    elif split_type == "sequence_similarity":
+        strategy = SequenceSimilaritySplit(
+            thresholds=processed_thresholds,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
         )
 
-    processed_thresholds: List[float] = [float(t.strip()) for t in thresholds.split(",")]
-
-    for t in processed_thresholds:
-        if t < 0.4 or t > 1.0:
-            raise click.BadParameter(
-                "For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds"
-            )
-
-    if split_type == "random":
-        from profuse.data.split import RandomSplit
-
-        RandomSplit(
-            dataset_path=dataset_file_path,
-            output_path=output_path,
-            test_ratio=test_ratio,
-            val_ratio=val_ratio,
-            seed=seed,
-        ).split_and_save()
-    elif split_type == "sequence_similarity":
-        from profuse.data.split import SequenceSimilaritySplit
-
-        SequenceSimilaritySplit(
-            thresholds=thresholds,
-            dataset_path=dataset_file_path,
-            output_path=output_path,
-            test_ratio=test_ratio,
-            val_ratio=val_ratio,
-            seed=seed,
-        ).split_and_save()
     elif split_type == "structural_similarity":
-        from profuse.data.structural_utils import check_foldseek
-        from profuse.data.split import StructuralSimilaritySplit
+        if structures_dir is None:
+            raise click.BadParameter("You must supply --structures-dir for structural_similarity.", param_hint="--structures-dir")
 
-        check_foldseek()
-        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
-    elif split_type == 'temporal':
-        three_way: bool = False
+        # auto-detect common structure file suffix in provided structures_dir
+        structures_path = Path(structures_dir)
+        preferred_exts = [".cif", ".mmcif", ".pdb", ".bcif"]
+        detected_suffix = None
+        for ext in preferred_exts:
+            try:
+                if any(structures_path.rglob(f"*{ext}")):
+                    detected_suffix = ext
+                    break
+            except Exception:
+                # ignore permission / IO issues during detection
+                pass
+        if detected_suffix is None:
+            detected_suffix = ".cif"  # fallback
+            click.echo(f"Warning: could not detect structure file extension in {structures_dir}, defaulting to {detected_suffix}")
+        else:
+            click.echo(f"Detected structure file extension: {detected_suffix}")
+
+        # You can wire this from your config system; here we construct a baseline minimally.
+        foldseek = FoldseekBaseline(work_dir=str(output_dir / "foldseek_work"))
+        strategy = StructuralSimilaritySplit(
+            thresholds=processed_thresholds,
+            foldseek=foldseek,
+            query_suffix=detected_suffix,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+
+    elif split_type == "temporal":
         if dataset2 is None:
-            raise click.BadParameter(
-                "You must supply --dataset-2 when using the temporal split.",
-                param_hint="--dataset-2",
-            )
+            raise click.BadParameter("You must supply --dataset-2 for temporal.", param_hint="--dataset-2")
+
         dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
         if not dataset2_file_path.exists():
-            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
+            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}")
+
+        runner_cfg.dataset_path_t1 = str(dataset2_file_path)
+
         if dataset3 is not None:
-            three_way = True
             dataset3_file_path = _get_data_root() / "benchmarks" / dataset3 / "dataset.json"
             if not dataset3_file_path.exists():
-                raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}. Please ensure the third dataset exists in the specified path.")
-        if three_way:
-            from profuse.data.split import ThreeWayTemporalSplit
-            click.echo("Performing three-way temporal split...")
-            ThreeWayTemporalSplit(dataset_path_1=dataset_file_path, dataset_path_2=dataset2_file_path, dataset_path_3=dataset3_file_path, output_path=output_path).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
-        else:
-            from profuse.data.split import TemporalSplit
-            click.echo("Performing two-way temporal split...")
-            TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
-                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
-    elif split_type == 'species':
-        from profuse.data.split import SpeciesSplit
+                raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}")
+            runner_cfg.dataset_path_t2 = str(dataset3_file_path)
 
-        SpeciesSplit(
-            species=species,
-            test_species=test_species,
-            dataset_path=dataset_file_path,
-            output_path=output_path,
-            test_ratio=test_ratio,
+            strategy = ThreeWayTemporalSplit(seed=seed)  # ratios not used
+        else:
+            strategy = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
+
+    elif split_type == "temporal_similarity_stratified":
+        # Example: temporal split + similarity buckets
+        if dataset2 is None:
+            raise click.BadParameter("You must supply --dataset-2 for temporal_similarity_stratified.", param_hint="--dataset-2")
+        if structures_dir is None:
+            raise click.BadParameter("You must supply --structures-dir for temporal_similarity_stratified.", param_hint="--structures-dir")
+
+        dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
+        if not dataset2_file_path.exists():
+            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}")
+        runner_cfg.dataset_path_t1 = str(dataset2_file_path)
+
+        temporal = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
+
+        # You should construct these baselines the way your project does (Hydra/etc.)
+        seq_aligner = AlignmentBasedBaseline(work_dir=str(output_dir / "seqalign_work"))
+        foldseek = FoldseekBaseline(work_dir=str(output_dir / "foldseek_work"))
+
+        strategy = TemporalSimilarityStratifiedSplit(
+            temporal_split=temporal,
+            seq_aligner=seq_aligner,
+            foldseek=foldseek,
             val_ratio=val_ratio,
             seed=seed,
-        ).split_and_save()
-    else:
-        raise ValueError(f"Unknown split type: {split_type}")
+        )
 
+    else:
+        raise click.BadParameter(
+            f"Unknown split_type: {split_type}. "
+            "Expected one of: random, sequence_similarity, structural_similarity, temporal, temporal_similarity_stratified."
+        )
+
+    # Run & save
+    run_split_from_paths(strategy, runner_cfg)
+    click.echo(f"Split saved to: {output_dir}")
 
 @cli.command()
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))

@@ -4,10 +4,11 @@ import collections
 import pandas as pd
 import torch
 from torch_geometric.data import Data
+from profuse.data.dataset import ProteinDataset
 
 import re
 from pathlib import Path
-from typing import Optional, Union, List
+from typing import Optional, Union, List, Dict
 
 import numpy as np
 
@@ -506,3 +507,51 @@ def protein_to_pyg(
         residue_bfactors = df.groupby("residue_id")["b_factor"].mean(numeric_only=True)
         out.bfactor = torch.from_numpy(residue_bfactors.values.astype(np.float32)) if store_bfactor else None
     return out
+
+
+def build_uid_structure_symlink_dir(
+    dataset: ProteinDataset,
+    structures_dir: Path,
+    out_dir: Path,
+    suffix: str = ".cif",
+    prefer_exts: tuple[str, ...] = (".cif", ".mmcif", ".pdb"),
+) -> Dict[str, Path]:
+    """
+    Create symlinks like:
+      out_dir/<uid><suffix> -> structures_dir/<structure_id>.<ext>
+
+    Returns: uid -> symlink path (only for uids where mapping exists)
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    uid_to_link: Dict[str, Path] = {}
+
+    for uid, rec in dataset.records.items():
+        if not getattr(rec, "structures", None):
+            continue
+
+        # pick first available structure file
+        chosen: Optional[Path] = None
+        for struct_info in rec.structures.values():
+            struct_id = struct_info.structure_id.split("_")[0]
+            for ext in prefer_exts:
+                p = structures_dir / f"{struct_id}{ext}"
+                if p.exists():
+                    chosen = p
+                    break
+            if chosen is not None:
+                break
+
+        if chosen is None:
+            continue
+
+        link_path = out_dir / f"{uid}{suffix}"
+        if link_path.exists() or link_path.is_symlink():
+            try:
+                link_path.unlink()
+            except Exception:
+                pass
+
+        os.symlink(str(chosen.resolve()), str(link_path))
+        uid_to_link[uid] = link_path
+
+    return uid_to_link
