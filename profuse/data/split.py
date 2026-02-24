@@ -683,20 +683,22 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
 
         self.foldseek.train(self.train_dataset)
 
-        max_lddt = self.foldseek.max_similarity_to_train(
-            self.test_dataset, metric="lddt", num_workers=self.num_workers, default=0.0
+        # pident from Foldseek ≈ lDDT, stored as 0-100 in AlignmentHit
+        max_sim = self.foldseek.max_similarity_to_train(
+            self.test_dataset, metric="pident", num_workers=self.num_workers, default=0.0
         )
 
-        # Subsets: max_lddt < t
+
+        # Subsets: max_sim < t * 100.0  (thresholds are 0-1, pident is 0-100)
         self.test_subsets = {}
         for t in self.thresholds:
-            subset_ids = [uid for uid in test_ids if float(max_lddt.get(uid, 0.0)) < t]
+            subset_ids = [uid for uid in test_ids if float(max_sim.get(uid, 0.0)) < t * 100.0]
             name = f"lt_{int(t*100)}"
             self.test_subsets[name] = dataset.filter_by_protein_ids(subset_ids, inplace=False) if subset_ids else ProteinDataset()
 
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            s = float(max_lddt.get(uid, 0.0))
+            s = float(max_sim.get(uid, 0.0)) / 100.0  # normalize to [0,1] for storage
             smeta["struct_max_to_train"] = s
             smeta["thresholds"] = [t for t in self.thresholds if s < t]
             smeta["min_threshold"] = min(smeta["thresholds"]) if smeta["thresholds"] else None

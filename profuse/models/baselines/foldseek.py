@@ -233,15 +233,14 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                             "sseqid": sseqid,
                             "bitscore": float(bits),
                             "evalue": float(evalue),
-                            # Foldseek/MMSeqs2-style: qcov/pident often in [0,1]; multiply to percent
-                            "pident": float(pident) * 100.0,
-                            "qcovs": float(qcov) * 100.0,
+                            "pident": float(pident),   # Foldseek already outputs 0-100
+                            "qcovs": float(qcov),      # Foldseek already outputs 0-100
                             "qlen": int(qlen),
                             "slen": int(tlen),
                             "length": int(alnlen),
                         }
                          
-                        if self.coverage_threshold is not None:
+                        if self.coverage_threshold is None:
                             hits.append(hit)
                         else:
                             if hit["qcovs"] >= self.coverage_threshold * 100.0:
