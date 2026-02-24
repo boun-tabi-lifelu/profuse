@@ -333,6 +333,14 @@ class DatasetCreator:
             dataset_file = output_path / "dataset.parquet"
             dataset.save_parquet(dataset_file)
             logger.info(f"Saved to: {dataset_file} (Parquet format)")
+        elif output_format == "hdf5":
+            dataset_file = output_path / "dataset.h5"
+            dataset.save(dataset_file, fmt="hdf5")
+            logger.info(f"Saved to: {dataset_file} (HDF5 format)")
+        elif output_format == "lmdb":
+            dataset_file = output_path / "dataset.lmdb"
+            dataset.save(dataset_file, fmt="lmdb")
+            logger.info(f"Saved to: {dataset_file} (LMDB format)")
         else:
             dataset_file = output_path / "dataset.json"
             dataset.save(dataset_file, fmt="json")

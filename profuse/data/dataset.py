@@ -16,6 +16,16 @@ from graphein.protein.utils import download_pdb_multiprocessing, download_alphaf
 from profuse.data.sequence_utils import cdhit_wrapper
 from profuse.data.goontology import GOOntology
 
+try:
+    import h5py
+except ImportError:
+    h5py = None  # type: ignore
+
+try:
+    import lmdb
+except ImportError:
+    lmdb = None  # type: ignore
+
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s'
@@ -26,6 +36,8 @@ OntologyAspect = Literal["MFO", "BPO", "CCO"]
 StructureSource = Literal["pdb", "afdb"]
 AnnotationLayout = Literal["long", "flat", "auto"]
 EvidenceType = Optional[Union[str, List[str]]]
+DatasetSaveFormat = Literal["json", "csv", "parquet", "hdf5", "lmdb"]
+DatasetLoadFormat = Literal["json", "parquet", "hdf5", "lmdb"]
 
 def _evidence_codes_to_list(evidence_code) -> List[str]:
     """Normalize evidence_code field to a list of strings."""
@@ -969,47 +981,257 @@ class ProteinDataset:
 
     
 
-    def save(self, output_path: Path, *, fmt: Literal["json", "csv", "parquet"] = "json") -> None:
+    @staticmethod
+    def _resolve_load_path(input_path: Path, format: DatasetLoadFormat) -> Path:
         """
-        Save the dataset to a JSON file or CSV file.
-        Args:
-            output_path (Path): Path to the output file.
-        Raises:
-            ValueError: If the format is not supported
+        Resolve dataset path when a directory is provided.
         """
-    
-        output_path = Path(output_path)     
-        logger.info(f"Saving dataset to {output_path}")
+        if not input_path.is_dir():
+            return input_path
+
+        if format == "lmdb":
+            # If this directory already looks like an LMDB env, use it directly.
+            if (input_path / "data.mdb").exists():
+                return input_path
+            return input_path / "dataset.lmdb"
+
+        if format == "hdf5":
+            h5_candidate = input_path / "dataset.h5"
+            if h5_candidate.exists():
+                return h5_candidate
+            return input_path / "dataset.hdf5"
+
+        return input_path / f"dataset.{format}"
+
+    @staticmethod
+    def _serialize_record_to_json(record: ProteinRecord) -> str:
+        return json.dumps(dataclass_to_dict(record), separators=(",", ":"))
+
+    def _save_json(self, output_path: Path) -> None:
+        with open(output_path, "w") as f:
+            json.dump(
+                {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
+                f,
+                indent=2,
+            )
+
+    def _load_json(self, input_path: Path) -> None:
+        with open(input_path, "r") as f:
+            data = json.load(f)
+            for uid, record_dict in data.items():
+                self.records[uid] = dict_to_protein_record(record_dict)
+
+    def _save_hdf5(self, output_path: Path) -> None:
+        if h5py is None:
+            raise ImportError("h5py is required for HDF5 dataset export. pip install h5py")
+
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(".h5")
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        uids = list(self.records.keys())
+        payloads = [
+            self._serialize_record_to_json(self.records[uid])
+            for uid in uids
+        ]
+        vlen_utf8 = h5py.string_dtype(encoding="utf-8")
+
+        with h5py.File(output_path, "w") as f:
+            f.attrs["schema"] = "profuse_protein_dataset_v1"
+            f.attrs["num_records"] = len(uids)
+            f.attrs["dataset_metadata_json"] = json.dumps(self.metadata, separators=(",", ":"))
+            f.create_dataset("uids", data=np.asarray(uids, dtype=object), dtype=vlen_utf8)
+            f.create_dataset("records_json", data=np.asarray(payloads, dtype=object), dtype=vlen_utf8)
+
+    def _load_hdf5(self, input_path: Path) -> None:
+        if h5py is None:
+            raise ImportError("h5py is required for HDF5 dataset import. pip install h5py")
+
+        with h5py.File(input_path, "r") as f:
+            if "uids" not in f or "records_json" not in f:
+                raise ValueError(f"Invalid HDF5 layout in {input_path}. Missing 'uids' or 'records_json'.")
+
+            uid_values = f["uids"][:]
+            record_values = f["records_json"][:]
+            if len(uid_values) != len(record_values):
+                raise ValueError(
+                    f"Invalid HDF5 layout in {input_path}. uids and records_json have different lengths."
+                )
+
+            for uid_raw, record_raw in zip(uid_values, record_values):
+                uid = uid_raw.decode("utf-8") if isinstance(uid_raw, (bytes, np.bytes_)) else str(uid_raw)
+                payload = (
+                    record_raw.decode("utf-8")
+                    if isinstance(record_raw, (bytes, np.bytes_))
+                    else str(record_raw)
+                )
+                self.records[uid] = dict_to_protein_record(json.loads(payload))
+
+            meta_raw = f.attrs.get("dataset_metadata_json")
+            if meta_raw is not None:
+                try:
+                    if isinstance(meta_raw, (bytes, np.bytes_)):
+                        meta_raw = meta_raw.decode("utf-8")
+                    self.metadata = json.loads(str(meta_raw))
+                except Exception:
+                    logger.warning("Could not parse dataset_metadata_json from %s", input_path)
+
+    @staticmethod
+    def _estimate_lmdb_map_size(serialized_records: List[Tuple[str, bytes]], metadata_json: bytes) -> int:
+        payload_bytes = 0
+        for uid, payload in serialized_records:
+            payload_bytes += len(uid.encode("utf-8")) + len(payload) + 64
+        payload_bytes += len(metadata_json) + 4096
+        # Keep a healthy margin for B+ tree overhead and future updates.
+        return max(128 * 1024 * 1024, int(payload_bytes * 2.0))
+
+    def _save_lmdb(self, output_path: Path) -> None:
+        if lmdb is None:
+            raise ImportError("lmdb is required for LMDB dataset export. pip install lmdb")
+
+        if not output_path.suffix:
+            output_path = output_path.with_suffix(".lmdb")
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        uids = list(self.records.keys())
+        serialized_records = [
+            (uid, self._serialize_record_to_json(self.records[uid]).encode("utf-8"))
+            for uid in uids
+        ]
+
+        metadata_json = json.dumps(self.metadata, separators=(",", ":")).encode("utf-8")
+        meta_json = json.dumps(
+            {"schema": "profuse_protein_dataset_v1", "num_records": len(serialized_records)},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        ids_json = json.dumps(uids, separators=(",", ":")).encode("utf-8")
+
+        map_size = self._estimate_lmdb_map_size(serialized_records, metadata_json)
+        attempts = 0
+
+        while True:
+            env = lmdb.open(
+                str(output_path),
+                map_size=map_size,
+                subdir=True,
+                create=True,
+                lock=True,
+                sync=True,
+                metasync=True,
+                readahead=False,
+                meminit=False,
+                max_dbs=1,
+            )
+            try:
+                with env.begin(write=True) as txn:
+                    txn.put(b"__meta__", meta_json)
+                    txn.put(b"__dataset_metadata__", metadata_json)
+                    txn.put(b"__ids__", ids_json)
+                    for uid, payload in serialized_records:
+                        txn.put(uid.encode("utf-8"), payload)
+                env.sync()
+                env.close()
+                break
+            except lmdb.MapFullError:
+                env.close()
+                attempts += 1
+                if attempts > 5:
+                    raise
+                map_size *= 2
+                logger.warning("LMDB map_size too small, retrying with map_size=%d bytes", map_size)
+            except Exception:
+                env.close()
+                raise
+
+    def _load_lmdb(self, input_path: Path) -> None:
+        if lmdb is None:
+            raise ImportError("lmdb is required for LMDB dataset import. pip install lmdb")
+
+        env = lmdb.open(
+            str(input_path),
+            readonly=True,
+            lock=False,
+            readahead=True,
+            meminit=False,
+            max_readers=256,
+        )
+        try:
+            with env.begin(write=False) as txn:
+                ids_raw = txn.get(b"__ids__")
+                if ids_raw is not None:
+                    ids = json.loads(ids_raw.decode("utf-8"))
+                else:
+                    ids = []
+                    cursor = txn.cursor()
+                    for key, _ in cursor:
+                        if key.startswith(b"__"):
+                            continue
+                        ids.append(key.decode("utf-8"))
+                    ids.sort()
+
+                meta_raw = txn.get(b"__dataset_metadata__")
+                if meta_raw is not None:
+                    try:
+                        self.metadata = json.loads(meta_raw.decode("utf-8"))
+                    except Exception:
+                        logger.warning("Could not parse __dataset_metadata__ from %s", input_path)
+
+                for uid in ids:
+                    payload = txn.get(uid.encode("utf-8"))
+                    if payload is None:
+                        logger.warning("Missing LMDB payload for uid=%s in %s", uid, input_path)
+                        continue
+                    self.records[uid] = dict_to_protein_record(json.loads(payload.decode("utf-8")))
+        finally:
+            env.close()
+
+    def save(self, output_path: Path, *, fmt: DatasetSaveFormat = "hdf5") -> None:
+        """
+        Save the dataset in one of the supported formats.
+        """
+        output_path = Path(output_path)
+        logger.info("Saving dataset to %s with format %s", output_path, fmt)
+
         if fmt == "csv":
             df = pd.DataFrame(list(self._as_rows()))
             df.to_csv(output_path, index=False)
-        elif fmt == "parquet":
+            return
+
+        if fmt == "parquet":
             df = pd.DataFrame(list(self._as_rows()))
             df.to_parquet(output_path, index=False)
-        else:
-            try:
-                with open(output_path, "w") as f:
-                    json.dump(
-                        {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
-                        f, indent=2
-                    )
-                logger.info(f"Successfully saved dataset to {output_path}")
-                
-            except Exception as e:
-                logger.error(f"Error saving dataset: {e}")
-                raise Exception(f"Error saving dataset: {e}")
+            return
 
-    def load(self, input_path: Union[str, Path], format: Literal["json", "parquet"]) -> None:
+        if fmt == "json":
+            try:
+                self._save_json(output_path)
+                logger.info("Successfully saved dataset to %s", output_path)
+            except Exception as e:
+                logger.error("Error saving dataset: %s", e)
+                raise Exception(f"Error saving dataset: {e}")
+            return
+
+        if fmt == "hdf5":
+            self._save_hdf5(output_path)
+            logger.info("Successfully saved dataset to %s", output_path)
+            return
+
+        if fmt == "lmdb":
+            self._save_lmdb(output_path)
+            logger.info("Successfully saved dataset to %s", output_path)
+            return
+
+        raise ValueError(f"Unsupported format: {fmt}")
+
+    def load(self, input_path: Union[str, Path], format: DatasetLoadFormat = "hdf5") -> None:
         """
-        Load the dataset from a JSON file or Parquet file.
+        Load the dataset from JSON/Parquet/HDF5/LMDB storage.
         Args:
             input_path (Path): Path to the input file or directory.
-            format (Literal["json", "parquet"]): Format of the input file.
+            format (DatasetLoadFormat): Format of the input data.
         """
-        input_path = Path(input_path)
-        if input_path.is_dir():
-            input_path = input_path / f"dataset.{format}"
-            logger.info(f"Loading dataset from directory, using file: {input_path}")
+        input_path = self._resolve_load_path(Path(input_path), format)
+        logger.info("Loading dataset from %s with format %s", input_path, format)
 
         if format == "parquet":
             df = pd.read_parquet(input_path)
@@ -1017,11 +1239,21 @@ class ProteinDataset:
                 uid = row["uid"]
                 record_dict = row.to_dict()
                 self.records[uid] = dict_to_protein_record(record_dict)
-        else:
-            with open(input_path, "r") as f:
-                data = json.load(f)
-                for uid, record_dict in data.items():
-                    self.records[uid] = dict_to_protein_record(record_dict)
+            return
+
+        if format == "json":
+            self._load_json(input_path)
+            return
+
+        if format == "hdf5":
+            self._load_hdf5(input_path)
+            return
+
+        if format == "lmdb":
+            self._load_lmdb(input_path)
+            return
+
+        raise ValueError(f"Unsupported format: {format}")
 
 
     def save_protein_ids(self, output_path: Path) -> None:

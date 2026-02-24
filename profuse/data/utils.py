@@ -200,7 +200,7 @@ def _check_existing_filtered_dataset(
             download_structures: Whether structures were downloaded
             structure_format: Format of downloaded structures
             afdb_version: AlphaFold DB version used
-            output_format: Output format (json or parquet)
+            output_format: Output format (json, parquet, hdf5, or lmdb)
             
         Returns:
             Path to existing dataset if found and compatible, None otherwise
@@ -253,12 +253,14 @@ def _check_existing_filtered_dataset(
                 
             metadata_path = dataset_dir / "metadata.json"
             
-            # Check for both JSON and Parquet formats
+            # Check common dataset artifact names
             dataset_json_path = dataset_dir / "dataset.json"
             dataset_parquet_path = dataset_dir / "dataset.parquet"
+            dataset_hdf5_path = dataset_dir / "dataset.h5"
+            dataset_lmdb_path = dataset_dir / "dataset.lmdb"
             
             # Skip if neither format exists
-            if not metadata_path.exists() or (not dataset_json_path.exists() and not dataset_parquet_path.exists()):
+            if not metadata_path.exists():
                 continue
             
             try:
@@ -310,7 +312,13 @@ def _check_existing_filtered_dataset(
                 
                 if is_compatible:
                     # Determine which file to return based on format
-                    dataset_path = dataset_parquet_path if output_format == "parquet" else dataset_json_path
+                    format_to_path = {
+                        "json": dataset_json_path,
+                        "parquet": dataset_parquet_path,
+                        "hdf5": dataset_hdf5_path,
+                        "lmdb": dataset_lmdb_path,
+                    }
+                    dataset_path = format_to_path.get(output_format or "json", dataset_json_path)
                     
                     # Verify the requested format exists
                     if not dataset_path.exists():
@@ -336,6 +344,10 @@ def _check_existing_filtered_dataset(
                         test_dataset = ProteinDataset()
                         if output_format == "parquet":
                             test_dataset = ProteinDataset.load_parquet(dataset_path)
+                        elif output_format == "hdf5":
+                            test_dataset.load(input_path=dataset_path, format="hdf5")
+                        elif output_format == "lmdb":
+                            test_dataset.load(input_path=dataset_path, format="lmdb")
                         else:
                             test_dataset.load(input_path=dataset_path, format="json")
                         

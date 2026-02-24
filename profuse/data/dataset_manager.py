@@ -1,4 +1,3 @@
-from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +20,7 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-DatasetFormat = Literal["cafa3", "cafa5", "cafa6", "pdbch", "json", "parquet"]
+DatasetFormat = Literal["cafa3", "cafa5", "cafa6", "pdbch", "json", "parquet", "hdf5", "lmdb"]
 
 # =============================
 # Manager: owns data lifecycle
@@ -34,7 +33,7 @@ class ProteinDatasetManager:
     source : Path | str
         Either a local directory with the dataset, or a base directory where
         the dataset will be downloaded/extracted.
-    format : {"cafa5","cafa6","pdbch","json","parquet"}
+    format : {"cafa5","cafa6","pdbch","json","parquet","hdf5","lmdb"}
         Dataset format loader to use.
     aspect : {"MFO","BPO","CCO"}
         GO aspect filter applied after loading.
@@ -149,17 +148,20 @@ class ProteinDatasetManager:
         logger.info("Loading dataset %s with %s format from %s", self.dataset_name, self.format, self.root)
         # TODO: decide on when to use benchmark loader and when to use local loader
         if self.dataset_name:
-            spec = benchmark_registry.get(self.dataset_name)
+            try:
+                spec = benchmark_registry.get(self.dataset_name)
+            except Exception as e:
+                logger.error("Error occurred while fetching benchmark spec: %s", e)
+                spec = None
+            if spec is None:
+                loader = get_loader(self.format)
+                logger.info("No benchmark spec found for dataset '%s'; using format-based loader '%s'", self.dataset_name, self.format)
+                self.dataset = loader(self.root)
             # Priority order: custom loader_fn > registry format loader > fallback by format string
             if spec.loader_fn is not None:
                 logger.info("Using custom loader_fn for dataset '%s'", spec.name)
                 loader = spec.loader_fn
                 self.dataset = loader(self.root)
-                logger.info("go_obo_path from spec: %s", self.go_obo_path)
-                if self.go_obo_path is None:
-                    self.go_obo_path = self.root / "go-basic.obo"
-                else:
-                    self.go_obo_path = self.root / Path(self.go_obo_path)
             else: 
                 # TODO: handle format-based loading in registry?
                 logger.info("No custom loader_fn found; falling back to format-based loading for dataset '%s'", spec.name)
@@ -177,13 +179,23 @@ class ProteinDatasetManager:
                 }
             # TODO: consider repurposing loader registry, with formats rather than dataset names
             # else:
-            #     loader = get_loader(self.dataset_name)
-            #     self.dataset = loader(self.root)
-        
+         
+        logger.info("go_obo_path from spec: %s", self.go_obo_path)
+        if self.go_obo_path is None:
+            self.go_obo_path = self.root / "go-basic.obo"
+        else:
+            self.go_obo_path = self.root / Path(self.go_obo_path)
+
         if not self.dataset.records:
             if self.format == 'parquet':
                 logger.info("Loading dataset from Parquet format")
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="parquet")
+            elif self.format == "hdf5":
+                logger.info("Loading dataset from HDF5 format")
+                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="hdf5")
+            elif self.format == "lmdb":
+                logger.info("Loading dataset from LMDB format")
+                self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="lmdb")
             elif self.format == "json":
                 logger.info("Loading dataset from JSON format")
                 self.dataset = ProteinDataset(); self.dataset.load(str(self.root), format="json")
