@@ -1,0 +1,4 @@
+combiner:
+  _target_: profuse.models.ensemble.base.MaxCombiner
+  ignore_missing: true
+  presence_eps: 0.01

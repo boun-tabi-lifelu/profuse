@@ -40,7 +40,7 @@ class BaseModel(nn.Module, abc.ABC):
         self.go_featuriser = go_featuriser
         self.task_transform = task_transform 
 
-        if isinstance(heads, list):
+        if isinstance(heads, (list, ListConfig)):
             self.heads = nn.ModuleList(heads)
         else:
             self.heads = nn.ModuleList([heads])
