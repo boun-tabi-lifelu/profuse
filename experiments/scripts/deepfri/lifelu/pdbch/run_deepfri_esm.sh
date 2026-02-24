@@ -37,8 +37,8 @@ trap "rm -rf $TMPDIR" EXIT
 # ── ESM embedding location ──────────────────────────────────────────────────
 # Set this to the directory containing pre-computed ESM residue embeddings.
 # Each protein should have a .pt file with shape (L, D).
-ESM_EMB_DIR="${PROFUSE_DATA_DIR}/embeddings/pdb_esm2_650m/"
-ESM_DIM=320   # ESM-2-8M = 320, ESM-2-650M = 1280
+ESM_EMB_DIR="${PROFUSE_DATA_DIR}/embeddings/pdb_esm1b/"
+ESM_DIM=1280   # ESM-1B = 1280
 
 echo "========================================"
 echo "DeepFRI (ESM embeddings) training on PDBch"
@@ -52,21 +52,21 @@ python profuse/train.py \
     model=deepfri_esm \
     dataset=pdb \
     dataset.aspect=MFO \
-    exp_name=deepfri_esm_pdbch_mfo \
+    exp_name=deepfri_esm1b_pdbch_mfo \
     trainer.max_epochs=100 \
     trainer.accelerator=auto \
     dataset.batch_size=32 \
-    output_dir=predictions/pdbch/deepfri_esm \
+    output_dir=predictions/pdbch/deepfri_esm1b \
     logger.offline=True
 
 echo "[MFO] Training complete: $(date)"
 
 echo "[MFO] Benchmarking..."
 profuse benchmark run pdbch \
-    predictions/pdbch/deepfri_esm/predictions_MFO_deepfri_esm_pdbch_mfo.csv \
+    predictions/pdbch/deepfri_esm1b/predictions_MFO_deepfri_esm1b_pdbch_mfo.csv \
     --n-cpu 8 \
     --go-obo "$PROFUSE_DATA_DIR/raw/go/2020-06-01/go-basic.obo" \
-    --save-dir results/pdbch/deepfri_esm/mfo/
+    --save-dir results/pdbch/deepfri_esm1b/mfo/
 
 echo "[MFO] Benchmarking complete: $(date)"
 
@@ -77,21 +77,21 @@ python profuse/train.py \
     dataset=pdb \
     dataset.aspect=BPO \
     dataset.num_classes=1943 \
-    exp_name=deepfri_esm_pdbch_bpo \
+    exp_name=deepfri_esm1b_pdbch_bpo \
     trainer.max_epochs=100 \
     trainer.accelerator=auto \
     dataset.batch_size=32 \
-    output_dir=predictions/pdbch/deepfri_esm \
+    output_dir=predictions/pdbch/deepfri_esm1b_pdbch_bpo  \
     logger.offline=True
 
 echo "[BPO] Training complete: $(date)"
 
 echo "[BPO] Benchmarking..."
 profuse benchmark run pdbch \
-    predictions/pdbch/deepfri_esm/predictions_BPO_deepfri_esm_pdbch_bpo.csv \
+    predictions/pdbch/deepfri_esm1b/predictions_BPO_deepfri_esm1b_pdbch_bpo.csv \
     --n-cpu 8 \
     --go-obo "$PROFUSE_DATA_DIR/raw/go/2020-06-01/go-basic.obo" \
-    --save-dir results/pdbch/deepfri_esm/bpo/
+    --save-dir results/pdbch/deepfri_esm1b/bpo/
 
 echo "[BPO] Benchmarking complete: $(date)"
 
@@ -102,21 +102,21 @@ python profuse/train.py \
     dataset=pdb \
     dataset.aspect=CCO \
     dataset.num_classes=320 \
-    exp_name=deepfri_esm_pdbch_cco \
+    exp_name=deepfri_esm1b_pdbch_cco \
     trainer.max_epochs=100 \
     trainer.accelerator=auto \
     dataset.batch_size=32 \
-    output_dir=predictions/pdbch/deepfri_esm \
+    output_dir=predictions/pdbch/deepfri_esm1b_pdbch_cco \
     logger.offline=True
 
 echo "[CCO] Training complete: $(date)"
 
 echo "[CCO] Benchmarking..."
 profuse benchmark run pdbch \
-    predictions/pdbch/deepfri_esm/predictions_CCO_deepfri_esm_pdbch_cco.csv \
+    predictions/pdbch/deepfri_esm1b/predictions_CCO_deepfri_esm1b_pdbch_cco.csv \
     --n-cpu 8 \
     --go-obo "$PROFUSE_DATA_DIR/raw/go/2020-06-01/go-basic.obo" \
-    --save-dir results/pdbch/deepfri_esm/cco/
+    --save-dir results/pdbch/deepfri_esm1b/cco/
 
 echo "[CCO] Benchmarking complete: $(date)"
 

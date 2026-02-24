@@ -247,11 +247,20 @@ class Evaluator:
         if gt_path and gt_path.exists() and gt_path.suffix.lower() in {".tsv", ".csv", ".txt"}:
             return self._parse_ground_truth_file(gt_path, filter_protein_ids=filter_protein_ids)
 
-        # otherwise treat as dataset name
+        # if ground_truth is not a file path, treat it as a dataset name and load via manager
+        # if it's a directory, give source as dir, otherwise None to use default manager behavior
+        if gt_path and gt_path.is_dir():
+            source = str(gt_path)
+            dataset_name = gt_path.name
+        else:
+            source = None
+            dataset_name = str(ground_truth)
+
         return self._get_ground_truth_from_manager(
-            dataset_name=str(ground_truth),
+            dataset_name=dataset_name,
             split=split,
             filter_protein_ids=filter_protein_ids,
+            source=source
         )
 
     def _build_ground_truth_from_pid2gos(
@@ -300,11 +309,12 @@ class Evaluator:
         dataset_name: str,
         split: str,
         filter_protein_ids: Optional[set[str]],
+        source: Optional[str] = None,
     ) -> Dict[OntologyAspect, GroundTruth]:
         pid2gos: Dict[OntologyAspect, Dict[str, List[str]]] = {a: {} for a in _ASPECTS}
         replaced: Dict[OntologyAspect, int] = {a: 0 for a in _ASPECTS}
 
-        mgr = ProteinDatasetManager(dataset_name=dataset_name, transform_labels=False, go_obo_path=str(self.obo_file))
+        mgr = ProteinDatasetManager(source=source, dataset_name=dataset_name, transform_labels=False, go_obo_path=str(self.obo_file))
         records = mgr.get_split_records(split)
         del mgr
 

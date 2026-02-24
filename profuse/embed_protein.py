@@ -17,6 +17,8 @@ from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import (
     BatchProteinEmbeddingOutput,
     BatchResidueEmbeddingOutput,
+    ResidueEmbeddingOutput,
+    ProteinEmbeddingOutput
 )
 
 
@@ -55,7 +57,27 @@ def _encode_batch(
     level: "protein" or "residue"
     """
     protein_repr = protein_encoder(batch)
+    if isinstance(protein_repr, ResidueEmbeddingOutput):
+        embeddings = protein_repr.embeddings
+        if isinstance(embeddings, torch.Tensor) and embeddings.ndim == 2:
+            # Single protein residue embeddings (L, D) -> batched (1, L, D)
+            embeddings = embeddings.unsqueeze(0)
 
+        residue_indices = (
+            [protein_repr.residue_indices]
+            if protein_repr.residue_indices is not None
+            else None
+        )
+
+        protein_repr = BatchResidueEmbeddingOutput(
+            embeddings=embeddings,
+            residue_indices=residue_indices,
+            sources=protein_repr.sources,
+        )
+    elif isinstance(protein_repr, ProteinEmbeddingOutput):
+        protein_repr = BatchProteinEmbeddingOutput(
+            embeddings=protein_repr.embeddings,
+        )
     if isinstance(protein_repr, BatchResidueEmbeddingOutput):
         if level == "residue":
             return protein_repr

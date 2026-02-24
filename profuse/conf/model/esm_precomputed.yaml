@@ -1,7 +1,7 @@
 _target_: profuse.models.base_model.BaseModel
 protein_encoder:
   _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
-  source_name: "esm1b_hf"
+  feature_key: "esm1b"
 pooling: null  # already protein-level
 heads:
   _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
@@ -13,18 +13,16 @@ featuriser:
   cfg: 
     _target_: profuse.features.featurizer.ProteinFeaturizerConfig
     mode: sequence
-    device: ${trainer.accelerator}
     precomputed_cfg:
       _target_: profuse.features.featurizer.PrecomputedEmbeddingConfig
       # identification
-      feature_key: "hf"
+      feature_key: "esm1b"
       level: "protein"
       backend: "in_memory"
 
       # where protein shards + cache live
-      manifest_path: "data/embeddings/profuse-cafa5-esm1b-all/manifest.json"
-      max_cached_shards: 2
-      cache_dir: "data/embeddings/profuse-cafa5-esm1b-all"
+      manifest_path: "data/embeddings/cafa3-esm1b-all/manifest.json"
+      cache_dir: "data/embeddings/cafa3-esm1b-all"
       base_name: "embeddings"
 
       # shard (re)build behaviour
@@ -38,4 +36,4 @@ featuriser:
       #hf_cache_dir: "data/embeddings/profuse-cafa5-esm1b-all"
 
       # optional / leave default
-      local_dir: data/embeddings/profuse-cafa5-esm1b-all
+      local_dir: data/embeddings/cafa3-esm1b-all

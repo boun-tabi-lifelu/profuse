@@ -4,11 +4,17 @@ import torch.nn as nn
 from profuse.models.encoders.base import BaseGOEncoder
 from profuse.models.schema.inputs import BatchGOInput
 from profuse.models.schema.outputs import BatchGOEmbeddingOutput
-
-
 from transformers import AutoTokenizer, AutoModel
 
-
+def load_term2desc_from_obo(obo_path: str) -> Dict[str, str]:
+    """
+    Utility function to load GO term descriptions from an OBO file.
+    Returns a dictionary mapping GO term IDs to their descriptions.
+    """
+    from goatools.obo_parser import GODag
+    go_dag = GODag(obo_path)
+    return {go_id: go_term.name for go_id, go_term in go_dag.items()}
+            
 class SBertGOEncoder(BaseGOEncoder):
     """
     GO Encoder using Sentence-BERT or similar Transformer models to encode GO term descriptions.
@@ -18,11 +24,16 @@ class SBertGOEncoder(BaseGOEncoder):
                  model_name: str = "pritamdeka/S-BioBert-snli-multinli-stsb",
                  freeze: bool = True,
                  use_cache: bool = True,
-                 device: Optional[str] = None):
+                 device: Optional[str] = None,
+                 term2desc: Optional[Dict[str, str]] = None,
+                 obo_path: Optional[str] = None):
         super().__init__()
         self.model_name = model_name
         self.use_cache = use_cache
         self.device_arg = device
+        self.term2desc = term2desc
+        if term2desc is None and obo_path is not None:
+            self.term2desc = load_term2desc_from_obo(obo_path)
         
         # Cache: maps description string -> embedding tensor (on CPU to save GPU memory)
         self._cache = {} 
@@ -36,8 +47,20 @@ class SBertGOEncoder(BaseGOEncoder):
                 
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
         if go_input.descriptions is None:
-             raise ValueError("SBertGOEncoder requires descriptions in BatchGOInput.")
-
+            if self.term2desc is None:
+                raise ValueError("SBertGOEncoder requires descriptions in BatchGOInput.")
+            if go_input.go_terms is None:
+                raise ValueError(
+                    "SBertGOEncoder requires go_terms when descriptions are not provided."
+                )
+            # Map GO IDs to descriptions
+            go_input = BatchGOInput(
+                go_terms=go_input.go_terms,
+                descriptions=[
+                    [self.term2desc.get(go_id, "unknown") for go_id in go_list]
+                    for go_list in go_input.go_terms
+                ],
+            )
         all_descs = []
         lengths = []
         

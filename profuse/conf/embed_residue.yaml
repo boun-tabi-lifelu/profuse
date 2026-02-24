@@ -17,6 +17,7 @@ device: cuda        # or "cpu"
 dataset:
   # These keys merge into the dataset group config.
   dataset_type: sequence      # "sequence" or "structure"
+  dataset_name: null
   batch_size: 128
   num_workers: 32
   pin_memory: true
