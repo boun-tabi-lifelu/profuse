@@ -179,6 +179,23 @@ class TestWeightedSumCombiner:
         with pytest.raises(RuntimeError):  # PyTorch will raise RuntimeError for size mismatch
             combiner(scores, weights)
 
+    def test_weighted_sum_ignore_missing_dilution(self):
+        """Verify that ignore_missing=True prevents score dilution from models with zero/missing predictions."""
+        combiner = WeightedSumCombiner(normalize_weights=True, ignore_missing=True, presence_eps=1e-8)
+        
+        scores = [
+            torch.tensor([[0.8, 0.0]]),  # Model A: high score for label 0, zero for label 1
+            torch.tensor([[0.0, 0.9]]),  # Model B: zero for label 0, high for label 1
+        ]
+        weights = [1.0, 1.0]
+
+        result = combiner(scores, weights)
+        
+        # Without dilution fix: Label 0 = (0.8 + 0.0)/2 = 0.4
+        # With dilution fix: Label 0 = (0.8*1.0)/1.0 = 0.8
+        expected = torch.tensor([[0.8, 0.9]])
+        torch.testing.assert_close(result, expected)
+
     def test_device_consistency(self):
         """Verify output is on same device as input."""
         combiner = WeightedSumCombiner()
