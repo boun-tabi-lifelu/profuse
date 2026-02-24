@@ -1240,11 +1240,8 @@ class ProteinDataset:
         logger.info("Loading dataset from %s with format %s", input_path, format)
 
         if format == "parquet":
-            df = pd.read_parquet(input_path)
-            for _, row in df.iterrows():
-                uid = row["uid"]
-                record_dict = row.to_dict()
-                self.records[uid] = dict_to_protein_record(record_dict)
+            loaded = self.load_parquet(input_path)
+            self.records.update(loaded.records)
             return
 
         if format == "json":
