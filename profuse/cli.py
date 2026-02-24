@@ -143,7 +143,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-
+    evidence_codes_list = None
     # Step 1: - Download required data
     if uniprot_version:
         click.echo(f"Step 1: Downloading UniProt data (version {uniprot_version})...")
@@ -153,7 +153,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         uniprot_dir = output_path / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
 
-        evidence_codes_list = None
+        
         if evidence_codes:
             evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(",")]
 
@@ -294,6 +294,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
+@click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
 @click.option('--disable-propagation', is_flag=True, help='Disable GO annotation propagation (propagation is enabled by default)')
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
@@ -325,10 +326,10 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
 @click.option('--afdb-version', default=4, help='AlphaFold DB version')
 @click.option('--output-format', 
-              type=click.Choice(['json', 'parquet']), 
-              default='json',
+              type=click.Choice(['json', 'parquet', 'hdf5', 'lmdb']), 
+              default='hdf5',
               show_default=True,
-              help='Output format for the dataset file (json or parquet)')
+              help='Output format for the dataset file')
 @click.option('--name', required=True, help='Name for the output dataset (used as folder)')
 @click.option('--go-strategy', 
               type=click.Choice(['remove', 'replace', 'keep']), 
@@ -338,7 +339,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
               help='If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.')
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
-                   goa_version: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
+                   goa_version: Optional[str], benchmark: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
                    seq_sources: Optional[str], support_threshold: Optional[int],
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
@@ -368,6 +369,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             Gene Ontology Annotation release version, e.g., '2023-12-04'.
             Downloads GOA files that provide functional annotations for proteins.
         
+        --benchmark TEXT
+            If set, downloads specified benchmark dataset(s) (e.g., 'cafa5', 'blast_knn') and uses their protein sets for filtering.
+
         --disable-propagation
             If set, disables GO annotation propagation. By default, GO annotations are propagated using the GO ontology.
         
@@ -414,10 +418,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             - replace: Replace with replaced_by term if available, else remove
             - keep: Keep obsolete terms as-is (aspect will be None)
 
-        --output-format [json|parquet]
+        --output-format [json|parquet|hdf5|lmdb]
             Output format for the dataset file. Default: 'json'.
             - json: Human-readable nested JSON format
             - parquet: Efficient columnar format for large datasets
+            - hdf5: Single-file binary format with fast sequential IO
+            - lmdb: Key-value store optimized for scalable random reads
         
         --filter-cafa5
             If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.
@@ -442,7 +448,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         profuse create-dataset --name swissprot_exp --goa-version 2016-06-08 --evidence-codes EXP,IDA --seq-sources current-swissprot
     """
 
-    if not any([uniprot_version, go_version, goa_version, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures]):
+    if not any([uniprot_version, goa_version, benchmark, evidence_codes, protein_ids_file, structure_source, extract_pdb_chains, download_structures]):
         click.echo(ctx.get_help())
         ctx.exit()
 
@@ -484,7 +490,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     # Initialize dataset
     dataset = ProteinDataset()
-
+    evidence_codes_list = None
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
 
@@ -494,7 +500,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         uniprot_downloader = UniProtDownloader(uniprot_dir)
 
         # Parse evidence codes
-        evidence_codes_list = None
+    
         if evidence_codes:
             evidence_codes_list = [code.strip() for code in evidence_codes.split(",")]
 
@@ -727,7 +733,39 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         go_obo_path = go_downloader.download(go_version)
         click.echo(f"Downloaded GO data to {go_obo_path}")
 
-    if go_version and dataset.records:
+    if benchmark: 
+        click.echo(f"Step 1: Downloading benchmark dataset(s)...")
+
+        from profuse.data.benchmarks.registry import benchmark_registry
+        from profuse.data.benchmarks.downloader import BenchmarkDownloader
+
+        benchmark_list = [name.strip().lower() for name in benchmark.split(',')]
+        
+        for benchmark_name in benchmark_list:
+            if benchmark_name not in benchmark_registry.names():
+                raise click.BadParameter(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
+
+            click.echo(f"Downloading {benchmark_name} dataset...")
+
+            benchmark_dir = root_path / "benchmarks" / benchmark_name
+            benchmark_downloader = BenchmarkDownloader(benchmark_dir)
+
+            benchmark_path = benchmark_downloader.download(benchmark_name)
+            click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
+            from profuse.data.dataset_manager import ProteinDatasetManager
+     
+            go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
+            if go_obo_path is None:
+                go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
+
+        click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
+
+        mgr = ProteinDatasetManager(dataset_name=benchmark_name, transform_labels=False, go_obo_path=str(go_obo_path) if go_obo_path else None)
+        mgr.ensure_ready()
+        dataset = mgr.dataset
+        click.echo(f"Loaded {benchmark_name} dataset with {len(dataset.records)} proteins")
+
+    if go_obo_path and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
 
         if go_obo_path:
@@ -823,6 +861,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         dataset_path = output_path / "dataset.parquet"
         dataset.save_parquet(dataset_path)
         click.echo(f"  - Dataset file (Parquet): {dataset_path}")
+    elif output_format == "hdf5":
+        dataset_path = output_path / "dataset.h5"
+        dataset.save(dataset_path, fmt="hdf5")
+        click.echo(f"  - Dataset file (HDF5): {dataset_path}")
+    elif output_format == "lmdb":
+        dataset_path = output_path / "dataset.lmdb"
+        dataset.save(dataset_path, fmt="lmdb")
+        click.echo(f"  - Dataset file (LMDB): {dataset_path}")
     else:  # json
         dataset_path = output_path / "dataset.json"
         dataset.save(dataset_path, fmt="json")
