@@ -12,11 +12,8 @@ def load_term2desc_from_obo(obo_path: str) -> Dict[str, str]:
     Returns a dictionary mapping GO term IDs to their descriptions.
     """
     from goatools.obo_parser import GODag
-    term2desc = {}
     go_dag = GODag(obo_path)
-    for term in go_dag:
-        term2desc[term.id] = term.name
-    return term2desc
+    return {go_id: go_term.name for go_id, go_term in go_dag.items()}
             
 class SBertGOEncoder(BaseGOEncoder):
     """
