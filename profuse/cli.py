@@ -492,6 +492,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     dataset = ProteinDataset()
     go_obo_path: Optional[Path] = None
     evidence_codes_list = None
+    seq_sources_list: List[str] = []
+    go_obo_path: Optional[Path] = None
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
 
@@ -577,7 +579,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         goa_dataset: ProteinDataset = goa_downloader.parse_goa(goa_version=goa_version, evidence_codes=evidence_codes_list)
         
-        seq_sources_list: List[str] = []
         if seq_sources:
             seq_sources_list = [src.strip().lower() for src in seq_sources.split(',')]
 

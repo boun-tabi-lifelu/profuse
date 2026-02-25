@@ -1,0 +1,13 @@
+# DeepFRI-style graph neural network protein encoder.
+_target_: profuse.models.encoders.structure.gnn.GNNEncoder
+model_name: GAT
+layer_types: [GAT, GAT]
+n_hid: [64, 128]
+activations: [elu, elu]
+dropout: 0.1
+edge_types: 1
+use_edge_weight: false
+use_edge_features: false
+heads: 4
+return_concat: true
+source_tag: gnn

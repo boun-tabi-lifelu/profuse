@@ -28,6 +28,18 @@ from profuse.create_split import SplitCreator
 logger = logging.getLogger(__name__)
 
 
+def _resolve_pipeline_cfg(cfg: DictConfig) -> DictConfig:
+    """
+    Normalize composed config for runtime.
+
+    `data_pipeline.yaml` composes the selected pipeline under `cfg.pipeline`,
+    while older callers may still pass a flat config. Support both.
+    """
+    if "pipeline" not in cfg:
+        return cfg
+    return OmegaConf.merge(cfg.pipeline, {"output": cfg.get("output")})
+
+
 class DataPipeline:
     """End-to-end pipeline for dataset creation and splitting."""
     
@@ -113,7 +125,8 @@ def main(cfg: DictConfig):
     logger.info("="*80 + "\n")
     
     # Run pipeline
-    pipeline = DataPipeline(cfg)
+    pipeline_cfg = _resolve_pipeline_cfg(cfg)
+    pipeline = DataPipeline(pipeline_cfg)
     pipeline.run()
 
 

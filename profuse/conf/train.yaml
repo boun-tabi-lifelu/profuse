@@ -25,6 +25,13 @@ hydra:
     chdir: false
 
 save_model:
+  enabled: false
+  save_local: true
+  local_subdir: saved_model
+  push_to_hub: false
+  repo_id: null
   repo_name: ${dataset.dataset_name}-${dataset.aspect}-${exp_name}
   organization: ${env.HF_HUB_REPO_PREFIX}
   private: true
+  commit_message: Initial commit
+  token: null

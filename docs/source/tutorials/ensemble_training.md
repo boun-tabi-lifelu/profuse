@@ -872,7 +872,7 @@ members:
     # Training info:
     # - checkpoint: models/cafa3/MFO/deepgoplus_s50/checkpoints/best_model.ckpt
     # - training_date: 2024-01-15
-    # - training_command: python profuse/train.py model=deepgoplus +dataset.support_threshold=50
+    # - training_command: python -m profuse.train model=deepgoplus +dataset.support_threshold=50
     # - validation performance: strong on filtered label space
     
   - name: diamond_cafa3_mfo_v1
