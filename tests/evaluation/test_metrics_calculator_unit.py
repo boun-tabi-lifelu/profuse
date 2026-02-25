@@ -734,7 +734,8 @@ def test_aupr_integration_in_evaluate():
         ground_truth=ground_truth,
         go_ontology=mock_ontology,
         filename="aupr_test",
-        save_dir=None
+        save_dir=None,
+        compute_term_metrics=False,
     )
     
     # Verify AUPR is computed
@@ -747,6 +748,13 @@ def test_aupr_integration_in_evaluate():
     assert ns_eval.aupr is not None, "AUPR should be computed"
     assert isinstance(ns_eval.aupr, float), "AUPR should be a float"
     assert 0.0 <= ns_eval.aupr <= 1.0, f"AUPR should be between 0 and 1, got {ns_eval.aupr}"
-    
-    assert df_terms is None or isinstance(df_terms, pd.DataFrame)
 
+    # Check GO-term macro AUPR is computed and attached to best metrics
+    assert ns_eval.aupr_term_macro is not None, "GO-term macro AUPR should be computed"
+    assert isinstance(ns_eval.aupr_term_macro, float), "GO-term macro AUPR should be a float"
+    assert 0.0 <= ns_eval.aupr_term_macro <= 1.0
+    assert ns_eval.best_scores["aupr_term_macro"] == ns_eval.aupr_term_macro
+    assert np.isnan(ns_eval.best_taus["aupr_term_macro"])
+    assert "aupr_term_macro" in metrics_full_df.columns
+
+    assert df_terms is None

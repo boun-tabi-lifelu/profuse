@@ -55,6 +55,7 @@ class NamespaceEvaluation:
     best_taus: Dict[str, float] = field(default_factory=dict) # Best thresholds for each metric
     cov_max: Dict[str, float] = field(default_factory=dict) # Maximum coverage for each metric
     aupr: Optional[float] = None # Area Under Precision-Recall Curve
+    aupr_term_macro: Optional[float] = None # GO-term macro Area Under Precision-Recall Curve
     auc_roc: Optional[float] = None # Area Under ROC Curve
     aupr_w: Optional[float] = None # Weighted Area Under Precision-Recall Curve
     auc_roc_w: Optional[float] = None # Weighted Area Under ROC Curve

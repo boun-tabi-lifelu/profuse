@@ -12,7 +12,7 @@ from profuse.evaluation.schema import Prediction, GroundTruth, ThresholdMetrics,
 logger = logging.getLogger(__name__)
 
 
-BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w", "brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]
+BEST_METRICS = ["f", "f_w", "s", "s_w", "aupr", "aupr_term_macro", "aupr_w", "auc_roc" , "auc_roc_w", "f_micro", "f_micro_w", "brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"]
 
 class MetricsCalculator:
     """
@@ -95,6 +95,65 @@ class MetricsCalculator:
         auc = np.trapz(tpr_sorted, fpr_sorted)
         
         return float(auc)
+
+    @staticmethod
+    def _compute_term_macro_aupr(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
+        tau_arr: np.ndarray,
+    ) -> float:
+        """
+        Compute GO-term macro AUPR (label-wise macro average).
+
+        For each term, build its precision-recall curve across thresholds,
+        then average AUPR over terms with at least one positive instance.
+        """
+        if ground_truth.size == 0 or predictions.size == 0 or tau_arr.size == 0:
+            return 0.0
+
+        gt = np.asarray(ground_truth, dtype=bool)
+        pred = np.asarray(predictions, dtype=float)
+        if gt.shape != pred.shape:
+            raise ValueError("ground_truth and predictions must have the same shape")
+
+        term_support = gt.sum(axis=0).astype(float)
+        valid_terms = term_support > 0
+        if not np.any(valid_terms):
+            return 0.0
+
+        gt = gt[:, valid_terms]
+        pred = pred[:, valid_terms]
+        term_support = term_support[valid_terms]
+
+        n_tau = len(tau_arr)
+        n_terms = gt.shape[1]
+        precision_curve = np.zeros((n_tau, n_terms), dtype=float)
+        recall_curve = np.zeros((n_tau, n_terms), dtype=float)
+
+        for i, tau in enumerate(tau_arr):
+            p = pred >= tau
+            tp = np.logical_and(p, gt).sum(axis=0)
+            fp = np.logical_and(p, np.logical_not(gt)).sum(axis=0)
+
+            denom_pr = tp + fp
+            precision_curve[i] = np.divide(
+                tp,
+                denom_pr,
+                out=np.zeros_like(tp, dtype=float),
+                where=denom_pr > 0,
+            )
+            recall_curve[i] = np.divide(
+                tp,
+                term_support,
+                out=np.zeros_like(tp, dtype=float),
+                where=term_support > 0,
+            )
+
+        aupr_per_term = [
+            MetricsCalculator._compute_aupr(precision_curve[:, t], recall_curve[:, t])
+            for t in range(n_terms)
+        ]
+        return float(np.mean(aupr_per_term)) if aupr_per_term else 0.0
 
     @staticmethod
     def _compute_brier(
@@ -343,7 +402,7 @@ class MetricsCalculator:
         for aspect in ["MFO", "BPO", "CCO"]:
             if not go_ontology.has_aspect(aspect):
                 continue
-            
+
             ont_ns = go_ontology.get_ontology(aspect)
             ns_depths = {term_id: float('inf') for term_id in ont_ns.ids}
             
@@ -654,7 +713,7 @@ class MetricsCalculator:
 
     def _best_scores(self, metrics_df: pd.DataFrame) -> Dict[str, Dict]:
         """Return best score, tau, and cov_max per metric for each namespace."""
-        grade_metrics = {"brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"}
+        grade_metrics = {"brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation", "aupr_term_macro"}
         minimize_metrics = {"s", "s_w", "brier", "brier_w", "ece", "ece_w", "hierarchy_violation"}
 
         results: Dict[str, Dict] = {}
@@ -814,9 +873,17 @@ class MetricsCalculator:
 
                 gt_matrix_raw = gt_ns.matrix[:, gt_idx]
                 pred_matrix_raw = pred_ns.matrix[:, pred_idx]
+                gt_matrix_prop = gt_ns.propagated_matrix[:, gt_idx] > 0
                 pred_matrix_prop = pred_ns.propagated_matrix[:, pred_idx]
 
                 grade_metrics: Dict[str, float] = {}
+                ns_eval.aupr_term_macro = self._compute_term_macro_aupr(
+                    gt_matrix_prop,
+                    pred_matrix_prop,
+                    self.tau_arr,
+                )
+                grade_metrics["aupr_term_macro"] = ns_eval.aupr_term_macro
+
                 ns_eval.brier = self._compute_brier(gt_matrix_raw, pred_matrix_raw, ic_arr=None)
                 ns_eval.ece = self._compute_ece(gt_matrix_raw, pred_matrix_raw, ic_arr=None)
                 grade_metrics["brier"] = ns_eval.brier
@@ -871,7 +938,7 @@ class MetricsCalculator:
         best_per_ns = self._best_scores(dfs)
 
         all_best_rows: list[pd.DataFrame] = []
-        grade_metrics = {"brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation"}
+        grade_metrics = {"brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation", "aupr_term_macro"}
         minimize_metrics = {"s", "s_w", "brier", "brier_w", "ece", "ece_w", "hierarchy_violation"}
 
         for metric in BEST_METRICS:

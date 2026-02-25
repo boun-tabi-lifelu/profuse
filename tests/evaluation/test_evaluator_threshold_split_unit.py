@@ -1,5 +1,7 @@
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 
 from profuse.evaluation.evaluator import Evaluator
@@ -48,6 +50,35 @@ def test_write_best_tau_metrics_uses_in_memory_numeric_dataframe(tmp_path):
     assert set(best_df["best_metric"]) == {"f", "s"}
     assert float(best_df[best_df["best_metric"] == "f"]["tau"].iloc[0]) == 0.2
     assert float(best_df[best_df["best_metric"] == "s"]["tau"].iloc[0]) == 0.1
+
+
+def test_build_metrics_best_dataframe_includes_non_threshold_metric():
+    evaluator = Evaluator.__new__(Evaluator)
+
+    metrics_full_df = pd.DataFrame(
+        {
+            "ns": ["MFO", "MFO"],
+            "tau": [0.1, 0.2],
+            "f": [0.4, 0.8],
+            "s": [0.9, 0.7],
+        }
+    )
+    results_struct = SimpleNamespace(
+        items=[
+            SimpleNamespace(
+                ns="MFO",
+                best_scores={"f": 0.8, "aupr_term_macro": 0.42},
+                best_taus={"f": 0.2, "aupr_term_macro": np.nan},
+            )
+        ]
+    )
+
+    best_df = evaluator._build_metrics_best_dataframe(metrics_full_df, results_struct)
+
+    assert isinstance(best_df, pd.DataFrame)
+    assert {"f", "aupr_term_macro"}.issubset(set(best_df["best_metric"]))
+    macro_row = best_df[best_df["best_metric"] == "aupr_term_macro"].iloc[0]
+    assert float(macro_row["aupr_term_macro"]) == 0.42
 
 
 def test_prediction_key_is_stable_across_path_normalization(tmp_path):
