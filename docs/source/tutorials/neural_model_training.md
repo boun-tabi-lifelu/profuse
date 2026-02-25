@@ -199,6 +199,50 @@ Train it:
 python -m profuse.train model=my_model dataset=cafa3 dataset.aspect=MFO exp_name=my_model_run
 ```
 
+## Save model locally / HF Hub and load for inference
+
+### Save locally only
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=false
+```
+
+### Push to HF Hub
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=true \
+  save_model.repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  save_model.private=true \
+  save_model.token=${HF_TOKEN}
+```
+
+### Run inference from HF Hub model
+
+```bash
+python -m profuse.inference \
+  inference.model_source=hf \
+  inference.hf_repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  inference.source=fasta \
+  inference.fasta_path=data/queries.fasta \
+  inference.output_csv=predictions_hf.csv
+```
+
+For dataset-based inference with `model_source=hf`, set `inference.dataset=...` explicitly because there is no local training `config.yaml` fallback.
+
 ## Evaluate/benchmark trained models
 
 After training (`cfg.test=true` by default in `train.yaml`), predictions are saved under run outputs.

@@ -4,6 +4,7 @@ Protein Function prediction through Sequence and Structure-based Evaluation.
 
 ProFuSE is a benchmarking and experimentation framework for protein function prediction with:
 - Dataset download and curation
+- Protein/residue embedding generation
 - Split creation (random/similarity/temporal/species)
 - Baseline training (BLAST/DIAMOND/MMseqs2/Naive)
 - Neural model training with modular components
@@ -66,6 +67,7 @@ If unset, ProFuSE uses `./data` (or config defaults from `profuse/conf/env/defau
 - `profuse create-split`: split creation (CLI)
 - `python -m profuse.create_split`: Hydra-based split creation
 - `python -m profuse.data_pipeline`: end-to-end dataset+split pipeline
+- `python -m profuse.embed_protein`: embedding generation (protein or residue level)
 
 ### Models and Training
 - Neural training entrypoint: `python -m profuse.train`
@@ -131,6 +133,42 @@ python -m profuse.create_split split_creation=cafa5_split
 python -m profuse.create_split split_creation=blastknn_split
 ```
 
+## 2.5 Create embeddings (optional)
+
+Protein-level embeddings:
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  +embed_protein=profuse_cafa5_esm1b
+```
+
+Residue-level embeddings:
+
+```bash
+python -m profuse.embed_protein \
+  --config-name embed_residue \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=none \
+  +embed_residue=profuse_cafa5_esm1b
+```
+
+Hugging Face Hub upload during embedding generation:
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  embedding.push_to_hub=true \
+  embedding.hf_repo_id=your-org/profuse-embeddings-profuse-cafa5-esm1b-all \
+  embedding.hf_private=true \
+  embedding.hf_token=${HF_TOKEN}
+```
+
 ## 3. Train models (multiple approaches)
 
 ### A) Hydra model presets
@@ -162,6 +200,39 @@ Other builder-style preset APIs include:
 - `build_embedding_mlp`
 - `build_deepfri`
 
+### C.1) Save trained models locally and/or push to HF Hub
+
+`train.yaml` now supports explicit save/push controls under `save_model`.
+
+Save locally only:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=false
+```
+
+Save and push to HF Hub:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=true \
+  save_model.repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  save_model.private=true \
+  save_model.token=${HF_TOKEN}
+```
+
 ### D) Baselines
 
 CLI baseline (single command):
@@ -179,6 +250,43 @@ python -m profuse.baseline \
   dataset.dataset_name=cafa3 \
   dataset.aspect=MFO \
   exp_name=diamond_cafa3_mfo
+```
+
+Push baseline artifacts to HF Hub:
+
+```bash
+python -m profuse.baseline \
+  mode=train_eval \
+  baseline=mmseqs2 \
+  dataset.dataset_name=cafa5 \
+  dataset.aspect=MFO \
+  baseline.push_to_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  baseline.hub_private=true \
+  baseline.hub_token=${HF_TOKEN}
+```
+
+Load baseline artifacts from HF Hub for inference:
+
+```bash
+python -m profuse.baseline \
+  mode=inference \
+  baseline=mmseqs2 \
+  baseline.load_from_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  dataset.fasta_path=data/queries.fasta \
+  output_dir=predictions/mmseqs2_hf
+```
+
+Load a neural model from HF Hub at inference time:
+
+```bash
+python -m profuse.inference \
+  inference.model_source=hf \
+  inference.hf_repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  inference.source=fasta \
+  inference.fasta_path=data/queries.fasta \
+  inference.output_csv=predictions_hf.csv
 ```
 
 ## 4. Evaluate and benchmark
@@ -227,6 +335,7 @@ Main docs live under `docs/source/`.
 Start with:
 - `docs/source/installation.md`
 - `docs/source/quickstart.md`
+- `docs/source/tutorials/embedding_creation.md`
 - `docs/source/tutorials/index.md`
 
 ## Citation

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import json
+import importlib
 from pathlib import Path
 from typing import List, Tuple, Dict, Any
 
@@ -23,6 +25,98 @@ from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if 
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+MODEL_IMPORT_PATHS: Dict[str, str] = {
+    "deepgoplus": "profuse.models.sequential.deepgoplus",
+    "esm_mlp": "profuse.models.sequential.esm_mlp",
+    "embedding_mlp": "profuse.models.sequential.emb_mlp",
+    "interlabel_go": "profuse.models.sequential.interlabelgo",
+    "po2go": "profuse.models.sequential.po2go",
+    "deepfri": "profuse.models.structural.deepfri",
+    "ensemble": "profuse.models.ensemble.hub",
+}
+
+
+def _get_model_registry():
+    from profuse.models.hub import MODEL_REGISTRY
+
+    return MODEL_REGISTRY
+
+
+def _ensure_model_registered(model_key: str) -> None:
+    model_registry = _get_model_registry()
+    if model_key in model_registry:
+        return
+
+    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
+    if module_path is None:
+        raise ValueError(
+            f"Unknown model_key '{model_key}' and no import path is registered for it."
+        )
+
+    importlib.import_module(module_path)
+    model_registry = _get_model_registry()
+    if model_key not in model_registry:
+        raise ValueError(
+            f"Model key '{model_key}' was not registered after importing '{module_path}'."
+        )
+
+
+def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
+    inference_cfg = cfg.inference
+    repo_id = inference_cfg.get("hf_repo_id", None)
+    if not repo_id:
+        raise ValueError("inference.model_source='hf' requires inference.hf_repo_id.")
+
+    from huggingface_hub import hf_hub_download
+
+    revision = inference_cfg.get("hf_revision", None)
+    cache_dir = inference_cfg.get("hf_cache_dir", None)
+    token = inference_cfg.get("hf_token", None)
+    local_files_only = bool(inference_cfg.get("hf_local_files_only", False))
+
+    config_path = hf_hub_download(
+        repo_id=repo_id,
+        filename="config.json",
+        revision=revision,
+        cache_dir=cache_dir,
+        token=token,
+        local_files_only=local_files_only,
+    )
+    with open(config_path) as f:
+        config = json.load(f)
+
+    model_key = config.get("model_key", None)
+    if not model_key:
+        raise ValueError(f"HF repo '{repo_id}' config.json does not include 'model_key'.")
+
+    _ensure_model_registered(model_key)
+    model_cls = _get_model_registry()[model_key]
+
+    logger.info("Loading model from HF Hub repo '%s' (model_key=%s)", repo_id, model_key)
+    model = model_cls.from_pretrained(
+        repo_id,
+        revision=revision,
+        cache_dir=cache_dir,
+        token=token,
+        local_files_only=local_files_only,
+        map_location=map_location,
+        strict=bool(inference_cfg.get("strict", False)),
+    )
+    return model
+
+
+def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:
+    model_id2label = getattr(model, "id2label", None)
+    if isinstance(model_id2label, dict) and model_id2label:
+        return {int(k): str(v) for k, v in model_id2label.items()}
+
+    model_label2id = getattr(model, "label2id", None)
+    if isinstance(model_label2id, dict) and model_label2id:
+        return {int(v): str(k) for k, v in model_label2id.items()}
+
+    return None
 
 
 @hydra.main(config_path="conf", config_name="inference", version_base="1.1")
@@ -56,7 +150,11 @@ def main(cfg: DictConfig) -> None:
           #   _target_: profuse.data.modules.datamodule.ProteinDataModule
           #   ... your dataset kwargs ...
     """
-    run_dir = Path(cfg.inference.model_dir)
+    model_source = cfg.inference.get("model_source", "local")
+    if model_source not in {"local", "hf"}:
+        raise ValueError(f"Unknown inference.model_source='{model_source}'. Use 'local' or 'hf'.")
+
+    run_dir = Path(cfg.inference.model_dir) if model_source == "local" else None
     model_filename = cfg.inference.get("model_filename", "model.pt")
     map_location = cfg.inference.get("map_location", "cpu")
     source = cfg.inference.get("source", "fasta")
@@ -67,22 +165,29 @@ def main(cfg: DictConfig) -> None:
     threshold = float(cfg.inference.get("threshold", 0.0))
     output_csv = cfg.inference.get("output_csv", "predictions.csv")
 
-    logger.info("Hydra run dir: %s", HydraConfig.get().run.dir)
-    logger.info("Loading trained run from: %s", run_dir)
+    hydra_run_dir = Path(HydraConfig.get().run.dir)
+    logger.info("Hydra run dir: %s", hydra_run_dir)
+    if model_source == "local":
+        logger.info("Loading trained local run from: %s", run_dir)
+    else:
+        logger.info("Loading trained model from HF Hub repository.")
 
     # ------------------------------------------------------------------ #
     # Load training config (for GO mapping; dataset only as fallback)
     # ------------------------------------------------------------------ #
-    config_path = run_dir / "config.yaml"
-    if not config_path.is_file():
-        raise FileNotFoundError(f"Training config not found at {config_path}")
-
-    train_cfg = OmegaConf.load(config_path)
-
-    # Dataset config from training run (fallback)
-    if isinstance(train_cfg, DictConfig) and "dataset" in train_cfg:
-        train_dataset_cfg = train_cfg.dataset
+    if model_source == "local":
+        assert run_dir is not None
+        config_path = run_dir / "config.yaml"
+        if not config_path.is_file():
+            raise FileNotFoundError(f"Training config not found at {config_path}")
+        train_cfg = OmegaConf.load(config_path)
+        # Dataset config from training run (fallback)
+        if isinstance(train_cfg, DictConfig) and "dataset" in train_cfg:
+            train_dataset_cfg = train_cfg.dataset
+        else:
+            train_dataset_cfg = None
     else:
+        train_cfg = None
         train_dataset_cfg = None
 
     # Inference-time dataset override (highest priority)
@@ -96,10 +201,16 @@ def main(cfg: DictConfig) -> None:
         if dataset_cfg is not None:
             logger.info("Using dataset configuration from training config for inference.")
         else:
-            logger.warning(
-                "No dataset configuration found in either cfg.inference.dataset "
-                "or training config. 'dataset' source will not be available."
-            )
+            if model_source == "local":
+                logger.warning(
+                    "No dataset configuration found in either cfg.inference.dataset "
+                    "or training config. 'dataset' source will not be available."
+                )
+            else:
+                logger.info(
+                    "No cfg.inference.dataset override provided. "
+                    "HF model inference will support only source='fasta'."
+                )
 
     # ------------------------------------------------------------------ #
     # Load GO mapping from training config (model.id2label / model.label2id)
@@ -139,14 +250,23 @@ def main(cfg: DictConfig) -> None:
     # ------------------------------------------------------------------ #
     # Load model
     # ------------------------------------------------------------------ #
-    logger.info("Loading trained model from %s", run_dir)
-    model: BaseModel = BaseModel.load_from_dir(
-        load_dir=str(run_dir),
-        filename=model_filename,
-        map_location=map_location,
-        strict=True,
-        config_override=None,
-    )
+    if model_source == "local":
+        assert run_dir is not None
+        logger.info("Loading trained model from local run dir %s", run_dir)
+        model: BaseModel = BaseModel.load_from_dir(
+            load_dir=str(run_dir),
+            filename=model_filename,
+            map_location=map_location,
+            strict=bool(cfg.inference.get("strict", True)),
+            config_override=None,
+        )
+    else:
+        model = _load_model_from_hf(cfg, map_location=map_location)
+
+    if id_to_go is None:
+        id_to_go = _extract_id_to_go_from_model(model)
+        if id_to_go:
+            logger.info("Recovered %d GO terms from loaded model metadata.", len(id_to_go))
     model.to(device)
     model.eval()
     logger.info("Model loaded and moved to %s", device)
@@ -219,7 +339,8 @@ def main(cfg: DictConfig) -> None:
 
     out_path = Path(output_csv)
     if not out_path.is_absolute():
-        out_path = run_dir / out_path
+        output_root = run_dir if run_dir is not None else hydra_run_dir
+        out_path = output_root / out_path
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(all_rows, columns=["protein_id", "go_term_id", "score"])

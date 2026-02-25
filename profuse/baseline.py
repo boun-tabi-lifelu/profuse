@@ -1,12 +1,11 @@
 import logging
 from pathlib import Path
-from typing import List, Tuple
+from typing import Optional
 
 import hydra
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from omegaconf import DictConfig
-from tqdm import tqdm
 
 from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.data.dataset import ProteinDataset
@@ -17,6 +16,100 @@ from profuse.models.baselines.base import Baseline
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _resolve_baseline_repo_id(
+    baseline_cfg: DictConfig,
+    *,
+    dataset_name: Optional[str],
+    baseline_type: str,
+) -> Optional[str]:
+    explicit_repo_id = baseline_cfg.get("hub_repo_id", None)
+    if explicit_repo_id:
+        return explicit_repo_id
+
+    repo_prefix = baseline_cfg.get("hub_repo_prefix", None)
+    if repo_prefix and dataset_name:
+        return f"{repo_prefix}/{dataset_name}_{baseline_type}"
+
+    return None
+
+
+def _load_baseline_from_hub_if_requested(
+    model: Baseline,
+    cfg: DictConfig,
+    *,
+    dataset_name: Optional[str],
+    baseline_type: str,
+) -> Baseline:
+    if not cfg.baseline.get("load_from_hub", False):
+        return model
+
+    repo_id = _resolve_baseline_repo_id(
+        cfg.baseline,
+        dataset_name=dataset_name,
+        baseline_type=baseline_type,
+    )
+    if not repo_id:
+        raise ValueError(
+            "baseline.load_from_hub=true requires baseline.hub_repo_id "
+            "(or baseline.hub_repo_prefix + dataset.dataset_name)."
+        )
+
+    model_cls = type(model)
+    if not hasattr(model_cls, "from_pretrained"):
+        raise TypeError(
+            f"Baseline type '{baseline_type}' does not support HF Hub artifact loading."
+        )
+
+    logger.info("Loading baseline artifacts from HF Hub repo: %s", repo_id)
+    loaded = model_cls.from_pretrained(
+        repo_id,
+        revision=cfg.baseline.get("hub_revision", None),
+        cache_dir=cfg.baseline.get("hub_cache_dir", None),
+        token=cfg.baseline.get("hub_token", None),
+        local_files_only=bool(cfg.baseline.get("hub_local_files_only", False)),
+    )
+    logger.info("Loaded baseline artifacts from HF Hub repo: %s", repo_id)
+    return loaded
+
+
+def _push_baseline_to_hub_if_requested(
+    model: Baseline,
+    cfg: DictConfig,
+    *,
+    dataset_name: Optional[str],
+    baseline_type: str,
+) -> None:
+    if not cfg.baseline.get("push_to_hub", False):
+        return
+
+    if not hasattr(model, "push_to_hub"):
+        raise TypeError(
+            f"Baseline type '{baseline_type}' does not support HF Hub artifact push."
+        )
+
+    repo_id = _resolve_baseline_repo_id(
+        cfg.baseline,
+        dataset_name=dataset_name,
+        baseline_type=baseline_type,
+    )
+    if not repo_id:
+        raise ValueError(
+            "baseline.push_to_hub=true requires baseline.hub_repo_id "
+            "(or baseline.hub_repo_prefix + dataset.dataset_name)."
+        )
+
+    model.push_to_hub(
+        repo_id=repo_id,
+        commit_message=cfg.baseline.get(
+            "hub_commit_message", "Alignment-based baseline artifacts"
+        ),
+        private=bool(cfg.baseline.get("hub_private", True)),
+        token=cfg.baseline.get("hub_token", None),
+    )
+    logger.info("Pushed baseline artifacts to HF Hub: %s", repo_id)
+
 
 @hydra.main(config_path="conf", config_name="baseline", version_base="1.1")
 def main(cfg: DictConfig):
@@ -57,6 +150,8 @@ def main(cfg: DictConfig):
     logger.info(f"Baseline config: {baseline_cfg.to_dict()}")
     model = create_baseline(baseline_cfg)
     aspect = cfg.dataset.get("aspect", "MFO/BPO/CCO")
+    dataset_name = cfg.dataset.get("dataset_name", None)
+    load_from_hub = bool(cfg.baseline.get("load_from_hub", False))
 
     # ------------------------------------------------------------------ #
     # INFERENCE MODE: load queries from FASTA, no training (if DB not exist, train to create DB)
@@ -76,40 +171,50 @@ def main(cfg: DictConfig):
         logger.info("Running in INFERENCE mode.")
         logger.info("Loading sequences from FASTA: %s", fasta_path)
 
-        # Check if training database exists, if not build it automatically
-        dataset_name = cfg.dataset.get("dataset_name", None)
-        train_records_path = Path(baseline_cfg.work_dir) / "train_records.pkl"
-        
-        if not train_records_path.exists():
-            logger.warning("Training database not found at %s", train_records_path)
-            
-            if dataset_name is None:
-                raise ValueError(
-                    "Training database not found and cfg.dataset.dataset_name is not set. "
-                    "Either run training first (mode=train_eval) or provide dataset_name to auto-build."
-                )
-            
-            logger.info("Auto-building training database from dataset: %s", dataset_name)
-            
-            # Load training dataset
-            mgr = ProteinDatasetManager(
-                format=cfg.dataset.get("format", None),
-                aspect=aspect,
+        if load_from_hub:
+            model = _load_baseline_from_hub_if_requested(
+                model,
+                cfg,
                 dataset_name=dataset_name,
-                download_if_missing=cfg.dataset.get("download_if_missing", True),
-                go_obo_path=cfg.dataset.get("go_obo_path", None),
+                baseline_type=baseline_cfg.baseline_type,
             )
-            mgr.ensure_ready()
-            
-            train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
-            logger.info("Loaded %d training proteins", len(train_dataset.records))
-            
-            # Train the model (builds database)
-            logger.info("Training %s baseline on %d proteins...", baseline_cfg.baseline_type, len(train_dataset.records))
-            model.train(train_dataset)
-            logger.info("Training database built successfully!")
         else:
-            logger.info("Found existing training database at %s", train_records_path)
+            # Check if training database exists, if not build it automatically
+            train_records_path = Path(baseline_cfg.work_dir) / "train_records.pkl"
+            if not train_records_path.exists():
+                logger.warning("Training database not found at %s", train_records_path)
+
+                if dataset_name is None:
+                    raise ValueError(
+                        "Training database not found and cfg.dataset.dataset_name is not set. "
+                        "Either run training first (mode=train_eval) or provide dataset_name to auto-build."
+                    )
+
+                logger.info("Auto-building training database from dataset: %s", dataset_name)
+
+                # Load training dataset
+                mgr = ProteinDatasetManager(
+                    format=cfg.dataset.get("format", None),
+                    aspect=aspect,
+                    dataset_name=dataset_name,
+                    download_if_missing=cfg.dataset.get("download_if_missing", True),
+                    go_obo_path=cfg.dataset.get("go_obo_path", None),
+                )
+                mgr.ensure_ready()
+
+                train_dataset = ProteinDataset.from_records(mgr.get_split_records("train"))
+                logger.info("Loaded %d training proteins", len(train_dataset.records))
+
+                # Train the model (builds database)
+                logger.info(
+                    "Training %s baseline on %d proteins...",
+                    baseline_cfg.baseline_type,
+                    len(train_dataset.records),
+                )
+                model.train(train_dataset)
+                logger.info("Training database built successfully!")
+            else:
+                logger.info("Found existing training database at %s", train_records_path)
         
         # Load sequences from FASTA and convert to ProteinDataset
         from profuse.data.dataset import ProteinRecord
@@ -268,14 +373,12 @@ def main(cfg: DictConfig):
     )
 
     # Optional HF Hub push
-    if cfg.baseline.get("push_to_hub", False):
-        repo_id = f'{cfg.baseline.hub_repo_prefix}/{dataset_name}_{baseline_cfg.baseline_type}'
-        model.push_to_hub(
-            repo_id=repo_id,
-            commit_message="Alignment-based baseline artifacts",
-            private=True,
-        )
-        logger.info(f"Pushed model artifacts to HF Hub: {repo_id}")
+    _push_baseline_to_hub_if_requested(
+        model,
+        cfg,
+        dataset_name=dataset_name,
+        baseline_type=baseline_cfg.baseline_type,
+    )
 
 
 if __name__ == "__main__":

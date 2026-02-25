@@ -53,6 +53,31 @@ python -m profuse.train \
   exp_name=deepgoplus_cafa3_mfo
 ```
 
+Optional: export and push trained model to HF Hub:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=true \
+  save_model.repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  save_model.token=${HF_TOKEN}
+```
+
+### Optional: Create precomputed embeddings
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  +embed_protein=profuse_cafa5_esm1b
+```
+
 ### Baseline model
 
 ```bash
@@ -60,6 +85,17 @@ profuse train-baseline mmseqs2 \
   --dataset data/benchmarks/cafa5 \
   --output predictions/mmseqs2 \
   --aspect MFO
+```
+
+Optional: run baseline inference from HF-hosted artifacts:
+
+```bash
+python -m profuse.baseline \
+  mode=inference \
+  baseline=mmseqs2 \
+  baseline.load_from_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  dataset.fasta_path=data/queries.fasta
 ```
 
 ## 5. Evaluate
@@ -93,6 +129,7 @@ profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-versio
 ## Next
 
 - [Dataset Creation Tutorial](tutorials/dataset_creation.md)
+- [Embedding Creation Tutorial](tutorials/embedding_creation.md)
 - [Split Creation Tutorial](tutorials/split_creation.md)
 - [Neural Model Training Tutorial](tutorials/neural_model_training.md)
 - [Evaluation Tutorial](tutorials/evaluation.md)

@@ -10,6 +10,7 @@ This section is organized by workflow stage and includes multiple ways to run ea
 :maxdepth: 1
 
 dataset_download
+embedding_creation
 dataset_creation
 split_creation
 blastknn_dataset_creation
@@ -24,10 +25,11 @@ evaluation
 ## Recommended learning order
 
 1. [Dataset Creation](dataset_creation.md)
-2. [Split Creation](split_creation.md)
-3. [Neural Model Training](neural_model_training.md)
-4. [Training Alignment-Based Baselines](baseline_training.md)
-5. [Evaluation](evaluation.md)
+2. [Embedding Creation](embedding_creation.md)
+3. [Split Creation](split_creation.md)
+4. [Neural Model Training](neural_model_training.md)
+5. [Training Alignment-Based Baselines](baseline_training.md)
+6. [Evaluation](evaluation.md)
 
 ## Current config layout
 
