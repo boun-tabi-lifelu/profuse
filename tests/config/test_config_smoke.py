@@ -112,7 +112,10 @@ def test_data_pipeline_composes(pipeline_name: str):
     with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
         cfg = compose(config_name="data_pipeline", overrides=[f"pipeline={pipeline_name}"])
 
-    assert cfg.pipeline is not None
+    # pipeline/* configs are merged at _global_ package level
+    assert cfg.name is not None
+    assert cfg.dataset_creation is not None
+    assert cfg.split_creation is not None
 
 
 def test_embed_protein_with_experiment_overlay_composes():

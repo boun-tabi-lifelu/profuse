@@ -33,12 +33,16 @@ class TestConfigStructure:
         assert yaml_files[0].name == "default.yaml"
 
     def test_library_model_has_only_default_model(self):
-        """Library model/ should only contain default_model.yaml."""
+        """Library model/ should contain generic model templates only."""
         model_dir = LIBRARY_CONF / "model"
-        yaml_files = list(model_dir.glob("*.yaml"))
+        yaml_files = [f.name for f in model_dir.glob("*.yaml")]
 
-        assert len(yaml_files) == 1, f"Expected only default_model.yaml, found: {[f.name for f in yaml_files]}"
-        assert yaml_files[0].name == "default_model.yaml"
+        assert "default_model.yaml" in yaml_files, f"Missing default_model.yaml, found: {yaml_files}"
+        # Guard against experiment-specific files leaking into library configs.
+        for name in yaml_files:
+            assert not name.startswith("cafa3_"), f"Experiment-specific config {name} found in library/model"
+            assert not name.startswith("cafa5_"), f"Experiment-specific config {name} found in library/model"
+            assert not name.startswith("cafa6_"), f"Experiment-specific config {name} found in library/model"
 
     def test_library_dataset_creation_has_only_custom(self):
         """Library dataset_creation/ should only contain custom.yaml."""

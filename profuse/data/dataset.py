@@ -1194,8 +1194,31 @@ class ProteinDataset:
     def save(self, output_path: Path, *, fmt: DatasetSaveFormat = "hdf5") -> None:
         """
         Save the dataset in one of the supported formats.
+
+        Notes
+        -----
+        If `fmt` is left at the default (`"hdf5"`), we infer format from
+        `output_path` suffix when possible:
+        - `.json` -> `json`
+        - `.csv` -> `csv`
+        - `.parquet` / `.pq` -> `parquet`
+        - `.lmdb` -> `lmdb`
+        Otherwise we keep `hdf5`.
         """
         output_path = Path(output_path)
+
+        # Backward-compatible format inference by suffix.
+        if fmt == "hdf5":
+            suffix = output_path.suffix.lower()
+            inferred_fmt: Dict[str, DatasetSaveFormat] = {
+                ".json": "json",
+                ".csv": "csv",
+                ".parquet": "parquet",
+                ".pq": "parquet",
+                ".lmdb": "lmdb",
+            }
+            fmt = inferred_fmt.get(suffix, fmt)
+
         logger.info("Saving dataset to %s with format %s", output_path, fmt)
 
         if fmt == "csv":
