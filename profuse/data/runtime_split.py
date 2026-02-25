@@ -18,6 +18,7 @@ from profuse.data.split import (
     RandomSplit,
     RunnerConfig,
     SequenceSimilaritySplit,
+    SpeciesSplit,
     StructuralSimilaritySplit,
     TemporalSimilarityStratifiedSplit,
     TemporalSplit,
@@ -97,6 +98,26 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
     if split_type == "random":
         return RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
 
+    if split_type == "species":
+        species = split_cfg.get("species")
+        if not species:
+            raise ValueError("split_runtime.type=species requires split_runtime.species")
+        test_species_raw = split_cfg.get("test_species")
+        test_species: Optional[str | list[str]]
+        if isinstance(test_species_raw, str):
+            parts = [p.strip() for p in test_species_raw.split(",") if p.strip()]
+            test_species = parts if len(parts) > 1 else (parts[0] if parts else None)
+        else:
+            test_species = test_species_raw
+
+        return SpeciesSplit(
+            species=str(species),
+            test_species=test_species,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+
     if split_type == "temporal":
         return TemporalSplit(test_ratio=0.0, val_ratio=val_ratio, seed=seed)
 
@@ -143,7 +164,7 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
 
     raise ValueError(
         f"Unsupported split_runtime.type='{split_type}'. "
-        "Expected one of: random, temporal, three_way_temporal, "
+        "Expected one of: random, species, temporal, three_way_temporal, "
         "sequence_similarity, structural_similarity, temporal_similarity_stratified."
     )
 

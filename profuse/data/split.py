@@ -241,6 +241,242 @@ class RandomSplit(BaseSplitStrategy):
 
 
 # -----------------------------
+# Species split (train/val on source species, test on target species)
+# -----------------------------
+class SpeciesSplit(BaseSplitStrategy):
+    split_type = SplitType.SPECIES
+
+    # Common aliases mapped to NCBI taxonomy IDs.
+    COMMON_SPECIES_ALIASES: ClassVar[Dict[str, str]] = {
+        "human": "9606",
+        "homo sapiens": "9606",
+        "mouse": "10090",
+        "mus musculus": "10090",
+        "rat": "10116",
+        "rattus norvegicus": "10116",
+        "zebrafish": "7955",
+        "danio rerio": "7955",
+        "fruit fly": "7227",
+        "drosophila melanogaster": "7227",
+        "arabidopsis": "3702",
+        "arabidopsis thaliana": "3702",
+        "yeast": "559292",
+        "saccharomyces cerevisiae": "559292",
+        "ecoli": "562",
+        "e. coli": "562",
+        "escherichia coli": "562",
+    }
+
+    def __init__(
+        self,
+        species: str,
+        test_species: Optional[str | List[str]] = None,
+        test_ratio: float = 0.1,
+        val_ratio: float = 0.1,
+        seed: int = 42,
+    ):
+        super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+        self.species = species
+        self.test_species = test_species
+
+    @staticmethod
+    def _norm(text: Any) -> str:
+        if text is None:
+            return ""
+        s = str(text).strip().lower()
+        s = s.replace("_", " ").replace("-", " ")
+        s = re.sub(r"\s+", " ", s)
+        return s
+
+    @staticmethod
+    def _tokenize_species(raw: Optional[str | List[str]]) -> List[str]:
+        if raw is None:
+            return []
+        if isinstance(raw, list):
+            parts: List[str] = []
+            for item in raw:
+                parts.extend([p.strip() for p in str(item).split(",") if p.strip()])
+            return parts
+        return [p.strip() for p in str(raw).split(",") if p.strip()]
+
+    def _build_taxonomy_index(self, dataset: ProteinDataset) -> Tuple[Dict[str, Set[str]], Set[str]]:
+        """
+        Build a lookup from taxonomy tokens -> protein IDs.
+        Tokens include taxon_id, taxon_name and known aliases present in this dataset.
+        """
+        token_to_uids: Dict[str, Set[str]] = defaultdict(set)
+        known_taxon_ids: Set[str] = set()
+
+        # Reverse alias map to add aliases for records that have recognized tax IDs.
+        id_to_aliases: Dict[str, Set[str]] = defaultdict(set)
+        for alias, tax_id in self.COMMON_SPECIES_ALIASES.items():
+            id_to_aliases[tax_id].add(self._norm(alias))
+
+        for uid, rec in dataset.records.items():
+            tax_id = self._norm(rec.taxon_id)
+            tax_name = self._norm(rec.taxon_name)
+
+            if tax_id:
+                known_taxon_ids.add(tax_id)
+                token_to_uids[tax_id].add(uid)
+                for alias in id_to_aliases.get(tax_id, set()):
+                    token_to_uids[alias].add(uid)
+
+            if tax_name:
+                token_to_uids[tax_name].add(uid)
+
+        return token_to_uids, known_taxon_ids
+
+    def _resolve_tokens_to_uids(
+        self,
+        tokens: List[str],
+        token_to_uids: Dict[str, Set[str]],
+        known_taxon_ids: Set[str],
+        role: str,
+    ) -> Set[str]:
+        resolved: Set[str] = set()
+        available_tokens = sorted([k for k, v in token_to_uids.items() if v])
+
+        for raw_token in tokens:
+            token = self._norm(raw_token)
+            if not token:
+                continue
+
+            if token in token_to_uids:
+                resolved.update(token_to_uids[token])
+                continue
+
+            # If token is a known alias -> taxon_id, use it when that ID exists in this dataset.
+            alias_tax_id = self.COMMON_SPECIES_ALIASES.get(token)
+            if alias_tax_id and alias_tax_id in known_taxon_ids:
+                resolved.update(token_to_uids.get(alias_tax_id, set()))
+                continue
+
+            # Fallback: unique fuzzy match across known tokens.
+            fuzzy_matches = [k for k in available_tokens if token in k]
+            if len(fuzzy_matches) == 1:
+                resolved.update(token_to_uids[fuzzy_matches[0]])
+                continue
+
+            if len(fuzzy_matches) > 1:
+                raise ValueError(
+                    f"Ambiguous {role} '{raw_token}'. Matches: {fuzzy_matches[:8]}. "
+                    "Please provide a taxon ID or exact species name."
+                )
+
+            raise ValueError(
+                f"Could not resolve {role} '{raw_token}'. "
+                f"Available taxonomy tokens include: {available_tokens[:12]}"
+            )
+
+        return resolved
+
+    @staticmethod
+    def _subset_name_for_taxon(rec: ProteinRecord) -> str:
+        token = str(rec.taxon_id).strip() if rec.taxon_id else (str(rec.taxon_name).strip() if rec.taxon_name else "unknown")
+        safe = re.sub(r"[^A-Za-z0-9_]+", "_", token).strip("_") or "unknown"
+        return f"taxon_{safe}"
+
+    def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
+        token_to_uids, known_taxon_ids = self._build_taxonomy_index(dataset)
+        if not token_to_uids:
+            raise ValueError("SpeciesSplit requires taxon_id or taxon_name in ProteinRecord metadata.")
+
+        source_tokens = self._tokenize_species(self.species)
+        if not source_tokens:
+            raise ValueError("SpeciesSplit requires non-empty 'species'.")
+
+        source_uids = self._resolve_tokens_to_uids(source_tokens, token_to_uids, known_taxon_ids, role="species")
+        if not source_uids:
+            raise ValueError("No proteins matched --species selection.")
+
+        test_tokens = self._tokenize_species(self.test_species)
+        if test_tokens:
+            target_uids = self._resolve_tokens_to_uids(test_tokens, token_to_uids, known_taxon_ids, role="test_species")
+        else:
+            # If no explicit test species is provided, use every non-source taxon as test.
+            all_known_tax_uids: Set[str] = set()
+            for tax_token, uids in token_to_uids.items():
+                if tax_token in known_taxon_ids:
+                    all_known_tax_uids.update(uids)
+            target_uids = all_known_tax_uids - source_uids
+
+        overlap = source_uids & target_uids
+        if overlap:
+            raise ValueError(
+                "Source species and test species overlap. "
+                "Please provide disjoint species selections."
+            )
+        if not target_uids:
+            raise ValueError("No proteins matched --test-species selection.")
+
+        source_ids = sorted(source_uids)
+        if self.val_ratio > 0 and len(source_ids) > 1:
+            train_ids, val_ids = train_test_split(
+                source_ids,
+                test_size=self.val_ratio,
+                random_state=self.seed,
+            )
+        else:
+            train_ids, val_ids = source_ids, []
+
+        test_ids = sorted(target_uids)
+
+        self.train_dataset = dataset.filter_by_protein_ids(train_ids, inplace=False)
+        self.val_dataset = dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
+        self.test_dataset = dataset.filter_by_protein_ids(test_ids, inplace=False)
+
+        # Stratify test by taxon to make per-species evaluation easy.
+        subset_to_ids: Dict[str, List[str]] = defaultdict(list)
+        for uid, rec in self.test_dataset.records.items():
+            subset_to_ids[self._subset_name_for_taxon(rec)].append(uid)
+
+        self.test_subsets = {
+            name: dataset.filter_by_protein_ids(ids, inplace=False)
+            for name, ids in subset_to_ids.items()
+        }
+
+        source_tax_tokens = [self._norm(t) for t in source_tokens]
+        target_tax_tokens = [self._norm(t) for t in test_tokens] if test_tokens else ["all_non_source_taxa"]
+
+        for rec in self.train_dataset.records.values():
+            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
+            smeta["group"] = "source"
+            smeta["source_species"] = source_tax_tokens
+            smeta["target_species"] = target_tax_tokens
+            smeta["record_taxon_id"] = rec.taxon_id
+            smeta["record_taxon_name"] = rec.taxon_name
+
+        for rec in self.val_dataset.records.values():
+            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
+            smeta["group"] = "source"
+            smeta["source_species"] = source_tax_tokens
+            smeta["target_species"] = target_tax_tokens
+            smeta["record_taxon_id"] = rec.taxon_id
+            smeta["record_taxon_name"] = rec.taxon_name
+
+        for rec in self.test_dataset.records.values():
+            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
+            smeta["group"] = "target"
+            smeta["source_species"] = source_tax_tokens
+            smeta["target_species"] = target_tax_tokens
+            smeta["record_taxon_id"] = rec.taxon_id
+            smeta["record_taxon_name"] = rec.taxon_name
+            smeta["subset"] = self._subset_name_for_taxon(rec)
+
+        logger.info(
+            "[SpeciesSplit] "
+            f"train={len(self.train_dataset.records)} "
+            f"val={len(self.val_dataset.records)} "
+            f"test={len(self.test_dataset.records)} "
+            f"source={source_tax_tokens} "
+            f"target={target_tax_tokens}"
+        )
+
+        return self._finalize_and_label()
+
+
+# -----------------------------
 # Temporal split (t0 -> t1)
 # -----------------------------
 class TemporalSplit(BaseSplitStrategy):

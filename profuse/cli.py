@@ -1041,7 +1041,7 @@ def create_split(
             - sequence_similarity    : split using sequence identity thresholds (e.g., 0.3, 0.4, 0.7, 0.95)
             - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
             - temporal               : split by time using two dataset releases (needs --dataset-2)
-            - species                : split by species (needs --species and --test-species)
+            - species                : split by species (needs --species, optional --test-species)
 
         --dataset TEXT (required)
             Name of the dataset folder under <data_root>/benchmarks/ that contains dataset.json.
@@ -1095,8 +1095,7 @@ def create_split(
 
         - Species split (train on one species, test on another)
         profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
-        Note: Species split is currently under development. Supported species will be listed in the documentation.
-        # NOT IMPLEMENTED
+        If --test-species is omitted, all non-source species are used as test.
     """
 
 
@@ -1104,6 +1103,7 @@ def create_split(
         RunnerConfig,
         run_split_from_paths,
         RandomSplit,
+        SpeciesSplit,
         TemporalSplit,
         ThreeWayTemporalSplit,
         SequenceSimilaritySplit,
@@ -1156,6 +1156,17 @@ def create_split(
     # Strategy selection
     if split_type == "random":
         strategy = RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+
+    elif split_type == "species":
+        if not species:
+            raise click.BadParameter("You must supply --species for species split.", param_hint="--species")
+        strategy = SpeciesSplit(
+            species=species,
+            test_species=test_species,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
 
     elif split_type == "sequence_similarity":
         strategy = SequenceSimilaritySplit(
@@ -1247,7 +1258,7 @@ def create_split(
     else:
         raise click.BadParameter(
             f"Unknown split_type: {split_type}. "
-            "Expected one of: random, sequence_similarity, structural_similarity, temporal, temporal_similarity_stratified."
+            "Expected one of: random, species, sequence_similarity, structural_similarity, temporal, temporal_similarity_stratified."
         )
 
     # Run & save

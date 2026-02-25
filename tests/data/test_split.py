@@ -10,6 +10,7 @@ from profuse.data.split import (
     RandomSplit,
     RunnerConfig,
     SequenceSimilaritySplit,
+    SpeciesSplit,
     SplitContext,
     SplitType,
     StructuralSimilaritySplit,
@@ -20,7 +21,14 @@ from profuse.data.split import (
 )
 
 
-def _record(uid: str, *, sequence: str | None = None, anns: list[tuple[str, str]] | None = None) -> ProteinRecord:
+def _record(
+    uid: str,
+    *,
+    sequence: str | None = None,
+    anns: list[tuple[str, str]] | None = None,
+    taxon_id: str | None = None,
+    taxon_name: str | None = None,
+) -> ProteinRecord:
     return ProteinRecord(
         uid=uid,
         sequence=sequence or f"SEQ_{uid}",
@@ -28,6 +36,8 @@ def _record(uid: str, *, sequence: str | None = None, anns: list[tuple[str, str]
             GOAnnotation(term_id=term_id, aspect=aspect, evidence_code=["EXP"])
             for term_id, aspect in (anns or [])
         ],
+        taxon_id=taxon_id,
+        taxon_name=taxon_name,
     )
 
 
@@ -41,6 +51,7 @@ def _dataset(uids: list[str]) -> ProteinDataset:
 class TestSplitTypes:
     def test_enum_values(self):
         assert SplitType.RANDOM.value == "random"
+        assert SplitType.SPECIES.value == "species"
         assert SplitType.TEMPORAL.value == "temporal"
         assert SplitType.THREE_WAY_TEMPORAL.value == "three_way_temporal"
         assert SplitType.SEQUENCE_SIMILARITY.value == "sequence_similarity"
@@ -116,6 +127,59 @@ class TestTemporalSplit:
         nk_meta = result.test.records["N1"].metadata["splits"]["temporal"]
         assert nk_meta["is_nk"] is True
         assert "BPO" in nk_meta["nk_aspects"]
+
+
+class TestSpeciesSplit:
+    def _species_dataset(self) -> ProteinDataset:
+        ds = ProteinDataset()
+        for i in range(8):
+            ds.add_record(_record(f"H{i:02d}", taxon_id="9606", taxon_name="Homo sapiens"))
+        for i in range(5):
+            ds.add_record(_record(f"M{i:02d}", taxon_id="10090", taxon_name="Mus musculus"))
+        for i in range(3):
+            ds.add_record(_record(f"R{i:02d}", taxon_id="10116", taxon_name="Rattus norvegicus"))
+        return ds
+
+    def test_species_split_with_aliases(self):
+        ds = self._species_dataset()
+        split = SpeciesSplit(species="human", test_species="mouse", val_ratio=0.25, seed=0)
+        result = split.split(ds)
+
+        train_val_ids = set(result.train.get_protein_ids()) | set(result.val.get_protein_ids())
+        test_ids = set(result.test.get_protein_ids())
+        assert all(uid.startswith("H") for uid in train_val_ids)
+        assert all(uid.startswith("M") for uid in test_ids)
+        assert "taxon_10090" in result.test_subsets
+
+        any_train = next(iter(result.train.records.values()))
+        train_meta = any_train.metadata["splits"]["species"]
+        assert train_meta["group"] == "source"
+        assert "human" in train_meta["source_species"]
+
+        any_test = next(iter(result.test.records.values()))
+        test_meta = any_test.metadata["splits"]["species"]
+        assert test_meta["group"] == "target"
+        assert test_meta["record_taxon_id"] == "10090"
+
+    def test_species_split_uses_all_non_source_when_test_not_provided(self):
+        ds = self._species_dataset()
+        split = SpeciesSplit(species="9606", val_ratio=0.0, seed=0)
+        result = split.split(ds)
+
+        assert all(uid.startswith("H") for uid in result.train.get_protein_ids())
+        assert set(result.test.get_protein_ids()) == {f"M{i:02d}" for i in range(5)} | {f"R{i:02d}" for i in range(3)}
+
+    def test_species_split_rejects_overlap(self):
+        ds = self._species_dataset()
+        split = SpeciesSplit(species="human", test_species="9606")
+        with pytest.raises(ValueError, match="overlap"):
+            split.split(ds)
+
+    def test_species_split_rejects_unknown_taxonomy(self):
+        ds = self._species_dataset()
+        split = SpeciesSplit(species="unknown_species_zzz", test_species="mouse")
+        with pytest.raises(ValueError, match="Could not resolve species"):
+            split.split(ds)
 
 
 class TestThreeWayTemporalSplit:

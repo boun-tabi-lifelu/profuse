@@ -566,20 +566,20 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            result = runner.invoke(cli, [
-                'create-split',
-                'species',
-                '--dataset', dataset_name,
-                '--output', str(tmp_output_dir / "split"),
-                '--species', 'human',
-                '--test-species', 'mouse'
-            ])
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'species',
+                    '--dataset', dataset_name,
+                    '--output', str(tmp_output_dir / "split"),
+                    '--species', 'human',
+                    '--test-species', 'mouse'
+                ])
 
-            assert result.exit_code != 0
-            assert (
-                "Unknown split_type" in result.output
-                or (result.exception is not None and "Unknown split_type" in str(result.exception))
-            )
+                assert result.exit_code == 0
+                mock_run.assert_called_once()
+                strategy = mock_run.call_args.args[0]
+                assert strategy.split_type.value == "species"
     
     def test_create_split_sequence_similarity(self, runner, tmp_output_dir):
         """Test create-split with sequence similarity split."""
