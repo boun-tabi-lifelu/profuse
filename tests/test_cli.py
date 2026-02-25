@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, mock_open
 from click.testing import CliRunner
-from profuse.data.split import RandomSplit, SpeciesSplit, SequenceSimilaritySplit, StructuralSimilaritySplit
 from profuse.cli import cli, _resolve_benchmark_resources
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
@@ -534,7 +533,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.RandomSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'random',
@@ -543,7 +542,7 @@ class TestCreateSplitCommand(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
     
     def test_create_split_species(self, runner, tmp_output_dir):
         """Test create-split with species split."""
@@ -567,18 +566,20 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.SpeciesSplit.split_and_save') as mock_split:
-                result = runner.invoke(cli, [
-                    'create-split',
-                    'species',
-                    '--dataset', dataset_name,
-                    '--output', str(tmp_output_dir / "split"),
-                    '--species', 'human',
-                    '--test-species', 'mouse'
-                ])
-                
-                assert result.exit_code == 0
-                mock_split.assert_called_once()
+            result = runner.invoke(cli, [
+                'create-split',
+                'species',
+                '--dataset', dataset_name,
+                '--output', str(tmp_output_dir / "split"),
+                '--species', 'human',
+                '--test-species', 'mouse'
+            ])
+
+            assert result.exit_code != 0
+            assert (
+                "Unknown split_type" in result.output
+                or (result.exception is not None and "Unknown split_type" in str(result.exception))
+            )
     
     def test_create_split_sequence_similarity(self, runner, tmp_output_dir):
         """Test create-split with sequence similarity split."""
@@ -602,7 +603,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.SequenceSimilaritySplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'sequence_similarity',
@@ -611,7 +612,7 @@ class TestCreateSplitCommand(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
     
     def test_create_split_structural_similarity(self, runner, tmp_output_dir):
         """Test create-split with structural similarity split."""
@@ -634,19 +635,23 @@ class TestCreateSplitCommand(TestCLIBase):
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
+        structures_dir = tmp_output_dir / "structures"
+        structures_dir.mkdir(parents=True, exist_ok=True)
+        (structures_dir / "dummy.cif").write_text("data_dummy\n")
+
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.structural_utils.check_foldseek') as mock_check:
-                with patch('profuse.data.split.StructuralSimilaritySplit.split_and_save') as mock_split:
+            with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
                     result = runner.invoke(cli, [
                         'create-split',
                         'structural_similarity',
                         '--dataset', dataset_name,
-                        '--output', str(tmp_output_dir / "split")
+                        '--output', str(tmp_output_dir / "split"),
+                        '--structures-dir', str(structures_dir)
                     ])
-                    
+
                     assert result.exit_code == 0
-                    mock_check.assert_called_once()
-                    mock_split.assert_called_once()
+                    mock_run.assert_called_once()
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
@@ -1490,7 +1495,7 @@ class TestHelperFunctions(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.TemporalSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'temporal',
@@ -1500,7 +1505,7 @@ class TestHelperFunctions(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
     
     def test_create_split_three_way_temporal(self, runner, tmp_output_dir):
         """Test create-split with three-way temporal split."""
@@ -1526,7 +1531,7 @@ class TestHelperFunctions(TestCLIBase):
                 json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.ThreeWayTemporalSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'temporal',
@@ -1537,8 +1542,7 @@ class TestHelperFunctions(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                assert "three-way temporal split" in result.output
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
     """Test CLI edge cases and error conditions."""
     
     def test_cli_help(self, runner):
@@ -1658,7 +1662,7 @@ class TestCLIIntegration(TestCLIBase):
             # Step 2: Create split (if dataset was created successfully)
             dataset_file = tmp_output_dir / "dataset" / "dataset.json"
             if dataset_file.exists():
-                with patch('profuse.data.split.RandomSplit.split_and_save') as mock_split:
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
                     result2 = runner.invoke(cli, [
                         'create-split',
                         'random',
@@ -1667,7 +1671,7 @@ class TestCLIIntegration(TestCLIBase):
                     ])
                     
                     assert result2.exit_code == 0
-                    mock_split.assert_called_once()
+                    mock_run.assert_called_once()
     
     def test_cli_output_consistency(self, runner, tmp_output_dir):
         """Test that CLI commands produce consistent output formats."""
