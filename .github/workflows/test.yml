@@ -2,10 +2,12 @@ name: Tests
 
 on:
   push:
-    branches: [ fix-tests ]
-  pull_request:
     branches: [ main ]
-
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+  
 jobs:
   test:
     name: Run Pytest
