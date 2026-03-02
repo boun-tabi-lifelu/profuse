@@ -164,7 +164,22 @@ def main(cfg: DictConfig):
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
+        # PyTorch 2.6+ changed weights_only default to True, but our checkpoints
+        # contain OmegaConf/typing objects via save_hyperparameters(). We trust
+        # our own checkpoints, so weights_only=False is safe here.
+        # Patch torch.load directly to force weights_only=False for checkpoint loading.
+        import torch as _torch
+        _orig_torch_load = _torch.load
+        def _patched_torch_load(f, map_location=None, pickle_module=None, **kwargs):
+            kwargs['weights_only'] = False
+            if pickle_module is not None:
+                return _orig_torch_load(f, map_location=map_location, pickle_module=pickle_module, **kwargs)
+            return _orig_torch_load(f, map_location=map_location, **kwargs)
+        _torch.load = _patched_torch_load
+        try:
+            predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
+        finally:
+            _torch.load = _orig_torch_load
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")

@@ -6,6 +6,7 @@ defaults:
 
 # PO2GO: precomputed protein embeddings + GO encoder + crossmodal fusion.
 _target_: profuse.models.base_model.BaseModel
+pooling: null
 
 protein_encoder:
   _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
