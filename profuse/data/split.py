@@ -26,7 +26,7 @@ from sklearn.model_selection import train_test_split
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.io.cafa import write_cafa5
 from profuse.data.io.pdbch import write_pdbch
-from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity
+from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity, compute_max_identity_to_train
 from profuse.data.structural_utils import build_uid_structure_symlink_dir
 from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
@@ -709,83 +709,135 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         if not self.thresholds:
             raise ValueError("thresholds must be non-empty")
         self.max_threshold = max(self.thresholds)
+        self.min_threshold = min(self.thresholds)
         self.n_jobs = int(n_jobs)
 
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
         logger.info(f"[SequenceSimilaritySplit] thresholds={self.thresholds} max={self.max_threshold}")
 
-        sequences = dataset.get_sequences()  # uid -> seq
-        ids = list(sequences.keys())
-        if len(ids) < 3:
-            raise ValueError("Not enough sequences to split.")
+        sequences = dataset.get_sequences()
 
-        # cluster at max threshold
-        _, cluster2pdb = cdhit_wrapper(
+        # --- Exclude proteins without sequences ---
+        ids_with_seq    = [uid for uid, seq in sequences.items() if seq and seq.strip()]
+        ids_without_seq = [uid for uid in sequences if uid not in set(ids_with_seq)]
+
+        if ids_without_seq:
+            logger.warning(
+                "[SequenceSimilaritySplit] Excluding %d proteins without sequences: %s",
+                len(ids_without_seq), ids_without_seq[:10],
+            )
+
+        ids = ids_with_seq
+        if len(ids) < 3:
+            raise ValueError(f"Not enough sequences to split ({len(ids)} with sequences).")
+
+        seq_map: Dict[str, str] = {uid: sequences[uid] for uid in ids}
+
+        # --- Step 1: cluster at MAX threshold for train/val/test split ---
+        pdb2cluster, cluster2pdb = cdhit_wrapper(
             ids,
-            [sequences[i] for i in ids],
+            [seq_map[i] for i in ids],
             threshold=self.max_threshold,
             n_jobs=self.n_jobs,
         )
 
+        # ── FIX TEST-1: proteins CD-HIT silently dropped (too short etc.) ──────
+        # Any uid that did not appear in pdb2cluster was not written to .clstr.
+        # Assign them to train so they are not lost.
+        clustered_ids = set(pdb2cluster.keys())
+        dropped_ids   = [uid for uid in ids if uid not in clustered_ids]
+        if dropped_ids:
+            logger.warning(
+                "[SequenceSimilaritySplit] %d proteins were dropped by CD-HIT "
+                "(too short / invalid). Assigning to train: %s",
+                len(dropped_ids), dropped_ids[:10],
+            )
+
         clusters: List[List[str]] = list(cluster2pdb.values())
         if len(clusters) < 3:
-            raise ValueError("Not enough clusters to split. Try adjusting threshold or dataset size.")
+            raise ValueError("Not enough clusters to split.")
 
-        # cluster-level split
+        # --- cluster-level train / val / test split ---
         train_clusters, valtest_clusters = train_test_split(
             clusters,
             test_size=self.test_ratio + self.val_ratio,
             random_state=self.seed,
         )
-        if self.test_ratio + self.val_ratio == 0:
-            val_clusters, test_clusters = [], []
-        else:
-            test_frac_within = self.test_ratio / (self.test_ratio + self.val_ratio) if (self.test_ratio + self.val_ratio) > 0 else 0
-            val_clusters, test_clusters = train_test_split(
-                valtest_clusters,
-                test_size=test_frac_within,
-                random_state=self.seed,
-            )
+        test_frac_within = (
+            self.test_ratio / (self.test_ratio + self.val_ratio)
+            if (self.test_ratio + self.val_ratio) > 0 else 0
+        )
+        val_clusters, test_clusters = train_test_split(
+            valtest_clusters,
+            test_size=test_frac_within,
+            random_state=self.seed,
+        )
 
-        train_ids = [u for c in train_clusters for u in c]
-        val_ids = [u for c in val_clusters for u in c]
-        base_test_ids = [u for c in test_clusters for u in c]
+        train_ids     = [u for c in train_clusters for u in c] + dropped_ids  # ← add dropped
+        val_ids       = [u for c in val_clusters   for u in c]
+        base_test_ids = [u for c in test_clusters  for u in c]
 
         self.train_dataset = dataset.filter_by_protein_ids(train_ids, inplace=False)
-        self.val_dataset = dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
-        base_test_ds = dataset.filter_by_protein_ids(base_test_ids, inplace=False) if base_test_ids else ProteinDataset()
+        self.val_dataset   = (
+            dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
+        )
+        base_test_ds = (
+            dataset.filter_by_protein_ids(base_test_ids, inplace=False)
+            if base_test_ids else ProteinDataset()
+        )
 
-        # build test subsets by "max identity to train < t"
-        train_seqs = self.train_dataset.get_sequences()
-        test_seqs = base_test_ds.get_sequences()
+        # --- Step 2: Build similarity subsets ---
+        train_seqs = {uid: s for uid, s in self.train_dataset.get_sequences().items() if s and s.strip()}
+        test_seqs  = {uid: seq for uid, seq in base_test_ds.get_sequences().items() if seq and seq.strip()}
 
-        test_by_t: Dict[float, Set[str]] = {t: set() for t in self.thresholds}
-        uid_to_min_threshold: Dict[str, float] = {}
+        self.test_dataset = base_test_ds
 
+        # Run filter_by_similarity once per threshold
+        raw_subsets: Dict[float, Set[str]] = {}
         for t in self.thresholds:
-            filtered_ids = filter_by_similarity(
-                train_seqs,
-                test_seqs,
+            filtered = filter_by_similarity(
+                train_seqs=train_seqs,
+                test_seqs=test_seqs,
                 threshold=t,
                 n_jobs=self.n_jobs,
             )
-            test_by_t[t] = set(filtered_ids)
-            for uid in filtered_ids:
-                uid_to_min_threshold.setdefault(uid, t)
+            raw_subsets[t] = set(filtered)
 
-        final_test_ids = sorted(uid_to_min_threshold.keys())
-        self.test_dataset = dataset.filter_by_protein_ids(final_test_ids, inplace=False) if final_test_ids else ProteinDataset()
+        # --- Step 3: Enforce monotonicity  lt_T ⊆ lt_{T+1} ---
+        # Semantics: lt_T = proteins with NO train match at threshold T
+        # Lower T → stricter → fewer proteins → lt_low ⊆ lt_high
+        # Enforce by cumulative union from the bottom upward.
+        enforced_subsets: Dict[float, Set[str]] = {}
+        sorted_thresholds = sorted(self.thresholds)
+        cumulative: Optional[Set[str]] = None
+
+        for t in sorted_thresholds:
+            current = raw_subsets[t]
+            if cumulative is None:
+                enforced_subsets[t] = current
+                cumulative = current.copy()
+            else:
+                enforced = current | cumulative   # guarantees ⊇ previous
+                enforced_subsets[t] = enforced
+                cumulative = enforced
 
         self.test_subsets = {}
-        for t in self.thresholds:
-            subset_name = f"lt_{int(t*100)}"
-            subset_ids = sorted(test_by_t[t])
-            self.test_subsets[subset_name] = dataset.filter_by_protein_ids(subset_ids, inplace=False) if subset_ids else ProteinDataset()
+        uid_to_min_threshold: Dict[str, float] = {}
 
-        # store per-record metadata (namespaced)
+        for t in sorted_thresholds:
+            subset_name = f"lt_{int(t * 100)}"
+            subset_ids  = sorted(enforced_subsets[t])
+            self.test_subsets[subset_name] = (
+                dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                if subset_ids else ProteinDataset()
+            )
+            for uid in subset_ids:
+                uid_to_min_threshold.setdefault(uid, t)
+
+        # --- per-record metadata ---
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            smeta["thresholds"] = [t for t in self.thresholds if uid in test_by_t[t]]
+            smeta["thresholds"]    = [t for t in sorted_thresholds if uid in enforced_subsets[t]]
             smeta["min_threshold"] = uid_to_min_threshold.get(uid)
             smeta["max_threshold"] = self.max_threshold
 
@@ -794,7 +846,10 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             f"train={len(self.train_dataset.records)} "
             f"val={len(self.val_dataset.records)} "
             f"test_total={len(self.test_dataset.records)} "
-            + " ".join([f"lt_{int(t*100)}={len(self.test_subsets[f'lt_{int(t*100)}'].records)}" for t in self.thresholds])
+            + " ".join(
+                f"lt_{int(t*100)}={len(self.test_subsets[f'lt_{int(t*100)}'].records)}"
+                for t in sorted_thresholds
+            )
         )
 
         return self._finalize_and_label()
