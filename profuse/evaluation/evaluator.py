@@ -880,9 +880,6 @@ class Evaluator:
                 compute_term_metrics=False,
             )
 
-            if taus_for_file:
-                self._apply_threshold_taus_to_results(sliced_results, taus_for_file)
-
             safe = "".join(c if (c.isalnum() or c in ("-", "_", ".")) else "_" for c in term_slice.name)
             slice_root = save_root / "term_filtered" / safe
             slice_paths = self._output_paths(
@@ -891,8 +888,11 @@ class Evaluator:
                 model_name=model_name if len(self.predictions) > 1 else "",
                 threshold_tag=self.threshold_split,
             )
+            # Persist metrics BEFORE applying threshold taus so metrics_best.csv
+            # reflects the slice's own best taus, not the threshold-split taus.
             self._persist_metrics(sliced_full_df, sliced_results, None, slice_paths, f"{model_name}:{term_slice.name}")
             if taus_for_file:
+                self._apply_threshold_taus_to_results(sliced_results, taus_for_file)
                 self._write_best_tau_metrics(sliced_full_df, taus_for_file, slice_paths.get("metrics_best_tau"))
 
             file_results[term_slice.name] = sliced_results

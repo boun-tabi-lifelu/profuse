@@ -1441,9 +1441,9 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
-@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Additional split to compute best thresholds from (e.g., 'val'). Results for both splits are saved when different from main evaluation split.")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus with the same prediction file. Main evaluation stays on the primary split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
+@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
 def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
 
@@ -1461,6 +1461,26 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
     PREDICTIONS: Path to prediction file or directory containing prediction files
         Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
+
+    Key options:
+        --go-obo / --go-obo-version:
+            Select ontology source explicitly.
+        --ia-file:
+            Optional IA file for weighted metrics.
+        --threshold-split [val|test]:
+            Run an additional pass on that split to determine best taus, then
+            save main-split rows at those taus in `metrics_best_tau_<split>.csv`.
+            Note: requires PID overlap between predictions and the threshold split.
+        --term-filters:
+            Build additional term-sliced evaluations.
+            Format: 'property:min-max;property:min-max'
+            Supported properties: `ic` (Information Content; mapped to IA internally),
+            `depth`, `frequency`.
+            Example: "ic:0-5;ic:5-max" or "depth:0-3;depth:3-max"
+        --filter-by-predictions:
+            Restrict GT proteins to those seen in predictions (lower memory, potential bias).
+        --save-dir:
+            Output directory for metrics and optional plots.
 
     Examples:
         # Basic evaluation with TSV ground truth file
@@ -1589,11 +1609,11 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=True, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
-@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Additional split to compute best thresholds from (e.g., 'val'). Results for both splits are saved when different from --split.")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus with the same prediction file. Main evaluation stays on --split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
+@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: str, plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
     """
     Run evaluation for a benchmark dataset.
 
@@ -1657,6 +1677,13 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             Filter ground truth to only proteins present in predictions (default: False)
             Note: Reduces memory but may bias metrics
 
+        --threshold-split [val|test]
+            Optional secondary split to pick best taus using the same prediction file
+            (for example, choose taus on val and apply them to --split=test outputs).
+            Main split metrics are still computed normally; threshold-selected rows are
+            exported to `metrics_best_tau_<split>.csv`.
+            Note: requires PID overlap between predictions and the threshold split.
+
         --save-dir TEXT
             Directory path to save evaluation results and plots
 
@@ -1665,6 +1692,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             Format: 'property:min-max' separated by semicolons
             Use 'max' for open upper bound (infinity)
             Examples: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'
+            Each chunk creates a separate slice; this is not a cartesian product.
 
         --plot
             Generate visualization plots after evaluation
