@@ -11,31 +11,6 @@ if [[ ! -f "${BASE_DIR}/run_po2go_esm1b.sh" && -f "$(pwd)/run_po2go_esm1b.sh" ]]
   BASE_DIR="$(pwd)"
 fi
 
-REPO_ROOT="$(git -C "${BASE_DIR}" rev-parse --show-toplevel 2>/dev/null || true)"
-if [[ -z "${REPO_ROOT}" ]]; then
-  echo "ERROR: Could not locate repository root. Run from inside the profuse repo." >&2
-  exit 1
-fi
-cd "${REPO_ROOT}"
-
-if [[ -z "${PROFUSE_DATA_DIR:-}" ]]; then
-  export PROFUSE_DATA_DIR="${HOME}/profuse_data"
-fi
-
-if command -v profuse >/dev/null 2>&1; then
-  PROFUSE_CMD=(profuse)
-else
-  if command -v python >/dev/null 2>&1; then
-    PYTHON_BIN="python"
-  elif command -v python3 >/dev/null 2>&1; then
-    PYTHON_BIN="python3"
-  else
-    echo "ERROR: Required command not found: python or python3" >&2
-    exit 1
-  fi
-  PROFUSE_CMD=("${PYTHON_BIN}" -m profuse.cli)
-fi
-
 run_step() {
   local name="$1"
   shift
@@ -47,27 +22,6 @@ run_step() {
 }
 
 EXTRA_ARGS=("$@")
-
-CAFA3_DIR="${PROFUSE_DATA_DIR}/benchmarks/cafa3"
-CAFA3_S50_DIR="${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50"
-
-if [[ ! -f "${CAFA3_DIR}/dataset.json" ]]; then
-  run_step "Prepare: download cafa3 benchmark" \
-    "${PROFUSE_CMD[@]}" download-dataset --benchmark cafa3
-fi
-
-if [[ ! -f "${CAFA3_S50_DIR}/dataset.json" ]]; then
-  run_step "Prepare: create cafa3_s50 benchmark (support_threshold=50)" \
-    "${PROFUSE_CMD[@]}" create-dataset \
-      --name cafa3_s50 \
-      --benchmark cafa3 \
-      --support-threshold 50 \
-      --output-dir "${PROFUSE_DATA_DIR}"
-fi
-
-mkdir -p "${REPO_ROOT}/data/benchmarks"
-ln -sfn "${CAFA3_DIR}" "${REPO_ROOT}/data/benchmarks/cafa3"
-ln -sfn "${CAFA3_S50_DIR}" "${REPO_ROOT}/data/benchmarks/cafa3_s50"
 
 run_step "Step 1/4: PO2GO precomputed (ESM1b, s50)" \
   bash "${BASE_DIR}/run_po2go_esm1b.sh" "${EXTRA_ARGS[@]}"
