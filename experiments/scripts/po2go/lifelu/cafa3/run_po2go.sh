@@ -20,16 +20,16 @@ run_step() {
 EXTRA_ARGS=("$@")
 
 run_step "Step 1/4: PO2GO precomputed (ESM1b, s50)" \
-  "${SCRIPT_DIR}/run_po2go_esm1b.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_po2go_esm1b.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 2/4: PO2GO onehot (s50)" \
-  "${SCRIPT_DIR}/run_po2go_onehot_s50.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_po2go_onehot_s50.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 3/4: PO2GO pretrained (s50)" \
-  "${SCRIPT_DIR}/run_po2go_pretrained_s50.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_po2go_pretrained_s50.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 4/4: PO2GO transformer (s50)" \
-  "${SCRIPT_DIR}/run_po2go_transformer_s50.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_po2go_transformer_s50.sh" "${EXTRA_ARGS[@]}"
 
 echo "========================================"
 echo "PO2GO orchestrator completed"
