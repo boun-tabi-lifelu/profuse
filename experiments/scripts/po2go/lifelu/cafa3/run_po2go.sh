@@ -16,6 +16,7 @@ if [[ -z "${REPO_ROOT}" ]]; then
   echo "ERROR: Could not locate repository root. Run from inside the profuse repo." >&2
   exit 1
 fi
+cd "${REPO_ROOT}"
 
 if [[ -z "${PROFUSE_DATA_DIR:-}" ]]; then
   export PROFUSE_DATA_DIR="${HOME}/profuse_data"
