@@ -24,8 +24,8 @@ mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" 
 
 ensure_repo_root
 
-"$PYTHON_BIN" -m pip install -U pip
-"$PYTHON_BIN" -m pip install -e .
+"$PYTHON_BIN" -m pip install -U pip setuptools wheel
+"$PYTHON_BIN" -m pip install .
 "${PROFUSE_CMD[@]}" download-dataset --benchmark cafa3
 if [[ ! -f "${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50/dataset.json" ]]; then
   "${PROFUSE_CMD[@]}" create-dataset --name cafa3_s50 --benchmark cafa3 --support-threshold 50 --output-dir /users/omer.ornek/profuse_data
