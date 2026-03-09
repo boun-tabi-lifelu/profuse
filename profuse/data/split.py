@@ -27,7 +27,7 @@ from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.io.cafa import write_cafa5
 from profuse.data.io.pdbch import write_pdbch
 from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity, compute_max_identity_to_train
-from profuse.data.structural_utils import build_uid_structure_symlink_dir
+from profuse.data.structural_utils import build_uid_structure_symlink_dir, cluster_union_find
 from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
@@ -855,8 +855,79 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         return self._finalize_and_label()
 
 
+def _foldseek_all_vs_all(
+    foldseek: FoldseekBaseline,
+    all_dir: Path,
+    work: Path,
+    n_prots: int,
+) -> List[Tuple[str, str, float]]:
+    """
+    Foldseek all-vs-all search on files inside *all_dir*.
+    Returns (query_id, target_id, similarity) pairs excluding self-hits.
+    Similarity is in native Foldseek scale (pident: 0-100, alntmscore: 0-1).
+    """
+    from profuse.models.baselines.utils import run_command_with_error_handling
+
+    all_db     = str(work / "all_vs_all_db")
+    aln_db     = str(work / "all_vs_all_aln")
+    tmp_dir    = work / "all_vs_all_tmp"
+    result_tsv = work / "all_vs_all_result.tsv"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    metric = foldseek.similarity_metric
+
+    run_command_with_error_handling(
+        [foldseek.foldseek_exe, "createdb", str(all_dir), all_db],
+        "create all-vs-all Foldseek DB",
+    )
+    run_command_with_error_handling(
+        [
+            foldseek.foldseek_exe, "search",
+            all_db, all_db, aln_db, str(tmp_dir),
+            "-e", str(foldseek.evalue_threshold),
+            "-s", str(foldseek.sensitivity),
+            "--max-seqs", str(n_prots + 10),
+            "-a",
+        ],
+        "Foldseek all-vs-all search",
+    )
+    run_command_with_error_handling(
+        [
+            foldseek.foldseek_exe, "convertalis",
+            all_db, all_db, aln_db, str(result_tsv),
+            "--format-output", foldseek.outfmt,
+        ],
+        "Foldseek all-vs-all convertalis",
+    )
+
+    idx = foldseek._field_idx
+    sim_field = "alntmscore" if metric == "tm_score" else "pident"
+    n_fields = len(foldseek._outfmt_fields)
+
+    pairs: List[Tuple[str, str, float]] = []
+    with open(result_tsv) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            parts = line.split("\t")
+            if len(parts) < n_fields:
+                continue
+            qid = parts[idx["query"]]
+            tid = parts[idx["target"]]
+            if qid == tid:
+                continue
+            try:
+                sim = float(parts[idx[sim_field]])
+            except (ValueError, KeyError):
+                continue
+            pairs.append((qid, tid, sim))
+
+    return pairs
+
+
 # -----------------------------
-# Structural similarity split (Foldseek max-to-train + threshold subsets)
+# Structural similarity split (Foldseek clustering + cluster-level split)
 # -----------------------------
 class StructuralSimilaritySplit(BaseSplitStrategy):
     split_type = SplitType.STRUCTURAL_SIMILARITY
@@ -881,29 +952,30 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         self.num_workers = int(num_workers)
         self.query_suffix = str(query_suffix)
 
+
+    # ------------------------------------------------------------------
+    # Main split
+    # ------------------------------------------------------------------
+
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
         if context is None or context.structures_dir is None:
             raise ValueError("StructuralSimilaritySplit requires context.structures_dir")
 
         structures_dir = Path(context.structures_dir)
+        metric = self.foldseek.similarity_metric
+        threshold_scale = 100.0 if metric == "pident" else 1.0
 
-        # Normalize filenames: if a structure file ends with _<digits> before the extension,
-        # rename it to remove the "_<digits>" suffix. Log all renames. Skip if target exists.
+        # --- Normalize filenames ---
         try:
             pattern = re.compile(r"^(?P<base>.+)_(?P<num>\d+)$")
             for p in structures_dir.glob(f"*{self.query_suffix}"):
-                stem = p.stem  # filename without suffix
+                stem = p.stem
                 m = pattern.match(stem)
                 if m:
-                    new_stem = m.group("base")
-                    new_name = f"{new_stem}{p.suffix}"
+                    new_name = f"{m.group('base')}{p.suffix}"
                     new_path = p.with_name(new_name)
                     if new_path.exists():
-                        logger.warning(
-                            "Rename target already exists, skipping rename: %s -> %s",
-                            p.name,
-                            new_name,
-                        )
+                        logger.warning("Rename target already exists, skipping: %s -> %s", p.name, new_name)
                         continue
                     try:
                         p.rename(new_path)
@@ -911,55 +983,106 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                     except Exception as e:
                         logger.warning("Failed to rename %s -> %s: %s", p.name, new_name, e)
         except Exception as e:
-            logger.warning("Error while normalizing structure filenames in %s: %s", structures_dir, e)
+            logger.warning("Error normalizing structure filenames in %s: %s", structures_dir, e)
 
-        # Step 1: Pre-filter using dataset's structure metadata (not filename matching)
-        # Build mapping: structure_id (stem) → exists in structures_dir
-        available_struct_files = list(structures_dir.glob(f"*{self.query_suffix}"))
-        available_struct_stems = {p.stem.lower() for p in available_struct_files}
-        
+        # --- Step 1: Pre-filter proteins with available structure files ---
+        available_struct_stems = {
+            p.stem.lower()
+            for p in structures_dir.glob(f"*{self.query_suffix}")
+        }
+
         all_ids = dataset.get_protein_ids()
-        structurable_ids = []
-        
+        structurable_ids: List[str] = []
         for uid in all_ids:
             rec = dataset.records[uid]
             if not getattr(rec, "structures", None):
                 continue
-            # Check if ANY structure's ID (stem) exists in structures_dir
             for struct_info in rec.structures.values():
-                struct_id_stem = struct_info.structure_id.split("_")[0].lower()  # "7V9B_A" → "7v9b"
+                struct_id_stem = struct_info.structure_id.split("_")[0].lower()
                 if struct_id_stem in available_struct_stems:
                     structurable_ids.append(uid)
-                    break  # one match is enough
-        
+                    break
+
         if not structurable_ids:
             raise RuntimeError(
-                f"No proteins in dataset have matching structures in {structures_dir}. "
-                f"Check that structure files exist for the PDB IDs in dataset records."
+                f"No proteins in dataset have matching structures in {structures_dir}."
             )
-        
+
         logger.info(
-            f"Pre-filtered to {len(structurable_ids)} proteins with available structures "
-            f"(from {len(all_ids)} total in dataset)"
+            "Pre-filtered to %d proteins with available structures (from %d total)",
+            len(structurable_ids), len(all_ids),
         )
-        
-        # Step 2: Random split ONLY among structurable proteins
-        train_ids, val_ids, test_ids = self.three_way_split_ids(
-            structurable_ids, self.test_ratio, self.val_ratio, self.seed
+
+        work = Path(self.foldseek.work_dir)
+
+        # --- Step 2: Build symlink dir for ALL structurable proteins ---
+        all_dir = work / "all_structs"
+        all_dir.mkdir(parents=True, exist_ok=True)
+        for p in all_dir.iterdir():
+            try:
+                p.unlink()
+            except Exception:
+                pass
+
+        structurable_ds = dataset.filter_by_protein_ids(structurable_ids, inplace=False)
+        build_uid_structure_symlink_dir(
+            structurable_ds, structures_dir, all_dir, suffix=self.query_suffix
         )
+
+        # --- Step 3: Foldseek all-vs-all → similarity pairs ---
+        logger.info("[StructuralSimilaritySplit] Running all-vs-all Foldseek (%d proteins)...", len(structurable_ids))
+        sim_pairs = _foldseek_all_vs_all(self.foldseek, all_dir, work, len(structurable_ids))
+
+        # --- Step 4: Cluster at max_threshold (Union-Find) ---
+        native_max_threshold = self.max_threshold * threshold_scale
+        _, cluster2uids = cluster_union_find(
+            structurable_ids, sim_pairs, native_max_threshold
+        )
+        clusters: List[List[str]] = list(cluster2uids.values())
+
+        logger.info(
+            "[StructuralSimilaritySplit] %d clusters from %d proteins at threshold %.2f",
+            len(clusters), len(structurable_ids), self.max_threshold,
+        )
+
+        if len(clusters) < 3:
+            raise ValueError(
+                f"Not enough clusters to split ({len(clusters)} clusters from "
+                f"{len(structurable_ids)} proteins). Consider lowering max_threshold."
+            )
+
+        # --- Step 5: Cluster-level train / val / test split ---
+        train_clusters, valtest_clusters = train_test_split(
+            clusters,
+            test_size=self.test_ratio + self.val_ratio,
+            random_state=self.seed,
+        )
+        test_frac_within = (
+            self.test_ratio / (self.test_ratio + self.val_ratio)
+            if (self.test_ratio + self.val_ratio) > 0 else 0
+        )
+        val_clusters, test_clusters = train_test_split(
+            valtest_clusters,
+            test_size=test_frac_within,
+            random_state=self.seed,
+        )
+
+        train_ids = [u for c in train_clusters for u in c]
+        val_ids   = [u for c in val_clusters   for u in c]
+        test_ids  = [u for c in test_clusters  for u in c]
 
         self.train_dataset = dataset.filter_by_protein_ids(train_ids, inplace=False)
-        self.val_dataset = dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
-        self.test_dataset = dataset.filter_by_protein_ids(test_ids, inplace=False) if test_ids else ProteinDataset()
+        self.val_dataset   = (
+            dataset.filter_by_protein_ids(val_ids, inplace=False)
+            if val_ids else ProteinDataset()
+        )
+        self.test_dataset  = dataset.filter_by_protein_ids(test_ids, inplace=False)
 
-        # Step 3: Build symlink dirs for foldseek (no filtering needed now)
-        work = Path(self.foldseek.work_dir)
+        # --- Step 6: Build symlink dirs for train/test, run Foldseek ---
         db_dir = work / "split_train_structs"
-        q_dir = work / "split_query_structs"
+        q_dir  = work / "split_query_structs"
         db_dir.mkdir(parents=True, exist_ok=True)
         q_dir.mkdir(parents=True, exist_ok=True)
-
-        # refresh
         for d in (db_dir, q_dir):
             for p in d.iterdir():
                 try:
@@ -968,52 +1091,80 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                     pass
 
         build_uid_structure_symlink_dir(self.train_dataset, structures_dir, db_dir, suffix=self.query_suffix)
-        build_uid_structure_symlink_dir(self.test_dataset, structures_dir, q_dir, suffix=self.query_suffix)
+        build_uid_structure_symlink_dir(self.test_dataset,  structures_dir, q_dir,  suffix=self.query_suffix)
 
-        # Sanity check: symlink count should match test_ids (since we pre-filtered)
         test_symlinks = list(q_dir.glob(f"*{self.query_suffix}"))
         if len(test_symlinks) != len(test_ids):
             logger.warning(
-                "Symlink count mismatch: expected %d, got %d. Some UIDs may not map to structure files.",
-                len(test_ids), len(test_symlinks)
+                "Symlink count mismatch: expected %d, got %d.",
+                len(test_ids), len(test_symlinks),
             )
 
-        self.foldseek.db_input_dir = str(db_dir)
+        self.foldseek.db_input_dir   = str(db_dir)
         self.foldseek.query_input_dir = str(q_dir)
         self.foldseek.structure_suffix = self.query_suffix
-
         self.foldseek.train(self.train_dataset)
 
-        # pident from Foldseek ≈ lDDT, stored as 0-100 in AlignmentHit
+        # --- Step 7: Max similarity test → train ---
         max_sim = self.foldseek.max_similarity_to_train(
-            self.test_dataset, metric=self.foldseek.similarity_metric, num_workers=self.num_workers, default=0.0
+            self.test_dataset,
+            metric=metric,
+            num_workers=self.num_workers,
+            default=0.0,
         )
 
-        
-        # Subsets: max_sim < t * 100.0  (thresholds are 0-1, pident is 0-100)
-        metric = self.foldseek.similarity_metric
-        threshold_scale = 100.0 if metric == "pident" else 1.0
+        # --- Step 8: Threshold subsets with monotonicity enforcement ---
+        raw_subsets: Dict[float, Set[str]] = {}
+        for t in self.thresholds:
+            raw_subsets[t] = {
+                uid for uid in test_ids
+                if float(max_sim.get(uid, 0.0)) < t * threshold_scale
+            }
+
+        # Enforce lt_low ⊆ lt_high (cumulative union from the bottom upward)
+        enforced_subsets: Dict[float, Set[str]] = {}
+        cumulative: Optional[Set[str]] = None
+        for t in self.thresholds:  # already sorted ascending
+            current = raw_subsets[t]
+            if cumulative is None:
+                enforced_subsets[t] = current
+                cumulative = current.copy()
+            else:
+                enforced = current | cumulative
+                enforced_subsets[t] = enforced
+                cumulative = enforced
 
         self.test_subsets = {}
+        uid_to_min_threshold: Dict[str, float] = {}
         for t in self.thresholds:
-            subset_ids = [uid for uid in test_ids if float(max_sim.get(uid, 0.0)) < t * threshold_scale]
-            name = f"lt_{int(t*100)}"
-            self.test_subsets[name] = dataset.filter_by_protein_ids(subset_ids, inplace=False) if subset_ids else ProteinDataset()
+            subset_name = f"lt_{int(t * 100)}"
+            subset_ids  = sorted(enforced_subsets[t])
+            self.test_subsets[subset_name] = (
+                dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                if subset_ids else ProteinDataset()
+            )
+            for uid in subset_ids:
+                uid_to_min_threshold.setdefault(uid, t)
 
+        # --- Per-record metadata ---
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            s = float(max_sim.get(uid, 0.0)) / (100.0 if metric == "pident" else 1.0)
+            s = float(max_sim.get(uid, 0.0)) / threshold_scale
             smeta["struct_max_to_train"] = s
-            smeta["thresholds"] = [t for t in self.thresholds if s < t]
-            smeta["min_threshold"] = min(smeta["thresholds"]) if smeta["thresholds"] else None
+            smeta["thresholds"]    = [t for t in self.thresholds if uid in enforced_subsets[t]]
+            smeta["min_threshold"] = uid_to_min_threshold.get(uid)
             smeta["max_threshold"] = self.max_threshold
 
         logger.info(
             "[StructuralSimilaritySplit] "
-            f"train={len(self.train_dataset.records)} "
-            f"val={len(self.val_dataset.records)} "
-            f"test={len(self.test_dataset.records)} "
-            + " ".join([f"lt_{int(t*100)}={len(self.test_subsets[f'lt_{int(t*100)}'].records)}" for t in self.thresholds])
+            "train=%d val=%d test=%d %s",
+            len(self.train_dataset.records),
+            len(self.val_dataset.records),
+            len(self.test_dataset.records),
+            " ".join(
+                f"lt_{int(t*100)}={len(self.test_subsets[f'lt_{int(t*100)}'].records)}"
+                for t in self.thresholds
+            ),
         )
 
         return self._finalize_and_label()

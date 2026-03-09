@@ -555,3 +555,48 @@ def build_uid_structure_symlink_dir(
         uid_to_link[uid] = link_path
 
     return uid_to_link
+
+
+def cluster_union_find(
+    ids: List[str],
+    sim_pairs: List[Tuple[str, str, float]],
+    threshold: float,
+) -> Tuple[Dict[str, int], Dict[int, List[str]]]:
+    """
+    Union-Find clustering: two proteins end up in the same cluster
+    when their similarity >= threshold.
+    Returns (uid2cluster, cluster2uids).
+    """
+    parent: Dict[str, str] = {uid: uid for uid in ids}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(x: str, y: str) -> None:
+        px, py = find(x), find(y)
+        if px != py:
+            parent[px] = py
+
+    id_set = set(ids)
+    for qid, tid, sim in sim_pairs:
+        if qid in id_set and tid in id_set and sim >= threshold:
+            union(qid, tid)
+
+    uid2cluster: Dict[str, int] = {}
+    root2cid: Dict[str, int] = {}
+    cid = 0
+    for uid in ids:
+        root = find(uid)
+        if root not in root2cid:
+            root2cid[root] = cid
+            cid += 1
+        uid2cluster[uid] = root2cid[root]
+
+    cluster2uids: Dict[int, List[str]] = {}
+    for uid, c in uid2cluster.items():
+        cluster2uids.setdefault(c, []).append(uid)
+
+    return uid2cluster, cluster2uids
