@@ -7,15 +7,21 @@ set -euo pipefail
 
 export PROFUSE_DATA_DIR=/users/omer.ornek/profuse_data
 export XDG_CACHE_HOME=/users/omer.ornek/.cache
+export PYTHONNOUSERSITE=1
+unset PYTHONPATH
+
+PY=~/profuse/.venv/bin/python
 
 mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" "$XDG_CACHE_HOME"
 
 cd ~/profuse
 
-python3 -m pip install -U pip
-python3 -m pip install -e .
-python3 -m profuse.cli download-dataset --benchmark cafa3
-python3 -m profuse.cli create-dataset --name cafa3_s50 --benchmark cafa3 --support-threshold 50 --output-dir /users/omer.ornek/profuse_data
+"$PY" -m pip install -U pip
+"$PY" -m pip install -e .
+"$PY" -m profuse.cli download-dataset --benchmark cafa3
+if [[ ! -f "${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50/dataset.json" ]]; then
+  "$PY" -m profuse.cli create-dataset --name cafa3_s50 --benchmark cafa3 --support-threshold 50 --output-dir /users/omer.ornek/profuse_data
+fi
 
 
 BASE_DIR="${PWD}/experiments/scripts/po2go/lifelu/cafa3"
