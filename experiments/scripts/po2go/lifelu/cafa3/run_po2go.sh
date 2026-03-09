@@ -5,22 +5,31 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../../lib/common.sh
+source "${SCRIPT_DIR}/../../../lib/common.sh"
+
 export PROFUSE_DATA_DIR=/users/omer.ornek/profuse_data
 export XDG_CACHE_HOME=/users/omer.ornek/.cache
 export PYTHONNOUSERSITE=1
 unset PYTHONPATH
 
-PY=~/profuse/.venv/bin/python
+PYTHON_BIN="$(resolve_python_cmd)"
+if command -v profuse >/dev/null 2>&1; then
+  PROFUSE_CMD=(profuse)
+else
+  PROFUSE_CMD=("$PYTHON_BIN" -m profuse.cli)
+fi
 
 mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" "$XDG_CACHE_HOME"
 
-cd ~/profuse
+ensure_repo_root
 
-"$PY" -m pip install -U pip
-"$PY" -m pip install -e .
-"$PY" -m profuse.cli download-dataset --benchmark cafa3
+"$PYTHON_BIN" -m pip install -U pip
+"$PYTHON_BIN" -m pip install -e .
+"${PROFUSE_CMD[@]}" download-dataset --benchmark cafa3
 if [[ ! -f "${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50/dataset.json" ]]; then
-  "$PY" -m profuse.cli create-dataset --name cafa3_s50 --benchmark cafa3 --support-threshold 50 --output-dir /users/omer.ornek/profuse_data
+  "${PROFUSE_CMD[@]}" create-dataset --name cafa3_s50 --benchmark cafa3 --support-threshold 50 --output-dir /users/omer.ornek/profuse_data
 fi
 
 
