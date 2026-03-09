@@ -5,9 +5,12 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../../lib/common.sh
-source "${SCRIPT_DIR}/../../../lib/common.sh"
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [[ -z "${REPO_ROOT}" ]]; then
+  REPO_ROOT="${PWD}"
+fi
+# shellcheck source=experiments/scripts/lib/common.sh
+source "${REPO_ROOT}/experiments/scripts/lib/common.sh"
 
 export PROFUSE_DATA_DIR=/users/omer.ornek/profuse_data
 export XDG_CACHE_HOME=/users/omer.ornek/.cache
@@ -15,11 +18,7 @@ export PYTHONNOUSERSITE=1
 unset PYTHONPATH
 
 PYTHON_BIN="$(resolve_python_cmd)"
-if command -v profuse >/dev/null 2>&1; then
-  PROFUSE_CMD=(profuse)
-else
-  PROFUSE_CMD=("$PYTHON_BIN" -m profuse.cli)
-fi
+PROFUSE_CMD=("$PYTHON_BIN" -m profuse.cli)
 
 mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" "$XDG_CACHE_HOME"
 
