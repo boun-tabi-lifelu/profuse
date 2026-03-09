@@ -1017,7 +1017,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--test-species', help='Test species for species split')
 @click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
               help='Directory with structures (required for structural similarity split)')
-
+@click.option(
+    '--foldseek-metric',
+    type=click.Choice(['pident', 'tm_score']),
+    default='pident',
+    show_default=True,
+    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score).',
+)
 def create_split(
     split_type: str,
     dataset: str,
@@ -1031,6 +1037,7 @@ def create_split(
     dataset2: Optional[str] = None,
     dataset3: Optional[str] = None,
     structures_dir: Optional[str] = None,
+    foldseek_metric: str = 'pident'
 ) -> None:
     """
     Create dataset splits based on specified criteria.
@@ -1200,7 +1207,10 @@ def create_split(
             click.echo(f"Detected structure file extension: {detected_suffix}")
 
         # You can wire this from your config system; here we construct a baseline minimally.
-        foldseek = FoldseekBaseline(work_dir=str(output_dir / "foldseek_work"))
+        foldseek = FoldseekBaseline(
+            work_dir=str(output_dir / "foldseek_work"),
+            similarity_metric=foldseek_metric,
+        )
         strategy = StructuralSimilaritySplit(
             thresholds=processed_thresholds,
             foldseek=foldseek,
@@ -1246,7 +1256,10 @@ def create_split(
 
         # You should construct these baselines the way your project does (Hydra/etc.)
         seq_aligner = AlignmentBasedBaseline(work_dir=str(output_dir / "seqalign_work"))
-        foldseek = FoldseekBaseline(work_dir=str(output_dir / "foldseek_work"))
+        foldseek = FoldseekBaseline(
+            work_dir=str(output_dir / "foldseek_work"),
+            similarity_metric=foldseek_metric,
+        )
 
         strategy = TemporalSimilarityStratifiedSplit(
             temporal_split=temporal,

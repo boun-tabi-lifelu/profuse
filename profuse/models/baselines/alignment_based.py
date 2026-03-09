@@ -174,6 +174,7 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
                 qlen=int(h["qlen"]),
                 slen=int(h["slen"]),
                 length=int(h["length"]),
+                tm_score=h.get("tm_score"),
             )
             for h in raw_hits
             if h["sseqid"] in self.train_records  # ensure valid target
