@@ -11,14 +11,30 @@ export XDG_CACHE_HOME=/users/omer.ornek/.cache
 mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" "$XDG_CACHE_HOME"
 
 cd ~/profuse
-python -m pip install -U pip
-pip install -e .
+
+if command -v python3 >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PY_BIN="python"
+else
+  echo "ERROR: python3/python not found on PATH" >&2
+  exit 127
+fi
+
+"${PY_BIN}" -m pip install -U pip
+"${PY_BIN}" -m pip install -e .
+
+if command -v profuse >/dev/null 2>&1; then
+  PROFUSE_CMD=(profuse)
+else
+  PROFUSE_CMD=("${PY_BIN}" -m profuse.cli)
+fi
 
 # Download benchmarks if needed
-profuse download-dataset --benchmark cafa3
+"${PROFUSE_CMD[@]}" download-dataset --benchmark cafa3
 
 if [[ ! -f "${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50/dataset.json" ]]; then
-  profuse create-dataset \
+  "${PROFUSE_CMD[@]}" create-dataset \
     --name cafa3_s50 \
     --benchmark cafa3 \
     --support-threshold 50 \
