@@ -12,38 +12,11 @@ mkdir -p "$(dirname "${SLURM_JOB_OUTPUT:-logs/dummy.log}")" "$PROFUSE_DATA_DIR" 
 
 cd ~/profuse
 
-if command -v python3 >/dev/null 2>&1; then
-  PY_BIN="python3"
-elif command -v python >/dev/null 2>&1; then
-  PY_BIN="python"
-else
-  echo "ERROR: python3/python not found on PATH" >&2
-  exit 127
-fi
+python3 -m pip install -U pip
+python3 -m pip install -e .
+python3 -m profuse.cli download-dataset --benchmark cafa3
+python3 -m profuse.cli create-dataset --name cafa3_s50 --benchmark cafa3 --support-threshold 50 --output-dir /users/omer.ornek/profuse_data
 
-"${PY_BIN}" -m pip install -U pip
-"${PY_BIN}" -m pip install -e .
-
-if command -v profuse >/dev/null 2>&1; then
-  PROFUSE_CMD=(profuse)
-else
-  PROFUSE_CMD=("${PY_BIN}" -m profuse.cli)
-fi
-
-# Download benchmarks if needed
-"${PROFUSE_CMD[@]}" download-dataset --benchmark cafa3
-
-if [[ ! -f "${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50/dataset.json" ]]; then
-  "${PROFUSE_CMD[@]}" create-dataset \
-    --name cafa3_s50 \
-    --benchmark cafa3 \
-    --support-threshold 50 \
-    --output-dir "${PROFUSE_DATA_DIR}"
-fi
-
-mkdir -p data/benchmarks
-ln -sfn "${PROFUSE_DATA_DIR}/benchmarks/cafa3" data/benchmarks/cafa3
-ln -sfn "${PROFUSE_DATA_DIR}/benchmarks/cafa3_s50" data/benchmarks/cafa3_s50
 
 BASE_DIR="${PWD}/experiments/scripts/po2go/lifelu/cafa3"
 
