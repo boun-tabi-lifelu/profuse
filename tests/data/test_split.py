@@ -269,6 +269,224 @@ class TestSequenceSimilaritySplit:
         with pytest.raises(ValueError, match="Not enough clusters"):
             split.split(ds)
 
+    def test_splits_are_disjoint(self, monkeypatch):
+        """train, val, and test must have no overlapping protein IDs."""
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr(
+            "profuse.data.split.filter_by_similarity",
+            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+        )
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        train_ids = set(result.train.get_protein_ids())
+        val_ids   = set(result.val.get_protein_ids())
+        test_ids  = set(result.test.get_protein_ids())
+
+        assert train_ids.isdisjoint(val_ids),  f"train ∩ val  = {train_ids & val_ids}"
+        assert train_ids.isdisjoint(test_ids), f"train ∩ test = {train_ids & test_ids}"
+        assert val_ids.isdisjoint(test_ids),   f"val   ∩ test = {val_ids & test_ids}"
+
+    def test_all_sequenced_proteins_assigned_to_exactly_one_split(self, monkeypatch):
+        """Every protein with a sequence must appear in exactly one of train/val/test."""
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr(
+            "profuse.data.split.filter_by_similarity",
+            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+        )
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        all_assigned = (
+            set(result.train.get_protein_ids())
+            | set(result.val.get_protein_ids())
+            | set(result.test.get_protein_ids())
+        )
+        expected = set(ds.get_protein_ids())
+        assert all_assigned == expected, f"Missing: {expected - all_assigned}  Extra: {all_assigned - expected}"
+
+    def test_subsets_are_hierarchical(self, monkeypatch):
+        """lt_50 ⊆ lt_80 ⊆ test must hold (stricter threshold → fewer proteins pass)."""
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+            test_sorted = sorted(test_seqs.keys())
+            return test_sorted[:1] if threshold <= 0.5 else test_sorted  # stricter → fewer
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter)
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        lt_50    = set(result.test_subsets["lt_50"].get_protein_ids())
+        lt_80    = set(result.test_subsets["lt_80"].get_protein_ids())
+        test_ids = set(result.test.get_protein_ids())
+
+        assert lt_50 <= lt_80,    f"lt_50 ⊄ lt_80: extra={lt_50 - lt_80}"
+        assert lt_80 <= test_ids, f"lt_80 ⊄ test: extra={lt_80 - test_ids}"
+        assert lt_50 <= test_ids, f"lt_50 ⊄ test: extra={lt_50 - test_ids}"
+
+    def test_hierarchy_enforced_when_filter_returns_out_of_natural_order(self, monkeypatch):
+        """Monotonicity must be enforced even if filter_by_similarity returns sets in reverse order."""
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        # Deliberately inverted: lower threshold (stricter) returns more, higher returns fewer.
+        # The split must still produce lt_50 ⊆ lt_80 via its cumulative union enforcement.
+        def fake_filter_inverted(train_seqs, test_seqs, threshold, n_jobs):
+            test_sorted = sorted(test_seqs.keys())
+            return test_sorted if threshold <= 0.5 else test_sorted[:1]
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter_inverted)
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        lt_50 = set(result.test_subsets["lt_50"].get_protein_ids())
+        lt_80 = set(result.test_subsets["lt_80"].get_protein_ids())
+
+        assert lt_50 <= lt_80, f"Hierarchy not enforced: lt_50={lt_50}, lt_80={lt_80}"
+
+    def test_subsets_contain_only_test_proteins(self, monkeypatch):
+        """No lt_X subset may contain proteins that belong to train or val."""
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr(
+            "profuse.data.split.filter_by_similarity",
+            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+        )
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        train_ids = set(result.train.get_protein_ids())
+        val_ids   = set(result.val.get_protein_ids())
+        test_ids  = set(result.test.get_protein_ids())
+
+        for name, subset_ds in result.test_subsets.items():
+            subset_ids = set(subset_ds.get_protein_ids())
+            assert subset_ids <= test_ids,             f"{name} contains proteins not in test: {subset_ids - test_ids}"
+            assert subset_ids.isdisjoint(train_ids),   f"{name} contains train proteins: {subset_ids & train_ids}"
+            assert subset_ids.isdisjoint(val_ids),     f"{name} contains val proteins: {subset_ids & val_ids}"
+
+    def test_filter_called_with_disjoint_train_and_test_seqs(self, monkeypatch):
+        """filter_by_similarity must receive non-overlapping train/test sequence dicts (no leakage)."""
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+        filter_calls: list = []
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+            filter_calls.append((frozenset(train_seqs), frozenset(test_seqs), threshold))
+            return list(test_seqs.keys())
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter)
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        assert len(filter_calls) == 2  # called once per threshold
+
+        train_ids = set(result.train.get_protein_ids())
+        test_ids  = set(result.test.get_protein_ids())
+
+        for called_train, called_test, threshold in filter_calls:
+            assert called_train.isdisjoint(called_test), (
+                f"filter_by_similarity at threshold={threshold} received overlapping "
+                f"train/test sequences: {called_train & called_test}"
+            )
+            assert called_train == train_ids, (
+                f"filter_by_similarity at threshold={threshold} received wrong train set"
+            )
+            assert called_test <= test_ids, (
+                f"filter_by_similarity at threshold={threshold} received non-test proteins: "
+                f"{called_test - test_ids}"
+            )
+
+    def test_proteins_without_sequence_excluded_from_all_splits(self, monkeypatch):
+        """Proteins with None or whitespace-only sequences must not appear in any split."""
+        ds = ProteinDataset()
+        for i in range(9):
+            ds.add_record(_record(f"P{i:02d}"))
+        ds.add_record(ProteinRecord(uid="NOSEQ1", sequence=None))
+        ds.add_record(ProteinRecord(uid="NOSEQ2", sequence="   "))
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            ids = list(ids)
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+        monkeypatch.setattr(
+            "profuse.data.split.filter_by_similarity",
+            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+        )
+
+        result = SequenceSimilaritySplit(
+            thresholds=[0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+        ).split(ds)
+
+        no_seq_ids = {"NOSEQ1", "NOSEQ2"}
+        all_split_ids = (
+            set(result.train.get_protein_ids())
+            | set(result.val.get_protein_ids())
+            | set(result.test.get_protein_ids())
+        )
+        assert no_seq_ids.isdisjoint(all_split_ids), (
+            f"Proteins without sequences found in splits: {no_seq_ids & all_split_ids}"
+        )
+
 
 class TestStructuralSplitValidation:
     def test_requires_structures_dir(self):

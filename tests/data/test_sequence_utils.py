@@ -5,6 +5,7 @@ from profuse.data.sequence_utils import (
     _cdhit_word_size,
     cdhit_wrapper,
     filter_by_similarity,
+    compute_max_identity_to_train,
     _cdhit_2d_wrapper,
 )
 
@@ -245,3 +246,74 @@ class TestIntegration:
         assert "X12345" not in filtered   # identical to P00533
         assert "Q98765" in filtered
         assert "Y67890" in filtered
+
+
+class TestCdhitWordSize:
+    def test_threshold_above_0_7(self):
+        assert _cdhit_word_size(0.7) == 5
+        assert _cdhit_word_size(1.0) == 5
+
+    def test_threshold_0_6_range(self):
+        assert _cdhit_word_size(0.6) == 4
+        assert _cdhit_word_size(0.69) == 4
+
+    def test_threshold_0_5_range(self):
+        assert _cdhit_word_size(0.5) == 3
+        assert _cdhit_word_size(0.59) == 3
+
+    def test_threshold_below_0_5(self):
+        assert _cdhit_word_size(0.3) == 2
+        assert _cdhit_word_size(0.49) == 2
+
+
+class TestComputeMaxIdentityToTrain:
+
+    def test_empty_test_returns_empty(self):
+        result = compute_max_identity_to_train(
+            train_seqs={"A": "MKTVRQ"},
+            test_seqs={},
+            threshold=0.9,
+        )
+        assert result == {}
+
+    def test_empty_train_returns_all_zero(self):
+        result = compute_max_identity_to_train(
+            train_seqs={},
+            test_seqs={"Q1": "MKTVRQ", "Q2": "MKLIVT"},
+            threshold=0.9,
+        )
+        assert result == {"Q1": 0.0, "Q2": 0.0}
+
+    @patch("profuse.data.sequence_utils._cdhit_2d_wrapper")
+    def test_no_train_matches_returns_zero_for_all(self, mock_2d):
+        # All test proteins survive → no match to train → all 0.0
+        mock_2d.return_value = ["Q1", "Q2"]
+        result = compute_max_identity_to_train(
+            train_seqs={"A": "MKTVRQ"},
+            test_seqs={"Q1": "AAAA", "Q2": "BBBB"},
+            threshold=0.9,
+        )
+        assert result == {"Q1": 0.0, "Q2": 0.0}
+
+    @patch("profuse.data.sequence_utils._cdhit_2d_wrapper")
+    def test_all_train_matches_returns_threshold_for_all(self, mock_2d):
+        # No test proteins survive → all match train → all get threshold value
+        mock_2d.return_value = []
+        result = compute_max_identity_to_train(
+            train_seqs={"A": "MKTVRQ"},
+            test_seqs={"Q1": "MKTVRQ", "Q2": "MKTVRQ"},
+            threshold=0.9,
+        )
+        assert result == {"Q1": 0.9, "Q2": 0.9}
+
+    @patch("profuse.data.sequence_utils._cdhit_2d_wrapper")
+    def test_partial_matches(self, mock_2d):
+        # Q2 has no train match (survives), Q1 matched train
+        mock_2d.return_value = ["Q2"]
+        result = compute_max_identity_to_train(
+            train_seqs={"A": "MKTVRQ"},
+            test_seqs={"Q1": "MKTVRQ", "Q2": "COMPLETELY_DIFFERENT"},
+            threshold=0.7,
+        )
+        assert result["Q1"] == 0.7   # matched train
+        assert result["Q2"] == 0.0   # no match → survived
