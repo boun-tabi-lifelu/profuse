@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from profuse.data.dataset import GOAnnotation, ProteinDataset, ProteinRecord
+from profuse.data.dataset import GOAnnotation, ProteinDataset, ProteinRecord, StructureInfo
 from profuse.data.split import (
     RandomSplit,
     RunnerConfig,
@@ -493,6 +493,242 @@ class TestStructuralSplitValidation:
         split = StructuralSimilaritySplit(thresholds=[0.5], foldseek=MagicMock())
         with pytest.raises(ValueError, match="context.structures_dir"):
             split.split(_dataset(["P1", "P2", "P3"]), SplitContext())
+
+    # ── helpers ────────────────────────────────────────────────────────────
+
+    def _make_ds_with_structs(self, uids: list[str], structs_dir: Path) -> ProteinDataset:
+        """Create a dataset whose records have StructureInfo and matching .cif files."""
+        ds = ProteinDataset()
+        for uid in uids:
+            (structs_dir / f"{uid.lower()}.cif").touch()
+            rec = ProteinRecord(
+                uid=uid,
+                sequence=f"SEQ_{uid}",
+                structures={uid: StructureInfo(source="pdb", structure_id=uid)},
+            )
+            ds.add_record(rec)
+        return ds
+
+    def _make_foldseek(self, work_dir: Path) -> MagicMock:
+        foldseek = MagicMock()
+        foldseek.similarity_metric = "pident"   # threshold_scale = 100.0
+        foldseek.work_dir = str(work_dir)
+        return foldseek
+
+    def _patch_externals(self, monkeypatch) -> None:
+        """
+        Patch _foldseek_all_vs_all, cluster_union_find, and
+        build_uid_structure_symlink_dir so no real tool is called.
+        Clusters are 3 roughly equal groups split by index position.
+        """
+        monkeypatch.setattr("profuse.data.split._foldseek_all_vs_all", lambda *a, **kw: [])
+
+        def fake_cluster_union_find(ids, pairs, threshold):
+            ids = list(ids)
+            k = max(1, len(ids) // 3)
+            groups = {0: ids[:k], 1: ids[k : 2 * k], 2: ids[2 * k :]}
+            groups = {ci: g for ci, g in groups.items() if g}
+            uid2cluster = {uid: ci for ci, g in groups.items() for uid in g}
+            return uid2cluster, groups
+
+        monkeypatch.setattr("profuse.data.split.cluster_union_find", fake_cluster_union_find)
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir", lambda *a, **kw: {}
+        )
+
+    # ── TEST 0: disjointness ───────────────────────────────────────────────
+
+    def test_splits_are_disjoint(self, monkeypatch, tmp_path):
+        """train, val, and test must have no overlapping protein IDs."""
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+        foldseek.max_similarity_to_train.return_value = {uid: 0.0 for uid in uids}
+        self._patch_externals(monkeypatch)
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.9], foldseek=foldseek, test_ratio=1/3, val_ratio=1/3, seed=1
+        ).split(ds, SplitContext(structures_dir=structs_dir))
+
+        train_ids = set(result.train.get_protein_ids())
+        val_ids   = set(result.val.get_protein_ids())
+        test_ids  = set(result.test.get_protein_ids())
+
+        assert train_ids.isdisjoint(val_ids),  f"train ∩ val  = {train_ids & val_ids}"
+        assert train_ids.isdisjoint(test_ids), f"train ∩ test = {train_ids & test_ids}"
+        assert val_ids.isdisjoint(test_ids),   f"val   ∩ test = {val_ids & test_ids}"
+
+    # ── TEST 1: coverage ──────────────────────────────────────────────────
+
+    def test_all_structurable_proteins_assigned(self, monkeypatch, tmp_path):
+        """Every protein with a matching structure file must appear in exactly one split."""
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+        foldseek.max_similarity_to_train.return_value = {uid: 0.0 for uid in uids}
+        self._patch_externals(monkeypatch)
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.9], foldseek=foldseek, test_ratio=1/3, val_ratio=1/3, seed=1
+        ).split(ds, SplitContext(structures_dir=structs_dir))
+
+        all_assigned = (
+            set(result.train.get_protein_ids())
+            | set(result.val.get_protein_ids())
+            | set(result.test.get_protein_ids())
+        )
+        assert all_assigned == set(uids), (
+            f"Missing: {set(uids) - all_assigned}  Extra: {all_assigned - set(uids)}"
+        )
+
+    def test_proteins_without_structure_file_excluded(self, monkeypatch, tmp_path):
+        """Proteins with no matching .cif file must not appear in any split."""
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+
+        # NOFILE: has StructureInfo but no .cif on disk
+        ds.add_record(ProteinRecord(
+            uid="NOFILE", sequence="SEQNOFILE",
+            structures={"NOFILE": StructureInfo(source="pdb", structure_id="NOFILE")},
+        ))
+        # NOSTRUCT: no structures dict at all
+        ds.add_record(ProteinRecord(uid="NOSTRUCT", sequence="SEQNOSTRUCT"))
+
+        foldseek = self._make_foldseek(tmp_path / "work")
+        foldseek.max_similarity_to_train.return_value = {uid: 0.0 for uid in uids}
+        self._patch_externals(monkeypatch)
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.9], foldseek=foldseek, test_ratio=1/3, val_ratio=1/3, seed=1
+        ).split(ds, SplitContext(structures_dir=structs_dir))
+
+        all_split_ids = (
+            set(result.train.get_protein_ids())
+            | set(result.val.get_protein_ids())
+            | set(result.test.get_protein_ids())
+        )
+        assert "NOFILE"   not in all_split_ids, "NOFILE should be excluded (no .cif on disk)"
+        assert "NOSTRUCT" not in all_split_ids, "NOSTRUCT should be excluded (no structures dict)"
+
+    # ── TEST 2: subset hierarchy ──────────────────────────────────────────
+
+    def test_subsets_are_hierarchical(self, monkeypatch, tmp_path):
+        """lt_40 ⊆ lt_90 ⊆ test; proteins above threshold are excluded from tighter subsets."""
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+
+        # pident values (0-100); stored as 0-1 after /100
+        # P00=0, P01=10, ..., P08=80  →  all < 90 (in lt_90), only 0-3 < 40 (in lt_40)
+        sim_map = {uid: float(i * 10) for i, uid in enumerate(uids)}
+        foldseek.max_similarity_to_train.return_value = sim_map
+        self._patch_externals(monkeypatch)
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.4, 0.9], foldseek=foldseek, test_ratio=1/3, val_ratio=1/3, seed=1
+        ).split(ds, SplitContext(structures_dir=structs_dir))
+
+        lt_40    = set(result.test_subsets["lt_40"].get_protein_ids())
+        lt_90    = set(result.test_subsets["lt_90"].get_protein_ids())
+        test_ids = set(result.test.get_protein_ids())
+
+        assert lt_40    <= lt_90,    f"lt_40 ⊄ lt_90: extra={lt_40 - lt_90}"
+        assert lt_90    <= test_ids, f"lt_90 ⊄ test:  extra={lt_90 - test_ids}"
+        assert lt_40    <= test_ids, f"lt_40 ⊄ test:  extra={lt_40 - test_ids}"
+
+    def test_subsets_contain_only_test_proteins(self, monkeypatch, tmp_path):
+        """No lt_X subset may contain train or val proteins."""
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+        foldseek.max_similarity_to_train.return_value = {uid: 0.0 for uid in uids}
+        self._patch_externals(monkeypatch)
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.4, 0.6, 0.9], foldseek=foldseek, test_ratio=1/3, val_ratio=1/3, seed=1
+        ).split(ds, SplitContext(structures_dir=structs_dir))
+
+        train_ids = set(result.train.get_protein_ids())
+        val_ids   = set(result.val.get_protein_ids())
+        test_ids  = set(result.test.get_protein_ids())
+
+        for name, subset_ds in result.test_subsets.items():
+            subset_ids = set(subset_ds.get_protein_ids())
+            assert subset_ids <= test_ids,           f"{name} contains non-test proteins: {subset_ids - test_ids}"
+            assert subset_ids.isdisjoint(train_ids), f"{name} contains train proteins: {subset_ids & train_ids}"
+            assert subset_ids.isdisjoint(val_ids),   f"{name} contains val proteins:   {subset_ids & val_ids}"
+
+    # ── TEST 3: stored score consistency ─────────────────────────────────
+
+    def test_stored_score_metadata_consistency(self, monkeypatch, tmp_path):
+        """
+        struct_max_to_train stored in metadata (0-1 scale) must be consistent
+        with subset membership: uid in lt_X ↔ stored_sim < X.
+        """
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+
+        # Spread similarities so all threshold ranges are exercised
+        # pident (0-100): P00=0, P01=10, ..., P08=80
+        sim_map = {uid: float(i * 10) for i, uid in enumerate(uids)}
+        foldseek.max_similarity_to_train.return_value = sim_map
+        self._patch_externals(monkeypatch)
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.4, 0.6, 0.9], foldseek=foldseek, test_ratio=1/3, val_ratio=1/3, seed=1
+        ).split(ds, SplitContext(structures_dir=structs_dir))
+
+        for uid, rec in result.test.records.items():
+            smeta = rec.metadata.get("splits", {}).get("structural_similarity", {})
+            stored_sim = smeta.get("struct_max_to_train")   # normalized to 0-1
+            assert stored_sim is not None, f"{uid} missing struct_max_to_train in metadata"
+
+            for t, name in [(0.4, "lt_40"), (0.6, "lt_60"), (0.9, "lt_90")]:
+                is_in_subset  = uid in result.test_subsets[name].records
+                should_be_in  = stored_sim < t
+                assert is_in_subset == should_be_in, (
+                    f"{uid}: stored_sim={stored_sim:.3f}, threshold={t}, "
+                    f"in_subset={is_in_subset}, expected={should_be_in}"
+                )
+
+    # ── error handling ────────────────────────────────────────────────────
+
+    def test_raises_when_too_few_clusters(self, monkeypatch, tmp_path):
+        """If all proteins land in a single cluster, split must raise ValueError."""
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(6)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+
+        monkeypatch.setattr("profuse.data.split._foldseek_all_vs_all", lambda *a, **kw: [])
+        monkeypatch.setattr(
+            "profuse.data.split.cluster_union_find",
+            lambda ids, pairs, threshold: (
+                {uid: 0 for uid in ids},
+                {0: list(ids)},
+            ),
+        )
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir", lambda *a, **kw: {}
+        )
+
+        split = StructuralSimilaritySplit(thresholds=[0.9], foldseek=foldseek)
+        with pytest.raises(ValueError, match="Not enough clusters"):
+            split.split(ds, SplitContext(structures_dir=structs_dir))
 
 
 class TestLoadAndRunHelpers:
