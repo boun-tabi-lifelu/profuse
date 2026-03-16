@@ -1601,6 +1601,19 @@ def evaluate():
     pass
 
 
+def _parse_multi_value_option(values: Sequence[str]) -> List[str]:
+    parsed: List[str] = []
+    seen = set()
+    for raw in values:
+        for item in str(raw).split(","):
+            value = item.strip()
+            if not value or value in seen:
+                continue
+            parsed.append(value)
+            seen.add(value)
+    return parsed
+
+
 
 @cli.command()
 @click.argument("ground_truth")
@@ -1618,10 +1631,21 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
+@click.option(
+    "--test-subset-manifest",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+    help="Path to a test subset manifest CSV such as test.csv with columns like uid,seq_40,seq_50.",
+)
+@click.option(
+    "--test-subset",
+    "test_subsets",
+    multiple=True,
+    help="Subset column(s) from the test subset manifest to evaluate. May be passed multiple times or as comma-separated values. Defaults to all manifest columns.",
+)
 @click.option("--save-dir", help="Path to save evaluation results")
 @click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: Optional[str], plot: bool):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1656,6 +1680,15 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
+
+        # Evaluate all subset columns from a split manifest
+        profuse evaluate cafa3-s50 predictions.tsv --go-obo-version 2024-01-01 \\
+            --test-subset-manifest data/benchmarks/cafa3-s50_seq_subsets/test.csv --save-dir results/
+
+        # Evaluate only selected protein subsets and compose them with term filters
+        profuse evaluate cafa3-s50 predictions.tsv --go-obo-version 2024-01-01 \\
+            --test-subset-manifest data/benchmarks/cafa3-s50_seq_subsets/test.csv \\
+            --test-subset seq_40 --test-subset seq_50 --term-filters "ic:0-5;ic:5-max"
 
         # Custom evaluation parameters
         profuse evaluate ground_truth.tsv predictions.tsv \\
@@ -1714,9 +1747,19 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
         exclude_terms=exclude_terms.split(",") if exclude_terms else None,
-        filter_by_predictions=filter_by_predictions)
+        filter_by_predictions=filter_by_predictions,
+        test_subset_manifest=test_subset_manifest,
+        test_subsets=_parse_multi_value_option(test_subsets),
+    )
     results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
-    print(results)
+    click.echo("✓ Evaluation complete.")
+    click.echo(f"  Prediction files: {len(results)}")
+    if test_subset_manifest is not None:
+        click.echo(f"  Test subset manifest: {test_subset_manifest}")
+    if test_subsets:
+        click.echo(f"  Requested subsets: {', '.join(_parse_multi_value_option(test_subsets))}")
+    if save_dir:
+        click.echo(f"  Output: {save_dir}")
 
 
 @cli.group()
@@ -1753,10 +1796,21 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=True, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
+@click.option(
+    "--test-subset-manifest",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+    help="Path to a test subset manifest CSV such as test.csv with columns like uid,seq_40,seq_50.",
+)
+@click.option(
+    "--test-subset",
+    "test_subsets",
+    multiple=True,
+    help="Subset column(s) from the test subset manifest to evaluate. May be passed multiple times or as comma-separated values. Defaults to all manifest columns.",
+)
 @click.option("--save-dir", help="Path to save evaluation results")
 @click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: str, plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], save_dir: Optional[str], term_filters: str, plot: bool):
     """
     Run evaluation for a benchmark dataset.
 
@@ -1847,6 +1901,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         # Run with frequency filtering  
         profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
             --term-filters "frequency:0-100;frequency:100-max"
+
+        # Evaluate benchmark predictions across sequence subsets from test.csv
+        profuse benchmark run cafa3-s50 predictions.tsv --save-dir results/ \\
+            --test-subset-manifest data/benchmarks/cafa3-s50_seq_subsets/test.csv
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
 
@@ -1891,6 +1949,8 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         exclude_terms=exclude_terms.split(",") if exclude_terms else None,
         filter_by_predictions=filter_by_predictions,
         split=split,
+        test_subset_manifest=test_subset_manifest,
+        test_subsets=_parse_multi_value_option(test_subsets),
     )
 
     results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
@@ -1901,6 +1961,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     click.echo(f"  Benchmark: {name}  Split: {split}")
     click.echo(f"  GO: {resolved_go_obo}")
     click.echo(f"  IA: {ia_file}")
+    if test_subset_manifest is not None:
+        click.echo(f"  Test subset manifest: {test_subset_manifest}")
+    if test_subsets:
+        click.echo(f"  Requested subsets: {', '.join(_parse_multi_value_option(test_subsets))}")
     click.echo(f"  Output: {save_dir}")
 
     # Optional: print top-level metrics if structure has them

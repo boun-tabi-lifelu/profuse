@@ -1,6 +1,7 @@
 import logging
+import re
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
@@ -10,6 +11,7 @@ from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.evaluation.schema import GroundTruth, Prediction
 from profuse.evaluation.schema import Prediction, GroundTruth
 from profuse.evaluation.plotting import generate_all_plots
+from profuse.evaluation.test_subsets import TestSubsetManifest, sanitize_view_name
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -96,6 +98,8 @@ class Evaluator:
         exclude_terms: Optional[List[str]] = None,
         split: str = "test",
         filter_by_predictions: bool = False,
+        test_subset_manifest: Optional[Union[str, Path]] = None,
+        test_subsets: Optional[Sequence[str]] = None,
         # optional future: labelspace_terms_by_aspect to enforce evaluation subset
         labelspace_terms: Optional[Dict[OntologyAspect, List[str]]] = None,
     ):
@@ -113,6 +117,32 @@ class Evaluator:
         self.exclude_terms = set(exclude_terms or [])
         self.split = split
         self.filter_by_predictions = bool(filter_by_predictions)
+        self.test_subset_manifest = (
+            TestSubsetManifest.from_csv(test_subset_manifest)
+            if test_subset_manifest is not None
+            else None
+        )
+        self.requested_test_subsets = [str(name).strip() for name in (test_subsets or []) if str(name).strip()]
+        if self.requested_test_subsets and self.test_subset_manifest is None:
+            raise ValueError(
+                "Requested test subsets but no test subset manifest was provided. "
+                "Pass --test-subset-manifest <test.csv>."
+            )
+        self.selected_test_subsets = (
+            self.test_subset_manifest.selected_subset_names(self.requested_test_subsets)
+            if self.test_subset_manifest is not None
+            else []
+        )
+        if self.test_subset_manifest is not None:
+            logger.info(
+                "Loaded test subset manifest %s with subset columns: %s",
+                self.test_subset_manifest.path,
+                ", ".join(self.test_subset_manifest.subset_names),
+            )
+            logger.info(
+                "Evaluating protein subset views: %s",
+                ", ".join(self.selected_test_subsets) if self.selected_test_subsets else "none",
+            )
 
         # Load ontology once (stable)
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
@@ -230,6 +260,126 @@ class Evaluator:
                 out_preds[a] = pr2
 
         return out_preds, out_gts
+
+    @staticmethod
+    def _ordered_protein_ids(ids_map: Mapping[str, int]) -> List[str]:
+        return [uid for uid, _ in sorted(ids_map.items(), key=lambda item: item[1])]
+
+    @staticmethod
+    def _copy_ground_truth_rows(gt: GroundTruth, protein_ids: Sequence[str]) -> GroundTruth:
+        row_idx = np.array([gt.ids[uid] for uid in protein_ids], dtype=int)
+        ids = {uid: idx for idx, uid in enumerate(protein_ids)}
+        gt_copy = GroundTruth(
+            ids=ids,
+            matrix=gt.matrix[row_idx].copy(),
+            namespace=gt.namespace,
+            idx_topo=gt.idx_topo,
+        )
+        if gt.propagated_matrix is not None:
+            gt_copy.propagated_matrix = gt.propagated_matrix[row_idx].copy()
+        return gt_copy
+
+    @staticmethod
+    def _copy_prediction_rows(pred: Prediction, protein_ids: Sequence[str]) -> Prediction:
+        row_idx = np.array([pred.ids[uid] for uid in protein_ids], dtype=int)
+        ids = {uid: idx for idx, uid in enumerate(protein_ids)}
+        pred_copy = Prediction(
+            ids=ids,
+            matrix=pred.matrix[row_idx].copy(),
+            namespace=pred.namespace,
+            idx_topo=pred.idx_topo,
+        )
+        if pred.propagated_matrix is not None:
+            pred_copy.propagated_matrix = pred.propagated_matrix[row_idx].copy()
+        return pred_copy
+
+    def _apply_protein_subset_view(
+        self,
+        preds: Dict[OntologyAspect, Prediction],
+        gts: Dict[OntologyAspect, GroundTruth],
+        protein_ids: Optional[Set[str]],
+        *,
+        view_name: str,
+    ) -> tuple[Dict[OntologyAspect, Prediction], Dict[OntologyAspect, GroundTruth]]:
+        if protein_ids is None:
+            return preds, gts
+
+        out_preds: Dict[OntologyAspect, Prediction] = {}
+        out_gts: Dict[OntologyAspect, GroundTruth] = {}
+        matched_counts: Dict[str, int] = {}
+
+        for aspect, gt in gts.items():
+            matching_ids = [
+                uid for uid in self._ordered_protein_ids(gt.ids)
+                if uid in protein_ids
+            ]
+            if not matching_ids:
+                continue
+
+            out_gts[aspect] = self._copy_ground_truth_rows(gt, matching_ids)
+            matched_counts[aspect] = len(matching_ids)
+
+            pred = preds.get(aspect)
+            if pred is not None:
+                pred_matching_ids = [uid for uid in matching_ids if uid in pred.ids]
+                if pred_matching_ids:
+                    out_preds[aspect] = self._copy_prediction_rows(pred, pred_matching_ids)
+
+        logger.info(
+            "Protein subset view %s matched GT proteins: %s",
+            view_name,
+            ", ".join(f"{aspect}={count}" for aspect, count in sorted(matched_counts.items())) or "none",
+        )
+        return out_preds, out_gts
+
+    @staticmethod
+    def _normalize_term_view_name(slice_name: str) -> str:
+        match = re.fullmatch(r"([^:]+):([^-]+)-(.+)", slice_name)
+        if not match:
+            return sanitize_view_name(slice_name)
+
+        prop, lo_raw, hi_raw = match.groups()
+
+        def _normalize_number(raw: str) -> str:
+            raw = raw.strip().lower()
+            if raw == "max":
+                return "max"
+            try:
+                value = float(raw)
+            except ValueError:
+                return sanitize_view_name(raw)
+            if value.is_integer():
+                return str(int(value))
+            return str(value).rstrip("0").rstrip(".").replace(".", "p")
+
+        return f"{sanitize_view_name(prop)}_{_normalize_number(lo_raw)}_{_normalize_number(hi_raw)}"
+
+    def _compose_view_name(
+        self,
+        *,
+        subset_name: Optional[str] = None,
+        term_slice_name: Optional[str] = None,
+    ) -> str:
+        base = "All" if subset_name is None else f"subset:{subset_name}"
+        if term_slice_name is None:
+            return base
+        return f"{base}|terms:{self._normalize_term_view_name(term_slice_name)}"
+
+    def _resolve_view_save_dir(
+        self,
+        save_path: Optional[Path],
+        *,
+        view_name: str,
+        use_view_dirs: bool,
+    ) -> Optional[Path]:
+        if save_path is None:
+            return None
+        if not use_view_dirs and view_name == "All":
+            save_path.mkdir(parents=True, exist_ok=True)
+            return save_path
+        view_dir = save_path / sanitize_view_name(view_name)
+        view_dir.mkdir(parents=True, exist_ok=True)
+        return view_dir
 
     # -----------------------------
     # Ground truth loading (full space)
@@ -481,99 +631,134 @@ class Evaluator:
 
         for pred_file, preds in self.predictions.items():
             logger.info("Evaluating %s", pred_file.name)
-            
+
             # Extract model name from prediction filename (remove extension)
             model_name = pred_file.stem
 
             # Base masked view: generic roots / exclude_terms / labelspace subset
             preds_view, gts_view = self._masked_views(preds, self.ground_truth)
-            
+
             # Determine file prefix for multiple models
             file_prefix = model_name if len(self.predictions) > 1 else ""
 
-            # No term slicing requested
-            if not term_filters:
-                results_struct, _ = self.metrics_calculator.evaluate(
-                    preds_view, gts_view, self.go, pred_file.name, save_dir=save_path, file_prefix=file_prefix
-                )
-                out[pred_file] = results_struct
-                continue
+            protein_views: List[Tuple[str, Dict[OntologyAspect, Prediction], Dict[OntologyAspect, GroundTruth]]] = [
+                ("All", preds_view, gts_view)
+            ]
+            if self.test_subset_manifest is not None:
+                for subset_name, subset_ids in self.test_subset_manifest.selected_subset_members(
+                    self.selected_test_subsets
+                ).items():
+                    view_name = self._compose_view_name(subset_name=subset_name)
+                    subset_preds, subset_gts = self._apply_protein_subset_view(
+                        preds_view,
+                        gts_view,
+                        subset_ids,
+                        view_name=view_name,
+                    )
+                    protein_views.append((view_name, subset_preds, subset_gts))
 
-            # Term slicing requested: we need df_terms once
-
-            # Save "All" (unfiltered) to proper location
-            all_dir = None
-            if save_path is not None:
-                all_dir = save_path / "term_filtered" / "All"
-                all_dir.mkdir(parents=True, exist_ok=True)
-
-            full_results, df_terms = self.metrics_calculator.evaluate(
-                preds_view, gts_view, self.go, pred_file.name, save_dir=all_dir, file_prefix=file_prefix
+            use_view_dirs = save_path is not None and (
+                len(protein_views) > 1 or bool(term_filters)
             )
+            file_results: Dict[str, object] = {}
 
-            # If metric calc didn't return term table, degrade gracefully
-            if df_terms is None or getattr(df_terms, "empty", True):
-                logger.warning("No per-term dataframe returned; skipping term slicing.")
-                out[pred_file] = full_results
-                continue
+            for view_name, view_preds, view_gts in protein_views:
+                logger.info("Evaluating protein view %s for %s", view_name, pred_file.name)
+                base_view_dir = self._resolve_view_save_dir(
+                    save_path,
+                    view_name=view_name,
+                    use_view_dirs=use_view_dirs,
+                )
 
-            # Build slices: each chunk in spec -> one TermSlice (no cartesian product)
-            try:
-                slices = build_slices_from_df_terms(df_terms, spec=term_filters)
-            except Exception as e:
-                logger.warning("Failed to build term slices (%s). Returning full results only.", e)
-                out[pred_file] = full_results
-                continue
+                if not term_filters:
+                    results_struct, _ = self.metrics_calculator.evaluate(
+                        view_preds,
+                        view_gts,
+                        self.go,
+                        pred_file.name,
+                        save_dir=base_view_dir,
+                        file_prefix=file_prefix,
+                    )
+                    file_results[view_name] = results_struct
+                    continue
 
-            file_results: Dict[str, object] = {"All": full_results}
+                full_results, df_terms = self.metrics_calculator.evaluate(
+                    view_preds,
+                    view_gts,
+                    self.go,
+                    pred_file.name,
+                    save_dir=base_view_dir,
+                    file_prefix=file_prefix,
+                )
+                file_results[view_name] = full_results
 
-            # Re-evaluate per slice by masking columns (no idx_topo changes)
-            for s in slices:
-                slice_name = s.name
-                logger.info("Term slice: %s", slice_name)
+                if df_terms is None or getattr(df_terms, "empty", True):
+                    logger.warning(
+                        "No per-term dataframe returned for %s; skipping term slices.",
+                        view_name,
+                    )
+                    continue
 
-                keep_mask_by_aspect: Dict[str, np.ndarray] = {}
+                try:
+                    slices = build_slices_from_df_terms(df_terms, spec=term_filters)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to build term slices for %s (%s). Returning base view only.",
+                        view_name,
+                        exc,
+                    )
+                    continue
 
-                for aspect, gt in gts_view.items():
-                    keep_terms = s.keep_terms.get(aspect, set())
-                    
-                    # Use labelspace subset if defined, otherwise use full terms
-                    full_terms = self._label_space_terms.get(aspect) or self._terms_full.get(aspect, [])
-                    
-                    if not keep_terms:
-                        # No terms for this aspect in this slice -> keep nothing
-                        # (mask all columns)
-                        keep_mask_by_aspect[aspect] = np.zeros(len(full_terms), dtype=bool)
-                        continue
+                for term_slice in slices:
+                    keep_mask_by_aspect: Dict[str, np.ndarray] = {}
+                    logger.info("Term slice for %s: %s", view_name, term_slice.name)
 
-                    if not full_terms:
-                        continue
+                    for aspect, gt in view_gts.items():
+                        keep_terms = term_slice.keep_terms.get(aspect, set())
+                        full_terms = self._label_space_terms.get(aspect) or self._terms_full.get(aspect, [])
 
-                    keep_mask_by_aspect[aspect] = build_keep_mask_from_terms(
-                        idx_topo=gt.idx_topo,
-                        full_terms_in_order=full_terms,
-                        keep_terms=keep_terms,
+                        if not keep_terms:
+                            keep_mask_by_aspect[aspect] = np.zeros(len(full_terms), dtype=bool)
+                            continue
+
+                        if not full_terms:
+                            continue
+
+                        keep_mask_by_aspect[aspect] = build_keep_mask_from_terms(
+                            idx_topo=gt.idx_topo,
+                            full_terms_in_order=full_terms,
+                            keep_terms=keep_terms,
+                        )
+
+                    sliced_preds, sliced_gts = apply_column_mask_views(
+                        preds=view_preds,
+                        gts=view_gts,
+                        keep_mask_by_aspect=keep_mask_by_aspect,
                     )
 
-                sliced_preds, sliced_gts = apply_column_mask_views(
-                    preds=preds_view,
-                    gts=gts_view,
-                    keep_mask_by_aspect=keep_mask_by_aspect,
-                )
+                    slice_view_name = self._compose_view_name(
+                        subset_name=None if view_name == "All" else view_name.split(":", 1)[1],
+                        term_slice_name=term_slice.name,
+                    )
+                    slice_dir = self._resolve_view_save_dir(
+                        save_path,
+                        view_name=slice_view_name,
+                        use_view_dirs=True,
+                    )
+                    res, _ = self.metrics_calculator.evaluate(
+                        sliced_preds,
+                        sliced_gts,
+                        self.go,
+                        pred_file.name,
+                        save_dir=slice_dir,
+                        file_prefix=file_prefix,
+                    )
+                    file_results[slice_view_name] = res
 
-                slice_dir = None
-                if save_path is not None:
-                    # safe-ish folder name
-                    safe = "".join(c if (c.isalnum() or c in ("-", "_", ".")) else "_" for c in slice_name)
-                    slice_dir = save_path / "term_filtered" / safe
-                    slice_dir.mkdir(parents=True, exist_ok=True)
-
-                res, _ = self.metrics_calculator.evaluate(
-                    sliced_preds, sliced_gts, self.go, pred_file.name, save_dir=slice_dir, file_prefix=file_prefix
-                )
-                file_results[slice_name] = res
-
-            out[pred_file] = file_results
+            if len(file_results) == 1 and "All" in file_results and not term_filters:
+                out[pred_file] = file_results["All"]
+            else:
+                out[pred_file] = file_results
 
         # Generate plots if requested
         if plot and save_path is not None:
