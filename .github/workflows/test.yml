@@ -7,7 +7,6 @@ on:
     branches:
       - "**"
   workflow_dispatch:
-  
 jobs:
   test:
     name: Run Pytest

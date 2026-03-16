@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER="${SCRIPT_DIR}/../../../run/train_and_benchmark_splits.sh"
 
-exec "${RUNNER}" \
+exec bash "${RUNNER}" \
   --model po2go_precomputed \
   --dataset cafa3_s50 \
   --benchmark-task data/benchmarks/cafa3_s50 \
