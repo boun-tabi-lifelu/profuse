@@ -178,6 +178,7 @@ def _check_existing_filtered_dataset(
         seq_sources: Optional[List[str] | str] = None,
         benchmark: Optional[List[str] | str] = None,
         support_threshold: Optional[int] = None,
+        test_targets: Optional[str] = None,
         download_structures: bool = False,
         structure_format: Optional[str] = None,
         afdb_version: Optional[int] = None,
@@ -246,6 +247,7 @@ def _check_existing_filtered_dataset(
             "protein_ids_file": str(protein_ids) if protein_ids else None,
             "seq_sources": _normalize_cli_list(seq_sources, lower=True),
             "support_threshold": support_threshold,
+            "test_targets": test_targets,
             
             # Structure options
             "structure_source": structure_source,
@@ -302,6 +304,7 @@ def _check_existing_filtered_dataset(
                     "evidence_codes",
                     "seq_sources",
                     "support_threshold",
+                    "test_targets",
                 
                     # Structure options
                     "structure_source",

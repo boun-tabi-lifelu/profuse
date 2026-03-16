@@ -300,6 +300,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
 @click.option('--support-threshold', type=int, help='Minimum protein-level support for GO terms to be retained')
+@click.option(
+    '--test-targets',
+    type=click.Choice(['annotated', 'superset']),
+    default='annotated',
+    show_default=True,
+    help='For CAFA benchmark datasets, keep only annotated test targets or the full test superset.',
+)
 @click.option('--protein-ids-file',
               type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
               help='Path to a file containing UniProt accessions. '
@@ -340,7 +347,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], benchmark: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
-                   seq_sources: Optional[str], support_threshold: Optional[int],
+                   seq_sources: Optional[str], support_threshold: Optional[int], test_targets: str,
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
@@ -387,6 +394,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         --support-threshold INTEGER
             Minimum protein-level support for GO terms to be retained. Terms with support below this threshold will be pruned.
+
+        --test-targets [annotated|superset]
+            For CAFA benchmark datasets, controls whether the test split keeps only proteins
+            with released labels or the full inference superset. For CAFA5/6, `annotated`
+            currently remains train-only until test annotations are released. Default: annotated.
 
         --protein-ids-file PATH
             File with accessions for large sets.
@@ -471,6 +483,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         evidence_codes=evidence_codes,
         seq_sources=seq_sources,
         support_threshold=support_threshold,
+        test_targets=test_targets,
         structure_source=structure_source,
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
@@ -760,6 +773,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                 dataset_name=benchmark_name,
                 transform_labels=False,
                 download_if_missing=True,
+                test_targets=test_targets,
             )
             mgr.ensure_ready()
             benchmark_path = mgr.root if mgr.root is not None else benchmark_dir
@@ -921,6 +935,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "protein_ids_file": str(protein_ids_file) if protein_ids_file else None,
         "seq_sources": seq_sources_list if seq_sources else None,
         "support_threshold": support_threshold,
+        "test_targets": test_targets,
         
         # Structure options
         "structure_source": structure_source,

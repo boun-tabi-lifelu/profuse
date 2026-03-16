@@ -542,6 +542,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         assert captured[0]["source"] == benchmark_dir
         assert captured[0]["dataset_name"] == "cafa3"
         assert captured[0]["download_if_missing"] is True
+        assert captured[0]["test_targets"] == "annotated"
 
     def test_existing_dataset_check_matches_benchmark_and_support_threshold(self, tmp_output_dir):
         """Compatible benchmark datasets should be reusable across identical reruns."""
@@ -569,6 +570,7 @@ class TestCreateDatasetCommand(TestCLIBase):
             "protein_ids_file": None,
             "seq_sources": None,
             "support_threshold": 50,
+            "test_targets": "annotated",
             "structure_source": None,
             "structure_strategy": None,
             "extract_pdb_chains": False,
@@ -592,6 +594,7 @@ class TestCreateDatasetCommand(TestCLIBase):
             goa_version=None,
             seq_sources=None,
             support_threshold=50,
+            test_targets="annotated",
             use_sifts=False,
             structure_source=None,
             structure_strategy=None,
@@ -603,6 +606,69 @@ class TestCreateDatasetCommand(TestCLIBase):
         )
 
         assert reused == dataset_dir / "dataset.json"
+
+    def test_existing_dataset_check_distinguishes_test_target_variants(self, tmp_output_dir):
+        """Annotated-only and superset CAFA3 datasets should not reuse each other."""
+        from profuse.data.utils import _check_existing_filtered_dataset
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+
+        ds = ProteinDataset()
+        ds.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                go_annotations=[],
+            )
+        }
+        ds.save(dataset_dir / "dataset.json", fmt="json")
+
+        metadata = {
+            "benchmark": ["cafa3"],
+            "uniprot_version": None,
+            "go_version": None,
+            "goa_version": None,
+            "evidence_codes": None,
+            "protein_ids_file": None,
+            "seq_sources": None,
+            "support_threshold": 50,
+            "test_targets": "annotated",
+            "structure_source": None,
+            "structure_strategy": None,
+            "extract_pdb_chains": False,
+            "download_structures": False,
+            "structure_format": None,
+            "afdb_version": None,
+            "propagate_go": True,
+            "go_strategy": "remove",
+            "sifts_used": False,
+            "output_format": "json",
+        }
+        with open(dataset_dir / "metadata.json", "w") as f:
+            json.dump(metadata, f)
+
+        reused = _check_existing_filtered_dataset(
+            root_path=tmp_output_dir,
+            benchmark="cafa3",
+            evidence_codes=None,
+            uniprot_version=None,
+            go_version=None,
+            goa_version=None,
+            seq_sources=None,
+            support_threshold=50,
+            test_targets="superset",
+            use_sifts=False,
+            structure_source=None,
+            structure_strategy=None,
+            extract_pdb_chains=False,
+            download_structures=False,
+            propagate_go=True,
+            go_strategy="remove",
+            output_format="json",
+        )
+
+        assert reused is None
 
 
 class TestCreateSplitCommand(TestCLIBase):
