@@ -8,6 +8,9 @@ type: random
 dataset: null
 dataset_t1: null
 dataset_t2: null
+dataset_similarity: null
+dataset_partition: null
+dataset_similarity_partition: null
 
 # Where generated split artifacts are written
 output_dir: null

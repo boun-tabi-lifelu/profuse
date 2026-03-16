@@ -24,6 +24,7 @@ import hydra
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
+from profuse.data.runtime_split import _build_split_strategy
 from profuse.data.split import (
     RunnerConfig,
     run_split_from_paths,
@@ -58,15 +59,30 @@ class SplitCreator:
         #   _target_: profuse.data.splitting.splits.TemporalSplit
         #   val_ratio: 0.1
         #   seed: 42
-        strategy: BaseSplitStrategy = instantiate(self.cfg.split.strategy)
+        if isinstance(self.cfg.split.strategy, DictConfig) and "_target_" in self.cfg.split.strategy:
+            strategy: BaseSplitStrategy = instantiate(self.cfg.split.strategy)
+        else:
+            strategy = _build_split_strategy(self.cfg.split, self.output_dir)
 
-        # Datasets: accept cfg.datasets.paths as list[str]
-        dataset_names = [Path(p) for p in self.cfg.datasets_names]
-       
-        # Map dataset_paths -> RunnerConfig fields
-        # - Random / similarity: typically 1 dataset
-        # - Temporal 2-way: 2 datasets
-        # - Temporal 3-way: 3 datasets
+        dataset_paths = [str(Path(p).expanduser()) for p in self.cfg.datasets.paths]
+        if not dataset_paths:
+            raise ValueError("split_creation.datasets.paths must contain at least one dataset path.")
+
+        split_type = str(self.cfg.split.type)
+        similarity_split_types = {"sequence_similarity", "structural_similarity"}
+        temporal_split_types = {"temporal", "three_way_temporal", "temporal_similarity_stratified"}
+
+        dataset = dataset_paths[0]
+        dataset_t1 = dataset_paths[1] if len(dataset_paths) > 1 and split_type in temporal_split_types else None
+        dataset_t2 = dataset_paths[2] if len(dataset_paths) > 2 and split_type in {"temporal", "three_way_temporal"} else None
+
+        dataset_similarity = None
+        if split_type in similarity_split_types:
+            similarity_path = self.cfg.datasets.get("similarity_path")
+            if similarity_path:
+                dataset_similarity = str(Path(str(similarity_path)).expanduser())
+            elif len(dataset_paths) > 1:
+                dataset_similarity = dataset_paths[1]
 
         # Optional structures dir for structural splits / temporal stratified
         structures_dir = None
@@ -76,17 +92,37 @@ class SplitCreator:
             structures_dir = str(self.cfg.split.structures_dir)
 
         runner_cfg = RunnerConfig(
-            dataset=dataset_names[0],                 
-            dataset_t1=dataset_names[1],             # <-- pass key
-            dataset_t2=dataset_names[2],             # <-- pass key
+            dataset=dataset,
+            dataset_t1=dataset_t1,
+            dataset_t2=dataset_t2,
+            dataset_similarity=dataset_similarity,
+            dataset_partition=(
+                str(self.cfg.datasets.partition)
+                if self.cfg.datasets.get("partition") is not None
+                else None
+            ),
+            dataset_similarity_partition=(
+                str(self.cfg.datasets.similarity_partition)
+                if self.cfg.datasets.get("similarity_partition") is not None
+                else None
+            ),
             output_path=str(self.output_dir),
             structures_dir=structures_dir,
-            protein_ids=True,
-            annotations=True,
-            annotation_format="cafa5",
-            sequences=True,
-            go_obo_path=None,                # or expose a CLI flag for this
-            support_threshold=None,           # or expose a CLI flag for this
+            protein_ids=bool(self.cfg.split.get("protein_ids", True)),
+            annotations=bool(self.cfg.split.get("annotations", True)),
+            annotation_format=str(self.cfg.split.get("annotation_format", "cafa5")),
+            sequences=bool(self.cfg.split.get("sequences", True)),
+            go_obo_path=(
+                str(self.cfg.datasets.get("go_obo_path"))
+                if self.cfg.datasets.get("go_obo_path") is not None
+                else None
+            ),
+            support_threshold=(
+                int(self.cfg.datasets.get("support_threshold"))
+                if self.cfg.datasets.get("support_threshold") is not None
+                else None
+            ),
+            test_subset_manifest_name=str(self.cfg.split.get("test_subset_manifest_name", "test.csv")),
         )
         # Execute
         result = run_split_from_paths(strategy, runner_cfg)

@@ -91,6 +91,7 @@ def _normalize_split_type(split_type: str) -> str:
 
 def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitStrategy:
     split_type = _normalize_split_type(str(split_cfg.get("type", "random")))
+    strategy_name = str(split_cfg.get("strategy", "")).strip().lower().replace("-", "_")
     test_ratio = float(split_cfg.get("test_ratio", 0.1))
     val_ratio = float(split_cfg.get("val_ratio", 0.1))
     seed = int(split_cfg.get("seed", 42))
@@ -119,6 +120,8 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
         )
 
     if split_type == "temporal":
+        if strategy_name in {"three_way", "temporal_3way", "three_way_temporal"}:
+            return ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=val_ratio, seed=seed)
         return TemporalSplit(test_ratio=0.0, val_ratio=val_ratio, seed=seed)
 
     if split_type == "three_way_temporal":
@@ -200,6 +203,9 @@ def run_runtime_split(
 
     dataset_t1 = _resolve_dataset_ref(split_cfg.get("dataset_t1"))
     dataset_t2 = _resolve_dataset_ref(split_cfg.get("dataset_t2"))
+    dataset_similarity = _resolve_dataset_ref(split_cfg.get("dataset_similarity"))
+    if dataset_similarity is None and split_cfg.get("dataset_similarity_partition"):
+        dataset_similarity = dataset_t0
 
     split_type = _normalize_split_type(str(split_cfg.get("type", "random")))
     if split_type in {"temporal", "three_way_temporal", "temporal_similarity_stratified"} and not dataset_t1:
@@ -223,6 +229,17 @@ def run_runtime_split(
         dataset=str(dataset_t0),
         dataset_t1=str(dataset_t1) if dataset_t1 else None,
         dataset_t2=str(dataset_t2) if dataset_t2 else None,
+        dataset_similarity=str(dataset_similarity) if dataset_similarity else None,
+        dataset_partition=(
+            str(split_cfg.get("dataset_partition"))
+            if split_cfg.get("dataset_partition")
+            else None
+        ),
+        dataset_similarity_partition=(
+            str(split_cfg.get("dataset_similarity_partition"))
+            if split_cfg.get("dataset_similarity_partition")
+            else None
+        ),
         output_path=str(output_dir),
         structures_dir=str(split_cfg.get("structures_dir")) if split_cfg.get("structures_dir") else None,
         go_obo_path=(
@@ -246,9 +263,13 @@ def run_runtime_split(
     )
 
     logger.info(
-        "Running runtime split type=%s dataset=%s dataset_t1=%s dataset_t2=%s output_dir=%s",
+        "Running runtime split type=%s dataset=%s dataset_partition=%s dataset_similarity=%s "
+        "dataset_similarity_partition=%s dataset_t1=%s dataset_t2=%s output_dir=%s",
         split_type,
         dataset_t0,
+        runner_cfg.dataset_partition,
+        dataset_similarity,
+        runner_cfg.dataset_similarity_partition,
         dataset_t1,
         dataset_t2,
         output_dir,

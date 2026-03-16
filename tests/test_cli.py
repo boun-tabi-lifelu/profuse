@@ -613,6 +613,35 @@ class TestCreateSplitCommand(TestCLIBase):
                 
                 assert result.exit_code == 0
                 mock_run.assert_called_once()
+
+    def test_create_split_sequence_similarity_subset_mode(self, runner, tmp_output_dir):
+        """Test create-split subset-only wiring for sequence similarity."""
+        dataset_name = "cafa3"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'sequence_similarity',
+                    '--dataset', dataset_name,
+                    '--dataset-partition', 'test',
+                    '--dataset-similarity-partition', 'train',
+                    '--output', str(tmp_output_dir / "split")
+                ])
+
+                assert result.exit_code == 0
+                mock_run.assert_called_once()
+                runner_cfg = mock_run.call_args.args[1]
+                assert runner_cfg.dataset == dataset_name
+                assert runner_cfg.dataset_partition == "test"
+                assert runner_cfg.dataset_similarity == dataset_name
+                assert runner_cfg.dataset_similarity_partition == "train"
     
     def test_create_split_structural_similarity(self, runner, tmp_output_dir):
         """Test create-split with structural similarity split."""
@@ -1506,6 +1535,9 @@ class TestHelperFunctions(TestCLIBase):
                 
                 assert result.exit_code == 0
                 mock_run.assert_called_once()
+                runner_cfg = mock_run.call_args.args[1]
+                assert runner_cfg.dataset == str(dataset1_dir)
+                assert runner_cfg.dataset_t1 == str(dataset2_dir)
     
     def test_create_split_three_way_temporal(self, runner, tmp_output_dir):
         """Test create-split with three-way temporal split."""
@@ -1543,6 +1575,10 @@ class TestHelperFunctions(TestCLIBase):
                 
                 assert result.exit_code == 0
                 mock_run.assert_called_once()
+                runner_cfg = mock_run.call_args.args[1]
+                assert runner_cfg.dataset == str(benchmarks_dir / 'dataset1')
+                assert runner_cfg.dataset_t1 == str(benchmarks_dir / 'dataset2')
+                assert runner_cfg.dataset_t2 == str(benchmarks_dir / 'dataset3')
     """Test CLI edge cases and error conditions."""
     
     def test_cli_help(self, runner):

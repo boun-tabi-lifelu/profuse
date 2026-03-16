@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
 
+import pandas as pd
 import pytest
 
 from profuse.data.dataset import GOAnnotation, ProteinDataset, ProteinRecord, StructureInfo
@@ -253,6 +254,49 @@ class TestSequenceSimilaritySplit:
 
         assert mock_cdhit.call_count == 1
         assert mock_filter.call_count == 2
+
+    def test_subset_only_mode_reuses_existing_partitions_and_writes_manifest(self, monkeypatch, tmp_path):
+        train_ds = _dataset([f"TR{i:02d}" for i in range(4)])
+        test_ds = _dataset([f"TE{i:02d}" for i in range(3)])
+
+        train_path = tmp_path / "train.json"
+        test_path = tmp_path / "test.json"
+        train_ds.save(train_path)
+        test_ds.save(test_path)
+
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+            test_ids = sorted(test_seqs.keys())
+            if threshold <= 0.3:
+                return test_ids[:1]
+            if threshold <= 0.4:
+                return test_ids[:2]
+            return test_ids
+
+        monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter)
+
+        out_dir = tmp_path / "subset_out"
+        result = run_split_from_paths(
+            SequenceSimilaritySplit(thresholds=[30, 40, 50], n_jobs=1),
+            RunnerConfig(
+                dataset=str(test_path),
+                dataset_similarity=str(train_path),
+                output_path=str(out_dir),
+                protein_ids=True,
+                annotations=False,
+                sequences=False,
+            ),
+        )
+
+        assert set(result.train.get_protein_ids()) == set(train_ds.get_protein_ids())
+        assert result.val.get_protein_ids() == []
+        assert set(result.test.get_protein_ids()) == set(test_ds.get_protein_ids())
+
+        manifest = pd.read_csv(out_dir / "test.csv")
+        assert list(manifest.columns) == ["uid", "seq_30", "seq_40", "seq_50"]
+        assert manifest["uid"].tolist() == test_ds.get_protein_ids()
+        assert manifest["seq_30"].tolist() == [True, False, False]
+        assert manifest["seq_40"].tolist() == [True, True, False]
+        assert manifest["seq_50"].tolist() == [True, True, True]
 
     def test_raises_on_insufficient_clusters(self, monkeypatch):
         ds = _dataset([f"P{i:02d}" for i in range(6)])
@@ -559,6 +603,52 @@ class TestStructuralSplitValidation:
         assert train_ids.isdisjoint(val_ids),  f"train ∩ val  = {train_ids & val_ids}"
         assert train_ids.isdisjoint(test_ids), f"train ∩ test = {train_ids & test_ids}"
         assert val_ids.isdisjoint(test_ids),   f"val   ∩ test = {val_ids & test_ids}"
+
+    def test_subset_only_mode_reuses_existing_partitions(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        train_ds = self._make_ds_with_structs([f"TR{i:02d}" for i in range(4)], structs_dir)
+        test_ds = self._make_ds_with_structs([f"TE{i:02d}" for i in range(3)], structs_dir)
+
+        foldseek = self._make_foldseek(tmp_path / "work")
+        foldseek.max_similarity_to_train.return_value = {
+            "TE00": 10.0,
+            "TE01": 35.0,
+            "TE02": 80.0,
+        }
+
+        monkeypatch.setattr(
+            "profuse.data.split._foldseek_all_vs_all",
+            lambda *a, **kw: pytest.fail("subset-only mode should not run all-vs-all clustering"),
+        )
+        monkeypatch.setattr(
+            "profuse.data.split.cluster_union_find",
+            lambda *a, **kw: pytest.fail("subset-only mode should not cluster existing partitions"),
+        )
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            lambda *a, **kw: {},
+        )
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.3, 0.5, 0.9],
+            foldseek=foldseek,
+        ).split(
+            test_ds,
+            SplitContext(
+                similarity_dataset=train_ds,
+                structures_dir=structs_dir,
+            ),
+        )
+
+        assert set(result.train.get_protein_ids()) == set(train_ds.get_protein_ids())
+        assert result.val.get_protein_ids() == []
+        assert set(result.test.get_protein_ids()) == set(test_ds.get_protein_ids())
+        assert set(result.test_subsets["lt_30"].get_protein_ids()) == {"TE00"}
+        assert set(result.test_subsets["lt_50"].get_protein_ids()) == {"TE00", "TE01"}
+        assert set(result.test_subsets["lt_90"].get_protein_ids()) == {"TE00", "TE01", "TE02"}
+        foldseek.max_similarity_to_train.assert_called_once()
 
     # ── TEST 1: coverage ──────────────────────────────────────────────────
 

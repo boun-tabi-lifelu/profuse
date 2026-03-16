@@ -4,6 +4,9 @@
 # Dataset paths
 datasets:
   paths: []  # List of dataset.json paths to split
+  similarity_path: null  # Optional reference dataset for subset-only similarity splits
+  partition: null  # Optional partition of datasets.paths[0] to use (train|val|test)
+  similarity_partition: null  # Optional partition of the reference dataset
 
 # Split metadata
 split_name: null  # Name for this split configuration

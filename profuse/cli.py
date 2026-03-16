@@ -1007,6 +1007,21 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--dataset-3', "dataset3",
               help="Third-release dataset name (reserved for 3-way temporal split)",
 )
+@click.option(
+    "--dataset-similarity",
+    "dataset_similarity",
+    help="Reference dataset used for subset-only sequence/structural similarity splits.",
+)
+@click.option(
+    "--dataset-partition",
+    type=click.Choice(["train", "val", "test"]),
+    help="Optional partition to select from --dataset when it already contains split metadata.",
+)
+@click.option(
+    "--dataset-similarity-partition",
+    type=click.Choice(["train", "val", "test"]),
+    help="Optional partition to select from --dataset-similarity, or from --dataset when the reference dataset is omitted.",
+)
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -1036,6 +1051,9 @@ def create_split(
     thresholds: str,
     dataset2: Optional[str] = None,
     dataset3: Optional[str] = None,
+    dataset_similarity: Optional[str] = None,
+    dataset_partition: Optional[str] = None,
+    dataset_similarity_partition: Optional[str] = None,
     structures_dir: Optional[str] = None,
     foldseek_metric: str = 'pident'
 ) -> None:
@@ -1056,6 +1074,17 @@ def create_split(
 
         --dataset-2 TEXT
             Name of the second dataset folder under <data_root>/benchmarks/ (required for temporal split).
+
+        --dataset-similarity TEXT
+            Reference dataset used to compute similarity against for subset-only
+            sequence_similarity or structural_similarity runs.
+
+        --dataset-partition [train|val|test]
+            Optional partition of --dataset when the source dataset already contains split metadata.
+
+        --dataset-similarity-partition [train|val|test]
+            Optional partition of --dataset-similarity, or of --dataset when
+            --dataset-similarity is omitted.
 
         --output PATH
             Output directory for the split. Defaults to <data_root>/benchmarks/<dataset>/<split_type>_split.
@@ -1094,6 +1123,9 @@ def create_split(
         - Sequence-similarity split with custom thresholds
         profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
 
+        - Sequence subsets for an existing benchmark test split against train
+        profuse create-split sequence_similarity --dataset cafa3 --dataset-partition test --dataset-similarity-partition train
+
         - Structural-similarity split (requires structures + Foldseek)
         profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6,0.5,0.9
         # NOT IMPLEMENTED
@@ -1119,9 +1151,20 @@ def create_split(
         TemporalSimilarityStratifiedSplit,
     )
     from profuse.models.baselines.foldseek import FoldseekBaseline
-    from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
     from pathlib import Path
-    
+
+    def _resolve_cli_dataset_ref(ref: Optional[str]) -> Optional[str]:
+        if not ref:
+            return None
+        expanded = Path(ref).expanduser()
+        if expanded.exists():
+            return str(expanded)
+        if benchmark_registry.has(ref):
+            return ref
+        if any(token in ref for token in ("/", "~")) or ref.endswith((".json", ".parquet", ".h5", ".hdf5", ".lmdb")):
+            return str(expanded)
+        return str(_get_data_root() / "benchmarks" / ref)
+
     root_path = _get_data_root() / "benchmarks" / dataset
     if output_path is None:
         output_dir = root_path / f"{split_type}_split"
@@ -1133,27 +1176,34 @@ def create_split(
     if not processed_thresholds:
         raise click.BadParameter("No thresholds provided.", param_hint="--thresholds")
 
-    # For proteins, CD-HIT commonly supports >=0.4. If you truly allow lower, remove this.
     if split_type in ("sequence_similarity",):
         for t in processed_thresholds:
-            if t < 0.4 or t > 1.0:
-                raise click.BadParameter("For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds")
+            normalized = t / 100.0 if t > 1.0 else t
+            if normalized < 0.4 or normalized > 1.0:
+                raise click.BadParameter(
+                    "For proteins, thresholds must be in [0.4, 1.0] or [40, 100].",
+                    param_hint="--thresholds",
+                )
 
-    # Resolve dataset path: if not a registered benchmark, look under benchmarks dir
     from profuse.data.benchmarks.registry import benchmark_registry
 
-    if benchmark_registry.has(dataset):
-        resolved_dataset = dataset
-    else:
-        resolved_dataset = str(_get_data_root() / "benchmarks" / dataset)
+    resolved_dataset = _resolve_cli_dataset_ref(dataset)
+    resolved_dataset2 = _resolve_cli_dataset_ref(dataset2)
+    resolved_dataset3 = _resolve_cli_dataset_ref(dataset3)
+    resolved_similarity_dataset = _resolve_cli_dataset_ref(dataset_similarity)
+    if resolved_similarity_dataset is None and dataset_similarity_partition:
+        resolved_similarity_dataset = resolved_dataset
 
     # Build runner config (loads datasets, writes artifacts)
     runner_cfg = RunnerConfig(
-        dataset=resolved_dataset,                 
-        dataset_t1=dataset2,             
-        dataset_t2=dataset3,             
+        dataset=resolved_dataset,
+        dataset_t1=resolved_dataset2,
+        dataset_t2=resolved_dataset3,
+        dataset_similarity=resolved_similarity_dataset,
+        dataset_partition=dataset_partition,
+        dataset_similarity_partition=dataset_similarity_partition,
         output_path=str(output_dir),
-        structures_dir=structures_dir,
+        structures_dir=str(structures_dir) if structures_dir is not None else None,
         protein_ids=True,
         annotations=True,
         annotation_format="cafa5",
@@ -1224,19 +1274,8 @@ def create_split(
         if dataset2 is None:
             raise click.BadParameter("You must supply --dataset-2 for temporal.", param_hint="--dataset-2")
 
-        dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
-        if not dataset2_file_path.exists():
-            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}")
-
-        runner_cfg.dataset_path_t1 = str(dataset2_file_path)
-
         if dataset3 is not None:
-            dataset3_file_path = _get_data_root() / "benchmarks" / dataset3 / "dataset.json"
-            if not dataset3_file_path.exists():
-                raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}")
-            runner_cfg.dataset_path_t2 = str(dataset3_file_path)
-
-            strategy = ThreeWayTemporalSplit(seed=seed)  # ratios not used
+            strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
         else:
             strategy = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
 
@@ -1247,26 +1286,15 @@ def create_split(
         if structures_dir is None:
             raise click.BadParameter("You must supply --structures-dir for temporal_similarity_stratified.", param_hint="--structures-dir")
 
-        dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
-        if not dataset2_file_path.exists():
-            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}")
-        runner_cfg.dataset_path_t1 = str(dataset2_file_path)
-
-        temporal = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
-
-        # You should construct these baselines the way your project does (Hydra/etc.)
-        seq_aligner = AlignmentBasedBaseline(work_dir=str(output_dir / "seqalign_work"))
-        foldseek = FoldseekBaseline(
-            work_dir=str(output_dir / "foldseek_work"),
-            similarity_metric=foldseek_metric,
-        )
-
         strategy = TemporalSimilarityStratifiedSplit(
-            temporal_split=temporal,
-            seq_aligner=seq_aligner,
-            foldseek=foldseek,
+            seq_thr=50.0,
+            struct_thr=0.5,
             val_ratio=val_ratio,
             seed=seed,
+            num_workers=8,
+            query_suffix=".cif",
+            work_dir=str(output_dir / "split_work"),
+            foldseek_kwargs={"similarity_metric": foldseek_metric},
         )
 
     else:

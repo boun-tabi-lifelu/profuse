@@ -77,6 +77,37 @@ def test_run_runtime_split_sequence_thresholds_from_csv(tmp_path, monkeypatch):
     assert strategy.thresholds == [0.5, 0.7, 0.95]
 
 
+def test_run_runtime_split_sequence_subset_mode_wires_similarity_dataset(tmp_path, monkeypatch):
+    captured = {}
+
+    def _fake_run(strategy, cfg):
+        captured["strategy"] = strategy
+        captured["cfg"] = cfg
+
+    monkeypatch.setattr(runtime_split, "run_split_from_paths", _fake_run)
+    monkeypatch.setattr(runtime_split, "get_data_root", lambda: tmp_path)
+
+    split_cfg = OmegaConf.create(
+        {
+            "enabled": True,
+            "type": "sequence_similarity",
+            "dataset": "cafa3",
+            "dataset_partition": "test",
+            "dataset_similarity_partition": "train",
+            "output_dir": str(tmp_path / "out"),
+        }
+    )
+    dataset_cfg = OmegaConf.create({"dataset_name": "cafa3"})
+
+    runtime_split.run_runtime_split(split_cfg, dataset_cfg, default_output_dir=tmp_path / "default_out")
+
+    assert isinstance(captured["strategy"], SequenceSimilaritySplit)
+    assert captured["cfg"].dataset == str(tmp_path / "benchmarks" / "cafa3")
+    assert captured["cfg"].dataset_partition == "test"
+    assert captured["cfg"].dataset_similarity == str(tmp_path / "benchmarks" / "cafa3")
+    assert captured["cfg"].dataset_similarity_partition == "train"
+
+
 def test_run_runtime_split_temporal_requires_t1(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime_split, "get_data_root", lambda: tmp_path)
     split_cfg = OmegaConf.create({"enabled": True, "type": "temporal", "dataset": "cafa3"})

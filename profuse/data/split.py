@@ -15,12 +15,14 @@ from typing import (
     Set,
     Tuple,
     Any,
+    Iterable,
 )
 
 import re
 
 from collections import defaultdict
 
+import pandas as pd
 from sklearn.model_selection import train_test_split
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord
@@ -58,10 +60,13 @@ class SplitContext:
 
     - dataset_t1: "new release" for TemporalSplit
     - dataset_t2: third release for ThreeWayTemporalSplit
+    - similarity_dataset: reference dataset used to compute similarity against
+      while the primary dataset is the one being subsetted
     - structures_dir: needed for Foldseek-based structural splits
     """
     dataset_t1: Optional[ProteinDataset] = None
     dataset_t2: Optional[ProteinDataset] = None
+    similarity_dataset: Optional[ProteinDataset] = None
     structures_dir: Optional[Path] = None
 
 
@@ -75,6 +80,8 @@ class SplitSaveOptions:
     annotations: bool = False
     sequences: bool = False
     annotation_format: Literal["json", "cafa5", "pdbch"] = "json"
+    save_test_subset_manifest: bool = True
+    test_subset_manifest_name: str = "test.csv"
 
 
 # -----------------------------
@@ -86,6 +93,50 @@ class SplitResult:
     val: ProteinDataset
     test: ProteinDataset
     test_subsets: Dict[str, ProteinDataset]
+    split_type: SplitType
+
+
+def _normalize_similarity_thresholds(thresholds: Iterable[float | int]) -> List[float]:
+    normalized: List[float] = []
+    for raw_threshold in thresholds:
+        threshold = float(raw_threshold)
+        if threshold > 1.0:
+            threshold /= 100.0
+        if threshold <= 0.0 or threshold > 1.0:
+            raise ValueError(
+                f"Similarity threshold must be in (0, 1] or (0, 100], got {raw_threshold!r}"
+            )
+        normalized.append(threshold)
+
+    if not normalized:
+        raise ValueError("thresholds must be non-empty")
+
+    return sorted(normalized)
+
+
+def _threshold_percent_label(threshold: float) -> str:
+    return str(int(round(float(threshold) * 100)))
+
+
+def _enforce_monotonic_threshold_subsets(raw_subsets: Dict[float, Set[str]]) -> Dict[float, Set[str]]:
+    """
+    Enforce lt_low ⊆ lt_high across ascending thresholds.
+    """
+    enforced_subsets: Dict[float, Set[str]] = {}
+    cumulative: Optional[Set[str]] = None
+
+    for threshold in sorted(raw_subsets):
+        current = set(raw_subsets[threshold])
+        if cumulative is None:
+            enforced_subsets[threshold] = current
+            cumulative = current.copy()
+            continue
+
+        enforced = current | cumulative
+        enforced_subsets[threshold] = enforced
+        cumulative = enforced
+
+    return enforced_subsets
 
 
 # -----------------------------
@@ -195,6 +246,30 @@ class BaseSplitStrategy(ABC):
 
         return list(train_ids), list(val_ids), list(test_ids)
 
+    @staticmethod
+    def _is_subset_only_context(context: Optional[SplitContext]) -> bool:
+        if context is None:
+            return False
+        return context.similarity_dataset is not None
+
+    def _resolve_similarity_context(
+        self,
+        dataset: ProteinDataset,
+        context: SplitContext,
+    ) -> Tuple[ProteinDataset, ProteinDataset]:
+        """
+        Reuse an existing reference dataset without re-dividing the input dataset.
+
+        In subset-only mode:
+        - `dataset` is the dataset being subsetted
+        - `context.similarity_dataset` is the reference dataset used to compute similarity
+        """
+        if context.similarity_dataset is None:
+            raise ValueError(
+                f"{self.__class__.__name__} subset-only mode requires context.similarity_dataset."
+            )
+        return context.similarity_dataset, dataset
+
     @abstractmethod
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
         ...
@@ -214,6 +289,7 @@ class BaseSplitStrategy(ABC):
             val=self.val_dataset,
             test=self.test_dataset,
             test_subsets=self.test_subsets or {},
+            split_type=self.split_type,
         )
 
 
@@ -705,15 +781,101 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         n_jobs: int = 8,
     ):
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
-        self.thresholds = sorted([float(t) for t in thresholds])
-        if not self.thresholds:
-            raise ValueError("thresholds must be non-empty")
+        self.thresholds = _normalize_similarity_thresholds(thresholds)
         self.max_threshold = max(self.thresholds)
         self.min_threshold = min(self.thresholds)
         self.n_jobs = int(n_jobs)
 
+    def _build_test_subsets(
+        self,
+        train_dataset: ProteinDataset,
+        test_dataset: ProteinDataset,
+    ) -> Tuple[Dict[str, ProteinDataset], Dict[float, Set[str]], Dict[str, float]]:
+        train_seqs = {
+            uid: seq
+            for uid, seq in train_dataset.get_sequences().items()
+            if seq and seq.strip()
+        }
+        test_seqs = {
+            uid: seq
+            for uid, seq in test_dataset.get_sequences().items()
+            if seq and seq.strip()
+        }
+
+        missing_test_sequences = sorted(set(test_dataset.get_protein_ids()) - set(test_seqs))
+        if missing_test_sequences:
+            logger.warning(
+                "[SequenceSimilaritySplit] %d test proteins have no sequence and will not "
+                "appear in similarity subsets: %s",
+                len(missing_test_sequences),
+                missing_test_sequences[:10],
+            )
+
+        raw_subsets: Dict[float, Set[str]] = {}
+        for threshold in self.thresholds:
+            filtered = filter_by_similarity(
+                train_seqs=train_seqs,
+                test_seqs=test_seqs,
+                threshold=threshold,
+                n_jobs=self.n_jobs,
+            )
+            raw_subsets[threshold] = set(filtered)
+
+        enforced_subsets = _enforce_monotonic_threshold_subsets(raw_subsets)
+
+        subsets: Dict[str, ProteinDataset] = {}
+        uid_to_min_threshold: Dict[str, float] = {}
+        for threshold in self.thresholds:
+            subset_name = f"lt_{_threshold_percent_label(threshold)}"
+            subset_ids = sorted(enforced_subsets[threshold])
+            subsets[subset_name] = (
+                test_dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                if subset_ids else ProteinDataset()
+            )
+            for uid in subset_ids:
+                uid_to_min_threshold.setdefault(uid, threshold)
+
+        return subsets, enforced_subsets, uid_to_min_threshold
+
+    def _annotate_test_metadata(
+        self,
+        enforced_subsets: Dict[float, Set[str]],
+        uid_to_min_threshold: Dict[str, float],
+    ) -> None:
+        for uid, rec in self.test_dataset.records.items():
+            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
+            smeta["thresholds"] = [
+                threshold for threshold in self.thresholds if uid in enforced_subsets[threshold]
+            ]
+            smeta["min_threshold"] = uid_to_min_threshold.get(uid)
+            smeta["max_threshold"] = self.max_threshold
+
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
         logger.info(f"[SequenceSimilaritySplit] thresholds={self.thresholds} max={self.max_threshold}")
+
+        if self._is_subset_only_context(context):
+            assert context is not None
+            self.train_dataset, self.test_dataset = self._resolve_similarity_context(
+                dataset, context
+            )
+            self.val_dataset = ProteinDataset()
+            self.test_subsets, enforced_subsets, uid_to_min_threshold = self._build_test_subsets(
+                self.train_dataset,
+                self.test_dataset,
+            )
+            self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
+
+            logger.info(
+                "[SequenceSimilaritySplit] subset-only mode reference=%d test=%d %s",
+                len(self.train_dataset.records),
+                len(self.test_dataset.records),
+                " ".join(
+                    f"lt_{_threshold_percent_label(t)}="
+                    f"{len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
+                    for t in self.thresholds
+                ),
+            )
+            return self._finalize_and_label()
 
         sequences = dataset.get_sequences()
 
@@ -786,60 +948,12 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             if base_test_ids else ProteinDataset()
         )
 
-        # --- Step 2: Build similarity subsets ---
-        train_seqs = {uid: s for uid, s in self.train_dataset.get_sequences().items() if s and s.strip()}
-        test_seqs  = {uid: seq for uid, seq in base_test_ds.get_sequences().items() if seq and seq.strip()}
-
         self.test_dataset = base_test_ds
-
-        # Run filter_by_similarity once per threshold
-        raw_subsets: Dict[float, Set[str]] = {}
-        for t in self.thresholds:
-            filtered = filter_by_similarity(
-                train_seqs=train_seqs,
-                test_seqs=test_seqs,
-                threshold=t,
-                n_jobs=self.n_jobs,
-            )
-            raw_subsets[t] = set(filtered)
-
-        # --- Step 3: Enforce monotonicity  lt_T ⊆ lt_{T+1} ---
-        # Semantics: lt_T = proteins with NO train match at threshold T
-        # Lower T → stricter → fewer proteins → lt_low ⊆ lt_high
-        # Enforce by cumulative union from the bottom upward.
-        enforced_subsets: Dict[float, Set[str]] = {}
-        sorted_thresholds = sorted(self.thresholds)
-        cumulative: Optional[Set[str]] = None
-
-        for t in sorted_thresholds:
-            current = raw_subsets[t]
-            if cumulative is None:
-                enforced_subsets[t] = current
-                cumulative = current.copy()
-            else:
-                enforced = current | cumulative   # guarantees ⊇ previous
-                enforced_subsets[t] = enforced
-                cumulative = enforced
-
-        self.test_subsets = {}
-        uid_to_min_threshold: Dict[str, float] = {}
-
-        for t in sorted_thresholds:
-            subset_name = f"lt_{int(t * 100)}"
-            subset_ids  = sorted(enforced_subsets[t])
-            self.test_subsets[subset_name] = (
-                dataset.filter_by_protein_ids(subset_ids, inplace=False)
-                if subset_ids else ProteinDataset()
-            )
-            for uid in subset_ids:
-                uid_to_min_threshold.setdefault(uid, t)
-
-        # --- per-record metadata ---
-        for uid, rec in self.test_dataset.records.items():
-            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            smeta["thresholds"]    = [t for t in sorted_thresholds if uid in enforced_subsets[t]]
-            smeta["min_threshold"] = uid_to_min_threshold.get(uid)
-            smeta["max_threshold"] = self.max_threshold
+        self.test_subsets, enforced_subsets, uid_to_min_threshold = self._build_test_subsets(
+            self.train_dataset,
+            self.test_dataset,
+        )
+        self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
 
         logger.info(
             "[SequenceSimilaritySplit] "
@@ -847,8 +961,8 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             f"val={len(self.val_dataset.records)} "
             f"test_total={len(self.test_dataset.records)} "
             + " ".join(
-                f"lt_{int(t*100)}={len(self.test_subsets[f'lt_{int(t*100)}'].records)}"
-                for t in sorted_thresholds
+                f"lt_{_threshold_percent_label(t)}={len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
+                for t in self.thresholds
             )
         )
 
@@ -943,14 +1057,150 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         query_suffix: str = ".cif",
     ):
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
-        self.thresholds = sorted([float(t) for t in thresholds])
-        if not self.thresholds:
-            raise ValueError("thresholds must be non-empty")
+        self.thresholds = _normalize_similarity_thresholds(thresholds)
         self.max_threshold = max(self.thresholds)
 
         self.foldseek = foldseek
         self.num_workers = int(num_workers)
         self.query_suffix = str(query_suffix)
+
+    def _structurable_ids(
+        self,
+        dataset: ProteinDataset,
+        available_struct_stems: Set[str],
+    ) -> List[str]:
+        structurable_ids: List[str] = []
+        for uid in dataset.get_protein_ids():
+            rec = dataset.records[uid]
+            if not getattr(rec, "structures", None):
+                continue
+            for struct_info in rec.structures.values():
+                struct_id_stem = struct_info.structure_id.split("_")[0].lower()
+                if struct_id_stem in available_struct_stems:
+                    structurable_ids.append(uid)
+                    break
+        return structurable_ids
+
+    def _build_test_subsets(
+        self,
+        train_dataset: ProteinDataset,
+        test_dataset: ProteinDataset,
+        *,
+        structures_dir: Path,
+        metric: str,
+        threshold_scale: float,
+    ) -> Tuple[Dict[str, ProteinDataset], Dict[float, Set[str]], Dict[str, float], Dict[str, float]]:
+        available_struct_stems = {
+            p.stem.lower()
+            for p in structures_dir.glob(f"*{self.query_suffix}")
+        }
+        train_ids = self._structurable_ids(train_dataset, available_struct_stems)
+        test_ids = self._structurable_ids(test_dataset, available_struct_stems)
+
+        missing_test_structures = sorted(set(test_dataset.get_protein_ids()) - set(test_ids))
+        if missing_test_structures:
+            logger.warning(
+                "[StructuralSimilaritySplit] %d test proteins have no matching structure and "
+                "will not appear in structural subsets: %s",
+                len(missing_test_structures),
+                missing_test_structures[:10],
+            )
+
+        if not test_ids:
+            empty_subsets = {
+                f"lt_{_threshold_percent_label(threshold)}": ProteinDataset()
+                for threshold in self.thresholds
+            }
+            return empty_subsets, {threshold: set() for threshold in self.thresholds}, {}, {}
+
+        max_sim: Dict[str, float]
+        if not train_ids:
+            logger.warning(
+                "[StructuralSimilaritySplit] No train proteins have matching structures. "
+                "Treating all structurable test proteins as novel to train."
+            )
+            max_sim = {uid: 0.0 for uid in test_ids}
+        else:
+            work = Path(self.foldseek.work_dir)
+            db_dir = work / "split_train_structs"
+            q_dir = work / "split_query_structs"
+            db_dir.mkdir(parents=True, exist_ok=True)
+            q_dir.mkdir(parents=True, exist_ok=True)
+            for directory in (db_dir, q_dir):
+                for path in directory.iterdir():
+                    try:
+                        path.unlink()
+                    except Exception:
+                        pass
+
+            train_structurable = train_dataset.filter_by_protein_ids(train_ids, inplace=False)
+            test_structurable = test_dataset.filter_by_protein_ids(test_ids, inplace=False)
+            build_uid_structure_symlink_dir(
+                train_structurable,
+                structures_dir,
+                db_dir,
+                suffix=self.query_suffix,
+            )
+            build_uid_structure_symlink_dir(
+                test_structurable,
+                structures_dir,
+                q_dir,
+                suffix=self.query_suffix,
+            )
+
+            self.foldseek.db_input_dir = str(db_dir)
+            self.foldseek.query_input_dir = str(q_dir)
+            self.foldseek.structure_suffix = self.query_suffix
+            self.foldseek.train(train_structurable)
+
+            max_sim = self.foldseek.max_similarity_to_train(
+                test_structurable,
+                metric=metric,
+                num_workers=self.num_workers,
+                default=0.0,
+            )
+
+        raw_subsets: Dict[float, Set[str]] = {}
+        for threshold in self.thresholds:
+            raw_subsets[threshold] = {
+                uid for uid in test_ids
+                if float(max_sim.get(uid, 0.0)) < threshold * threshold_scale
+            }
+
+        enforced_subsets = _enforce_monotonic_threshold_subsets(raw_subsets)
+        subsets: Dict[str, ProteinDataset] = {}
+        uid_to_min_threshold: Dict[str, float] = {}
+        for threshold in self.thresholds:
+            subset_name = f"lt_{_threshold_percent_label(threshold)}"
+            subset_ids = sorted(enforced_subsets[threshold])
+            subsets[subset_name] = (
+                test_dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                if subset_ids else ProteinDataset()
+            )
+            for uid in subset_ids:
+                uid_to_min_threshold.setdefault(uid, threshold)
+
+        return subsets, enforced_subsets, uid_to_min_threshold, max_sim
+
+    def _annotate_test_metadata(
+        self,
+        *,
+        enforced_subsets: Dict[float, Set[str]],
+        uid_to_min_threshold: Dict[str, float],
+        max_sim: Dict[str, float],
+        threshold_scale: float,
+    ) -> None:
+        for uid, rec in self.test_dataset.records.items():
+            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
+            raw_score = max_sim.get(uid)
+            smeta["struct_max_to_train"] = (
+                float(raw_score) / threshold_scale if raw_score is not None else None
+            )
+            smeta["thresholds"] = [
+                threshold for threshold in self.thresholds if uid in enforced_subsets[threshold]
+            ]
+            smeta["min_threshold"] = uid_to_min_threshold.get(uid)
+            smeta["max_threshold"] = self.max_threshold
 
 
     # ------------------------------------------------------------------
@@ -964,6 +1214,42 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         structures_dir = Path(context.structures_dir)
         metric = self.foldseek.similarity_metric
         threshold_scale = 100.0 if metric == "pident" else 1.0
+
+        if self._is_subset_only_context(context):
+            self.train_dataset, self.test_dataset = self._resolve_similarity_context(
+                dataset, context
+            )
+            self.val_dataset = ProteinDataset()
+            (
+                self.test_subsets,
+                enforced_subsets,
+                uid_to_min_threshold,
+                max_sim,
+            ) = self._build_test_subsets(
+                self.train_dataset,
+                self.test_dataset,
+                structures_dir=structures_dir,
+                metric=metric,
+                threshold_scale=threshold_scale,
+            )
+            self._annotate_test_metadata(
+                enforced_subsets=enforced_subsets,
+                uid_to_min_threshold=uid_to_min_threshold,
+                max_sim=max_sim,
+                threshold_scale=threshold_scale,
+            )
+
+            logger.info(
+                "[StructuralSimilaritySplit] subset-only mode reference=%d test=%d %s",
+                len(self.train_dataset.records),
+                len(self.test_dataset.records),
+                " ".join(
+                    f"lt_{_threshold_percent_label(t)}="
+                    f"{len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
+                    for t in self.thresholds
+                ),
+            )
+            return self._finalize_and_label()
 
         # --- Normalize filenames ---
         try:
@@ -1078,82 +1364,24 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         )
         self.test_dataset  = dataset.filter_by_protein_ids(test_ids, inplace=False)
 
-        # --- Step 6: Build symlink dirs for train/test, run Foldseek ---
-        db_dir = work / "split_train_structs"
-        q_dir  = work / "split_query_structs"
-        db_dir.mkdir(parents=True, exist_ok=True)
-        q_dir.mkdir(parents=True, exist_ok=True)
-        for d in (db_dir, q_dir):
-            for p in d.iterdir():
-                try:
-                    p.unlink()
-                except Exception:
-                    pass
-
-        build_uid_structure_symlink_dir(self.train_dataset, structures_dir, db_dir, suffix=self.query_suffix)
-        build_uid_structure_symlink_dir(self.test_dataset,  structures_dir, q_dir,  suffix=self.query_suffix)
-
-        test_symlinks = list(q_dir.glob(f"*{self.query_suffix}"))
-        if len(test_symlinks) != len(test_ids):
-            logger.warning(
-                "Symlink count mismatch: expected %d, got %d.",
-                len(test_ids), len(test_symlinks),
-            )
-
-        self.foldseek.db_input_dir   = str(db_dir)
-        self.foldseek.query_input_dir = str(q_dir)
-        self.foldseek.structure_suffix = self.query_suffix
-        self.foldseek.train(self.train_dataset)
-
-        # --- Step 7: Max similarity test → train ---
-        max_sim = self.foldseek.max_similarity_to_train(
+        (
+            self.test_subsets,
+            enforced_subsets,
+            uid_to_min_threshold,
+            max_sim,
+        ) = self._build_test_subsets(
+            self.train_dataset,
             self.test_dataset,
+            structures_dir=structures_dir,
             metric=metric,
-            num_workers=self.num_workers,
-            default=0.0,
+            threshold_scale=threshold_scale,
         )
-
-        # --- Step 8: Threshold subsets with monotonicity enforcement ---
-        raw_subsets: Dict[float, Set[str]] = {}
-        for t in self.thresholds:
-            raw_subsets[t] = {
-                uid for uid in test_ids
-                if float(max_sim.get(uid, 0.0)) < t * threshold_scale
-            }
-
-        # Enforce lt_low ⊆ lt_high (cumulative union from the bottom upward)
-        enforced_subsets: Dict[float, Set[str]] = {}
-        cumulative: Optional[Set[str]] = None
-        for t in self.thresholds:  # already sorted ascending
-            current = raw_subsets[t]
-            if cumulative is None:
-                enforced_subsets[t] = current
-                cumulative = current.copy()
-            else:
-                enforced = current | cumulative
-                enforced_subsets[t] = enforced
-                cumulative = enforced
-
-        self.test_subsets = {}
-        uid_to_min_threshold: Dict[str, float] = {}
-        for t in self.thresholds:
-            subset_name = f"lt_{int(t * 100)}"
-            subset_ids  = sorted(enforced_subsets[t])
-            self.test_subsets[subset_name] = (
-                dataset.filter_by_protein_ids(subset_ids, inplace=False)
-                if subset_ids else ProteinDataset()
-            )
-            for uid in subset_ids:
-                uid_to_min_threshold.setdefault(uid, t)
-
-        # --- Per-record metadata ---
-        for uid, rec in self.test_dataset.records.items():
-            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            s = float(max_sim.get(uid, 0.0)) / threshold_scale
-            smeta["struct_max_to_train"] = s
-            smeta["thresholds"]    = [t for t in self.thresholds if uid in enforced_subsets[t]]
-            smeta["min_threshold"] = uid_to_min_threshold.get(uid)
-            smeta["max_threshold"] = self.max_threshold
+        self._annotate_test_metadata(
+            enforced_subsets=enforced_subsets,
+            uid_to_min_threshold=uid_to_min_threshold,
+            max_sim=max_sim,
+            threshold_scale=threshold_scale,
+        )
 
         logger.info(
             "[StructuralSimilaritySplit] "
@@ -1162,7 +1390,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             len(self.val_dataset.records),
             len(self.test_dataset.records),
             " ".join(
-                f"lt_{int(t*100)}={len(self.test_subsets[f'lt_{int(t*100)}'].records)}"
+                f"lt_{_threshold_percent_label(t)}={len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
                 for t in self.thresholds
             ),
         )
@@ -1370,6 +1598,28 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
 # -----------------------------
 class SplitArtifactWriter:
     @staticmethod
+    def _manifest_column_name(split_type: SplitType, subset_name: str) -> str:
+        match = re.fullmatch(r"lt_(\d+)", subset_name)
+        if match:
+            suffix = match.group(1)
+            if split_type == SplitType.SEQUENCE_SIMILARITY:
+                return f"seq_{suffix}"
+            if split_type == SplitType.STRUCTURAL_SIMILARITY:
+                return f"struct_{suffix}"
+        return subset_name
+
+    @staticmethod
+    def _subset_sort_key(item: Tuple[str, str]) -> Tuple[int, str, int]:
+        subset_name, column_name = item
+        match = re.fullmatch(r"(?:lt|seq|struct)_(\d+)", subset_name) or re.fullmatch(
+            r"(?:lt|seq|struct)_(\d+)",
+            column_name,
+        )
+        if match:
+            return (0, column_name.split("_", 1)[0], int(match.group(1)))
+        return (1, column_name, 0)
+
+    @staticmethod
     def save_part(ds: ProteinDataset, outdir: Path, name: str, opts: SplitSaveOptions) -> None:
         outdir.mkdir(parents=True, exist_ok=True)
 
@@ -1390,6 +1640,41 @@ class SplitArtifactWriter:
             ds.save_sequences_as_fasta(outdir / f"{name}_sequences.fasta")
 
     @classmethod
+    def build_test_subset_manifest(cls, result: SplitResult) -> pd.DataFrame:
+        column_pairs = [
+            (subset_name, cls._manifest_column_name(result.split_type, subset_name))
+            for subset_name in (result.test_subsets or {})
+        ]
+        seen_columns: Set[str] = set()
+        for _, column_name in column_pairs:
+            if column_name in seen_columns:
+                raise ValueError(f"Duplicate test subset manifest column: {column_name}")
+            seen_columns.add(column_name)
+
+        ordered_pairs = sorted(column_pairs, key=cls._subset_sort_key)
+        subset_members = {
+            subset_name: set(subset_ds.get_protein_ids())
+            for subset_name, subset_ds in (result.test_subsets or {}).items()
+        }
+        columns = ["uid"] + [column_name for _, column_name in ordered_pairs]
+        rows: List[Dict[str, Any]] = []
+
+        for uid in result.test.get_protein_ids():
+            row: Dict[str, Any] = {"uid": uid}
+            for subset_name, column_name in ordered_pairs:
+                row[column_name] = uid in subset_members[subset_name]
+            rows.append(row)
+
+        return pd.DataFrame(rows, columns=columns)
+
+    @classmethod
+    def save_test_subset_manifest(cls, result: SplitResult, opts: SplitSaveOptions) -> None:
+        manifest = cls.build_test_subset_manifest(result)
+        output_path = Path(opts.output_path) / opts.test_subset_manifest_name
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest.to_csv(output_path, index=False)
+
+    @classmethod
     def save(cls, result: SplitResult, opts: SplitSaveOptions) -> None:
         outdir = Path(opts.output_path)
         outdir.mkdir(parents=True, exist_ok=True)
@@ -1400,6 +1685,9 @@ class SplitArtifactWriter:
 
         for subset_name, subset_ds in (result.test_subsets or {}).items():
             cls.save_part(subset_ds, outdir, f"test_{subset_name}", opts)
+
+        if opts.save_test_subset_manifest and result.test_subsets:
+            cls.save_test_subset_manifest(result, opts)
 
 from profuse.data.dataset import ProteinDataset, OntologyAspect
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -1484,6 +1772,9 @@ class RunnerConfig:
     output_path: str
     dataset_t1: Optional[str] = None
     dataset_t2: Optional[str] = None
+    dataset_similarity: Optional[str] = None
+    dataset_partition: Optional[Literal["train", "val", "test"]] = None
+    dataset_similarity_partition: Optional[Literal["train", "val", "test"]] = None
     structures_dir: Optional[str] = None
 
     # manager options (optional)
@@ -1495,6 +1786,25 @@ class RunnerConfig:
     annotations: bool = False
     sequences: bool = False
     annotation_format: Literal["json", "cafa5", "pdbch"] = "json"
+    save_test_subset_manifest: bool = True
+    test_subset_manifest_name: str = "test.csv"
+
+def _select_partition(
+    dataset: ProteinDataset,
+    partition: Optional[Literal["train", "val", "test"]],
+    *,
+    role: str,
+) -> ProteinDataset:
+    if partition is None:
+        return dataset
+
+    selected = dataset.get_split(partition)
+    if not selected.records:
+        raise ValueError(
+            f"Requested {role} partition '{partition}', but the loaded dataset "
+            "does not expose any records for that split."
+        )
+    return selected
 
 def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> SplitResult:
     ds0 = load_dataset_any(
@@ -1504,6 +1814,7 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         transform_labels=False,
         prepared=False,
     )
+    ds0 = _select_partition(ds0, cfg.dataset_partition, role="dataset")
 
     ctx = SplitContext()
     if cfg.dataset_t1:
@@ -1522,6 +1833,29 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             transform_labels=False,
             prepared=False,
         )
+    if cfg.dataset_similarity:
+        ctx.similarity_dataset = load_dataset_any(
+            cfg.dataset_similarity,
+            go_obo_path=cfg.go_obo_path,
+            support_threshold=cfg.support_threshold,
+            transform_labels=False,
+            prepared=False,
+        )
+    elif cfg.dataset_similarity_partition:
+        ctx.similarity_dataset = load_dataset_any(
+            cfg.dataset,
+            go_obo_path=cfg.go_obo_path,
+            support_threshold=cfg.support_threshold,
+            transform_labels=False,
+            prepared=False,
+        )
+
+    if ctx.similarity_dataset is not None:
+        ctx.similarity_dataset = _select_partition(
+            ctx.similarity_dataset,
+            cfg.dataset_similarity_partition,
+            role="similarity_dataset",
+        )
     if cfg.structures_dir:
         ctx.structures_dir = Path(cfg.structures_dir)
 
@@ -1533,6 +1867,8 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         annotations=cfg.annotations,
         sequences=cfg.sequences,
         annotation_format=cfg.annotation_format,
+        save_test_subset_manifest=cfg.save_test_subset_manifest,
+        test_subset_manifest_name=cfg.test_subset_manifest_name,
     )
     SplitArtifactWriter.save(result, save_opts)
     return result
