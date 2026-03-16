@@ -1,7 +1,14 @@
 defaults:
-  - split_creation: default
+  - split: default
   - env: default
   - _self_
+
+# Dataset paths
+datasets:
+  paths: []  # List of dataset.json paths to split
+  similarity_path: null  # Optional reference dataset for subset-only similarity splits
+  partition: null  # Optional partition of datasets.paths[0] to use (train|val|test)
+  similarity_partition: null  # Optional partition of the reference dataset
 
 output:
   data_dir: ${env.paths.data_dir}

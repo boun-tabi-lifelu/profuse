@@ -49,7 +49,6 @@ class SplitCreator:
 
     def create_split(self):
         logger.info("=" * 80)
-        logger.info(f"Creating split: {self.cfg.split_name}")
         logger.info(f"Split type: {self.cfg.split.type}")
         logger.info("=" * 80)
 
@@ -138,7 +137,7 @@ class SplitCreator:
         logger.info("=" * 80)
 
 
-@hydra.main(version_base="1.1", config_path="conf", config_name="split")
+@hydra.main(version_base="1.1", config_path="conf", config_name="create_split")
 def main(cfg: DictConfig):
     logger.info("\n" + "=" * 80)
     logger.info("SPLIT CREATION CONFIGURATION")
