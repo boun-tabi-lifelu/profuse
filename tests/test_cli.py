@@ -501,6 +501,109 @@ class TestCreateDatasetCommand(TestCLIBase):
         # Should have called get_sequences_with_records for the missing proteins
         mock_rest_instance.get_sequences_with_records.assert_called_once()
 
+    def test_create_dataset_with_benchmark_uses_manager_resolution(self, runner, tmp_output_dir):
+        """Benchmark-backed dataset creation should resolve locally via ProteinDatasetManager."""
+        benchmark_dir = tmp_output_dir / "benchmarks" / "cafa3"
+        benchmark_dir.mkdir(parents=True, exist_ok=True)
+
+        fake_dataset = ProteinDataset()
+        fake_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                go_annotations=[],
+            )
+        }
+
+        captured: list[dict] = []
+
+        class FakeManager:
+            def __init__(self, **kwargs):
+                captured.append(kwargs)
+                self.root = Path(kwargs["source"])
+                self.dataset = fake_dataset
+
+            def ensure_ready(self):
+                return None
+
+        with patch("profuse.data.utils._check_existing_filtered_dataset", return_value=None):
+            with patch("profuse.data.dataset_manager.ProteinDatasetManager", FakeManager):
+                result = runner.invoke(cli, [
+                    "create-dataset",
+                    "--benchmark", "cafa3",
+                    "--name", "cafa3-s50",
+                    "--support-threshold", "50",
+                    "--output-dir", str(tmp_output_dir),
+                ])
+
+        assert result.exit_code == 0
+        assert "Using cafa3 data from" in result.output
+        assert captured
+        assert captured[0]["source"] == benchmark_dir
+        assert captured[0]["dataset_name"] == "cafa3"
+        assert captured[0]["download_if_missing"] is True
+
+    def test_existing_dataset_check_matches_benchmark_and_support_threshold(self, tmp_output_dir):
+        """Compatible benchmark datasets should be reusable across identical reruns."""
+        from profuse.data.utils import _check_existing_filtered_dataset
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+
+        ds = ProteinDataset()
+        ds.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                go_annotations=[],
+            )
+        }
+        ds.save(dataset_dir / "dataset.json", fmt="json")
+
+        metadata = {
+            "benchmark": ["cafa3"],
+            "uniprot_version": None,
+            "go_version": None,
+            "goa_version": None,
+            "evidence_codes": ["EXP", "IDA"],
+            "protein_ids_file": None,
+            "seq_sources": None,
+            "support_threshold": 50,
+            "structure_source": None,
+            "structure_strategy": None,
+            "extract_pdb_chains": False,
+            "download_structures": False,
+            "structure_format": None,
+            "afdb_version": None,
+            "propagate_go": True,
+            "go_strategy": "remove",
+            "sifts_used": False,
+            "output_format": "json",
+        }
+        with open(dataset_dir / "metadata.json", "w") as f:
+            json.dump(metadata, f)
+
+        reused = _check_existing_filtered_dataset(
+            root_path=tmp_output_dir,
+            benchmark="cafa3",
+            evidence_codes="EXP,IDA",
+            uniprot_version=None,
+            go_version=None,
+            goa_version=None,
+            seq_sources=None,
+            support_threshold=50,
+            use_sifts=False,
+            structure_source=None,
+            structure_strategy=None,
+            extract_pdb_chains=False,
+            download_structures=False,
+            propagate_go=True,
+            go_strategy="remove",
+            output_format="json",
+        )
+
+        assert reused == dataset_dir / "dataset.json"
+
 
 class TestCreateSplitCommand(TestCLIBase):
     """Test create-split command functionality."""

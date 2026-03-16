@@ -166,7 +166,7 @@ def load_go_csv_to_aspect_map(csv_path: Path) -> Dict[str, str]:
 
 def _check_existing_filtered_dataset(
         root_path: Path,
-        evidence_codes: Optional[List[str]],
+        evidence_codes: Optional[List[str] | str],
         uniprot_version: str,
         use_sifts: bool = False,
         structure_source: Optional[str] = None,
@@ -175,7 +175,9 @@ def _check_existing_filtered_dataset(
         protein_ids: Optional[List[str]] = None,
         go_version: Optional[str] = None,
         goa_version: Optional[str] = None,
-        seq_sources: Optional[List[str]] = None,
+        seq_sources: Optional[List[str] | str] = None,
+        benchmark: Optional[List[str] | str] = None,
+        support_threshold: Optional[int] = None,
         download_structures: bool = False,
         structure_format: Optional[str] = None,
         afdb_version: Optional[int] = None,
@@ -215,6 +217,22 @@ def _check_existing_filtered_dataset(
             logger.debug("No benchmarks directory found")
             return None
         
+        def _normalize_cli_list(raw, *, lower: bool = False, upper: bool = False):
+            if raw is None:
+                return None
+
+            if isinstance(raw, str):
+                values = [item.strip() for item in raw.split(",") if item.strip()]
+            else:
+                values = [str(item).strip() for item in raw if str(item).strip()]
+
+            if lower:
+                values = [item.lower() for item in values]
+            if upper:
+                values = [item.upper() for item in values]
+
+            return sorted(values) if values else None
+
         # Prepare current request parameters for comparison
         current_params = {
             # Data source versions
@@ -223,9 +241,11 @@ def _check_existing_filtered_dataset(
             "goa_version": goa_version,
             
             # Filtering options
-            "evidence_codes": sorted(evidence_codes) if evidence_codes else None,
+            "benchmark": _normalize_cli_list(benchmark, lower=True),
+            "evidence_codes": _normalize_cli_list(evidence_codes, upper=True),
             "protein_ids_file": str(protein_ids) if protein_ids else None,
-            "seq_sources": sorted(seq_sources) if seq_sources else None,
+            "seq_sources": _normalize_cli_list(seq_sources, lower=True),
+            "support_threshold": support_threshold,
             
             # Structure options
             "structure_source": structure_source,
@@ -273,6 +293,7 @@ def _check_existing_filtered_dataset(
                 # Keys that must match between metadata and current params
                 compatibility_keys = [
                     # Data sources
+                    "benchmark",
                     "uniprot_version",
                     "go_version",
                     "goa_version",
@@ -280,6 +301,7 @@ def _check_existing_filtered_dataset(
                     # Filtering options
                     "evidence_codes",
                     "seq_sources",
+                    "support_threshold",
                 
                     # Structure options
                     "structure_source",

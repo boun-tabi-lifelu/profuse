@@ -1812,6 +1812,7 @@ class SplitArtifactWriter:
 from profuse.data.dataset import ProteinDataset, OntologyAspect
 from profuse.data.benchmarks.registry import benchmark_registry
 from profuse.data.dataset_manager import ProteinDatasetManager  # adjust to your actual module
+from profuse.data.utils import get_data_root
 
 
 DatasetFormat = Literal[
@@ -1820,6 +1821,83 @@ DatasetFormat = Literal[
     "json", "parquet",
     "profuse-cafa5",
 ]
+
+
+def _looks_like_dataset_path(ref: str) -> bool:
+    return (
+        "/" in ref
+        or ref.startswith(".")
+        or ref.startswith("~")
+        or ref.endswith(".json")
+        or ref.endswith(".parquet")
+        or ref.endswith(".h5")
+        or ref.endswith(".hdf5")
+        or ref.endswith(".lmdb")
+    )
+
+
+def _load_dataset_with_manager(
+    src: str | Path,
+    *,
+    aspect: Optional[OntologyAspect] = None,
+    go_obo_path: Optional[str | Path] = None,
+    support_threshold: Optional[int] = None,
+    transform_labels: bool = False,
+    download_if_missing: bool = True,
+    fmt: Optional[DatasetFormat] = None,
+) -> ProteinDataset:
+    dataset_name: Optional[str] = None
+    resolved_source: Path
+    resolved_kind: str
+    should_download = False
+
+    if isinstance(src, Path):
+        resolved_source = src.expanduser()
+        resolved_kind = "filesystem_path"
+    else:
+        raw_ref = str(src)
+        expanded = Path(raw_ref).expanduser()
+        if benchmark_registry.has(raw_ref):
+            dataset_name = raw_ref
+            resolved_source = get_data_root() / "benchmarks" / raw_ref
+            resolved_kind = "registered_benchmark"
+            should_download = download_if_missing
+        elif expanded.exists() or _looks_like_dataset_path(raw_ref):
+            resolved_source = expanded
+            resolved_kind = "filesystem_path"
+        else:
+            dataset_name = raw_ref
+            resolved_source = get_data_root() / "benchmarks" / raw_ref
+            resolved_kind = "benchmark_directory_alias"
+
+    logger.info(
+        "[_load_dataset_with_manager] Loading kind=%s source=%s dataset_name=%s fmt=%s "
+        "support_threshold=%s download_if_missing=%s",
+        resolved_kind,
+        resolved_source,
+        dataset_name,
+        fmt,
+        support_threshold,
+        should_download,
+    )
+    mgr = ProteinDatasetManager(
+        source=resolved_source,
+        dataset_name=dataset_name,
+        format=fmt,
+        aspect=aspect,
+        go_obo_path=Path(go_obo_path) if go_obo_path else None,
+        support_threshold=support_threshold,
+        transform_labels=transform_labels,
+        download_if_missing=should_download,
+    )
+    mgr.ensure_ready()
+    logger.info(
+        "[_load_dataset_with_manager] Loaded source=%s dataset_name=%s proteins=%d",
+        resolved_source,
+        dataset_name,
+        len(mgr.dataset.records),
+    )
+    return mgr.dataset
 
 
 def load_dataset_any(
@@ -1990,12 +2068,11 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         cfg.structures_dir,
         cfg.output_path,
     )
-    ds0 = load_dataset_any(
+    ds0 = _load_dataset_with_manager(
         cfg.dataset,
         go_obo_path=cfg.go_obo_path,
         support_threshold=cfg.support_threshold,
         transform_labels=False,
-        prepared=False,
     )
     ds0 = _select_partition(ds0, cfg.dataset_partition, role="dataset")
     logger.info(
@@ -2005,36 +2082,33 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
 
     ctx = SplitContext()
     if cfg.dataset_t1:
-        ctx.dataset_t1 = load_dataset_any(
+        ctx.dataset_t1 = _load_dataset_with_manager(
             cfg.dataset_t1,
             go_obo_path=cfg.go_obo_path,
             support_threshold=cfg.support_threshold,
             transform_labels=False,
-            prepared=False,
         )
         logger.info(
             "[run_split_from_paths] Loaded dataset_t1 proteins=%d",
             _dataset_size(ctx.dataset_t1),
         )
     if cfg.dataset_t2:
-        ctx.dataset_t2 = load_dataset_any(
+        ctx.dataset_t2 = _load_dataset_with_manager(
             cfg.dataset_t2,
             go_obo_path=cfg.go_obo_path,
             support_threshold=cfg.support_threshold,
             transform_labels=False,
-            prepared=False,
         )
         logger.info(
             "[run_split_from_paths] Loaded dataset_t2 proteins=%d",
             _dataset_size(ctx.dataset_t2),
         )
     if cfg.dataset_similarity:
-        ctx.similarity_dataset = load_dataset_any(
+        ctx.similarity_dataset = _load_dataset_with_manager(
             cfg.dataset_similarity,
             go_obo_path=cfg.go_obo_path,
             support_threshold=cfg.support_threshold,
             transform_labels=False,
-            prepared=False,
         )
     elif cfg.dataset_similarity_partition:
         logger.info(
@@ -2042,12 +2116,11 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             cfg.dataset,
             cfg.dataset_similarity_partition,
         )
-        ctx.similarity_dataset = load_dataset_any(
+        ctx.similarity_dataset = _load_dataset_with_manager(
             cfg.dataset,
             go_obo_path=cfg.go_obo_path,
             support_threshold=cfg.support_threshold,
             transform_labels=False,
-            prepared=False,
         )
 
     if ctx.similarity_dataset is not None:

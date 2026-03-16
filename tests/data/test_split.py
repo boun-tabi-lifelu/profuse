@@ -851,3 +851,36 @@ class TestLoadAndRunHelpers:
         assert (out_dir / "val.txt").exists()
         assert (out_dir / "test.txt").exists()
         assert len(result.train.records) + len(result.val.records) + len(result.test.records) == 12
+
+    def test_run_split_from_paths_uses_manager_for_local_benchmark_alias(self, monkeypatch, tmp_path: Path):
+        ds = _dataset([f"P{i:02d}" for i in range(12)])
+        out_dir = tmp_path / "split_out"
+        init_kwargs: list[dict] = []
+
+        class FakeManager:
+            def __init__(self, **kwargs):
+                init_kwargs.append(kwargs)
+                self.dataset = ds
+
+            def ensure_ready(self):
+                return None
+
+        monkeypatch.setattr("profuse.data.split.ProteinDatasetManager", FakeManager)
+        monkeypatch.setattr("profuse.data.split.get_data_root", lambda: tmp_path)
+
+        strategy = RandomSplit(test_ratio=0.2, val_ratio=0.2, seed=3)
+        cfg = RunnerConfig(
+            dataset="cafa3-s50",
+            output_path=str(out_dir),
+            protein_ids=True,
+            annotations=False,
+            sequences=False,
+        )
+
+        result = run_split_from_paths(strategy, cfg)
+
+        assert init_kwargs
+        assert init_kwargs[0]["source"] == tmp_path / "benchmarks" / "cafa3-s50"
+        assert init_kwargs[0]["dataset_name"] == "cafa3-s50"
+        assert init_kwargs[0]["download_if_missing"] is False
+        assert len(result.train.records) + len(result.val.records) + len(result.test.records) == 12

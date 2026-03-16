@@ -467,8 +467,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         uniprot_version=uniprot_version,
         go_version=go_version,
         goa_version=goa_version,
+        benchmark=benchmark,
         evidence_codes=evidence_codes,
         seq_sources=seq_sources,
+        support_threshold=support_threshold,
         structure_source=structure_source,
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
@@ -736,10 +738,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Downloaded GO data to {go_obo_path}")
 
     if benchmark: 
-        click.echo(f"Step 1: Downloading benchmark dataset(s)...")
+        click.echo("Step 1: Resolving benchmark dataset(s)...")
 
         from profuse.data.benchmarks.registry import benchmark_registry
-        from profuse.data.benchmarks.downloader import BenchmarkDownloader
         from profuse.data.dataset_manager import ProteinDatasetManager
 
         benchmark_list = [name.strip().lower() for name in benchmark.split(',') if name.strip()]
@@ -752,13 +753,17 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             if benchmark_name not in benchmark_registry.names():
                 raise click.BadParameter(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
 
-            click.echo(f"Downloading {benchmark_name} dataset...")
-
+            click.echo(f"Resolving {benchmark_name} dataset...")
             benchmark_dir = root_path / "benchmarks" / benchmark_name
-            benchmark_downloader = BenchmarkDownloader(benchmark_dir)
-
-            benchmark_path = benchmark_downloader.download(benchmark_name)
-            click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
+            mgr = ProteinDatasetManager(
+                source=benchmark_dir,
+                dataset_name=benchmark_name,
+                transform_labels=False,
+                download_if_missing=True,
+            )
+            mgr.ensure_ready()
+            benchmark_path = mgr.root if mgr.root is not None else benchmark_dir
+            click.echo(f"Using {benchmark_name} data from {benchmark_path}")
 
             local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
             if local_go_obo_path is None:
@@ -766,13 +771,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             if benchmark_go_obo_path is None and local_go_obo_path is not None:
                 benchmark_go_obo_path = local_go_obo_path
 
-            mgr = ProteinDatasetManager(
-                source=benchmark_path,
-                dataset_name=benchmark_name,
-                transform_labels=False,
-                go_obo_path=str(local_go_obo_path) if local_go_obo_path else None,
-            )
-            mgr.ensure_ready()
             benchmark_dataset = mgr.dataset
 
             added_count = 0
@@ -916,11 +914,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "uniprot_version": uniprot_version,
         "go_version": go_version,
         "goa_version": goa_version,
+        "benchmark": [name.strip().lower() for name in benchmark.split(",") if name.strip()] if benchmark else None,
         
         # Filtering options
         "evidence_codes": evidence_codes_list,
         "protein_ids_file": str(protein_ids_file) if protein_ids_file else None,
         "seq_sources": seq_sources_list if seq_sources else None,
+        "support_threshold": support_threshold,
         
         # Structure options
         "structure_source": structure_source,
