@@ -299,7 +299,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
-@click.option('--support-threshold', help='Minimum protein-level support for GO terms to be retained')
+@click.option('--support-threshold', type=int, help='Minimum protein-level support for GO terms to be retained')
 @click.option('--protein-ids-file',
               type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
               help='Path to a file containing UniProt accessions. '
