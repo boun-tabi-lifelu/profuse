@@ -4,6 +4,7 @@ defaults:
   - _self_
 
 _target_: profuse.models.base_model.BaseModel
+pooling: null
 
 protein_encoder:
   _target_: profuse.models.encoders.sequence.cnn.ProteinCNNEncoder

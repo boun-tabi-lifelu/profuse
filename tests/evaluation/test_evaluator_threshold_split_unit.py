@@ -1,0 +1,121 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+
+from profuse.evaluation.evaluator import Evaluator
+
+
+def test_output_paths_covers_structured_and_single_modes(tmp_path):
+    evaluator = Evaluator.__new__(Evaluator)
+
+    structured = evaluator._output_paths(tmp_path, structured=True, model_name="model_a", threshold_tag="val")
+    assert structured["metrics_full"].name == "model_a_metrics_full.csv"
+    assert structured["metrics_best"].name == "model_a_metrics_best.csv"
+    assert structured["metrics_best_tau"].name == "model_a_metrics_best_tau_val.csv"
+
+    single = evaluator._output_paths(tmp_path, structured=False, model_name="", threshold_tag="val")
+    assert single["metrics_full"].name == "metrics_full.csv"
+    assert single["metrics_best"].name == "metrics_best.csv"
+    assert single["metrics_best_tau"].name == "metrics_best_tau_val.csv"
+
+
+def test_write_best_tau_metrics_uses_in_memory_numeric_dataframe(tmp_path):
+    evaluator = Evaluator.__new__(Evaluator)
+    captured: dict[str, object] = {}
+
+    def fake_save(df: pd.DataFrame, output_path: Path) -> None:
+        captured["df"] = df.copy()
+        captured["path"] = output_path
+
+    evaluator._save_formatted_metrics = fake_save  # type: ignore[method-assign]
+
+    metrics_full_df = pd.DataFrame(
+        {
+            "ns": ["MFO", "MFO", "BPO", "BPO"],
+            "tau": [0.1, 0.2, 0.1, 0.2],
+            "f": [0.4, 0.8, 0.5, 0.6],
+            "s": [0.9, 0.7, 0.3, 0.4],
+        }
+    )
+    taus_for_file = {"MFO": {"f": 0.2}, "BPO": {"s": 0.1}}
+    out_path = tmp_path / "metrics_best_tau_val.csv"
+
+    evaluator._write_best_tau_metrics(metrics_full_df, taus_for_file, out_path)
+
+    assert captured["path"] == out_path
+    best_df = captured["df"]
+    assert isinstance(best_df, pd.DataFrame)
+    assert set(best_df["best_metric"]) == {"f", "s"}
+    assert float(best_df[best_df["best_metric"] == "f"]["tau"].iloc[0]) == 0.2
+    assert float(best_df[best_df["best_metric"] == "s"]["tau"].iloc[0]) == 0.1
+
+
+def test_build_metrics_best_dataframe_includes_non_threshold_metric():
+    evaluator = Evaluator.__new__(Evaluator)
+
+    metrics_full_df = pd.DataFrame(
+        {
+            "ns": ["MFO", "MFO"],
+            "tau": [0.1, 0.2],
+            "f": [0.4, 0.8],
+            "s": [0.9, 0.7],
+        }
+    )
+    results_struct = SimpleNamespace(
+        items=[
+            SimpleNamespace(
+                ns="MFO",
+                best_scores={"f": 0.8, "aupr_term_macro": 0.42},
+                best_taus={"f": 0.2, "aupr_term_macro": np.nan},
+            )
+        ]
+    )
+
+    best_df = evaluator._build_metrics_best_dataframe(metrics_full_df, results_struct)
+
+    assert isinstance(best_df, pd.DataFrame)
+    assert {"f", "aupr_term_macro"}.issubset(set(best_df["best_metric"]))
+    macro_row = best_df[best_df["best_metric"] == "aupr_term_macro"].iloc[0]
+    assert float(macro_row["aupr_term_macro"]) == 0.42
+
+
+def test_prediction_key_is_stable_across_path_normalization(tmp_path):
+    evaluator = Evaluator.__new__(Evaluator)
+    pred_file = tmp_path / "predictions" / "model.tsv"
+    pred_file.parent.mkdir(parents=True, exist_ok=True)
+    pred_file.write_text("")
+
+    key_a = evaluator._prediction_key(pred_file)
+    key_b = evaluator._prediction_key(pred_file.parent / ".." / "predictions" / "model.tsv")
+    assert key_a == key_b
+
+
+def test_evaluate_uses_prediction_key_for_threshold_lookup(tmp_path):
+    pred_file = tmp_path / "predictions" / "model.tsv"
+    pred_file.parent.mkdir(parents=True, exist_ok=True)
+    pred_file.write_text("")
+
+    evaluator = Evaluator.__new__(Evaluator)
+    evaluator.predictions = {pred_file: {"MFO": object()}}
+    evaluator.threshold_split = "val"
+    evaluator.threshold_ground_truth = {"MFO": object()}
+    evaluator.threshold_predictions = {pred_file: {"MFO": object()}}
+
+    expected_taus = {"MFO": {"f": 0.35}}
+    evaluator._compute_threshold_taus = lambda save_root, structured: {  # type: ignore[method-assign]
+        str((pred_file.parent / "." / "model.tsv").resolve()): expected_taus
+    }
+
+    captured: dict[str, object] = {}
+
+    def fake_evaluate_model(**kwargs):
+        captured["taus_for_file"] = kwargs["taus_for_file"]
+        return "ok"
+
+    evaluator._evaluate_model = fake_evaluate_model  # type: ignore[method-assign]
+
+    out = evaluator.evaluate(save_dir=tmp_path, term_filters=None, plot=False)
+    assert out[pred_file] == "ok"
+    assert captured["taus_for_file"] == expected_taus
