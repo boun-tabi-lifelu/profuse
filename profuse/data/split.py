@@ -118,6 +118,27 @@ def _threshold_percent_label(threshold: float) -> str:
     return str(int(round(float(threshold) * 100)))
 
 
+def _format_similarity_thresholds(thresholds: Iterable[float | int]) -> str:
+    return ",".join(f"lt_{_threshold_percent_label(float(threshold))}" for threshold in thresholds)
+
+
+def _format_test_subset_sizes(
+    thresholds: Iterable[float | int],
+    test_subsets: Dict[str, ProteinDataset],
+) -> str:
+    parts: List[str] = []
+    for threshold in thresholds:
+        subset_name = f"lt_{_threshold_percent_label(float(threshold))}"
+        subset_ds = test_subsets.get(subset_name)
+        size = len(subset_ds.records) if subset_ds is not None else 0
+        parts.append(f"{subset_name}={size}")
+    return " ".join(parts)
+
+
+def _dataset_size(dataset: Optional[ProteinDataset]) -> int:
+    return len(dataset.records) if dataset is not None else 0
+
+
 def _enforce_monotonic_threshold_subsets(raw_subsets: Dict[float, Set[str]]) -> Dict[float, Set[str]]:
     """
     Enforce lt_low ⊆ lt_high across ascending thresholds.
@@ -801,6 +822,20 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             for uid, seq in test_dataset.get_sequences().items()
             if seq and seq.strip()
         }
+        logger.info(
+            "[SequenceSimilaritySplit] Building test subsets thresholds=%s "
+            "reference_sequences=%d/%d test_sequences=%d/%d",
+            _format_similarity_thresholds(self.thresholds),
+            len(train_seqs),
+            len(train_dataset.records),
+            len(test_seqs),
+            len(test_dataset.records),
+        )
+        if not train_seqs:
+            logger.warning(
+                "[SequenceSimilaritySplit] Reference dataset has no sequences. "
+                "All test proteins with sequences will be treated as novel to the reference set."
+            )
 
         missing_test_sequences = sorted(set(test_dataset.get_protein_ids()) - set(test_seqs))
         if missing_test_sequences:
@@ -835,6 +870,14 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             for uid in subset_ids:
                 uid_to_min_threshold.setdefault(uid, threshold)
 
+        logger.info(
+            "[SequenceSimilaritySplit] Built %d test subsets covering %d/%d proteins: %s",
+            len(subsets),
+            len(uid_to_min_threshold),
+            len(test_dataset.records),
+            _format_test_subset_sizes(self.thresholds, subsets),
+        )
+
         return subsets, enforced_subsets, uid_to_min_threshold
 
     def _annotate_test_metadata(
@@ -851,7 +894,16 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             smeta["max_threshold"] = self.max_threshold
 
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
-        logger.info(f"[SequenceSimilaritySplit] thresholds={self.thresholds} max={self.max_threshold}")
+        logger.info(
+            "[SequenceSimilaritySplit] Starting thresholds=%s min_threshold=%.2f "
+            "max_threshold=%.2f test_ratio=%.2f val_ratio=%.2f subset_only=%s",
+            _format_similarity_thresholds(self.thresholds),
+            self.min_threshold,
+            self.max_threshold,
+            self.test_ratio,
+            self.val_ratio,
+            self._is_subset_only_context(context),
+        )
 
         if self._is_subset_only_context(context):
             assert context is not None
@@ -859,6 +911,11 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 dataset, context
             )
             self.val_dataset = ProteinDataset()
+            logger.info(
+                "[SequenceSimilaritySplit] Subsetting target=%d proteins against reference=%d proteins",
+                len(self.test_dataset.records),
+                len(self.train_dataset.records),
+            )
             self.test_subsets, enforced_subsets, uid_to_min_threshold = self._build_test_subsets(
                 self.train_dataset,
                 self.test_dataset,
@@ -866,14 +923,10 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
 
             logger.info(
-                "[SequenceSimilaritySplit] subset-only mode reference=%d test=%d %s",
+                "[SequenceSimilaritySplit] Completed subset-only mode reference=%d test=%d %s",
                 len(self.train_dataset.records),
                 len(self.test_dataset.records),
-                " ".join(
-                    f"lt_{_threshold_percent_label(t)}="
-                    f"{len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
-                    for t in self.thresholds
-                ),
+                _format_test_subset_sizes(self.thresholds, self.test_subsets),
             )
             return self._finalize_and_label()
 
@@ -888,6 +941,11 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 "[SequenceSimilaritySplit] Excluding %d proteins without sequences: %s",
                 len(ids_without_seq), ids_without_seq[:10],
             )
+        logger.info(
+            "[SequenceSimilaritySplit] Using %d/%d proteins with sequences for clustering",
+            len(ids_with_seq),
+            len(sequences),
+        )
 
         ids = ids_with_seq
         if len(ids) < 3:
@@ -956,14 +1014,11 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
 
         logger.info(
-            "[SequenceSimilaritySplit] "
-            f"train={len(self.train_dataset.records)} "
-            f"val={len(self.val_dataset.records)} "
-            f"test_total={len(self.test_dataset.records)} "
-            + " ".join(
-                f"lt_{_threshold_percent_label(t)}={len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
-                for t in self.thresholds
-            )
+            "[SequenceSimilaritySplit] train=%d val=%d test_total=%d %s",
+            len(self.train_dataset.records),
+            len(self.val_dataset.records),
+            len(self.test_dataset.records),
+            _format_test_subset_sizes(self.thresholds, self.test_subsets),
         )
 
         return self._finalize_and_label()
@@ -1096,6 +1151,16 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         }
         train_ids = self._structurable_ids(train_dataset, available_struct_stems)
         test_ids = self._structurable_ids(test_dataset, available_struct_stems)
+        logger.info(
+            "[StructuralSimilaritySplit] Building test subsets thresholds=%s metric=%s "
+            "reference_structures=%d/%d test_structures=%d/%d",
+            _format_similarity_thresholds(self.thresholds),
+            metric,
+            len(train_ids),
+            len(train_dataset.records),
+            len(test_ids),
+            len(test_dataset.records),
+        )
 
         missing_test_structures = sorted(set(test_dataset.get_protein_ids()) - set(test_ids))
         if missing_test_structures:
@@ -1152,6 +1217,12 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             self.foldseek.query_input_dir = str(q_dir)
             self.foldseek.structure_suffix = self.query_suffix
             self.foldseek.train(train_structurable)
+            logger.info(
+                "[StructuralSimilaritySplit] Running train-vs-test Foldseek reference=%d test=%d work_dir=%s",
+                len(train_ids),
+                len(test_ids),
+                work,
+            )
 
             max_sim = self.foldseek.max_similarity_to_train(
                 test_structurable,
@@ -1179,6 +1250,14 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             )
             for uid in subset_ids:
                 uid_to_min_threshold.setdefault(uid, threshold)
+
+        logger.info(
+            "[StructuralSimilaritySplit] Built %d test subsets covering %d/%d proteins: %s",
+            len(subsets),
+            len(uid_to_min_threshold),
+            len(test_dataset.records),
+            _format_test_subset_sizes(self.thresholds, subsets),
+        )
 
         return subsets, enforced_subsets, uid_to_min_threshold, max_sim
 
@@ -1214,12 +1293,28 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         structures_dir = Path(context.structures_dir)
         metric = self.foldseek.similarity_metric
         threshold_scale = 100.0 if metric == "pident" else 1.0
+        logger.info(
+            "[StructuralSimilaritySplit] Starting thresholds=%s metric=%s "
+            "max_threshold=%.2f test_ratio=%.2f val_ratio=%.2f subset_only=%s structures_dir=%s",
+            _format_similarity_thresholds(self.thresholds),
+            metric,
+            self.max_threshold,
+            self.test_ratio,
+            self.val_ratio,
+            self._is_subset_only_context(context),
+            structures_dir,
+        )
 
         if self._is_subset_only_context(context):
             self.train_dataset, self.test_dataset = self._resolve_similarity_context(
                 dataset, context
             )
             self.val_dataset = ProteinDataset()
+            logger.info(
+                "[StructuralSimilaritySplit] Subsetting target=%d proteins against reference=%d proteins",
+                len(self.test_dataset.records),
+                len(self.train_dataset.records),
+            )
             (
                 self.test_subsets,
                 enforced_subsets,
@@ -1240,14 +1335,10 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             )
 
             logger.info(
-                "[StructuralSimilaritySplit] subset-only mode reference=%d test=%d %s",
+                "[StructuralSimilaritySplit] Completed subset-only mode reference=%d test=%d %s",
                 len(self.train_dataset.records),
                 len(self.test_dataset.records),
-                " ".join(
-                    f"lt_{_threshold_percent_label(t)}="
-                    f"{len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
-                    for t in self.thresholds
-                ),
+                _format_test_subset_sizes(self.thresholds, self.test_subsets),
             )
             return self._finalize_and_label()
 
@@ -1276,6 +1367,11 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             p.stem.lower()
             for p in structures_dir.glob(f"*{self.query_suffix}")
         }
+        logger.info(
+            "[StructuralSimilaritySplit] Found %d structure files in %s",
+            len(available_struct_stems),
+            structures_dir,
+        )
 
         all_ids = dataset.get_protein_ids()
         structurable_ids: List[str] = []
@@ -1389,10 +1485,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             len(self.train_dataset.records),
             len(self.val_dataset.records),
             len(self.test_dataset.records),
-            " ".join(
-                f"lt_{_threshold_percent_label(t)}={len(self.test_subsets[f'lt_{_threshold_percent_label(t)}'].records)}"
-                for t in self.thresholds
-            ),
+            _format_test_subset_sizes(self.thresholds, self.test_subsets),
         )
 
         return self._finalize_and_label()
@@ -1622,6 +1715,16 @@ class SplitArtifactWriter:
     @staticmethod
     def save_part(ds: ProteinDataset, outdir: Path, name: str, opts: SplitSaveOptions) -> None:
         outdir.mkdir(parents=True, exist_ok=True)
+        logger.info(
+            "[SplitArtifactWriter] Saving part name=%s proteins=%d ids=%s annotations=%s "
+            "sequences=%s outdir=%s",
+            name,
+            len(ds.records),
+            opts.protein_ids,
+            opts.annotations,
+            opts.sequences,
+            outdir,
+        )
 
         if opts.protein_ids:
             ds.save_protein_ids(outdir / f"{name}.txt")
@@ -1673,11 +1776,26 @@ class SplitArtifactWriter:
         output_path = Path(opts.output_path) / opts.test_subset_manifest_name
         output_path.parent.mkdir(parents=True, exist_ok=True)
         manifest.to_csv(output_path, index=False)
+        logger.info(
+            "[SplitArtifactWriter] Saved test subset manifest rows=%d columns=%s path=%s",
+            len(manifest),
+            ",".join(manifest.columns),
+            output_path,
+        )
 
     @classmethod
     def save(cls, result: SplitResult, opts: SplitSaveOptions) -> None:
         outdir = Path(opts.output_path)
         outdir.mkdir(parents=True, exist_ok=True)
+        logger.info(
+            "[SplitArtifactWriter] Saving split_type=%s to %s train=%d val=%d test=%d subsets=%d",
+            result.split_type.value,
+            outdir,
+            len(result.train.records),
+            len(result.val.records),
+            len(result.test.records),
+            len(result.test_subsets or {}),
+        )
 
         cls.save_part(result.train, outdir, "train", opts)
         cls.save_part(result.val, outdir, "val", opts)
@@ -1688,6 +1806,8 @@ class SplitArtifactWriter:
 
         if opts.save_test_subset_manifest and result.test_subsets:
             cls.save_test_subset_manifest(result, opts)
+        elif opts.save_test_subset_manifest:
+            logger.info("[SplitArtifactWriter] Skipping test subset manifest because no test subsets were produced")
 
 from profuse.data.dataset import ProteinDataset, OntologyAspect
 from profuse.data.benchmarks.registry import benchmark_registry
@@ -1715,6 +1835,15 @@ def load_dataset_any(
 ) -> ProteinDataset:
     # If src is a registered benchmark key, use manager
     if isinstance(src, str) and benchmark_registry.has(src):
+        logger.info(
+            "[load_dataset_any] Loading benchmark dataset key=%s fmt=%s aspect=%s "
+            "support_threshold=%s download_if_missing=%s",
+            src,
+            fmt,
+            aspect,
+            support_threshold,
+            download_if_missing,
+        )
         mgr = ProteinDatasetManager(
             dataset_name=src,
             format=fmt,  # optional override; usually None
@@ -1725,26 +1854,49 @@ def load_dataset_any(
             download_if_missing=download_if_missing,
         )
         mgr.ensure_ready()
+        logger.info(
+            "[load_dataset_any] Loaded benchmark dataset key=%s proteins=%d",
+            src,
+            len(mgr.dataset.records),
+        )
         return mgr.dataset
 
     # Otherwise treat as filesystem path
     p = Path(src)
 
     if p.is_file():
+        logger.info("[load_dataset_any] Loading dataset file=%s", p)
         if p.suffix == ".parquet":
-            return ProteinDataset.load_parquet(p)
+            dataset = ProteinDataset.load_parquet(p)
+            logger.info(
+                "[load_dataset_any] Loaded parquet dataset file=%s proteins=%d",
+                p,
+                len(dataset.records),
+            )
+            return dataset
         if p.suffix == ".json":
             ds = ProteinDataset()
             ds.load(str(p), format="json")
+            logger.info(
+                "[load_dataset_any] Loaded json dataset file=%s proteins=%d",
+                p,
+                len(ds.records),
+            )
             return ds
         raise ValueError(f"Unsupported dataset file: {p}")
 
     if p.is_dir():
+        logger.info("[load_dataset_any] Loading dataset directory=%s", p)
         # prefer dataset.json
         dj = p / "dataset.json"
         if dj.exists():
             ds = ProteinDataset()
             ds.load(str(dj), format="json")
+            logger.info(
+                "[load_dataset_any] Loaded dataset.json directory=%s proteins=%d",
+                p,
+                len(ds.records),
+            )
             return ds
         # fallback to split layout under this directory
         mgr = ProteinDatasetManager(
@@ -1757,6 +1909,11 @@ def load_dataset_any(
             download_if_missing=False,
         )
         mgr.ensure_ready()
+        logger.info(
+            "[load_dataset_any] Loaded split directory=%s proteins=%d",
+            p,
+            len(mgr.dataset.records),
+        )
         return mgr.dataset
 
     raise FileNotFoundError(f"Dataset not found: {p}")
@@ -1798,15 +1955,41 @@ def _select_partition(
     if partition is None:
         return dataset
 
+    logger.info(
+        "[run_split_from_paths] Selecting %s partition=%s from %d proteins",
+        role,
+        partition,
+        len(dataset.records),
+    )
     selected = dataset.get_split(partition)
     if not selected.records:
         raise ValueError(
             f"Requested {role} partition '{partition}', but the loaded dataset "
             "does not expose any records for that split."
         )
+    logger.info(
+        "[run_split_from_paths] Selected %s partition=%s proteins=%d",
+        role,
+        partition,
+        len(selected.records),
+    )
     return selected
 
 def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> SplitResult:
+    logger.info(
+        "[run_split_from_paths] Starting strategy=%s dataset=%s dataset_partition=%s "
+        "dataset_similarity=%s dataset_similarity_partition=%s dataset_t1=%s dataset_t2=%s "
+        "structures_dir=%s output=%s",
+        strategy.__class__.__name__,
+        cfg.dataset,
+        cfg.dataset_partition,
+        cfg.dataset_similarity,
+        cfg.dataset_similarity_partition,
+        cfg.dataset_t1,
+        cfg.dataset_t2,
+        cfg.structures_dir,
+        cfg.output_path,
+    )
     ds0 = load_dataset_any(
         cfg.dataset,
         go_obo_path=cfg.go_obo_path,
@@ -1815,6 +1998,10 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         prepared=False,
     )
     ds0 = _select_partition(ds0, cfg.dataset_partition, role="dataset")
+    logger.info(
+        "[run_split_from_paths] Primary dataset ready proteins=%d",
+        len(ds0.records),
+    )
 
     ctx = SplitContext()
     if cfg.dataset_t1:
@@ -1825,6 +2012,10 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             transform_labels=False,
             prepared=False,
         )
+        logger.info(
+            "[run_split_from_paths] Loaded dataset_t1 proteins=%d",
+            _dataset_size(ctx.dataset_t1),
+        )
     if cfg.dataset_t2:
         ctx.dataset_t2 = load_dataset_any(
             cfg.dataset_t2,
@@ -1832,6 +2023,10 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             support_threshold=cfg.support_threshold,
             transform_labels=False,
             prepared=False,
+        )
+        logger.info(
+            "[run_split_from_paths] Loaded dataset_t2 proteins=%d",
+            _dataset_size(ctx.dataset_t2),
         )
     if cfg.dataset_similarity:
         ctx.similarity_dataset = load_dataset_any(
@@ -1842,6 +2037,11 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             prepared=False,
         )
     elif cfg.dataset_similarity_partition:
+        logger.info(
+            "[run_split_from_paths] Reusing primary dataset source=%s to load similarity partition=%s",
+            cfg.dataset,
+            cfg.dataset_similarity_partition,
+        )
         ctx.similarity_dataset = load_dataset_any(
             cfg.dataset,
             go_obo_path=cfg.go_obo_path,
@@ -1856,10 +2056,23 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             cfg.dataset_similarity_partition,
             role="similarity_dataset",
         )
+        logger.info(
+            "[run_split_from_paths] Similarity dataset ready proteins=%d",
+            _dataset_size(ctx.similarity_dataset),
+        )
     if cfg.structures_dir:
         ctx.structures_dir = Path(cfg.structures_dir)
+        logger.info("[run_split_from_paths] Using structures_dir=%s", ctx.structures_dir)
 
     result = strategy.split(ds0, ctx)
+    logger.info(
+        "[run_split_from_paths] Split complete split_type=%s train=%d val=%d test=%d subsets=%d",
+        result.split_type.value,
+        len(result.train.records),
+        len(result.val.records),
+        len(result.test.records),
+        len(result.test_subsets),
+    )
 
     save_opts = SplitSaveOptions(
         output_path=Path(cfg.output_path),
@@ -1871,6 +2084,7 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         test_subset_manifest_name=cfg.test_subset_manifest_name,
     )
     SplitArtifactWriter.save(result, save_opts)
+    logger.info("[run_split_from_paths] Finished output=%s", cfg.output_path)
     return result
 
 
