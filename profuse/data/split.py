@@ -848,6 +848,10 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
 
         raw_subsets: Dict[float, Set[str]] = {}
         for threshold in self.thresholds:
+            logger.info(
+                "[SequenceSimilaritySplit] Filtering test proteins by similarity to train at threshold < %.2f ...",
+                threshold,
+            )
             filtered = filter_by_similarity(
                 train_seqs=train_seqs,
                 test_seqs=test_seqs,
@@ -856,7 +860,16 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             )
             raw_subsets[threshold] = set(filtered)
 
+        logger.info(
+            "[SequenceSimilaritySplit] Raw subset sizes before enforcing monotonicity: %s",
+            _format_test_subset_sizes(self.thresholds, {t: test_seqs.keys() &
+                raw_subsets[t] for t in self.thresholds}),
+        )
         enforced_subsets = _enforce_monotonic_threshold_subsets(raw_subsets)
+        logger.info(
+            "[SequenceSimilaritySplit] Raw subset sizes after enforcing monotonicity: %s",
+            _format_test_subset_sizes(self.thresholds, enforced_subsets),
+        )
 
         subsets: Dict[str, ProteinDataset] = {}
         uid_to_min_threshold: Dict[str, float] = {}
@@ -920,6 +933,7 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 self.train_dataset,
                 self.test_dataset,
             )
+            
             self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
 
             logger.info(
