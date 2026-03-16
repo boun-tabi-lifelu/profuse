@@ -394,7 +394,7 @@ class TestBuildUidStructureSymlinkDir:
 
         link   = out / "P1.cif"
         target = Path(os.readlink(str(link)))
-        assert target.name == "P1.cif"
+        assert target.name.lower() == "p1.cif"
 
     def test_skips_proteins_without_structures(self, tmp_path):
         structs = tmp_path / "structs"
@@ -440,6 +440,74 @@ class TestBuildUidStructureSymlinkDir:
         build_uid_structure_symlink_dir(ds, structs, out, suffix=".cif")
         target = Path(os.readlink(str(out / "P1.cif")))
         assert target.suffix == ".cif"
+
+    def test_uses_explicit_structure_path_when_id_does_not_match(self, tmp_path):
+        structs = tmp_path / "structs"
+        out = tmp_path / "out"
+        structs.mkdir(); out.mkdir()
+
+        actual = structs / "11AS-A_0.pdb"
+        actual.touch()
+        ds = ProteinDataset()
+        ds.add_record(
+            ProteinRecord(
+                uid="11as_A",
+                structures={
+                    "11as_A": StructureInfo(
+                        source="pdb",
+                        structure_id="11as",
+                        chain="A",
+                        path=str(actual),
+                    )
+                },
+            )
+        )
+
+        result = build_uid_structure_symlink_dir(
+            ds,
+            structs,
+            out,
+            suffix=".pdb",
+            prefer_exts=(".pdb",),
+        )
+
+        assert set(result.keys()) == {"11as_A"}
+        target = Path(os.readlink(str(out / "11as_A.pdb")))
+        assert target.name == "11AS-A_0.pdb"
+
+    def test_uses_file_key_when_structure_id_does_not_match(self, tmp_path):
+        structs = tmp_path / "structs"
+        out = tmp_path / "out"
+        structs.mkdir(); out.mkdir()
+
+        actual = structs / "11AS-A_0.pdb"
+        actual.touch()
+        ds = ProteinDataset()
+        ds.add_record(
+            ProteinRecord(
+                uid="11as_A",
+                structures={
+                    "11as_A": StructureInfo(
+                        source="pdb",
+                        structure_id="11as",
+                        chain="A",
+                        file_key="11AS-A_0",
+                    )
+                },
+            )
+        )
+
+        result = build_uid_structure_symlink_dir(
+            ds,
+            structs,
+            out,
+            suffix=".pdb",
+            prefer_exts=(".pdb",),
+        )
+
+        assert set(result.keys()) == {"11as_A"}
+        target = Path(os.readlink(str(out / "11as_A.pdb")))
+        assert target.name == "11AS-A_0.pdb"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
