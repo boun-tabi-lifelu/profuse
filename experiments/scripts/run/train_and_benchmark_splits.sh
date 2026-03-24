@@ -166,7 +166,7 @@ for aspect in "${ASPECTS[@]}"; do
   )
 
   if [[ -n "$SUPPORT_THRESHOLD" ]]; then
-    train_cmd+=("dataset.support_threshold=${SUPPORT_THRESHOLD}")
+    train_cmd+=("+dataset.support_threshold=${SUPPORT_THRESHOLD}")
   fi
 
   for ov in "${TRAIN_OVERRIDES[@]}"; do
