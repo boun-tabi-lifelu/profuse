@@ -713,7 +713,19 @@ class MetricsCalculator:
 
     def _best_scores(self, metrics_df: pd.DataFrame) -> Dict[str, Dict]:
         """Return best score, tau, and cov_max per metric for each namespace."""
-        grade_metrics = {"brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation", "aupr_term_macro"}
+        grade_metrics = {
+            "brier",
+            "brier_w",
+            "ece",
+            "ece_w",
+            "go_coherence",
+            "hierarchy_violation",
+            "aupr_term_macro",
+            "aupr",
+            "aupr_w",
+            "auc_roc",
+            "auc_roc_w",
+        }
         minimize_metrics = {"s", "s_w", "brier", "brier_w", "ece", "ece_w", "hierarchy_violation"}
 
         results: Dict[str, Dict] = {}
@@ -877,6 +889,16 @@ class MetricsCalculator:
                 pred_matrix_prop = pred_ns.propagated_matrix[:, pred_idx]
 
                 grade_metrics: Dict[str, float] = {}
+
+                if ns_eval.aupr is not None:
+                    grade_metrics["aupr"] = ns_eval.aupr
+                if ns_eval.aupr_w is not None:
+                    grade_metrics["aupr_w"] = ns_eval.aupr_w
+                if ns_eval.auc_roc is not None:
+                    grade_metrics["auc_roc"] = ns_eval.auc_roc
+                if ns_eval.auc_roc_w is not None:
+                    grade_metrics["auc_roc_w"] = ns_eval.auc_roc_w
+
                 ns_eval.aupr_term_macro = self._compute_term_macro_aupr(
                     gt_matrix_prop,
                     pred_matrix_prop,
@@ -938,7 +960,19 @@ class MetricsCalculator:
         best_per_ns = self._best_scores(dfs)
 
         all_best_rows: list[pd.DataFrame] = []
-        grade_metrics = {"brier", "brier_w", "ece", "ece_w", "go_coherence", "hierarchy_violation", "aupr_term_macro"}
+        grade_metrics = {
+            "brier",
+            "brier_w",
+            "ece",
+            "ece_w",
+            "go_coherence",
+            "hierarchy_violation",
+            "aupr_term_macro",
+            "aupr",
+            "aupr_w",
+            "auc_roc",
+            "auc_roc_w",
+        }
         minimize_metrics = {"s", "s_w", "brier", "brier_w", "ece", "ece_w", "hierarchy_violation"}
 
         for metric in BEST_METRICS:
