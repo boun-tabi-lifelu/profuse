@@ -175,3 +175,10 @@ cython_debug/
 cdhit-4.8.1/*
 mmseq*
 02032026_results_summary.md
+
+logs/
+predictions/
+profuse_data/
+result*/
+*.sh
+data/
