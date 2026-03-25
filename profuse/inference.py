@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import json
 import importlib
@@ -119,6 +120,19 @@ def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:
     return None
 
 
+def _resolve_runtime_device(device: str, map_location: str) -> tuple[str, str]:
+    resolved_device = device
+    resolved_map_location = map_location
+
+    if device == "auto":
+        resolved_device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    if map_location == "auto":
+        resolved_map_location = "cuda:0" if torch.cuda.is_available() else "cpu"
+
+    return resolved_device, resolved_map_location
+
+
 @hydra.main(config_path="conf", config_name="inference", version_base="1.1")
 def main(cfg: DictConfig) -> None:
     """
@@ -130,6 +144,7 @@ def main(cfg: DictConfig) -> None:
         -> use a dataset via ProteinDataModule:
              * if cfg.inference.dataset is provided, use that
              * otherwise, fall back to the dataset config from the training run
+             * cfg.inference.split chooses the dataset split ("val" or "test")
 
     Expected conf/infer.yaml example:
 
@@ -139,6 +154,7 @@ def main(cfg: DictConfig) -> None:
           map_location: cuda:0
           source: fasta                   # "fasta" or "dataset"
           fasta_path: data/queries.fasta  # used only if source="fasta"
+          split: test                     # used only if source="dataset"
           batch_size: 16
           num_workers: 4
           device: cuda
@@ -158,12 +174,14 @@ def main(cfg: DictConfig) -> None:
     model_filename = cfg.inference.get("model_filename", "model.pt")
     map_location = cfg.inference.get("map_location", "cpu")
     source = cfg.inference.get("source", "fasta")
+    dataset_split = str(cfg.inference.get("split", "test")).lower()
     fasta_path = Path(cfg.inference.get("fasta_path", "")) if source == "fasta" else None
     batch_size = int(cfg.inference.get("batch_size", 16))
     num_workers = int(cfg.inference.get("num_workers", 4))
     device = cfg.inference.get("device", "cpu")
     threshold = float(cfg.inference.get("threshold", 0.0))
     output_csv = cfg.inference.get("output_csv", "predictions.csv")
+    device, map_location = _resolve_runtime_device(device, map_location)
 
     hydra_run_dir = Path(HydraConfig.get().run.dir)
     logger.info("Hydra run dir: %s", hydra_run_dir)
@@ -211,6 +229,22 @@ def main(cfg: DictConfig) -> None:
                     "No cfg.inference.dataset override provided. "
                     "HF model inference will support only source='fasta'."
                 )
+
+    if source == "dataset":
+        if dataset_split not in {"val", "test"}:
+            raise ValueError(
+                f"Unknown inference.split='{dataset_split}', expected 'val' or 'test'."
+            )
+
+        if dataset_cfg is not None:
+            if not isinstance(dataset_cfg, DictConfig):
+                dataset_cfg = OmegaConf.create(dataset_cfg)
+            else:
+                dataset_cfg = copy.deepcopy(dataset_cfg)
+
+            OmegaConf.update(dataset_cfg, "batch_size", batch_size, force_add=True)
+            OmegaConf.update(dataset_cfg, "num_workers", num_workers, force_add=True)
+            OmegaConf.update(dataset_cfg, "device", device, force_add=True)
 
     # ------------------------------------------------------------------ #
     # Load GO mapping from training config (model.id2label / model.label2id)
@@ -282,18 +316,26 @@ def main(cfg: DictConfig) -> None:
                 "  - a top-level 'dataset' section in the training config."
             )
 
-        logger.info("Using dataset test split for inference.")
+        logger.info("Using dataset %s split for inference.", dataset_split)
         # dataset_cfg is already a DictConfig with kwargs for ProteinDataModule
         dm = ProteinDataModule(**dataset_cfg)
-        dm.setup(stage="test")
+        dm.setup(stage=dataset_split)
 
-        if hasattr(dm, "test_dataloader"):
-            loader = dm.test_dataloader()
+        if dataset_split == "val":
+            if hasattr(dm, "val_dataloader"):
+                loader = dm.val_dataloader()
+            else:
+                loader = None
         else:
-            loader = dm.get_test_loader()
+            if hasattr(dm, "test_dataloader"):
+                loader = dm.test_dataloader()
+            else:
+                loader = dm.get_test_loader()
 
         if loader is None:
-            raise RuntimeError("No test dataloader available from ProteinDataModule.")
+            raise RuntimeError(
+                f"No {dataset_split} dataloader available from ProteinDataModule."
+            )
 
     elif source == "fasta":
         if fasta_path is None or not fasta_path.is_file():
