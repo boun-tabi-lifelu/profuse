@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import logging
-import json
-import importlib
 from pathlib import Path
 from typing import List, Tuple, Dict, Any
 
@@ -17,6 +15,7 @@ import pandas as pd
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.models.base_model import BaseModel
+from profuse.models.hub import load_pretrained_model
 from profuse.models.schema.inputs import BatchProteinInput
 
 from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
@@ -27,75 +26,19 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-MODEL_IMPORT_PATHS: Dict[str, str] = {
-    "deepgoplus": "profuse.models.sequential.deepgoplus",
-    "esm_mlp": "profuse.models.sequential.esm_mlp",
-    "embedding_mlp": "profuse.models.sequential.emb_mlp",
-    "interlabel_go": "profuse.models.sequential.interlabelgo",
-    "po2go": "profuse.models.sequential.po2go",
-    "deepfri": "profuse.models.structural.deepfri",
-    "ensemble": "profuse.models.ensemble.hub",
-}
-
-
-def _get_model_registry():
-    from profuse.models.hub import MODEL_REGISTRY
-
-    return MODEL_REGISTRY
-
-
-def _ensure_model_registered(model_key: str) -> None:
-    model_registry = _get_model_registry()
-    if model_key in model_registry:
-        return
-
-    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
-    if module_path is None:
-        raise ValueError(
-            f"Unknown model_key '{model_key}' and no import path is registered for it."
-        )
-
-    importlib.import_module(module_path)
-    model_registry = _get_model_registry()
-    if model_key not in model_registry:
-        raise ValueError(
-            f"Model key '{model_key}' was not registered after importing '{module_path}'."
-        )
-
-
 def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     inference_cfg = cfg.inference
     repo_id = inference_cfg.get("hf_repo_id", None)
     if not repo_id:
         raise ValueError("inference.model_source='hf' requires inference.hf_repo_id.")
 
-    from huggingface_hub import hf_hub_download
-
     revision = inference_cfg.get("hf_revision", None)
     cache_dir = inference_cfg.get("hf_cache_dir", None)
     token = inference_cfg.get("hf_token", None)
     local_files_only = bool(inference_cfg.get("hf_local_files_only", False))
 
-    config_path = hf_hub_download(
-        repo_id=repo_id,
-        filename="config.json",
-        revision=revision,
-        cache_dir=cache_dir,
-        token=token,
-        local_files_only=local_files_only,
-    )
-    with open(config_path) as f:
-        config = json.load(f)
-
-    model_key = config.get("model_key", None)
-    if not model_key:
-        raise ValueError(f"HF repo '{repo_id}' config.json does not include 'model_key'.")
-
-    _ensure_model_registered(model_key)
-    model_cls = _get_model_registry()[model_key]
-
-    logger.info("Loading model from HF Hub repo '%s' (model_key=%s)", repo_id, model_key)
-    model = model_cls.from_pretrained(
+    logger.info("Loading model from HF Hub repo '%s'", repo_id)
+    return load_pretrained_model(
         repo_id,
         revision=revision,
         cache_dir=cache_dir,
@@ -104,7 +47,6 @@ def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
         map_location=map_location,
         strict=bool(inference_cfg.get("strict", False)),
     )
-    return model
 
 
 def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:

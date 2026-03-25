@@ -348,77 +348,21 @@ class BaseModel(nn.Module, abc.ABC):
 
 
     @classmethod
+    def create(cls, model=None, *, config=None, init_kwargs: Optional[Dict[str, object]] = None):
+        """Unified model creation entrypoint for config, registry, or class references."""
+        from .factory import instantiate_model
+
+        return instantiate_model(
+            model=model,
+            config=config,
+            init_kwargs=init_kwargs,
+            base_model_cls=cls,
+        )
+
+    @classmethod
     def from_config(cls, config):
         """Hydra-style instantiation from config."""
-
-        target = config.get("_target_", "")
-
-        is_base_model_target = target in (
-            "profuse.models.base_model.BaseModel",
-            # "profuse.models.base_model.BaseModel.from_config",
-        )
-        has_base_model_fields = "protein_encoder" in config and "heads" in config
-
-        if is_base_model_target or has_base_model_fields:
-            protein_encoder = instantiate(config.protein_encoder)
-            pooling = instantiate(config.pooling)
-
-            # Support list or single head
-            if isinstance(config.heads, (list, ListConfig)):
-                heads = [instantiate(h) for h in config.heads]
-            else:
-                heads = [instantiate(config.heads)]
-            # if isinstance(config.heads, list):
-            #     heads = [instantiate(h) for h in config.heads]
-            # else:
-            #     heads = [instantiate(config.heads)]
-
-            go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
-
-            # Handle either:
-            # - fusion: {_target_: ...}                      (single fusion module)
-            # - fusion: {crossmodal: {_target_: ...}, ...}  (named fusion map)
-            if "fusion" in config and config.fusion:
-                fusion_cfg = config.fusion
-                if isinstance(fusion_cfg, (dict, DictConfig)):
-                    if "_target_" in fusion_cfg:
-                        fusion = instantiate(fusion_cfg)
-                    else:
-                        fusion = {k: instantiate(v) for k, v in fusion_cfg.items()}
-                else:
-                    fusion = instantiate(fusion_cfg)
-            else:
-                fusion = None
-
-            if "featuriser" in config and config.featuriser: 
-                featuriser = instantiate(config.featuriser)
-            else: 
-                featuriser = None
-
-            if "go_featuriser" in config and config.go_featuriser: 
-                go_featuriser = instantiate(config.go_featuriser)
-            else: 
-                go_featuriser = None
-
-            if "task_transform" in config and config.task_transform:
-                task_transform = instantiate(config.task_transform)
-            else: 
-                task_transform = None 
-
-            return cls(
-                protein_encoder=protein_encoder,
-                pooling=pooling,
-                heads=heads,
-                go_encoder=go_encoder,
-                fusion=fusion,
-                featuriser=featuriser,
-                go_featuriser=go_featuriser,
-                task_transform=task_transform
-            )
-        else:
-            # e.g. _target_: profuse.models.deepgoplus.build_deepgoplus
-            # or _target_: profuse.models.deepgoplus.DeepGOPlus
-            return instantiate(config)
+        return cls.create(config=config)
 
     def get_config(self):
         encoder_config = (
@@ -488,7 +432,7 @@ class BaseModel(nn.Module, abc.ABC):
                 config_override = OmegaConf.create(config_override)
             model_cfg = OmegaConf.merge(model_cfg, config_override)
             
-        model = instantiate(model_cfg)
+        model = cls.create(config=model_cfg)
         # model = cls.from_config(config)
         model.id2label = model_cfg.get("id2label", None)
         model.label2id = model_cfg.get("label2id", None)

@@ -1,9 +1,11 @@
 import torch
+from omegaconf import OmegaConf
 
 import profuse.models.hub as hub_module
-from profuse.models.sequential.deepgoplus import DeepGOPlus, DeepGOPlusConfig
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
+from profuse.models.sequential.deepgoplus import DeepGOPlus, DeepGOPlusConfig
+from profuse.models.sequential.emb_mlp import EmbeddingMLP
 
 
 def test_from_pretrained_hub_works_without_label_map(monkeypatch, tmp_path):
@@ -41,6 +43,38 @@ def test_from_pretrained_hub_works_without_label_map(monkeypatch, tmp_path):
     )
 
     assert isinstance(loaded, DeepGOPlus)
+
+    for (n1, p1), (n2, p2) in zip(model.named_parameters(), loaded.named_parameters()):
+        assert n1 == n2
+        assert torch.allclose(p1, p2, atol=1e-6)
+
+
+def test_from_pretrained_local_dir_supports_base_model_style_layout(tmp_path):
+    model = EmbeddingMLP(
+        encoder_dim=64,
+        source_name="test_src",
+        head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
+    )
+
+    OmegaConf.save(
+        OmegaConf.create(
+            {
+                "_target_": "profuse.models.sequential.emb_mlp.EmbeddingMLP",
+                "encoder_dim": 64,
+                "source_name": "test_src",
+                "head": {
+                    "output_dim": 3,
+                    "hidden_dims": [8],
+                    "dropout": 0.0,
+                },
+            }
+        ),
+        tmp_path / "config.yaml",
+    )
+    torch.save(model.state_dict(), tmp_path / "model.pt")
+
+    loaded = EmbeddingMLP.from_pretrained(str(tmp_path))
+    assert isinstance(loaded, EmbeddingMLP)
 
     for (n1, p1), (n2, p2) in zip(model.named_parameters(), loaded.named_parameters()):
         assert n1 == n2

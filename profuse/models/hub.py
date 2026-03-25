@@ -1,12 +1,15 @@
+import importlib
 import os, json, tarfile
+import torch
 import torch.nn as nn
 from safetensors.torch import save_model as st_save_model, load_model as st_load_model
 from safetensors.torch import save_file as st_save_file, load_file as st_load_file
 import hashlib
-from typing import Dict, Any, Optional, Union, Type
+from typing import Dict, Any, Optional, Union, Type, Tuple
 import abc
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 from profuse.models.base_model import BaseModel
+from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 from huggingface_hub import ModelHubMixin, hf_hub_download
 
 class ProfuseHubArtifactMixin(ModelHubMixin,
@@ -88,6 +91,16 @@ class ProfuseHubEstimatorMixin(ProfuseHubArtifactMixin):
 # Model Registry (models only)
 # ==============================
 MODEL_REGISTRY: Dict[str, Type[nn.Module]] = {}
+MODEL_IMPORT_PATHS: Dict[str, str] = {
+    "deepgoplus": "profuse.models.sequential.deepgoplus",
+    "esm_mlp": "profuse.models.sequential.esm_mlp",
+    "embedding_mlp": "profuse.models.sequential.emb_mlp",
+    "interlabel_go": "profuse.models.sequential.interlabelgo",
+    "po2go": "profuse.models.sequential.po2go",
+    "deepfri": "profuse.models.structural.deepfri",
+    "ensemble": "profuse.models.ensemble.hub",
+}
+SUPPORTED_CONFIG_FILES: Tuple[str, ...] = ("config.json", "config.yaml")
 
 def register_model(key: str):
     def deco(cls):
@@ -95,6 +108,246 @@ def register_model(key: str):
         MODEL_REGISTRY[key] = cls
         return cls
     return deco
+
+
+def ensure_model_registered(model_key: str) -> None:
+    if model_key in MODEL_REGISTRY:
+        return
+
+    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
+    if module_path is None:
+        raise ValueError(
+            f"Unknown model_key '{model_key}' and no import path is registered for it."
+        )
+
+    importlib.import_module(module_path)
+    if model_key not in MODEL_REGISTRY:
+        raise ValueError(
+            f"Model key '{model_key}' was not registered after importing '{module_path}'."
+        )
+
+
+def _preferred_weight_filenames(config_name: str) -> Tuple[str, ...]:
+    if config_name.endswith(".yaml"):
+        return ("model.pt", "pytorch_model.safetensors")
+    return ("pytorch_model.safetensors", "model.pt")
+
+
+def _first_existing_local_file(root: str, filenames: Tuple[str, ...]) -> Tuple[str, str]:
+    for filename in filenames:
+        path = os.path.join(root, filename)
+        if os.path.exists(path):
+            return path, filename
+
+    raise FileNotFoundError(
+        f"No supported files found in '{root}'. Expected one of: {', '.join(filenames)}"
+    )
+
+
+def _download_optional_hf_file(
+    repo_id: str,
+    filename: str,
+    *,
+    revision: Optional[str],
+    cache_dir: Optional[str],
+    force_download: bool,
+    local_files_only: bool,
+    token: Union[str, bool, None],
+) -> Optional[str]:
+    try:
+        return hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            revision=revision,
+            cache_dir=cache_dir,
+            force_download=force_download,
+            token=token,
+            local_files_only=local_files_only,
+        )
+    except (EntryNotFoundError, LocalEntryNotFoundError, FileNotFoundError):
+        return None
+
+
+def _download_required_hf_file(
+    repo_id: str,
+    filenames: Tuple[str, ...],
+    *,
+    revision: Optional[str],
+    cache_dir: Optional[str],
+    force_download: bool,
+    local_files_only: bool,
+    token: Union[str, bool, None],
+) -> Tuple[str, str]:
+    for filename in filenames:
+        path = _download_optional_hf_file(
+            repo_id,
+            filename,
+            revision=revision,
+            cache_dir=cache_dir,
+            force_download=force_download,
+            local_files_only=local_files_only,
+            token=token,
+        )
+        if path is not None:
+            return path, filename
+
+    raise FileNotFoundError(
+        f"HF repo '{repo_id}' is missing a supported file. Expected one of: {', '.join(filenames)}"
+    )
+
+
+def resolve_pretrained_artifacts(
+    source: str,
+    *,
+    revision: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    force_download: bool = False,
+    local_files_only: bool = False,
+    token: Union[str, bool, None] = None,
+) -> Tuple[str, str, Optional[str]]:
+    if os.path.isdir(source):
+        config_path, config_name = _first_existing_local_file(source, SUPPORTED_CONFIG_FILES)
+        weights_path, _ = _first_existing_local_file(
+            source, _preferred_weight_filenames(config_name)
+        )
+        label_map_path = os.path.join(source, "label_map.json")
+        return config_path, weights_path, label_map_path if os.path.exists(label_map_path) else None
+
+    config_path, config_name = _download_required_hf_file(
+        source,
+        SUPPORTED_CONFIG_FILES,
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        local_files_only=local_files_only,
+        token=token,
+    )
+    weights_path, _ = _download_required_hf_file(
+        source,
+        _preferred_weight_filenames(config_name),
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        local_files_only=local_files_only,
+        token=token,
+    )
+    label_map_path = _download_optional_hf_file(
+        source,
+        "label_map.json",
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        local_files_only=local_files_only,
+        token=token,
+    )
+    return config_path, weights_path, label_map_path
+
+
+def load_model_config(config_path: str):
+    if config_path.endswith(".json"):
+        with open(config_path) as f:
+            return json.load(f)
+    return OmegaConf.load(config_path)
+
+
+def _extract_model_key(config: Any) -> Optional[str]:
+    if isinstance(config, DictConfig):
+        if "model" in config and isinstance(config.model, DictConfig):
+            return config.model.get("model_key", None)
+        return config.get("model_key", None)
+
+    if isinstance(config, dict):
+        model_cfg = config.get("model", None)
+        if isinstance(model_cfg, dict):
+            return model_cfg.get("model_key", None)
+        return config.get("model_key", None)
+
+    return None
+
+
+def _strip_state_dict_prefix(state_dict: Dict[str, Any], prefix: str) -> Dict[str, Any]:
+    if any(key.startswith(prefix) for key in state_dict.keys()):
+        return {key[len(prefix):]: value for key, value in state_dict.items()}
+    return state_dict
+
+
+def _load_weights_into_model(
+    model: nn.Module,
+    weights_path: str,
+    *,
+    map_location: str = "cpu",
+    strict: bool = False,
+) -> nn.Module:
+    if weights_path.endswith(".safetensors"):
+        missing, unexpected = st_load_model(
+            model, weights_path, strict=strict, device=map_location
+        )
+        if missing or unexpected:
+            print(f"[from_pretrained] missing={missing}, unexpected={unexpected}")
+        return model
+
+    checkpoint = torch.load(weights_path, map_location=map_location, weights_only=False)
+    state_dict = checkpoint["state_dict"] if isinstance(checkpoint, dict) and "state_dict" in checkpoint else checkpoint
+    state_dict = _strip_state_dict_prefix(state_dict, "model.")
+    state_dict = _strip_state_dict_prefix(state_dict, "module.")
+
+    if strict:
+        model.load_state_dict(state_dict, strict=True)
+    else:
+        missing, unexpected = model.load_state_dict(state_dict, strict=False)
+        if missing or unexpected:
+            print(f"[from_pretrained] missing={missing}, unexpected={unexpected}")
+    return model
+
+
+def load_pretrained_model_from_artifacts(
+    *,
+    config_path: str,
+    weights_path: str,
+    label_map_path: Optional[str] = None,
+    map_location: str = "cpu",
+    strict: bool = False,
+) -> nn.Module:
+    config = load_model_config(config_path)
+    model_key = _extract_model_key(config)
+    if model_key:
+        ensure_model_registered(model_key)
+
+    model = BaseModel.create(config=config)
+    if label_map_path and os.path.exists(label_map_path):
+        with open(label_map_path) as f:
+            model.label_map = json.load(f)
+    return _load_weights_into_model(
+        model, weights_path, map_location=map_location, strict=strict
+    )
+
+
+def load_pretrained_model(
+    source: str,
+    *,
+    revision: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    force_download: bool = False,
+    local_files_only: bool = False,
+    token: Union[str, bool, None] = None,
+    map_location: str = "cpu",
+    strict: bool = False,
+) -> nn.Module:
+    config_path, weights_path, label_map_path = resolve_pretrained_artifacts(
+        source,
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        local_files_only=local_files_only,
+        token=token,
+    )
+    return load_pretrained_model_from_artifacts(
+        config_path=config_path,
+        weights_path=weights_path,
+        label_map_path=label_map_path,
+        map_location=map_location,
+        strict=strict,
+    )
 
 
 class ProfuseHubMixin(ModelHubMixin, 
@@ -108,7 +361,8 @@ class ProfuseHubMixin(ModelHubMixin,
       - Saves config.json via to_config_dict()
       - Saves optional label_map.json
       - Saves weights as pytorch_model.safetensors
-      - Loads via model registry + from_config_dict()
+      - Loads via the unified model factory
+      - Accepts both Hub-style and BaseModel-style saved artifacts
     """
 
     def _save_pretrained(self, save_directory: str, **kwargs):
@@ -143,9 +397,12 @@ class ProfuseHubMixin(ModelHubMixin,
     def from_pretrained(cls, repo_or_path: str, **kwargs):
         """
         Accepts EITHER a Hub repo_id ('user/model' or 'org/model') OR a local directory.
-        If it's a directory with a config.json, load locally; otherwise delegate to Hub.
+        If it's a directory with a supported config file, load locally; otherwise delegate to Hub.
         """
-        if os.path.isdir(repo_or_path) and os.path.exists(os.path.join(repo_or_path, "config.json")):
+        if os.path.isdir(repo_or_path) and any(
+            os.path.exists(os.path.join(repo_or_path, filename))
+            for filename in SUPPORTED_CONFIG_FILES
+        ):
             # Local directory: call our hook directly with the folder path
             return cls._from_pretrained(
                 model_id=repo_or_path,
@@ -173,77 +430,16 @@ class ProfuseHubMixin(ModelHubMixin,
                             strict: bool = False, # additional argument
                             **model_kwargs,) -> nn.Module:
         """Load Pytorch pretrained weights and return the loaded model."""
-        lm_path: Optional[str] = None
-
-        if os.path.isdir(model_id):
-            print("Loading weights from local directory")
-            config_path = os.path.join(model_id, "config.json")
-            candidate_lm_path = os.path.join(model_id, "label_map.json")
-            lm_path = candidate_lm_path if os.path.exists(candidate_lm_path) else None
-            # weights
-            weights_path = os.path.join(model_id, "pytorch_model.safetensors")
-            # Try model-level load first (works both with tied and untied; extra keys are ignored if absent)
-          
-        else: 
-            config_path = hf_hub_download(
-                repo_id=model_id,
-                filename="config.json",
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                token=token,
-                local_files_only=local_files_only,
-                )
-
-            # label_map.json is optional; do not fail load if absent
-            try:
-                lm_path = hf_hub_download(
-                    repo_id=model_id,
-                    filename="label_map.json",
-                    revision=revision,
-                    cache_dir=cache_dir,
-                    force_download=force_download,
-                    token=token,
-                    local_files_only=local_files_only,
-                    )
-            except Exception:
-                lm_path = None
-        
-            weights_path = hf_hub_download(
-                repo_id=model_id,
-                filename="pytorch_model.safetensors",
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                token=token,
-                local_files_only=local_files_only,
-                )
-            
-        with open(config_path) as f:
-            cfg = json.load(f)
-
-        model_key = cfg.get("model_key")
-        if not model_key:
-            raise ValueError("config.json must include 'model_key'.")
-        model_cls = MODEL_REGISTRY.get(model_key)
-        if model_cls is None:
-            raise ValueError(f"Unknown model_key '{model_key}'. Import & register the class first.")
-
-        model = model_cls.from_config_dict(cfg)
-        # label map
-        if lm_path and os.path.exists(lm_path):
-            with open(lm_path) as f:
-                model.label_map = json.load(f)
-        try:
-            st_load_model(model, weights_path)
-            return model
-        except Exception:
-            # Fallback to raw state_dict; allow missing ESM keys when not saved
-            state = st_load_file(weights_path)
-            missing, unexpected = model.load_state_dict(state, strict=False)
-            if missing or unexpected:
-                print(f"[from_pretrained] missing={missing}, unexpected={unexpected}")
-            return model
+        return load_pretrained_model(
+            model_id,
+            revision=revision,
+            cache_dir=cache_dir,
+            force_download=force_download,
+            local_files_only=local_files_only,
+            token=token,
+            map_location=map_location,
+            strict=strict,
+        )
 
 class HubBaseModel(BaseModel, ProfuseHubMixin, abc.ABC):
     """
