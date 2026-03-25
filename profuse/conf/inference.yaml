@@ -24,7 +24,10 @@ inference:
   # strict state_dict loading (applies to local load; for hf defaults to false)
   strict: true
 
-  # HF model repo (required when model_source="hf")
+  # HF model repo id (required when model_source="hf"), e.g. org/model-name
+  # Supported repo artifact layouts:
+  #   - config.json + pytorch_model.safetensors  (preferred save_pretrained layout)
+  #   - config.yaml + model.pt                   (compatible BaseModel.save layout)
   hf_repo_id: null
   hf_revision: null
   hf_cache_dir: null

@@ -241,6 +241,15 @@ python -m profuse.inference \
   inference.output_csv=predictions_hf.csv
 ```
 
+`inference.hf_repo_id` accepts the usual Hugging Face repo id form, for example `organization-name/model-name`.
+
+The HF loader now supports two artifact layouts:
+
+- Preferred Hub layout: `config.json` + `pytorch_model.safetensors`
+- Compatible BaseModel layout: `config.yaml` + `model.pt`
+
+The preferred layout is what `save_pretrained()` / `push_to_hub()` produce. It should be used for new shared models because it preserves the Hub-oriented config payload, including `model_key` for registry-based reconstruction.
+
 For dataset-based inference with `model_source=hf`, set `inference.dataset=...` explicitly because there is no local training `config.yaml` fallback.
 
 ## Evaluate/benchmark trained models
