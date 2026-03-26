@@ -8,7 +8,6 @@ The scripts are organized around shared split runners in `experiments/scripts/ru
 - `lib/splits.sh`: canonical GO aspect order (`MFO`, `BPO`, `CCO`).
 - `run/train_and_benchmark_splits.sh`: train model per split, then run `profuse benchmark`.
 - `run/inference_splits.sh`: rerun checkpoint inference per split for either the validation or test set.
-- `run/train_predict_eval_precomputed_esm1b.sh`: train the pooled-ESM1b MLP workflow, infer on val/test, then benchmark val/test and test-with-val-thresholds.
 - `run/baseline_and_benchmark_splits.sh`: baseline train/eval per split, then benchmark.
 - `run/ensemble_and_benchmark_splits.sh`: ensemble inference per split, then benchmark.
 
@@ -41,11 +40,6 @@ bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh --benchmark-
 
 ## Canonical runner examples
 
-```bash
-bash experiments/scripts/run/train_predict_eval_precomputed_esm1b.sh \
-  --run-tag esm1b_emb_v1 \
-  --exp-prefix esm1b_emb_v1
-```
 
 ```bash
 bash experiments/scripts/run/inference_splits.sh \
