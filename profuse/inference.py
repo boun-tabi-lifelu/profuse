@@ -21,6 +21,7 @@ from profuse.models.hub import (
     MODEL_REGISTRY,
     ensure_model_registered,
     extract_model_key,
+    has_custom_pretrained_loader,
     load_model_config,
     load_pretrained_model,
     resolve_pretrained_config_path,
@@ -60,20 +61,21 @@ def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     if model_key:
         ensure_model_registered(model_key)
         model_cls = MODEL_REGISTRY[model_key]
-        logger.info(
-            "Loading model from HF Hub repo '%s' via registered model class '%s'",
-            repo_id,
-            model_key,
-        )
-        return model_cls.from_pretrained(
-            repo_id,
-            revision=revision,
-            cache_dir=cache_dir,
-            token=token,
-            local_files_only=local_files_only,
-            map_location=map_location,
-            strict=strict,
-        )
+        if has_custom_pretrained_loader(model_cls):
+            logger.info(
+                "Loading model from HF Hub repo '%s' via custom model loader '%s'",
+                repo_id,
+                model_key,
+            )
+            return model_cls.from_pretrained(
+                repo_id,
+                revision=revision,
+                cache_dir=cache_dir,
+                token=token,
+                local_files_only=local_files_only,
+                map_location=map_location,
+                strict=strict,
+            )
 
     logger.info("Loading model from HF Hub repo '%s' via generic loader", repo_id)
     return load_pretrained_model(

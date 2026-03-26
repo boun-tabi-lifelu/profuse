@@ -470,6 +470,16 @@ class ProfuseHubMixin(ModelHubMixin,
             strict=strict,
         )
 
+
+def has_custom_pretrained_loader(model_cls: Type[nn.Module]) -> bool:
+    model_loader = getattr(model_cls.from_pretrained, "__func__", model_cls.from_pretrained)
+    default_loader = getattr(
+        ProfuseHubMixin.from_pretrained,
+        "__func__",
+        ProfuseHubMixin.from_pretrained,
+    )
+    return model_loader is not default_loader
+
 class HubBaseModel(BaseModel, ProfuseHubMixin, abc.ABC):
     """
     BaseModel + ProfuseHubMixin combo.

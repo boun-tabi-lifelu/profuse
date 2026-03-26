@@ -1,8 +1,8 @@
 from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
-from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, field
+from typing import Dict, Any, List, Optional, Union, Mapping
+from dataclasses import dataclass, field, is_dataclass
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
 
 
@@ -40,6 +40,52 @@ class FunctionPredictionHead(BasePredictionHead):
     
     def get_config(self) -> Dict[str, Any]:
         return self.architecture.get_config()
+
+
+def normalize_function_head_config(
+    head: Optional[
+        Union["FunctionPredictionHead", FunctionHeadConfig, Dict[str, Any], Mapping[str, Any]]
+    ],
+    *,
+    default_output_dim: int,
+    default_hidden_dims: List[int],
+    default_dropout: float,
+    default_activation: str = "relu",
+) -> Dict[str, Any]:
+    if head is None:
+        return {
+            "output_dim": default_output_dim,
+            "hidden_dims": list(default_hidden_dims),
+            "dropout": default_dropout,
+            "activation": default_activation,
+        }
+
+    if isinstance(head, FunctionPredictionHead):
+        cfg = dict(head.get_config())
+        return {
+            "output_dim": cfg["output_dim"],
+            "hidden_dims": list(cfg.get("hidden_dims", default_hidden_dims)),
+            "dropout": cfg.get("dropout", default_dropout),
+            "activation": cfg.get("activation", default_activation),
+        }
+
+    if isinstance(head, Mapping):
+        return {
+            "output_dim": head["output_dim"],
+            "hidden_dims": list(head.get("hidden_dims", default_hidden_dims)),
+            "dropout": head.get("dropout", default_dropout),
+            "activation": head.get("activation", default_activation),
+        }
+
+    if is_dataclass(head):
+        return {
+            "output_dim": head.output_dim,
+            "hidden_dims": list(head.hidden_dims),
+            "dropout": head.dropout,
+            "activation": getattr(head, "activation", default_activation),
+        }
+
+    raise TypeError(f"Unsupported function head type: {type(head)}")
     
 if __name__ == "__main__":
     from ..schema.inputs import ProteinInput, BatchProteinInput
