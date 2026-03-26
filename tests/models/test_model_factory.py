@@ -1,9 +1,11 @@
 """Tests for the unified model instantiation utility."""
 
+import torch.nn as nn
 import torch
 from omegaconf import OmegaConf
 
 from profuse.models.base_model import BaseModel
+import profuse.models.factory as factory_module
 from profuse.models.factory import build_model_config, instantiate_model
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
 from profuse.models.schema.inputs import BatchProteinInput
@@ -35,6 +37,27 @@ def test_instantiate_model_from_registry_key_and_kwargs():
 
     assert isinstance(model, EmbeddingMLP)
     assert model.protein_encoder.feature_key == "test_src"
+
+
+def test_instantiate_model_from_registry_key_uses_registry_resolution(monkeypatch):
+    class _DummyModel(nn.Module):
+        def __init__(self, width: int = 2):
+            super().__init__()
+            self.proj = nn.Linear(width, width)
+
+    def fake_ensure(model_key: str) -> None:
+        if model_key == "dummy_registry_key":
+            factory_module.MODEL_REGISTRY[model_key] = _DummyModel
+            return
+        raise ValueError(f"unknown model key: {model_key}")
+
+    monkeypatch.setattr(factory_module, "ensure_model_registered", fake_ensure)
+    factory_module.MODEL_REGISTRY.pop("dummy_registry_key", None)
+
+    model = instantiate_model("dummy_registry_key", init_kwargs={"width": 3})
+
+    assert isinstance(model, _DummyModel)
+    assert model.proj.in_features == 3
 
 
 def test_base_model_create_from_explicit_class_and_structured_config():

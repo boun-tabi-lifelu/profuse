@@ -8,7 +8,7 @@ import torch.nn as nn
 from hydra.utils import get_class, instantiate
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
-from profuse.models.hub import MODEL_REGISTRY
+from profuse.models.hub import MODEL_REGISTRY, ensure_model_registered
 
 
 def _to_config(cfg: Any) -> DictConfig:
@@ -45,6 +45,11 @@ def resolve_model_class(model: Any) -> Type[nn.Module]:
         return model
 
     if isinstance(model, str):
+        if "." not in model:
+            try:
+                ensure_model_registered(model)
+            except ValueError:
+                pass
         if model in MODEL_REGISTRY:
             return MODEL_REGISTRY[model]
         resolved = get_class(model)
@@ -58,6 +63,7 @@ def resolve_model_class(model: Any) -> Type[nn.Module]:
             return BaseModel
         model_key = cfg.get("model_key", None)
         if model_key is not None:
+            ensure_model_registered(model_key)
             model_cls = MODEL_REGISTRY.get(model_key)
             if model_cls is None:
                 raise ValueError(
