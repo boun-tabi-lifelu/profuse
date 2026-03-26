@@ -1,0 +1,16 @@
+defaults:
+  - /pooling@pooling: mean
+  - /prediction_head@heads: interprot_mlp
+  - _self_
+
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.interprot.InterProtProteinEncoder
+  sae_dim: 4096
+  layer: 24
+  cache_dir: ~/.cache/profuse/interprot
+  finetune: false
+
+go_encoder: null
+fusion: null

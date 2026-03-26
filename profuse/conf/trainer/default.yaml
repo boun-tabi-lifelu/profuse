@@ -1,4 +1,4 @@
-default_root_dir: /Users/curiousspeck/profuse/logs
+default_root_dir: ${env.paths.output_dir}
 
 min_epochs: 1 # prevents early stopping
 max_epochs: 10

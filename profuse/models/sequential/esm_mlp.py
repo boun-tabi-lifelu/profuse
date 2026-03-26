@@ -83,7 +83,16 @@ class ESMMLPPresetConfig:
     aspect: Optional[str] = None
 
 
-def build_esm_mlp(cfg: ESMMLPPresetConfig) -> "ESMMLP":
+def build_esm_mlp(
+    cfg: ESMMLPPresetConfig,
+    head_cfg: Optional[Dict[str, Any]] = None,
+) -> "ESMMLP":
+    if isinstance(head_cfg, dict):
+        if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
+            cfg.head_hidden = list(head_cfg["hidden_dims"])
+        if "dropout" in head_cfg and head_cfg["dropout"] is not None:
+            cfg.head_dropout = float(head_cfg["dropout"])
+
     # allow label2id to be a JSON path
     if isinstance(cfg.label2id, str):
         with open(cfg.label2id, "r") as f:

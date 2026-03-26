@@ -1,0 +1,16 @@
+defaults:
+  - /pooling@pooling: mean
+  - /prediction_head@heads: interplm_mlp
+  - _self_
+
+_target_: profuse.models.base_model.BaseModel
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.interplm.InterPLMEncoder
+  model: ESM2-650M
+  layer: 24
+  cache_dir: ~/.cache/profuse/interplm
+  finetune: false
+
+go_encoder: null
+fusion: null

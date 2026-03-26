@@ -164,8 +164,8 @@ class ProfuseHubMixin(ModelHubMixin,
     def _from_pretrained(cls, 
                          *,
                             model_id: str,
-                            revision: str,
-                            cache_dir: str,
+                            revision: Optional[str],
+                            cache_dir: Optional[str],
                             force_download: bool,
                             local_files_only: bool,
                             token: Union[str, bool, None],
@@ -173,10 +173,13 @@ class ProfuseHubMixin(ModelHubMixin,
                             strict: bool = False, # additional argument
                             **model_kwargs,) -> nn.Module:
         """Load Pytorch pretrained weights and return the loaded model."""
+        lm_path: Optional[str] = None
+
         if os.path.isdir(model_id):
             print("Loading weights from local directory")
             config_path = os.path.join(model_id, "config.json")
-            lm_path = os.path.join(model_id, "label_map.json")
+            candidate_lm_path = os.path.join(model_id, "label_map.json")
+            lm_path = candidate_lm_path if os.path.exists(candidate_lm_path) else None
             # weights
             weights_path = os.path.join(model_id, "pytorch_model.safetensors")
             # Try model-level load first (works both with tied and untied; extra keys are ignored if absent)
@@ -191,16 +194,20 @@ class ProfuseHubMixin(ModelHubMixin,
                 token=token,
                 local_files_only=local_files_only,
                 )
-            
-            lm_path = hf_hub_download(
-                repo_id=model_id,
-                filename="label_map.json",
-                revision=revision,
-                cache_dir=cache_dir,
-                force_download=force_download,
-                token=token,
-                local_files_only=local_files_only,
-                )
+
+            # label_map.json is optional; do not fail load if absent
+            try:
+                lm_path = hf_hub_download(
+                    repo_id=model_id,
+                    filename="label_map.json",
+                    revision=revision,
+                    cache_dir=cache_dir,
+                    force_download=force_download,
+                    token=token,
+                    local_files_only=local_files_only,
+                    )
+            except Exception:
+                lm_path = None
         
             weights_path = hf_hub_download(
                 repo_id=model_id,
@@ -224,7 +231,7 @@ class ProfuseHubMixin(ModelHubMixin,
 
         model = model_cls.from_config_dict(cfg)
         # label map
-        if os.path.exists(lm_path):
+        if lm_path and os.path.exists(lm_path):
             with open(lm_path) as f:
                 model.label_map = json.load(f)
         try:

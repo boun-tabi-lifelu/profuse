@@ -108,10 +108,16 @@ class BaseLightningModule(pl.LightningModule):
         logger.info(optimizer)
         optimizer = optimizer(self.parameters())
 
-        if self.cfg.get("scheduler"):
+        scheduler_cfg = self.cfg.get("scheduler")
+        has_scheduler = (
+            scheduler_cfg is not None
+            and (not isinstance(scheduler_cfg, DictConfig) or scheduler_cfg.get("scheduler") is not None)
+        )
+
+        if has_scheduler:
             logger.info("Instantiating scheduler...")
             scheduler = instantiate(
-                self.cfg.scheduler, optimizer
+                scheduler_cfg, optimizer
             )
             scheduler = OmegaConf.to_container(scheduler)
             scheduler["scheduler"] = scheduler["scheduler"](

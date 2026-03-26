@@ -1004,53 +1004,10 @@ class ProteinDataset:
         return input_path / f"dataset.{format}"
 
     @staticmethod
-    def _infer_save_format(output_path: Path) -> DatasetSaveFormat:
-        """
-        Infer save format from file suffix.
-        Falls back to JSON to avoid requiring optional binary backends by default.
-        """
-        suffix = output_path.suffix.lower()
-        if suffix == ".csv":
-            return "csv"
-        if suffix == ".parquet":
-            return "parquet"
-        if suffix in {".h5", ".hdf5"}:
-            return "hdf5"
-        if suffix == ".lmdb":
-            return "lmdb"
-        return "json"
-
-    @staticmethod
-    def _infer_load_format(input_path: Path) -> DatasetLoadFormat:
-        """
-        Infer load format from path/suffix.
-        """
-        if input_path.is_dir():
-            if (input_path / "data.mdb").exists():
-                return "lmdb"
-            if (input_path / "dataset.h5").exists() or (input_path / "dataset.hdf5").exists():
-                return "hdf5"
-            if (input_path / "dataset.parquet").exists():
-                return "parquet"
-            if (input_path / "dataset.json").exists():
-                return "json"
-            return "json"
-
-        suffix = input_path.suffix.lower()
-        if suffix == ".parquet":
-            return "parquet"
-        if suffix in {".h5", ".hdf5"}:
-            return "hdf5"
-        if suffix == ".lmdb":
-            return "lmdb"
-        return "json"
-
-    @staticmethod
     def _serialize_record_to_json(record: ProteinRecord) -> str:
         return json.dumps(dataclass_to_dict(record), separators=(",", ":"))
 
     def _save_json(self, output_path: Path) -> None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_path, "w") as f:
             json.dump(
                 {uid: dataclass_to_dict(record) for uid, record in self.records.items()},
@@ -1228,12 +1185,32 @@ class ProteinDataset:
         finally:
             env.close()
 
-    def save(self, output_path: Path, *, fmt: Optional[DatasetSaveFormat] = None) -> None:
+    @staticmethod
+    def _infer_save_format_from_suffix(output_path: Path, fmt: DatasetSaveFormat) -> DatasetSaveFormat:
+        """
+        Infer save format from file extension when one is present.
+
+        This keeps explicit `fmt` support while making calls like
+        `dataset.save(path / "dataset.json")` behave as expected.
+        """
+        suffix = output_path.suffix.lower()
+        suffix_to_fmt: Dict[str, DatasetSaveFormat] = {
+            ".json": "json",
+            ".csv": "csv",
+            ".parquet": "parquet",
+            ".h5": "hdf5",
+            ".hdf5": "hdf5",
+            ".lmdb": "lmdb",
+        }
+        inferred = suffix_to_fmt.get(suffix)
+        return inferred if inferred is not None else fmt
+
+    def save(self, output_path: Path, *, fmt: DatasetSaveFormat = "hdf5") -> None:
         """
         Save the dataset in one of the supported formats.
         """
         output_path = Path(output_path)
-        fmt = fmt or self._infer_save_format(output_path)
+        fmt = self._infer_save_format_from_suffix(output_path, fmt)
         logger.info("Saving dataset to %s with format %s", output_path, fmt)
 
         if fmt == "csv":
@@ -1267,22 +1244,22 @@ class ProteinDataset:
 
         raise ValueError(f"Unsupported format: {fmt}")
 
-    def load(self, input_path: Union[str, Path], format: Optional[DatasetLoadFormat] = None) -> None:
+    def load(self, input_path: Union[str, Path], format: DatasetLoadFormat = "hdf5") -> None:
         """
         Load the dataset from JSON/Parquet/HDF5/LMDB storage.
         Args:
             input_path (Path): Path to the input file or directory.
-            format (Optional[DatasetLoadFormat]): Format of the input data.
-                If omitted, it is inferred from the path.
+            format (DatasetLoadFormat): Format of the input data.
         """
-        raw_input_path = Path(input_path)
-        format = format or self._infer_load_format(raw_input_path)
-        input_path = self._resolve_load_path(raw_input_path, format)
+        input_path = self._resolve_load_path(Path(input_path), format)
         logger.info("Loading dataset from %s with format %s", input_path, format)
 
         if format == "parquet":
-            loaded = self.load_parquet(input_path)
-            self.records.update(loaded.records)
+            df = pd.read_parquet(input_path)
+            for _, row in df.iterrows():
+                uid = row["uid"]
+                record_dict = row.to_dict()
+                self.records[uid] = dict_to_protein_record(record_dict)
             return
 
         if format == "json":

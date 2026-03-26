@@ -24,6 +24,8 @@ eggs/
 .eggs/
 lib/
 lib64/
+!experiments/scripts/lib/
+!experiments/scripts/lib/*.sh
 parts/
 sdist/
 var/
@@ -172,3 +174,11 @@ cython_debug/
 .idea/
 cdhit-4.8.1/*
 mmseq*
+02032026_results_summary.md
+
+logs/
+predictions/
+profuse_data/
+result*/
+*.sh
+data/

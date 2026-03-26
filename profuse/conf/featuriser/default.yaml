@@ -1,0 +1,13 @@
+_target_: profuse.features.featurizer.ProteinFeaturizer
+cfg:
+  _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+  mode: sequence
+  seq_cfg:
+    _target_: profuse.features.featurizer.SequenceConfig
+    amino_acid_one_hot: true
+    max_seq_len: 1024
+    use_positional_encoding: false
+    pos_emb_dim: 16
+  str_cfg: null
+  ppi_cfg: null
+  precomputed_cfg: null

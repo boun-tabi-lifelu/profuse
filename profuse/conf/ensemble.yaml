@@ -1,7 +1,7 @@
 defaults:
-  - ensemble_members: esm_dual                # choose any member group
-  - ensemble_combiner: weighted_sum           # or meta_rf
-  - dataset: profuse-cafa5
+  - ensemble_members: file_neural
+  - ensemble_combiner: weighted_sum
+  - dataset: default
   - trainer: gpu
   - env: default
   - _self_
@@ -12,38 +12,35 @@ ensemble:
   combiner: ${ensemble_combiner.combiner}
   apply_sigmoid: false
 
-# Optional per-member modifiers
 diversity_bonuses: null
 confidence_thresholds: null
 noise_std: null
 
-mode: inference # inference, meta_train, meta_test, meta_full
-
-output_dir: null  # If provided, predictions will be saved here instead of run dir
+mode: inference
+output_dir: null
 
 inference:
-  source: dataset # options: fasta, dataset
+  source: dataset
   fasta_path: data/queries.fasta
   batch_size: 16
   num_workers: 4
   output_csv: ensemble_fasta_predictions.csv
 
-exp_name: profuse_model
+exp_name: ensemble_model
 
 hydra:
   searchpath:
     - file://${oc.env:PWD}/experiments/configs
 
   run:
-    # e.g. outputs/cafa5/MFO/esm2_8m_mlp_v1/2025-11-18_23-09-30
-    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/ #${now:%Y-%m-%d_%H-%M-%S}
+    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/
   sweep:
-    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/ # ${now:%Y-%m-%d_%H-%M-%S}
+    dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/multirun/
     subdir: ${hydra.job.num}
   job:
-    chdir: False
+    chdir: false
 
 save_model:
   repo_name: ${dataset.dataset_name}-${dataset.aspect}-${exp_name}
   organization: ${env.HF_HUB_REPO_PREFIX}
-  private: True
+  private: true

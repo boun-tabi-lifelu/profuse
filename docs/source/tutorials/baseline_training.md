@@ -14,6 +14,40 @@ ProFuSE supports three popular alignment tools:
 - **Diamond**: DIAMOND-based k-NN prediction
 - **MMseqs2**: MMseqs2-based k-NN prediction
 
+## HF Hub artifact workflow (baselines)
+
+Train/evaluate and push baseline artifacts:
+
+```bash
+python -m profuse.baseline \
+    mode=train_eval \
+    baseline=mmseqs2 \
+    dataset.dataset_name=cafa5 \
+    dataset.aspect=MFO \
+    exp_name=mmseqs2_cafa5_mfo \
+    baseline.push_to_hub=true \
+    baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+    baseline.hub_private=true \
+    baseline.hub_token=${HF_TOKEN}
+```
+
+Inference by loading artifacts from HF Hub:
+
+```bash
+python -m profuse.baseline \
+    mode=inference \
+    baseline=mmseqs2 \
+    baseline.load_from_hub=true \
+    baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+    dataset.fasta_path=data/queries.fasta \
+    output_dir=predictions/mmseqs2_hf
+```
+
+Notes:
+- `baseline.hub_repo_id` is the direct repo selector.
+- If unset, ProFuSE falls back to `baseline.hub_repo_prefix` + `${dataset.dataset_name}_${baseline.baseline_type}`.
+- `baseline.hub_revision`, `baseline.hub_cache_dir`, and `baseline.hub_local_files_only` are available for pinned/offline loading.
+
 ## Architecture and Pipeline
 
 ### The Baseline Pipeline Flow

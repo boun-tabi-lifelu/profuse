@@ -1,1 +1,1 @@
-_target_: profuse.models.pooling.base.BasePooling
+_target_: profuse.models.pooling.base.MeanPooling

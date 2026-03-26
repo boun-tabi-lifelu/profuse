@@ -490,8 +490,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     # Initialize dataset
     dataset = ProteinDataset()
-    go_obo_path: Optional[Path] = None
     evidence_codes_list = None
+    seq_sources_list: List[str] = []
+    go_obo_path: Optional[Path] = None
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
 
@@ -577,7 +578,6 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         
         goa_dataset: ProteinDataset = goa_downloader.parse_goa(goa_version=goa_version, evidence_codes=evidence_codes_list)
         
-        seq_sources_list: List[str] = []
         if seq_sources:
             seq_sources_list = [src.strip().lower() for src in seq_sources.split(',')]
 
@@ -739,13 +739,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         from profuse.data.benchmarks.registry import benchmark_registry
         from profuse.data.benchmarks.downloader import BenchmarkDownloader
-        from profuse.data.dataset_manager import ProteinDatasetManager
 
-        benchmark_list = [name.strip().lower() for name in benchmark.split(',') if name.strip()]
-        if not benchmark_list:
-            raise click.BadParameter("No valid benchmark name provided.")
-        merged_benchmark_dataset = ProteinDataset()
-        benchmark_go_obo_path: Optional[Path] = None
+        benchmark_list = [name.strip().lower() for name in benchmark.split(',')]
         
         for benchmark_name in benchmark_list:
             if benchmark_name not in benchmark_registry.names():
@@ -758,41 +753,18 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
             benchmark_path = benchmark_downloader.download(benchmark_name)
             click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
+            from profuse.data.dataset_manager import ProteinDatasetManager
+     
+            go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
+            if go_obo_path is None:
+                go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
 
-            local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
-            if local_go_obo_path is None:
-                local_go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
-            if benchmark_go_obo_path is None and local_go_obo_path is not None:
-                benchmark_go_obo_path = local_go_obo_path
+        click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
 
-            mgr = ProteinDatasetManager(
-                source=benchmark_path,
-                dataset_name=benchmark_name,
-                transform_labels=False,
-                go_obo_path=str(local_go_obo_path) if local_go_obo_path else None,
-            )
-            mgr.ensure_ready()
-            benchmark_dataset = mgr.dataset
-
-            added_count = 0
-            for uid, record in benchmark_dataset.records.items():
-                if uid in merged_benchmark_dataset.records:
-                    continue
-                merged_benchmark_dataset.records[uid] = record
-                added_count += 1
-
-            click.echo(
-                f"Loaded {benchmark_name} dataset with {len(benchmark_dataset.records)} proteins "
-                f"({added_count} new, {len(benchmark_dataset.records) - added_count} duplicates)"
-            )
-
-        if go_obo_path is None and benchmark_go_obo_path is not None:
-            go_obo_path = benchmark_go_obo_path
-        if go_obo_path is not None:
-            click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
-
-        dataset = merged_benchmark_dataset
-        click.echo(f"Merged benchmark dataset contains {len(dataset.records)} proteins")
+        mgr = ProteinDatasetManager(dataset_name=benchmark_name, transform_labels=False, go_obo_path=str(go_obo_path) if go_obo_path else None)
+        mgr.ensure_ready()
+        dataset = mgr.dataset
+        click.echo(f"Loaded {benchmark_name} dataset with {len(dataset.records)} proteins")
 
     if go_obo_path and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
@@ -1469,10 +1441,12 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus with the same prediction file. Main evaluation stays on the primary split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
+@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: Optional[str], plot: bool):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
+
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1487,6 +1461,26 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
     PREDICTIONS: Path to prediction file or directory containing prediction files
         Format: protein_id<TAB>go_term_id<TAB>confidence_score (one per line)
+
+    Key options:
+        --go-obo / --go-obo-version:
+            Select ontology source explicitly.
+        --ia-file:
+            Optional IA file for weighted metrics.
+        --threshold-split [val|test]:
+            Run an additional pass on that split to determine best taus, then
+            save main-split rows at those taus in `metrics_best_tau_<split>.csv`.
+            Note: requires PID overlap between predictions and the threshold split.
+        --term-filters:
+            Build additional term-sliced evaluations.
+            Format: 'property:min-max;property:min-max'
+            Supported properties: `ic` (Information Content; mapped to IA internally),
+            `depth`, `frequency`.
+            Example: "ic:0-5;ic:5-max" or "depth:0-3;depth:3-max"
+        --filter-by-predictions:
+            Restrict GT proteins to those seen in predictions (lower memory, potential bias).
+        --save-dir:
+            Output directory for metrics and optional plots.
 
     Examples:
         # Basic evaluation with TSV ground truth file
@@ -1531,6 +1525,15 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
 
+    # Log start time immediately when command is invoked
+    from datetime import datetime
+    
+    start_time = datetime.now()
+    click.echo("="*80)
+    click.echo(f"Starting evaluation at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    click.echo(f"Ground truth: {ground_truth} | Predictions: {predictions}")
+    click.echo("="*80)
+
     # Validate parameters first
     EvaluationValidator.validate_evaluate_param(
         ground_truth=ground_truth,
@@ -1564,8 +1567,10 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         th_step=th_step, norm=norm,
         n_cpu=n_cpu,
         exclude_generic=exclude_generic,
+        threshold_split=threshold_split,
         exclude_terms=exclude_terms.split(",") if exclude_terms else None,
         filter_by_predictions=filter_by_predictions)
+
     results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
     print(results)
 
@@ -1604,10 +1609,11 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=True, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus with the same prediction file. Main evaluation stays on --split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--term-filters", type=str, help="Filter terms by property ranges. Format: 'property:min-max' separated by semicolons. Examples: 'ic:0-5;ic:5-10' or 'depth:0-3;depth:3-999' or 'frequency:0-100;frequency:100-999999'. Creates separate evaluations for each range.")
+@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, save_dir: Optional[str], term_filters: str, plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
     """
     Run evaluation for a benchmark dataset.
 
@@ -1671,6 +1677,13 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             Filter ground truth to only proteins present in predictions (default: False)
             Note: Reduces memory but may bias metrics
 
+        --threshold-split [val|test]
+            Optional secondary split to pick best taus using the same prediction file
+            (for example, choose taus on val and apply them to --split=test outputs).
+            Main split metrics are still computed normally; threshold-selected rows are
+            exported to `metrics_best_tau_<split>.csv`.
+            Note: requires PID overlap between predictions and the threshold split.
+
         --save-dir TEXT
             Directory path to save evaluation results and plots
 
@@ -1679,6 +1692,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             Format: 'property:min-max' separated by semicolons
             Use 'max' for open upper bound (infinity)
             Examples: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'
+            Each chunk creates a separate slice; this is not a cartesian product.
 
         --plot
             Generate visualization plots after evaluation
@@ -1700,6 +1714,15 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             --term-filters "frequency:0-100;frequency:100-max"
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
+
+    # Log start time immediately when command is invoked
+    from datetime import datetime
+    
+    start_time = datetime.now()
+    click.echo("="*80)
+    click.echo(f"Starting benchmark evaluation at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    click.echo(f"Benchmark: {name} | Split: {split} | Predictions: {predictions}")
+    click.echo("="*80)
 
     EvaluationValidator.validate_benchmark_param(
         ia_file=ia_file,
@@ -1741,6 +1764,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         exclude_generic=exclude_generic,
         exclude_terms=exclude_terms.split(",") if exclude_terms else None,
         filter_by_predictions=filter_by_predictions,
+        threshold_split=threshold_split,
         split=split,
     )
 

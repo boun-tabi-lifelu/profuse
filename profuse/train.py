@@ -1,11 +1,10 @@
 import hydra
 import logging
 import copy
+from typing import Optional
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
-from profuse.models.base_model import BaseModel
 from profuse.models.lightning_module import BaseLightningModule
-from profuse.models.losses.base import BaseObjective
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
@@ -17,6 +16,68 @@ from pathlib import Path
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _resolve_hf_repo_id(save_cfg: DictConfig) -> Optional[str]:
+    repo_id = save_cfg.get("repo_id", None)
+    if repo_id:
+        return repo_id
+
+    repo_name = save_cfg.get("repo_name", None)
+    organization = save_cfg.get("organization", None)
+    if organization and repo_name:
+        return f"{organization}/{repo_name}"
+
+    if repo_name:
+        return repo_name
+
+    return None
+
+
+def _save_and_push_model_if_requested(model, run_dir: Path, save_cfg: DictConfig) -> None:
+    if model is None:
+        raise ValueError("No model is available for save_model workflow.")
+
+    if not hasattr(model, "save_pretrained"):
+        raise TypeError("Model does not support save_pretrained(); cannot use save_model.")
+
+    save_local = bool(save_cfg.get("save_local", True))
+    push_to_hub = save_cfg.get("push_to_hub", None)
+    if push_to_hub is None:
+        # Backward compatibility: older configs implied push when repo_name existed.
+        push_to_hub = save_cfg.get("repo_name", None) is not None
+    push_to_hub = bool(push_to_hub)
+
+    if not save_local and not push_to_hub:
+        logger.info(
+            "save_model is enabled but both save_local and push_to_hub are false; skipping."
+        )
+        return
+
+    save_dir = run_dir / save_cfg.get("local_subdir", "saved_model")
+    if save_local:
+        logger.info("Saving model to disk: %s", save_dir)
+        model.save_pretrained(save_dir)
+        logger.info("Model saved to %s", save_dir)
+
+    if not push_to_hub:
+        return
+
+    repo_id = _resolve_hf_repo_id(save_cfg)
+    if not repo_id:
+        raise ValueError(
+            "save_model.push_to_hub=true requires save_model.repo_id "
+            "or (save_model.organization + save_model.repo_name)."
+        )
+
+    model.push_to_hub(
+        repo_id=repo_id,
+        private=bool(save_cfg.get("private", False)),
+        commit_message=save_cfg.get("commit_message", "Initial commit"),
+        token=save_cfg.get("token", None),
+    )
+    logger.info("Model pushed to HF Hub: %s", repo_id)
+
 
 @hydra.main(config_path="conf", config_name="train", version_base="1.1")
 def main(cfg: DictConfig):
@@ -103,7 +164,22 @@ def main(cfg: DictConfig):
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
+        # PyTorch 2.6+ changed weights_only default to True, but our checkpoints
+        # contain OmegaConf/typing objects via save_hyperparameters(). We trust
+        # our own checkpoints, so weights_only=False is safe here.
+        # Patch torch.load directly to force weights_only=False for checkpoint loading.
+        import torch as _torch
+        _orig_torch_load = _torch.load
+        def _patched_torch_load(f, map_location=None, pickle_module=None, **kwargs):
+            kwargs['weights_only'] = False
+            if pickle_module is not None:
+                return _orig_torch_load(f, map_location=map_location, pickle_module=pickle_module, **kwargs)
+            return _orig_torch_load(f, map_location=map_location, **kwargs)
+        _torch.load = _patched_torch_load
+        try:
+            predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
+        finally:
+            _torch.load = _orig_torch_load
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")
@@ -136,24 +212,14 @@ def main(cfg: DictConfig):
         )
         logger.info(f"Predictions saved to {csv_path}")
     
-    if cfg.get("save_model"):
-        # Available only for Hub-capable models
-        logger.info("Saving model to disk")
-        save_dir = run_dir / "saved_model"
-        # check if model has save_pretrained
-        if lightning_module.model is None or not hasattr(lightning_module.model, "save_pretrained"):
-            logger.error("Model does not support save_pretrained method; cannot save.")
-            return
-         
-        lightning_module.model.save_pretrained(save_dir)
-        logger.info(f"Model saved to {save_dir}")
-        lightning_module.model.push_to_hub(
-            repo_id=cfg.save_model.repo_name,
-            organization=cfg.save_model.get("organization", None),
-            private=cfg.save_model.get("private", False),
-            commit_message=cfg.save_model.get("commit_message", "Initial commit"),
-        )
-        logger.info(f"Model pushed to hub: {cfg.save_model.repo_name}")
+    save_cfg = cfg.get("save_model", None)
+    if save_cfg is not None:
+        # Backward compatibility: if `enabled` key is absent, keep legacy enabled behavior.
+        enabled = save_cfg.get("enabled", None)
+        if enabled is None:
+            enabled = True
+        if bool(enabled):
+            _save_and_push_model_if_requested(lightning_module.model, run_dir, save_cfg)
 
 if __name__ == "__main__":
     from profuse.utils.hydra_plugins import register_experiments_searchpath

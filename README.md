@@ -1,103 +1,347 @@
 # ProFuSE
 
-#### A Comprehensive Benchmarking Library for Protein Function Prediction
+Protein Function prediction through Sequence and Structure-based Evaluation.
 
-[![PyPI](https://img.shields.io/pypi/v/profuse)](https://pypi.org/project/profuse/)
-[![Conda](https://img.shields.io/conda/v/conda-forge/profuse?label=conda&color=success)](https://anaconda.org/conda-forge/profuse)
-[![PyPI - Downloads](https://img.shields.io/pypi/dm/profuse)](https://pypi.org/project/profuse/)
-[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/profuse)](https://pypi.org/project/profuse/)
-[![Code license](https://img.shields.io/badge/Code%20License-MIT-green.svg)](https://github.com/boun-tabi-lifelu/profuse/blob/main/LICENSE)
-[![GitHub Repo stars](https://img.shields.io/github/stars/boun-tabi-lifelu/profuse)](https://github.com/boun-tabi-lifelu/profuse/stargazers)
-[![arXiv](https://img.shields.io/badge/arxiv-ID.svg)](https://arxiv.org/pdf/<arxiv-ID>.pdf)
-
-## What is ProFuSE?
-
-**ProFuSE** (Protein Function Sequence and Structure based Evaluation) is a comprehensive Python library designed to standardize and streamline the benchmarking of protein function prediction methods. Built specifically for the computational biology and bioinformatics community, ProFuSE addresses the critical need for reproducible and fair comparison of protein function prediction algorithms.
-
-### The Problem ProFuSE Solves
-
-The protein function prediction field currently suffers from **inconsistent evaluation practices**, with different studies using varying datasets, splits, and metrics, making it impossible to fairly compare different methods. This leads to:
-
-- **Reproducibility issues** - Studies are difficult to reproduce due to different data processing pipelines
-- **Data leakage** - Temporal and similarity-based leakage can inflate performance estimates  
-- **Unfair comparisons** - Methods evaluated on different datasets cannot be meaningfully compared
-- **Technical barriers** - Researchers spend significant time reimplementing data processing rather than developing novel methods
-
-### How ProFuSE Addresses These Challenges
-
-ProFuSE provides a **unified solution** that handles the complete workflow from data collection to model evaluation:
-
-**Unified Data Management**  
-ProFuSE collects and curates protein data from multiple authoritative sources including UniProt for protein sequences and functional annotations, PDB for experimental structures, AlphaFold DB for predicted structural models, and Gene Ontology for hierarchical functional classifications. The system includes automated quality control mechanisms and filtering based on GO evidence codes, ensuring consistent and high-quality datasets.
-
-**Robust Dataset Creation and Splitting**  
-The library supports multiple dataset splitting strategies to ensure fair model comparison: random splits for standard benchmarking, temporal splits based on annotation release dates (2-way and 3-way), species-based splits for cross-organism evaluation, and similarity-based clustering using both sequence similarity (CD-HIT) and structural similarity (Foldseek). All splits are reproducible and follow established protocols like CAFA5/6.
-
-**Flexible Model Architecture**  
-ProFuSE features a modular framework supporting both sequence and structure-based approaches. It integrates state-of-the-art protein language models like ESM-2 and InterPLM, provides structure encoders for 3D representations, supports multi-modal fusion for combining sequence and structure information, and includes hierarchical prediction capabilities that respect GO term relationships.
-
-**Comprehensive Evaluation Framework**  
-The evaluation system implements industry-standard metrics with CAFA compliance, including Fmax (maximum F1-score), AUPR (area under precision-recall curve), AUC (area under ROC curve), and Smin (semantic distance-based evaluation). All metrics properly handle the hierarchical nature of GO term predictions and provide statistical significance testing.
-
-**Developer-Friendly Tools**  
-ProFuSE offers both command-line interfaces for easy operation and Python APIs for programmatic access. The system integrates with Hydra for flexible experiment configuration and PyTorch Lightning for scalable training, making it accessible to both newcomers and experienced researchers.
-
-### Core Philosophy
-
-ProFuSE is built on the principle that **reproducible science requires standardized tools and protocols**. By providing a common framework for protein function prediction benchmarking, the library enables researchers to focus on developing better methods rather than reimplementing data processing pipelines.
-
-The modular architecture allows for easy experimentation with different components while maintaining consistency in evaluation protocols. This approach ensures that method comparisons are fair and results are reproducible across different research groups.
-
-### Supported Data Sources
-
-ProFuSE works with established benchmark datasets including **CAFA5** (Critical Assessment of Functional Annotation), **PDBch** for PDB chain-level predictions, and **AFDB** for AlphaFold structure-based evaluation. The library also supports custom datasets, allowing researchers to evaluate their methods on proprietary or specialized data while maintaining consistent evaluation standards.
+ProFuSE is a benchmarking and experimentation framework for protein function prediction with:
+- Dataset download and curation
+- Protein/residue embedding generation
+- Split creation (random/similarity/temporal/species)
+- Baseline training (BLAST/DIAMOND/MMseqs2/Naive)
+- Neural model training with modular components
+- Ensemble inference
+- CAFA-style evaluation and benchmark runs
 
 ## Installation
+
+### 1. Install ProFuSE
+
+From source (recommended for development):
+
+```bash
+git clone https://github.com/boun-tabi-lifelu/profuse
+cd profuse
+pip install -e .
+```
+
+From PyPI:
 
 ```bash
 pip install profuse
 ```
 
+Optional extras:
+
+```bash
+pip install -e ".[training]"   # pytorch-lightning, wandb, graphein
+pip install -e ".[hf]"         # transformers/huggingface stack
+pip install -e ".[docs]"       # sphinx docs dependencies
+```
+
+### 2. Install external tools (as needed)
+
+Some workflows require external binaries:
+- `cd-hit` for sequence-similarity splitting
+- `foldseek` for structural-similarity splitting
+- `blastp`, `diamond`, `mmseqs` for baseline methods
+
+Conda example:
+
+```bash
+conda install -c bioconda -c conda-forge cd-hit foldseek blast diamond mmseqs2
+```
+
+### 3. Configure data directory (optional)
+
+```bash
+export PROFUSE_DATA_DIR=/absolute/path/to/data
+```
+
+If unset, ProFuSE uses `./data` (or config defaults from `profuse/conf/env/default.yaml`).
+
+## Core Components
+
+### Data and Splits
+- `profuse download-dataset`: raw source and benchmark downloads
+- `profuse create-dataset`: curated dataset creation (CLI)
+- `python -m profuse.create_dataset`: Hydra-based dataset creation
+- `profuse create-split`: split creation (CLI)
+- `python -m profuse.create_split`: Hydra-based split creation
+- `python -m profuse.data_pipeline`: end-to-end dataset+split pipeline
+- `python -m profuse.embed_protein`: embedding generation (protein or residue level)
+
+### Models and Training
+- Neural training entrypoint: `python -m profuse.train`
+- Baseline training entrypoint: `python -m profuse.baseline` or `profuse train-baseline`
+- Ensemble entrypoint: `python -m profuse.ensemble`
+
+Model/config modules:
+- Library defaults: `profuse/conf/`
+- Experiment presets: `experiments/configs/`
+- Script wrappers: `experiments/scripts/`
+
+### Evaluation
+- Flexible evaluation: `profuse evaluate`
+- Benchmark-aware evaluation: `profuse benchmark run`
+- Benchmark discovery/stats: `profuse benchmark list`, `profuse benchmark show`
+
+## How To Use ProFuSE
+
+## 1. Create or download datasets
+
+Download a benchmark:
+
+```bash
+profuse download-dataset --benchmark cafa5
+```
+
+Create a dataset with CLI:
+
+```bash
+profuse create-dataset \
+  --name exp_seq_only \
+  --uniprot-version 2024_04 \
+  --go-version 2024-11-03 \
+  --evidence-codes EXP,IDA,IPI
+```
+
+Create datasets with Hydra presets:
+
+```bash
+python -m profuse.create_dataset dataset_creation=cafa5
+python -m profuse.create_dataset dataset_creation=blastknn
+```
+
+Run the end-to-end pipeline (dataset creation + split):
+
+```bash
+python -m profuse.data_pipeline pipeline=cafa5
+```
+
+## 2. Create splits
+
+CLI split creation:
+
+```bash
+profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.4,0.7,0.95
+profuse create-split temporal --dataset cafa5_t0 --dataset-2 cafa5_t1 --dataset-3 cafa5_t2
+```
+
+Hydra split creation:
+
+```bash
+python -m profuse.create_split split_creation=cafa5_split
+python -m profuse.create_split split_creation=blastknn_split
+```
+
+## 2.5 Create embeddings (optional)
+
+Protein-level embeddings:
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  +embed_protein=profuse_cafa5_esm1b
+```
+
+Residue-level embeddings:
+
+```bash
+python -m profuse.embed_protein \
+  --config-name embed_residue \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=none \
+  +embed_residue=profuse_cafa5_esm1b
+```
+
+Hugging Face Hub upload during embedding generation:
+
+```bash
+python -m profuse.embed_protein \
+  dataset=profuse-cafa5 \
+  encoder=esm1b \
+  pooling=mean \
+  embedding.push_to_hub=true \
+  embedding.hf_repo_id=your-org/profuse-embeddings-profuse-cafa5-esm1b-all \
+  embedding.hf_private=true \
+  embedding.hf_token=${HF_TOKEN}
+```
+
+## 3. Train models (multiple approaches)
+
+### A) Hydra model presets
+
+```bash
+python -m profuse.train model=deepgoplus dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_cafa3_mfo
+python -m profuse.train model=po2go_transformer dataset=cafa3 dataset.aspect=BPO exp_name=po2go_tf_cafa3_bpo
+```
+
+### B) Preset config models (`*_preset.yaml`)
+
+```bash
+python -m profuse.train model=deepgoplus_preset dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_preset
+python -m profuse.train model=esm_mlp_preset dataset=profuse-cafa5 dataset.aspect=CCO exp_name=esm_mlp_preset
+```
+
+### C) Python builder APIs (`build_*` / build-preset style)
+
+```python
+from profuse.models.sequential.deepgoplus import DeepGOPlusPresetConfig, build_deepgoplus
+
+cfg = DeepGOPlusPresetConfig(num_classes=7224, aspect="MFO")
+model = build_deepgoplus(cfg)
+```
+
+Other builder-style preset APIs include:
+- `build_esm_mlp`
+- `build_interlabelgo`
+- `build_embedding_mlp`
+- `build_deepfri`
+
+### C.1) Save trained models locally and/or push to HF Hub
+
+`train.yaml` now supports explicit save/push controls under `save_model`.
+
+Save locally only:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=false
+```
+
+Save and push to HF Hub:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_cafa3_mfo \
+  save_model.enabled=true \
+  save_model.save_local=true \
+  save_model.push_to_hub=true \
+  save_model.repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  save_model.private=true \
+  save_model.token=${HF_TOKEN}
+```
+
+### D) Baselines
+
+CLI baseline (single command):
+
+```bash
+profuse train-baseline mmseqs2 --dataset data/benchmarks/cafa5 --output predictions/mmseqs2 --aspect MFO
+```
+
+Hydra baseline:
+
+```bash
+python -m profuse.baseline \
+  mode=train_eval \
+  baseline.baseline_type=diamond \
+  dataset.dataset_name=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=diamond_cafa3_mfo
+```
+
+Push baseline artifacts to HF Hub:
+
+```bash
+python -m profuse.baseline \
+  mode=train_eval \
+  baseline=mmseqs2 \
+  dataset.dataset_name=cafa5 \
+  dataset.aspect=MFO \
+  baseline.push_to_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  baseline.hub_private=true \
+  baseline.hub_token=${HF_TOKEN}
+```
+
+Load baseline artifacts from HF Hub for inference:
+
+```bash
+python -m profuse.baseline \
+  mode=inference \
+  baseline=mmseqs2 \
+  baseline.load_from_hub=true \
+  baseline.hub_repo_id=your-org/profuse-cafa5-mfo-mmseqs2 \
+  dataset.fasta_path=data/queries.fasta \
+  output_dir=predictions/mmseqs2_hf
+```
+
+Load a neural model from HF Hub at inference time:
+
+```bash
+python -m profuse.inference \
+  inference.model_source=hf \
+  inference.hf_repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
+  inference.source=fasta \
+  inference.fasta_path=data/queries.fasta \
+  inference.output_csv=predictions_hf.csv
+```
+
+## 4. Evaluate and benchmark
+
+Evaluate against local ground truth:
+
+```bash
+profuse evaluate data/benchmarks/cafa5/dataset.json predictions/predictions.csv --save-dir results/eval
+```
+
+Benchmark-aware evaluation (auto benchmark resources):
+
+```bash
+profuse benchmark run cafa5 predictions/predictions.csv --split test --save-dir results/cafa5
+```
+
+Inspect benchmarks:
+
+```bash
+profuse benchmark list
+profuse benchmark show cafa5
+```
+
+## 5. Ensemble predictions
+
+```bash
+python -m profuse.ensemble \
+  ensemble_members=cafa3_deepgoplus_diamond_mfo \
+  dataset=cafa3 \
+  dataset.aspect=MFO \
+  exp_name=deepgoplus_diamond_ensemble
+```
+
+## Configuration Layout
+
+- `profuse/conf/`: reusable defaults (`train`, `baseline`, `dataset_creation`, `split_creation`, component groups)
+- `experiments/configs/`: experiment-specific datasets/models/pipelines/splits/ensemble members
+- `experiments/scripts/`: shell wrappers for repeated train+benchmark runs
+
+See [experiments/configs/README.md](experiments/configs/README.md) and [experiments/scripts/README.md](experiments/scripts/README.md).
+
 ## Documentation
 
-For comprehensive documentation including installation guides, tutorials, API reference, and examples:
+Main docs live under `docs/source/`.
 
-**📚 [ProFuSE Documentation](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/index.html)**
-
-The documentation covers:
-- **[Installation Guide](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/installation.html)** - Detailed setup instructions
-- **[Quick Start](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/quickstart.html)** - Get up and running quickly
-- **[Tutorials](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/tutorials/index.html)** - Step-by-step guides for common workflows
-- **[API Reference](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/modules/data.html)** - Complete module documentation
-- **[Architecture Overview](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/architectural_overview.html)** - System design and components
+Start with:
+- `docs/source/installation.md`
+- `docs/source/quickstart.md`
+- `docs/source/tutorials/embedding_creation.md`
+- `docs/source/tutorials/index.md`
 
 ## Citation
 
-If you use ProFuSE in your research, please cite our paper:
+If you use ProFuSE, please cite the project and accompanying publication when available.
 
-```bibtex
-@article{profuse2024,
-  title={ProFuSE: A Benchmarking Library for Protein Function Prediction},
-  author={[Authors]},
-  journal={[Journal]},
-  year={2024},
-  publisher={[Publisher]}
-}
-```
+## License
 
-## Contributing
-
-We welcome contributions from the community! See our [Contributing Guide](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/contributing.html) for details.
-
-## Support
-
-- **Issues**: [GitHub Issues](https://github.com/boun-tabi-lifelu/profuse/issues) - Report bugs and request features
-- **Discussions**: [GitHub Discussions](https://github.com/boun-tabi-lifelu/profuse/discussions) - Ask questions and share ideas
-- **Documentation**: [Full Documentation](file:///Users/omerozanmart/Desktop/profuse/docs/_build/html/index.html) - Complete guides and references
----
-
-ProFuSE is released under the MIT License. See [LICENSE](LICENSE) for details.
-
----
-
-*ProFuSE is developed and maintained by the [TABILab](https://tabilab.cmpe.bogazici.edu.tr) at Boğaziçi University.*
+MIT License. See [LICENSE](LICENSE).

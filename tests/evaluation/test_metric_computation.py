@@ -202,7 +202,12 @@ def test_metrics_match_cafaeval(sample_cafa5: Path, th_step, go_obo_path):
         exclude_generic=False,
     )
    
-    results_mc, _ = MetricsCalculator(tau_step=th_step, n_cpu=10).evaluate(evalr.predictions[sample_cafa5["pred_files"][0]], evalr.ground_truth, evalr.go, filename=sample_cafa5["pred_files"][0].name)
+    results_mc, _, _ = MetricsCalculator(tau_step=th_step, n_cpu=10).evaluate(
+        evalr.predictions[sample_cafa5["pred_files"][0]],
+        evalr.ground_truth,
+        evalr.go,
+        filename=sample_cafa5["pred_files"][0].name,
+    )
     
     # Flatten curves into a DataFrame for comparison
     rows = []
@@ -217,7 +222,7 @@ def test_metrics_match_cafaeval(sample_cafa5: Path, th_step, go_obo_path):
 
     # The Evaluator already calls MetricsCalculator internally,
     # but we can re-run directly
-    results_evalr, _ = evalr.metrics_calculator.evaluate(
+    results_evalr, _, _ = evalr.metrics_calculator.evaluate(
         evalr.predictions[sample_cafa5["pred_files"][0]],
         evalr.ground_truth,
         evalr.go,
@@ -279,7 +284,12 @@ def test_metrics_match_cafaeval_weighted(sample_cafa5: Path, th_step, go_obo_pat
         exclude_generic=False,
     )
    
-    results_mc, _ = MetricsCalculator(tau_step=th_step).evaluate(evalr.predictions[sample_cafa5["pred_files"][0]], evalr.ground_truth, evalr.go, filename=sample_cafa5["pred_files"][0].name)
+    results_mc, _, _ = MetricsCalculator(tau_step=th_step).evaluate(
+        evalr.predictions[sample_cafa5["pred_files"][0]],
+        evalr.ground_truth,
+        evalr.go,
+        filename=sample_cafa5["pred_files"][0].name,
+    )
  
     # Flatten curves into a DataFrame for comparison
     rows = []
@@ -294,7 +304,7 @@ def test_metrics_match_cafaeval_weighted(sample_cafa5: Path, th_step, go_obo_pat
 
     # The Evaluator already calls MetricsCalculator internally,
     # but we can re-run directly:
-    results_evalr, _ = evalr.metrics_calculator.evaluate(
+    results_evalr, _, _ = evalr.metrics_calculator.evaluate(
         evalr.predictions[sample_cafa5["pred_files"][0]],
         evalr.ground_truth,
         evalr.go,

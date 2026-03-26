@@ -42,11 +42,19 @@ class InterLabelGOPresetConfig:
     id2label: Optional[Dict[int, str]] = None
 
 
-def build_interlabelgo(cfg: InterLabelGOPresetConfig) -> "InterLabelGOModel":
+def build_interlabelgo(
+    cfg: InterLabelGOPresetConfig,
+    head_cfg: Optional[Dict[str, Any]] = None,
+) -> "InterLabelGOModel":
     """
     Beginner-friendly builder that composes a generic InterLabelConfig
     and calls InterLabelGOModel.from_config(). No duplicated logic.
     """
+    if isinstance(head_cfg, dict):
+        if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
+            cfg.head_hidden = list(head_cfg["hidden_dims"])
+        if "dropout" in head_cfg and head_cfg["dropout"] is not None:
+            cfg.dropout = float(head_cfg["dropout"])
 
     cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
     cfg.id2label = json.load(open(cfg.id2label)) if isinstance(cfg.id2label, str) else cfg.id2label

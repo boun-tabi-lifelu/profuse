@@ -1,0 +1,24 @@
+# @package _global_
+
+dataset: profuse-cafa5
+encoder: esm1b
+pooling: mean
+
+device: cuda
+
+embedding:
+  level: protein
+  output_dir: data/embeddings/profuse-cafa5-esm1b-all
+  shard_size: 4096
+  model_name: ESM-1b
+  embedding_dim: 1280
+  include_splits: [train, val, test]
+  write_shards: true
+  write_manifest: true
+  write_index: true
+  write_parquet: true
+  push_to_hub: false
+  hf_repo_id: null
+  hf_repo_type: dataset
+  hf_private: true
+  hf_token: ${oc.env:HF_TOKEN}
