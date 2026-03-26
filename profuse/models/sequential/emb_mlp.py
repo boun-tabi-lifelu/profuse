@@ -9,6 +9,7 @@ from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.prediction_heads.classifier import (
     FunctionPredictionHead,
     FunctionHeadConfig,
+    normalize_function_head_config,
 )
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import BatchAnnotationOutput, BatchProteinEmbeddingOutput
@@ -124,22 +125,19 @@ class EmbeddingMLP(HubBaseModel):
         self,
         encoder_dim: int = 1280,
         source_name: str = "hf",
-        head: Union[FunctionHeadConfig, Dict[str, Any], None] = None,
+        head: Union[FunctionHeadConfig, FunctionPredictionHead, Dict[str, Any], None] = None,
         featuriser: Optional[Union[ProteinFeaturizer, ProteinFeaturizerConfig, Dict[str, Any]]] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,
         label2id: Optional[Dict[str, int]] = None,
         id2label: Optional[Dict[int, str]] = None,
         ):
-        # Normalize head config
-        if head is None:
-            head = FunctionHeadConfig(
-                output_dim=1,
-                hidden_dims=[512, 512],
-                dropout=0.1,
-            )
-        if is_dataclass(head):
-            head = asdict(head)
+        head_cfg = normalize_function_head_config(
+            head,
+            default_output_dim=1,
+            default_hidden_dims=[512, 512],
+            default_dropout=0.1,
+        )
 
         # Build featuriser (optional but usually provided with precomputed_cfg)
         if featuriser is None:
@@ -167,9 +165,10 @@ class EmbeddingMLP(HubBaseModel):
 
         prediction_head = FunctionPredictionHead(
             input_dim=head_in,
-            output_dim=head["output_dim"],
-            hidden_dims=head.get("hidden_dims", [512, 512]),
-            dropout=head.get("dropout", 0.1),
+            output_dim=head_cfg["output_dim"],
+            hidden_dims=head_cfg["hidden_dims"],
+            dropout=head_cfg["dropout"],
+            activation=head_cfg["activation"],
         )
 
         # Precomputed embeddings are already protein-level → no pooling needed
@@ -204,7 +203,7 @@ class EmbeddingMLP(HubBaseModel):
         self._init_kwargs: Dict[str, Any] = {
             "encoder_dim": encoder_dim,
             "source_name": source_name,
-            "head": head,
+            "head": head_cfg,
             "featuriser": (
                 feat_module.cfg if isinstance(feat_module, ProteinFeaturizer) else None
             ),

@@ -26,6 +26,7 @@ RUN_TAG=""
 SCORING_SCHEME="bitscore_identity"
 NUM_WORKERS=20
 BENCHMARK_CPUS=8
+SUPPORT_THRESHOLD=""
 GO_OBO=""
 IA_FILE=""
 OUTPUT_ROOT="predictions"
@@ -62,6 +63,7 @@ Optional:
   --scoring-scheme <value>              Default: bitscore_identity
   --num-workers <int>                   Default: 20
   --benchmark-cpus <int>                Default: 8
+  --support-threshold <int>
   --go-obo <path>
   --ia-file <path>
   --output-root <dir>                   Default: predictions
@@ -95,6 +97,7 @@ while [[ $# -gt 0 ]]; do
     --scoring-scheme) SCORING_SCHEME="$2"; shift 2 ;;
     --num-workers) NUM_WORKERS="$2"; shift 2 ;;
     --benchmark-cpus) BENCHMARK_CPUS="$2"; shift 2 ;;
+    --support-threshold) SUPPORT_THRESHOLD="$2"; shift 2 ;;
     --go-obo) GO_OBO="$2"; shift 2 ;;
     --ia-file) IA_FILE="$2"; shift 2 ;;
     --output-root) OUTPUT_ROOT="$2"; shift 2 ;;
@@ -163,12 +166,17 @@ for aspect in "${ASPECTS[@]}"; do
     "baseline.scoring_scheme=${SCORING_SCHEME}"
     "dataset.aspect=${aspect}"
     "dataset.dataset_name=${DATASET_NAME}"
+    "dataset.go_obo_path=${GO_OBO}"
     "baseline.num_workers=${NUM_WORKERS}"
     "mode=train_eval"
     "exp_name=${BASELINE_TYPE}"
     "baseline.work_dir=models/${BENCHMARK_ID}/${aspect}/${BASELINE_TYPE}"
     "output_dir=${output_dir}"
   )
+
+  if [[ -n "$SUPPORT_THRESHOLD" ]]; then
+    baseline_cmd+=("+dataset.support_threshold=${SUPPORT_THRESHOLD}")
+  fi
 
   if [[ -n "$SPLIT_TYPE" ]]; then
     split_output_base="${SPLIT_OUTPUT_ROOT:-${OUTPUT_ROOT}/${BENCHMARK_ID}/${RUN_TAG}/splits}"
