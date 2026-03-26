@@ -243,6 +243,31 @@ def resolve_pretrained_artifacts(
     return config_path, weights_path, label_map_path
 
 
+def resolve_pretrained_config_path(
+    source: str,
+    *,
+    revision: Optional[str] = None,
+    cache_dir: Optional[str] = None,
+    force_download: bool = False,
+    local_files_only: bool = False,
+    token: Union[str, bool, None] = None,
+) -> str:
+    if os.path.isdir(source):
+        config_path, _ = _first_existing_local_file(source, SUPPORTED_CONFIG_FILES)
+        return config_path
+
+    config_path, _ = _download_required_hf_file(
+        source,
+        SUPPORTED_CONFIG_FILES,
+        revision=revision,
+        cache_dir=cache_dir,
+        force_download=force_download,
+        local_files_only=local_files_only,
+        token=token,
+    )
+    return config_path
+
+
 def load_model_config(config_path: str):
     if config_path.endswith(".json"):
         with open(config_path) as f:
@@ -263,6 +288,10 @@ def _extract_model_key(config: Any) -> Optional[str]:
         return config.get("model_key", None)
 
     return None
+
+
+def extract_model_key(config: Any) -> Optional[str]:
+    return _extract_model_key(config)
 
 
 def _strip_state_dict_prefix(state_dict: Dict[str, Any], prefix: str) -> Dict[str, Any]:

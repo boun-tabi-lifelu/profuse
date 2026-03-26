@@ -9,6 +9,44 @@ from profuse.models.sequential.emb_mlp import EmbeddingMLP
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 
 
+class _CustomHFLoaderModel:
+    last_call = None
+
+    @classmethod
+    def from_pretrained(cls, repo_id, **kwargs):
+        cls.last_call = {"repo_id": repo_id, "kwargs": kwargs}
+        return {"loaded_from_custom_loader": True, "repo_id": repo_id}
+
+
+def test_load_model_from_hf_preserves_class_specific_loader(monkeypatch, tmp_path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text('{"model_key": "custom_loader_model"}')
+
+    def fake_hf_hub_download(repo_id, filename, **kwargs):
+        assert repo_id == "my-org/custom-loader-model"
+        if filename == "config.json":
+            return str(config_path)
+        raise AssertionError(f"Unexpected filename requested: {filename}")
+
+    monkeypatch.setattr(hub_module, "hf_hub_download", fake_hf_hub_download)
+    monkeypatch.setitem(hub_module.MODEL_REGISTRY, "custom_loader_model", _CustomHFLoaderModel)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "hf_repo_id": "my-org/custom-loader-model",
+                "hf_local_files_only": True,
+                "strict": False,
+            }
+        }
+    )
+
+    loaded = _load_model_from_hf(cfg, map_location="cpu")
+
+    assert loaded["loaded_from_custom_loader"] is True
+    assert _CustomHFLoaderModel.last_call["repo_id"] == "my-org/custom-loader-model"
+
+
 def test_load_model_from_hf_supports_hub_style_repo(monkeypatch, tmp_path):
     model = DeepGOPlus.from_config(
         DeepGOPlusConfig(

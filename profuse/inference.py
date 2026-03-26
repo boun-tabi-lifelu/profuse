@@ -15,7 +15,14 @@ import pandas as pd
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.models.base_model import BaseModel
-from profuse.models.hub import load_pretrained_model
+from profuse.models.hub import (
+    MODEL_REGISTRY,
+    ensure_model_registered,
+    extract_model_key,
+    load_model_config,
+    load_pretrained_model,
+    resolve_pretrained_config_path,
+)
 from profuse.models.schema.inputs import BatchProteinInput
 
 from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
@@ -36,8 +43,37 @@ def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     cache_dir = inference_cfg.get("hf_cache_dir", None)
     token = inference_cfg.get("hf_token", None)
     local_files_only = bool(inference_cfg.get("hf_local_files_only", False))
+    strict = bool(inference_cfg.get("strict", False))
 
-    logger.info("Loading model from HF Hub repo '%s'", repo_id)
+    config_path = resolve_pretrained_config_path(
+        repo_id,
+        revision=revision,
+        cache_dir=cache_dir,
+        local_files_only=local_files_only,
+        token=token,
+    )
+    config = load_model_config(config_path)
+    model_key = extract_model_key(config)
+
+    if model_key:
+        ensure_model_registered(model_key)
+        model_cls = MODEL_REGISTRY[model_key]
+        logger.info(
+            "Loading model from HF Hub repo '%s' via registered model class '%s'",
+            repo_id,
+            model_key,
+        )
+        return model_cls.from_pretrained(
+            repo_id,
+            revision=revision,
+            cache_dir=cache_dir,
+            token=token,
+            local_files_only=local_files_only,
+            map_location=map_location,
+            strict=strict,
+        )
+
+    logger.info("Loading model from HF Hub repo '%s' via generic loader", repo_id)
     return load_pretrained_model(
         repo_id,
         revision=revision,
@@ -45,7 +81,7 @@ def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
         token=token,
         local_files_only=local_files_only,
         map_location=map_location,
-        strict=bool(inference_cfg.get("strict", False)),
+        strict=strict,
     )
 
 
