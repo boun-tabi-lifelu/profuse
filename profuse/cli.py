@@ -2279,17 +2279,41 @@ def _resolve_benchmark_resources(
         benchmark_root = requested.resolve()
         dataset_ref = str(benchmark_root)
     else:
-        # validate benchmark exists (registered benchmark mode)
-        _ = benchmark_registry.get(name)
-
         benchmarks_dir = _get_data_root() / "benchmarks"
-        benchmark_root = benchmarks_dir / name
-        benchmark_root.mkdir(parents=True, exist_ok=True)
 
-        # ensure dataset is present
-        downloader = BenchmarkDownloader(benchmark_root)
-        _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
-        dataset_ref = name
+        try:
+            # validate benchmark exists (registered benchmark mode)
+            _ = benchmark_registry.get(name)
+        except ValueError as registry_error:
+            # Support local benchmark variants that exist on disk but are not part of the
+            # built-in registry, e.g. sequence-similarity subsets such as "cafa3_s50".
+            candidate_names = []
+            for candidate in (name, name.replace("_", "-"), name.replace("-", "_")):
+                if candidate not in candidate_names:
+                    candidate_names.append(candidate)
+
+            local_benchmark = next(
+                (
+                    (benchmarks_dir / candidate).resolve()
+                    for candidate in candidate_names
+                    if (benchmarks_dir / candidate).exists() and (benchmarks_dir / candidate).is_dir()
+                ),
+                None,
+            )
+            if local_benchmark is None:
+                raise registry_error
+
+            benchmark_root = local_benchmark
+            dataset_ref = str(benchmark_root)
+            click.echo(f"✓ Using local benchmark directory: {benchmark_root}")
+        else:
+            benchmark_root = benchmarks_dir / name
+            benchmark_root.mkdir(parents=True, exist_ok=True)
+
+            # ensure dataset is present
+            downloader = BenchmarkDownloader(benchmark_root)
+            _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
+            dataset_ref = name
 
     # GO OBO: explicit path > download by version > bundled file
     resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)

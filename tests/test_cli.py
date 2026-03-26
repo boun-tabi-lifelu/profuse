@@ -1039,6 +1039,46 @@ class TestBenchmarkCommand(TestCLIBase):
         assert result.exit_code == 0
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
+
+    @patch("profuse.data.benchmarks.downloader.BenchmarkDownloader.download")
+    @patch("profuse.data.benchmarks.registry.benchmark_registry.get")
+    @patch("profuse.cli._get_data_root")
+    @patch("profuse.evaluation.Evaluator")
+    def test_benchmark_run_local_benchmark_name_from_data_root(
+        self,
+        mock_evaluator,
+        mock_get_data_root,
+        mock_registry_get,
+        mock_download,
+        runner,
+        tmp_output_dir,
+    ):
+        """benchmark run should fall back to an unregistered local benchmark under data/benchmarks."""
+        mock_get_data_root.return_value = tmp_output_dir
+        mock_registry_get.side_effect = ValueError("Unknown benchmark 'cafa3_s50'")
+        mock_download.side_effect = AssertionError("downloader should not run for local benchmark fallback")
+
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+
+        local_benchmark = tmp_output_dir / "benchmarks" / "cafa3_s50"
+        local_benchmark.mkdir(parents=True, exist_ok=True)
+        (local_benchmark / "go.obo").write_text("[Term]\nid: GO:0003674\n")
+        (local_benchmark / "IA.txt").write_text("GO:0003674\t1.0\n")
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"precision": 0.9}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(
+            cli,
+            ["benchmark", "run", "cafa3_s50", str(pred_file)],
+        )
+
+        assert result.exit_code == 0
+        assert "Using local benchmark directory" in result.output
+        mock_evaluator.assert_called_once()
+        mock_eval_instance.evaluate.assert_called_once()
     
     @patch('profuse.data.benchmarks.stats_cache.compute_benchmark_stats')
     @patch('profuse.data.benchmarks.downloader.BenchmarkDownloader')
