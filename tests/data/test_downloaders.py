@@ -167,14 +167,19 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert len(record2.go_annotations) == 2
         assert len(record2.structures) == 1  # 1 PDB
     
-    def test_parse_swissprot_with_pdb_chains(self, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    @patch.object(SIFTSDownloader, 'ensure_downloaded')
+    def test_parse_swissprot_with_pdb_chains(self, mock_ensure_downloaded, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test SwissProt parsing with PDB chain extraction."""
+        mock_ensure_downloaded.return_value = Mock(
+            pdb_chain_uniprot_csv=tmp_path / "missing_pdb_chain_uniprot.csv"
+        )
         dat_file = tmp_path / "test_uniprot.dat"
         dat_file.write_text(sample_uniprot_dat)
         
         dataset = uniprot_downloader._parse_swissprot(dat_file, extract_pdb_chains=True)
         
         assert isinstance(dataset, ProteinDataset)
+        mock_ensure_downloaded.assert_called_once()
         # Should also create PDB chain dataset
         chain_dataset_path = uniprot_downloader.output_dir / "pdb_chain_dataset.json"
         assert chain_dataset_path.exists()
@@ -896,14 +901,19 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert len(record2.go_annotations) == 2
         assert len(record2.structures) == 1  # 1 PDB
     
-    def test_parse_swissprot_with_pdb_chains(self, uniprot_downloader, sample_uniprot_dat, tmp_path):
+    @patch.object(SIFTSDownloader, 'ensure_downloaded')
+    def test_parse_swissprot_with_pdb_chains(self, mock_ensure_downloaded, uniprot_downloader, sample_uniprot_dat, tmp_path):
         """Test SwissProt parsing with PDB chain extraction."""
+        mock_ensure_downloaded.return_value = Mock(
+            pdb_chain_uniprot_csv=tmp_path / "missing_pdb_chain_uniprot.csv"
+        )
         dat_file = tmp_path / "test_uniprot.dat"
         dat_file.write_text(sample_uniprot_dat)
         
         dataset = uniprot_downloader._parse_swissprot(dat_file, extract_pdb_chains=True)
         
         assert isinstance(dataset, ProteinDataset)
+        mock_ensure_downloaded.assert_called_once()
         # Should also create PDB chain dataset
         chain_dataset_path = uniprot_downloader.output_dir / "pdb_chain_dataset.json"
         assert chain_dataset_path.exists()

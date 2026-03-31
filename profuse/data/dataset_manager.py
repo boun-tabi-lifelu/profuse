@@ -34,6 +34,7 @@ DatasetFormat = Literal[
     "hdf5",
     "lmdb",
 ]
+TestTargets = Literal["annotated", "superset"]
 
 # =============================
 # Manager: owns data lifecycle
@@ -83,6 +84,7 @@ class ProteinDatasetManager:
         go_obo_path: Optional[Path] = None,
         exclude_terms: Optional[List[str]] = None,
         exclude_generic: bool = True,
+        test_targets: TestTargets = "annotated",
     ) -> None:
         self.root = Path(source) if source else None
         self.format = format
@@ -96,6 +98,7 @@ class ProteinDatasetManager:
         self.exclude_terms: List[str] = exclude_terms if exclude_terms is not None else []
         self.exclude_generic: bool = exclude_generic
         self.support_threshold = support_threshold  
+        self.test_targets: TestTargets = test_targets
 
         self.dataset: ProteinDataset = ProteinDataset()
         self.go_terms_to_ids: Dict[str, int] = {}
@@ -271,12 +274,12 @@ class ProteinDatasetManager:
             return self._load_split_style_dataset(split_root)
 
         specific_loaders: Dict[str, Callable[[str], ProteinDataset]] = {
-            "cafa": lambda p: load_cafa_auto(p),
-            "cafa_auto": lambda p: load_cafa_auto(p),
-            "cafa3": lambda p: load_cafa3(p),
-            "cafa4": lambda p: load_cafa_auto(p),  # best-effort fallback
-            "cafa5": lambda p: load_cafa5(p),
-            "cafa6": lambda p: load_cafa6(p),
+            "cafa": lambda p: load_cafa_auto(p, test_targets=self.test_targets),
+            "cafa_auto": lambda p: load_cafa_auto(p, test_targets=self.test_targets),
+            "cafa3": lambda p: load_cafa3(p, test_targets=self.test_targets),
+            "cafa4": lambda p: load_cafa_auto(p, test_targets=self.test_targets),  # best-effort fallback
+            "cafa5": lambda p: load_cafa5(p, test_targets=self.test_targets),
+            "cafa6": lambda p: load_cafa6(p, test_targets=self.test_targets),
             "pdbch": lambda p: load_pdbch(p),
         }
         if fmt in specific_loaders:
@@ -307,10 +310,18 @@ class ProteinDatasetManager:
 
                 if spec.loader_fn is not None:
                     logger.info("Using benchmark loader_fn for dataset '%s'", spec.name)
-                    try:
-                        dataset = spec.loader_fn(self.root)
-                    except TypeError:
-                        dataset = spec.loader_fn(str(self.root))
+                    if spec.name in {"cafa3", "cafa5", "cafa6"}:
+                        if spec.name == "cafa3":
+                            dataset = load_cafa3(self.root, test_targets=self.test_targets)
+                        elif spec.name == "cafa5":
+                            dataset = load_cafa5(self.root, test_targets=self.test_targets)
+                        else:
+                            dataset = load_cafa6(self.root, test_targets=self.test_targets)
+                    else:
+                        try:
+                            dataset = spec.loader_fn(self.root)
+                        except TypeError:
+                            dataset = spec.loader_fn(str(self.root))
                 else:
                     if resolved_format is None:
                         resolved_format = self._infer_local_format()

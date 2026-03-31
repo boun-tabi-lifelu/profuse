@@ -1,0 +1,12 @@
+enabled: true
+type: three_way_temporal
+dataset: cafa5_t0
+dataset_t1: cafa5_t1
+dataset_t2: cafa5_t2
+val_ratio: 0.1
+seed: 42
+output_dir: ${env.paths.benchmarks_dir}/profuse-cafa5
+protein_ids: true
+annotations: true
+sequences: true
+annotation_format: cafa5

@@ -109,6 +109,58 @@ class TestCAFA5IO:
         assert "P00533" in dataset.records
         assert len(dataset.records["P00533"].go_annotations) == 2
 
+    @pytest.mark.parametrize(
+        ("loader", "aspect_value", "taxonomy_contents"),
+        [
+            (
+                cafa.load_cafa5,
+                "MFO",
+                "EntryID\ttaxonomyID\nP00533\t9606\n",
+            ),
+            (
+                cafa.load_cafa6,
+                "F",
+                "P00533\t9606\n",
+            ),
+        ],
+    )
+    def test_load_cafa_family_test_targets_annotated_vs_superset(
+        self,
+        tmp_path,
+        loader,
+        aspect_value,
+        taxonomy_contents,
+    ):
+        """CAFA5/6 should support annotated-only or full inference-superset test targets."""
+        train_dir = tmp_path / "Train"
+        train_dir.mkdir()
+        test_dir = tmp_path / "Test (Targets)"
+        test_dir.mkdir()
+
+        with open(train_dir / "train_sequences.fasta", "w") as f:
+            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+
+        with open(train_dir / "train_terms.tsv", "w", newline="") as f:
+            f.write("EntryID\tterm\taspect\n")
+            f.write(f"P00533\tGO:0003674\t{aspect_value}\n")
+
+        with open(train_dir / "train_taxonomy.tsv", "w", newline="") as f:
+            f.write(taxonomy_contents)
+
+        with open(test_dir / "testsuperset.fasta", "w") as f:
+            f.write(">T00001\nMTESTSEQONE\n")
+            f.write(">T00002\nMTESTSEQTWO\n")
+
+        annotated_only = loader(str(tmp_path), test_targets="annotated")
+        superset = loader(str(tmp_path), test_targets="superset")
+
+        assert set(annotated_only.records) == {"P00533"}
+        assert set(superset.records) == {"P00533", "T00001", "T00002"}
+        assert superset.records["T00001"].metadata["split"] == "test"
+        assert superset.records["T00002"].metadata["split"] == "test"
+        assert annotated_only.metadata["test_targets"] == "annotated"
+        assert superset.metadata["test_targets"] == "superset"
+
     @pytest.mark.skip(reason="Currently not fixed.")
     def test_load_cafa5_empty_file(self, tmp_path):
         """Test CAFA5 loading with empty file."""

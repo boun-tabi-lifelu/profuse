@@ -6,6 +6,7 @@ import torch
 import pytest
 from omegaconf import OmegaConf
 
+import profuse.embed_protein as embed_protein
 from profuse.embed_protein import _push_to_hub_from_local
 
 
@@ -188,3 +189,59 @@ def test_push_to_hub_residue_falls_back_to_manifest_dataset(tmp_path, monkeypatc
 
     assert len(_FakeDatasetDict.push_calls) == 1
     assert _FakeDatasetDict.push_calls[0]["repo_id"] == "org/residue-repo"
+
+
+def test_create_datamodule_strips_hydra_metadata(monkeypatch):
+    captured = {}
+
+    class _FakeDataModule:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(embed_protein, "ProteinDataModule", _FakeDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "_target_": "profuse.data.modules.datamodule.ProteinDataModule",
+            "source": "/tmp/dataset",
+            "format": "profuse-cafa5",
+            "dataset_name": "profuse-cafa5",
+        }
+    )
+
+    embed_protein._create_datamodule(cfg)
+
+    assert "_target_" not in captured
+    assert captured["source"] == "/tmp/dataset"
+    assert captured["format"] == "profuse-cafa5"
+    assert captured["dataset_name"] == "profuse-cafa5"
+
+
+def test_create_datamodule_applies_runtime_overrides(monkeypatch):
+    captured = {}
+
+    class _FakeDataModule:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(embed_protein, "ProteinDataModule", _FakeDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "_target_": "profuse.data.modules.datamodule.ProteinDataModule",
+            "source": "/tmp/dataset",
+            "device": None,
+            "batch_size": 16,
+        }
+    )
+
+    embed_protein._create_datamodule(
+        cfg,
+        device="cuda",
+        batch_size=32,
+    )
+
+    assert "_target_" not in captured
+    assert captured["source"] == "/tmp/dataset"
+    assert captured["device"] == "cuda"
+    assert captured["batch_size"] == 32

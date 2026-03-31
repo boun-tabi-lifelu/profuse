@@ -50,6 +50,20 @@ bash experiments/scripts/run/inference_splits.sh \
 ```
 
 ```bash
+bash experiments/scripts/run/train_predict_eval_precomputed_esm1b.sh \
+  --run-tag esm1b_emb_v1 \
+  --exp-prefix esm1b_emb_v1
+```
+
+```bash
+bash experiments/scripts/run/inference_splits.sh \
+  --dataset cafa3 \
+  --run-tag deepgoplus_s50 \
+  --exp-prefix deepgoplus_onehot_cafa3_bce_s50 \
+  --split val
+```
+
+```bash
 bash experiments/scripts/run/train_and_benchmark_splits.sh \
   --model deepgoplus \
   --dataset cafa3 \
@@ -60,6 +74,19 @@ bash experiments/scripts/run/train_and_benchmark_splits.sh \
   --support-threshold 50
 ```
 
+Train with on-the-fly split creation and saved split artifacts:
+
+```bash
+bash experiments/scripts/run/train_and_benchmark_splits.sh \
+  --model deepgoplus \
+  --dataset cafa3 \
+  --benchmark-task cafa3 \
+  --run-tag deepgoplus_runtime_split \
+  --split-type sequence_similarity \
+  --split-thresholds 0.5,0.7,0.95 \
+  --split-output-root predictions/cafa3/deepgoplus_runtime_split/splits
+```
+
 ```bash
 bash experiments/scripts/run/baseline_and_benchmark_splits.sh \
   --baseline-type diamond \
@@ -68,6 +95,19 @@ bash experiments/scripts/run/baseline_and_benchmark_splits.sh \
   --benchmark-id cafa3 \
   --run-tag diamond \
   --scoring-scheme bitscore
+```
+
+Baseline with runtime temporal split:
+
+```bash
+bash experiments/scripts/run/baseline_and_benchmark_splits.sh \
+  --baseline-type diamond \
+  --dataset-name cafa5_t0 \
+  --benchmark-task cafa5 \
+  --run-tag diamond_temporal_runtime \
+  --split-type temporal \
+  --split-dataset cafa5_t0 \
+  --split-dataset-t1 cafa5_t1
 ```
 
 ```bash
