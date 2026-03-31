@@ -35,6 +35,17 @@ from profuse.data.split import (
 logger = logging.getLogger(__name__)
 
 
+def _resolve_split_cfg(cfg: DictConfig) -> DictConfig:
+    """Accept flat, legacy nested, and nested-group split configs."""
+    if "datasets" in cfg and "split" in cfg:
+        return cfg
+    if "split_creation" in cfg:
+        return cfg.split_creation
+    if "split" in cfg and isinstance(cfg.split, DictConfig) and "datasets" in cfg.split:
+        return cfg.split
+    return cfg
+
+
 class SplitCreator:
     """Create train/val/test splits from datasets (Hydra)."""
 
@@ -159,7 +170,7 @@ def main(cfg: DictConfig):
     logger.info(OmegaConf.to_yaml(cfg))
     logger.info("=" * 80 + "\n")
 
-    creator = SplitCreator(cfg)
+    creator = SplitCreator(_resolve_split_cfg(cfg))
     creator.create_split()
 
 

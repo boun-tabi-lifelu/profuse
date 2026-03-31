@@ -1,8 +1,10 @@
+# @package _global_
+
 # CAFA5 complete pipeline: create datasets → 3-way temporal split
 
 defaults:
   - /dataset_creation: cafa5
-  - /split_creation: cafa5_split
+  - /split@_global_: cafa5_split
   - _self_
 
 name: "cafa5_pipeline"

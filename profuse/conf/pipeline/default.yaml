@@ -1,9 +1,11 @@
+# @package _global_
+
 # Default pipeline configuration (library-level)
 # Experiment-specific pipelines like cafa5, cafa6, blastknn are in experiments/configs/pipeline/
 
 defaults:
   - /dataset_creation: custom
-  - /split_creation: default
+  - /split@_global_: default
   - _self_
 
 name: "default_pipeline"
