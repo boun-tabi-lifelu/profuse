@@ -1,5 +1,9 @@
 from profuse.models.hub import register_model, HubBaseModel
-from profuse.models.prediction_heads.classifier import FunctionHeadConfig
+from profuse.models.prediction_heads.classifier import (
+    FunctionHeadConfig,
+    FunctionPredictionHead,
+    normalize_function_head_config,
+)
 from typing import Any, Dict, List, Optional, Union
 from dataclasses import dataclass, field, asdict
 from profuse.models.schema.inputs import ProteinInput, BatchProteinInput
@@ -118,7 +122,7 @@ class DeepGOPlus(HubBaseModel):
     def __init__(
         self,
         protein_encoder: Union[ProteinCNNEncoderConfig, Dict[str, Any], None] = None,
-        head: Union[FunctionHeadConfig, Dict[str, Any], None] = None,
+        head: Union[FunctionHeadConfig, FunctionPredictionHead, Dict[str, Any], None] = None,
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,
@@ -129,10 +133,12 @@ class DeepGOPlus(HubBaseModel):
             protein_encoder = ProteinCNNEncoderConfig()
         if is_dataclass(protein_encoder):
             protein_encoder = asdict(protein_encoder)
-        if head is None:
-            head = FunctionHeadConfig(output_dim=1)
-        if is_dataclass(head):
-            head = asdict(head)
+        head_cfg = normalize_function_head_config(
+            head,
+            default_output_dim=1,
+            default_hidden_dims=[100, 100],
+            default_dropout=0.0,
+        )
 
         if featuriser is None:
             default_seq_cfg = SequenceConfig(
@@ -156,9 +162,10 @@ class DeepGOPlus(HubBaseModel):
         protein_encoder = ProteinCNNEncoder.from_config(protein_encoder)
         prediction_head = FunctionPredictionHead(
             input_dim=protein_encoder.output_dim,
-            output_dim=head["output_dim"],
-            hidden_dims=head.get("hidden_dims", [100, 100]),
-            dropout=head.get("dropout", 0.0),
+            output_dim=head_cfg["output_dim"],
+            hidden_dims=head_cfg["hidden_dims"],
+            dropout=head_cfg["dropout"],
+            activation=head_cfg["activation"],
         )
 
         super().__init__(

@@ -1,0 +1,24 @@
+# Default split configuration template
+
+datasets:
+  paths: []
+  similarity_path: null
+  partition: null
+  similarity_partition: null
+
+split_name: default_split
+
+split:
+  type: null
+  strategy: null
+  dataset_names: []
+  protein_ids: true
+  annotations: true
+  annotation_format: null
+  sequences: true
+  output_name: null
+
+output:
+  data_dir: ${env.paths.data_dir}
+  save_splits: true
+  save_metadata: true

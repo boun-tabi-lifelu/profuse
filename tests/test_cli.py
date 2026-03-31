@@ -712,6 +712,57 @@ class TestCreateSplitCommand(TestCLIBase):
                 
                 assert result.exit_code == 0
                 mock_run.assert_called_once()
+
+    def test_create_split_random_preserve_test(self, runner, tmp_output_dir):
+        """Test create-split random preserve-test wiring."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'random',
+                    '--dataset', dataset_name,
+                    '--preserve-test',
+                    '--output', str(tmp_output_dir / "split")
+                ])
+
+                assert result.exit_code == 0
+                mock_run.assert_called_once()
+                strategy = mock_run.call_args.args[0]
+                runner_cfg = mock_run.call_args.args[1]
+                assert strategy.test_ratio == 0.0
+                assert runner_cfg.dataset_partition == "train"
+                assert runner_cfg.preserve_test is True
+
+    def test_create_split_preserve_test_requires_random(self, runner, tmp_output_dir):
+        """Test create-split preserve-test validation for non-random strategies."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            result = runner.invoke(cli, [
+                'create-split',
+                'species',
+                '--dataset', dataset_name,
+                '--preserve-test',
+                '--species', 'human',
+                '--output', str(tmp_output_dir / "split")
+            ])
+
+            assert result.exit_code != 0
+            assert "--preserve-test is currently only supported for random splits." in result.output
     
     def test_create_split_species(self, runner, tmp_output_dir):
         """Test create-split with species split."""
@@ -1179,6 +1230,8 @@ class TestBenchmarkCommand(TestCLIBase):
         go_file = tmp_output_dir / "benchmarks" / "cafa5" / "go-basic.obo"
         go_file.parent.mkdir(parents=True, exist_ok=True)
         go_file.write_text("[Term]\nid: GO:0003674\n")
+        ia_file = go_file.parent / "IA.txt"
+        ia_file.write_text("GO:0003674\t1.0\n")
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
             result = runner.invoke(cli, [
@@ -1307,6 +1360,46 @@ class TestBenchmarkCommand(TestCLIBase):
             )
 
         assert result.exit_code == 0
+        mock_evaluator.assert_called_once()
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch("profuse.data.benchmarks.downloader.BenchmarkDownloader.download")
+    @patch("profuse.data.benchmarks.registry.benchmark_registry.get")
+    @patch("profuse.cli._get_data_root")
+    @patch("profuse.evaluation.Evaluator")
+    def test_benchmark_run_local_benchmark_name_from_data_root(
+        self,
+        mock_evaluator,
+        mock_get_data_root,
+        mock_registry_get,
+        mock_download,
+        runner,
+        tmp_output_dir,
+    ):
+        """benchmark run should fall back to an unregistered local benchmark under data/benchmarks."""
+        mock_get_data_root.return_value = tmp_output_dir
+        mock_registry_get.side_effect = ValueError("Unknown benchmark 'cafa3_s50'")
+        mock_download.side_effect = AssertionError("downloader should not run for local benchmark fallback")
+
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+
+        local_benchmark = tmp_output_dir / "benchmarks" / "cafa3_s50"
+        local_benchmark.mkdir(parents=True, exist_ok=True)
+        (local_benchmark / "go.obo").write_text("[Term]\nid: GO:0003674\n")
+        (local_benchmark / "IA.txt").write_text("GO:0003674\t1.0\n")
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"precision": 0.9}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(
+            cli,
+            ["benchmark", "run", "cafa3_s50", str(pred_file)],
+        )
+
+        assert result.exit_code == 0
+        assert "Using local benchmark directory" in result.output
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
     

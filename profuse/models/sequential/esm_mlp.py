@@ -9,6 +9,7 @@ from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.prediction_heads.classifier import (
     FunctionPredictionHead,
     FunctionHeadConfig,
+    normalize_function_head_config,
 )
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 from profuse.models.schema.inputs import ProteinInput, BatchProteinInput
@@ -130,7 +131,7 @@ class ESMMLP(HubBaseModel):
         self,
         protein_encoder: Union[ESMEncoderConfig, Dict[str, Any], None] = None,
         pooling: Union[ReducePoolingConfig, Dict[str, Any], None] = None,
-        head: Union[FunctionHeadConfig, Dict[str, Any], None] = None,
+        head: Union[FunctionHeadConfig, FunctionPredictionHead, Dict[str, Any], None] = None,
         layer_merge: str = "concat",
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
@@ -149,10 +150,12 @@ class ESMMLP(HubBaseModel):
         if is_dataclass(pooling):
             pooling = asdict(pooling)
 
-        if head is None:
-            head = FunctionHeadConfig(output_dim=1, hidden_dims=[512, 256], dropout=0.1)
-        if is_dataclass(head):
-            head = asdict(head)
+        head_cfg = normalize_function_head_config(
+            head,
+            default_output_dim=1,
+            default_hidden_dims=[512, 256],
+            default_dropout=0.1,
+        )
 
         # Default featuriser (sequence one-hot) if none provided
         if featuriser is None:
@@ -186,9 +189,10 @@ class ESMMLP(HubBaseModel):
 
         pred_head = FunctionPredictionHead(
             input_dim=head_in,
-            output_dim=head["output_dim"],
-            hidden_dims=head.get("hidden_dims", [512, 256]),
-            dropout=head.get("dropout", 0.1),
+            output_dim=head_cfg["output_dim"],
+            hidden_dims=head_cfg["hidden_dims"],
+            dropout=head_cfg["dropout"],
+            activation=head_cfg["activation"],
         )
 
         super().__init__(
@@ -212,7 +216,7 @@ class ESMMLP(HubBaseModel):
         self._init_kwargs: Dict[str, Any] = {
             "protein_encoder": protein_encoder,
             "pooling": pooling,
-            "head": head,
+            "head": head_cfg,
             "layer_merge": layer_merge,
             # we intentionally store featuriser/task_transform only by name here
             "featuriser": featuriser.__class__.__name__,

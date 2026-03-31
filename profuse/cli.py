@@ -21,7 +21,7 @@ def cli(ctx):
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
-@click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
+@click.option('--benchmark', help='Download a benchmark dataset (e.g., cafa5 or blast_knn)')
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
@@ -377,7 +377,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             Downloads GOA files that provide functional annotations for proteins.
         
         --benchmark TEXT
-            If set, downloads specified benchmark dataset(s) (e.g., 'cafa5', 'blast_knn') and uses their protein sets for filtering.
+            If set, resolves a single benchmark dataset (e.g., 'cafa5' or 'blast_knn') and uses its protein set for filtering.
 
         --disable-propagation
             If set, disables GO annotation propagation. By default, GO annotations are propagated using the GO ontology.
@@ -505,10 +505,10 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
     # Initialize dataset
     dataset = ProteinDataset()
-    go_obo_path: Optional[Path] = None
     evidence_codes_list = None
     seq_sources_list: List[str] = []
     go_obo_path: Optional[Path] = None
+    benchmark_go_obo_path: Optional[Path] = None
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
 
@@ -751,61 +751,48 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Downloaded GO data to {go_obo_path}")
 
     if benchmark: 
-        click.echo("Step 1: Resolving benchmark dataset(s)...")
+        click.echo("Step 1: Resolving benchmark dataset...")
 
         from profuse.data.benchmarks.registry import benchmark_registry
         from profuse.data.dataset_manager import ProteinDatasetManager
 
         benchmark_list = [name.strip().lower() for name in benchmark.split(',') if name.strip()]
-        if not benchmark_list:
-            raise click.BadParameter("No valid benchmark name provided.")
-        merged_benchmark_dataset = ProteinDataset()
-        benchmark_go_obo_path: Optional[Path] = None
-        
-        for benchmark_name in benchmark_list:
-            if benchmark_name not in benchmark_registry.names():
-                raise click.BadParameter(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
-
-            click.echo(f"Resolving {benchmark_name} dataset...")
-            benchmark_dir = root_path / "benchmarks" / benchmark_name
-            mgr = ProteinDatasetManager(
-                source=benchmark_dir,
-                dataset_name=benchmark_name,
-                transform_labels=False,
-                download_if_missing=True,
-                test_targets=test_targets,
+        if len(benchmark_list) != 1:
+            raise click.BadParameter(
+                "Only a single benchmark is supported for create-dataset."
             )
-            mgr.ensure_ready()
-            benchmark_path = mgr.root if mgr.root is not None else benchmark_dir
-            click.echo(f"Using {benchmark_name} data from {benchmark_path}")
 
-            local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
-            if local_go_obo_path is None:
-                local_go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
-            if benchmark_go_obo_path is None and local_go_obo_path is not None:
-                benchmark_go_obo_path = local_go_obo_path
+        benchmark_name = benchmark_list[0]
+        if benchmark_name not in benchmark_registry.names():
+            raise click.BadParameter(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
 
-            benchmark_dataset = mgr.dataset
+        click.echo(f"Resolving {benchmark_name} dataset...")
+        benchmark_dir = root_path / "benchmarks" / benchmark_name
+        mgr = ProteinDatasetManager(
+            source=benchmark_dir,
+            dataset_name=benchmark_name,
+            transform_labels=False,
+            download_if_missing=True,
+            test_targets=test_targets,
+        )
+        mgr.ensure_ready()
+        benchmark_path = mgr.root if mgr.root is not None else benchmark_dir
+        click.echo(f"Using {benchmark_name} data from {benchmark_path}")
 
-            added_count = 0
-            for uid, record in benchmark_dataset.records.items():
-                if uid in merged_benchmark_dataset.records:
-                    continue
-                merged_benchmark_dataset.records[uid] = record
-                added_count += 1
+        local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
+        if local_go_obo_path is None:
+            local_go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
+        if benchmark_go_obo_path is None and local_go_obo_path is not None:
+            benchmark_go_obo_path = local_go_obo_path
 
-            click.echo(
-                f"Loaded {benchmark_name} dataset with {len(benchmark_dataset.records)} proteins "
-                f"({added_count} new, {len(benchmark_dataset.records) - added_count} duplicates)"
-            )
+        dataset = mgr.dataset
 
         if go_obo_path is None and benchmark_go_obo_path is not None:
             go_obo_path = benchmark_go_obo_path
         if go_obo_path is not None:
             click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
 
-        dataset = merged_benchmark_dataset
-        click.echo(f"Merged benchmark dataset contains {len(dataset.records)} proteins")
+        click.echo(f"Loaded {benchmark_name} dataset with {len(dataset.records)} proteins")
 
     if go_obo_path and dataset.records:
         click.echo("Step 2.5: Mapping GO terms to aspects...")
@@ -1037,6 +1024,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     type=click.Choice(["train", "val", "test"]),
     help="Optional partition to select from --dataset-similarity, or from --dataset when the reference dataset is omitted.",
 )
+@click.option(
+    "--preserve-test/--no-preserve-test",
+    default=False,
+    help="For random splits on already-partitioned datasets, keep the existing test partition unchanged and split only the existing train partition into new train/val partitions.",
+)
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -1069,6 +1061,7 @@ def create_split(
     dataset_similarity: Optional[str] = None,
     dataset_partition: Optional[str] = None,
     dataset_similarity_partition: Optional[str] = None,
+    preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     foldseek_metric: str = 'pident'
 ) -> None:
@@ -1100,6 +1093,11 @@ def create_split(
         --dataset-similarity-partition [train|val|test]
             Optional partition of --dataset-similarity, or of --dataset when
             --dataset-similarity is omitted.
+
+        --preserve-test / --no-preserve-test
+            For random splits on datasets that already expose split metadata,
+            keep the existing test partition unchanged and split the current
+            train partition into new train/val partitions.
 
         --output PATH
             Output directory for the split. Defaults to <data_root>/benchmarks/<dataset>/<split_type>_split.
@@ -1134,6 +1132,9 @@ def create_split(
         - Random split (uses defaults: 10% test, 10% val)
         profuse create-split random --dataset exp_seq_only
         # NOT IMPLEMENTED
+
+        - Random split that preserves the existing test partition
+        profuse create-split random --dataset cafa3_s50 --preserve-test --output data/benchmarks/cafa3_s50_random
 
         - Sequence-similarity split with custom thresholds
         profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
@@ -1209,14 +1210,31 @@ def create_split(
     if resolved_similarity_dataset is None and dataset_similarity_partition:
         resolved_similarity_dataset = resolved_dataset
 
+    effective_dataset_partition = dataset_partition
+    effective_test_ratio = test_ratio
+    if preserve_test:
+        if split_type != "random":
+            raise click.BadParameter(
+                "--preserve-test is currently only supported for random splits.",
+                param_hint="--preserve-test",
+            )
+        if dataset_partition not in (None, "train"):
+            raise click.BadParameter(
+                "--preserve-test requires --dataset-partition train (or omitting --dataset-partition).",
+                param_hint="--dataset-partition",
+            )
+        effective_dataset_partition = "train"
+        effective_test_ratio = 0.0
+
     # Build runner config (loads datasets, writes artifacts)
     runner_cfg = RunnerConfig(
         dataset=resolved_dataset,
         dataset_t1=resolved_dataset2,
         dataset_t2=resolved_dataset3,
         dataset_similarity=resolved_similarity_dataset,
-        dataset_partition=dataset_partition,
+        dataset_partition=effective_dataset_partition,
         dataset_similarity_partition=dataset_similarity_partition,
+        preserve_test=preserve_test,
         output_path=str(output_dir),
         structures_dir=str(structures_dir) if structures_dir is not None else None,
         protein_ids=True,
@@ -1228,7 +1246,7 @@ def create_split(
     )
     # Strategy selection
     if split_type == "random":
-        strategy = RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+        strategy = RandomSplit(test_ratio=effective_test_ratio, val_ratio=val_ratio, seed=seed)
 
     elif split_type == "species":
         if not species:
@@ -2518,17 +2536,41 @@ def _resolve_benchmark_resources(
         benchmark_root = requested.resolve()
         dataset_ref = str(benchmark_root)
     else:
-        # validate benchmark exists (registered benchmark mode)
-        _ = benchmark_registry.get(name)
-
         benchmarks_dir = _get_data_root() / "benchmarks"
-        benchmark_root = benchmarks_dir / name
-        benchmark_root.mkdir(parents=True, exist_ok=True)
 
-        # ensure dataset is present
-        downloader = BenchmarkDownloader(benchmark_root)
-        _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
-        dataset_ref = name
+        try:
+            # validate benchmark exists (registered benchmark mode)
+            _ = benchmark_registry.get(name)
+        except ValueError as registry_error:
+            # Support local benchmark variants that exist on disk but are not part of the
+            # built-in registry, e.g. sequence-similarity subsets such as "cafa3_s50".
+            candidate_names = []
+            for candidate in (name, name.replace("_", "-"), name.replace("-", "_")):
+                if candidate not in candidate_names:
+                    candidate_names.append(candidate)
+
+            local_benchmark = next(
+                (
+                    (benchmarks_dir / candidate).resolve()
+                    for candidate in candidate_names
+                    if (benchmarks_dir / candidate).exists() and (benchmarks_dir / candidate).is_dir()
+                ),
+                None,
+            )
+            if local_benchmark is None:
+                raise registry_error
+
+            benchmark_root = local_benchmark
+            dataset_ref = str(benchmark_root)
+            click.echo(f"✓ Using local benchmark directory: {benchmark_root}")
+        else:
+            benchmark_root = benchmarks_dir / name
+            benchmark_root.mkdir(parents=True, exist_ok=True)
+
+            # ensure dataset is present
+            downloader = BenchmarkDownloader(benchmark_root)
+            _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
+            dataset_ref = name
 
     # GO OBO: explicit path > download by version > bundled file
     resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)

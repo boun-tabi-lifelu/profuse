@@ -40,6 +40,17 @@ def _resolve_pipeline_cfg(cfg: DictConfig) -> DictConfig:
     return OmegaConf.merge(cfg.pipeline, {"output": cfg.get("output")})
 
 
+def _resolve_split_cfg(cfg: DictConfig) -> DictConfig:
+    """Accept flat, legacy nested, and nested-group split configs."""
+    if "datasets" in cfg and "split" in cfg:
+        return cfg
+    if "split_creation" in cfg:
+        return cfg.split_creation
+    if "split" in cfg and isinstance(cfg.split, DictConfig) and "datasets" in cfg.split:
+        return cfg.split
+    return cfg
+
+
 class DataPipeline:
     """End-to-end pipeline for dataset creation and splitting."""
     
@@ -80,7 +91,7 @@ class DataPipeline:
             if self.cfg.get('run_dataset_creation', True):
                 self._update_split_paths()
             
-            split_creator = SplitCreator(self.cfg.split_creation)
+            split_creator = SplitCreator(_resolve_split_cfg(self.cfg))
             split_creator.create_split()
             
             logger.info("Split created")
@@ -93,15 +104,15 @@ class DataPipeline:
     
     def _update_split_paths(self):
         """Update split dataset paths based on created datasets."""
-        
+        split_cfg = _resolve_split_cfg(self.cfg)
         data_root = Path(self.cfg.output.data_dir)
         
         # Build paths from dataset creation config using dataset_names from split config
-        dataset_names = self.cfg.split_creation.split.dataset_names
+        dataset_names = split_cfg.split.dataset_names
         dataset_paths = [str(data_root / "benchmarks" / name / "dataset.json") for name in dataset_names]
         
         # Update split config
-        self.cfg.split_creation.datasets.paths = dataset_paths
+        split_cfg.datasets.paths = dataset_paths
         
         logger.info("Updated split paths:")
         for path in dataset_paths:

@@ -852,6 +852,70 @@ class TestLoadAndRunHelpers:
         assert (out_dir / "test.txt").exists()
         assert len(result.train.records) + len(result.val.records) + len(result.test.records) == 12
 
+    def test_run_split_from_paths_random_preserves_existing_test(self, monkeypatch, tmp_path: Path):
+        ds = ProteinDataset()
+        train_ids = [f"P{i:02d}" for i in range(8)]
+        test_ids = [f"P{i:02d}" for i in range(8, 12)]
+        for uid in train_ids:
+            rec = _record(uid)
+            rec.metadata["split"] = "train"
+            ds.add_record(rec)
+        for uid in test_ids:
+            rec = _record(uid)
+            rec.metadata["split"] = "test"
+            ds.add_record(rec)
+
+        monkeypatch.setattr("profuse.data.split._load_dataset_with_manager", lambda *args, **kwargs: ds)
+
+        out_dir = tmp_path / "split_out"
+        strategy = RandomSplit(test_ratio=0.0, val_ratio=0.25, seed=3)
+        cfg = RunnerConfig(
+            dataset="cafa3_s50",
+            dataset_partition="train",
+            preserve_test=True,
+            output_path=str(out_dir),
+            protein_ids=True,
+            annotations=False,
+            sequences=False,
+        )
+
+        result = run_split_from_paths(strategy, cfg)
+
+        assert set(result.test.get_protein_ids()) == set(test_ids)
+        assert set(result.train.get_protein_ids()) | set(result.val.get_protein_ids()) == set(train_ids)
+        assert (out_dir / "test.txt").exists()
+        for rec in result.test.records.values():
+            assert rec.metadata["split"] == "test"
+            assert rec.metadata["splits"]["random"]["partition"] == "test"
+
+    def test_run_split_from_paths_preserve_test_requires_empty_generated_test(self, monkeypatch, tmp_path: Path):
+        ds = ProteinDataset()
+        for uid in [f"P{i:02d}" for i in range(8)]:
+            rec = _record(uid)
+            rec.metadata["split"] = "train"
+            ds.add_record(rec)
+        for uid in [f"P{i:02d}" for i in range(8, 12)]:
+            rec = _record(uid)
+            rec.metadata["split"] = "test"
+            ds.add_record(rec)
+
+        monkeypatch.setattr("profuse.data.split._load_dataset_with_manager", lambda *args, **kwargs: ds)
+
+        out_dir = tmp_path / "split_out"
+        strategy = RandomSplit(test_ratio=0.2, val_ratio=0.2, seed=3)
+        cfg = RunnerConfig(
+            dataset="cafa3_s50",
+            dataset_partition="train",
+            preserve_test=True,
+            output_path=str(out_dir),
+            protein_ids=True,
+            annotations=False,
+            sequences=False,
+        )
+
+        with pytest.raises(ValueError, match="leave the generated test split empty"):
+            run_split_from_paths(strategy, cfg)
+
     def test_run_split_from_paths_uses_manager_for_local_benchmark_alias(self, monkeypatch, tmp_path: Path):
         ds = _dataset([f"P{i:02d}" for i in range(12)])
         out_dir = tmp_path / "split_out"

@@ -26,12 +26,24 @@ from omegaconf import DictConfig, OmegaConf
 
 from profuse.data.runtime_split import _build_split_strategy
 from profuse.data.split import (
+    RandomSplit,
     RunnerConfig,
     run_split_from_paths,
     BaseSplitStrategy,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_split_cfg(cfg: DictConfig) -> DictConfig:
+    """Accept flat, legacy nested, and nested-group split configs."""
+    if "datasets" in cfg and "split" in cfg:
+        return cfg
+    if "split_creation" in cfg:
+        return cfg.split_creation
+    if "split" in cfg and isinstance(cfg.split, DictConfig) and "datasets" in cfg.split:
+        return cfg.split
+    return cfg
 
 
 class SplitCreator:
@@ -70,6 +82,7 @@ class SplitCreator:
         split_type = str(self.cfg.split.type)
         similarity_split_types = {"sequence_similarity", "structural_similarity"}
         temporal_split_types = {"temporal", "three_way_temporal", "temporal_similarity_stratified"}
+        preserve_test = bool(self.cfg.split.get("preserve_test", False))
 
         dataset = dataset_paths[0]
         dataset_t1 = dataset_paths[1] if len(dataset_paths) > 1 and split_type in temporal_split_types else None
@@ -90,21 +103,33 @@ class SplitCreator:
         elif "structures_dir" in self.cfg.split and self.cfg.split.structures_dir:
             structures_dir = str(self.cfg.split.structures_dir)
 
+        dataset_partition = (
+            str(self.cfg.datasets.partition)
+            if self.cfg.datasets.get("partition") is not None
+            else None
+        )
+        if preserve_test:
+            if split_type != "random":
+                raise ValueError("preserve_test is currently only supported for random splits.")
+            if dataset_partition not in (None, "train"):
+                raise ValueError("preserve_test requires datasets.partition=train or an omitted partition.")
+            dataset_partition = "train"
+            if not isinstance(strategy, RandomSplit):
+                raise ValueError("preserve_test requires a RandomSplit strategy.")
+            strategy.test_ratio = 0.0
+
         runner_cfg = RunnerConfig(
             dataset=dataset,
             dataset_t1=dataset_t1,
             dataset_t2=dataset_t2,
             dataset_similarity=dataset_similarity,
-            dataset_partition=(
-                str(self.cfg.datasets.partition)
-                if self.cfg.datasets.get("partition") is not None
-                else None
-            ),
+            dataset_partition=dataset_partition,
             dataset_similarity_partition=(
                 str(self.cfg.datasets.similarity_partition)
                 if self.cfg.datasets.get("similarity_partition") is not None
                 else None
             ),
+            preserve_test=preserve_test,
             output_path=str(self.output_dir),
             structures_dir=structures_dir,
             protein_ids=bool(self.cfg.split.get("protein_ids", True)),
@@ -145,7 +170,7 @@ def main(cfg: DictConfig):
     logger.info(OmegaConf.to_yaml(cfg))
     logger.info("=" * 80 + "\n")
 
-    creator = SplitCreator(cfg)
+    creator = SplitCreator(_resolve_split_cfg(cfg))
     creator.create_split()
 
 
