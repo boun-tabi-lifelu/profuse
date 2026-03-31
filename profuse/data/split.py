@@ -1,6 +1,5 @@
 # profuse/data/splitting/splits.py
 import copy
-import json
 import logging
 from dataclasses import dataclass
 from enum import Enum
@@ -937,7 +936,6 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 self.train_dataset,
                 self.test_dataset,
             )
-
             self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
 
             logger.info(

@@ -394,7 +394,7 @@ class TestBuildUidStructureSymlinkDir:
 
         link   = out / "P1.cif"
         target = Path(os.readlink(str(link)))
-        assert target.name.lower() == "p1.cif"
+        assert target.name == "P1.cif"
 
     def test_skips_proteins_without_structures(self, tmp_path):
         structs = tmp_path / "structs"
