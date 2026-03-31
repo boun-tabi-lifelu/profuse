@@ -712,6 +712,57 @@ class TestCreateSplitCommand(TestCLIBase):
                 
                 assert result.exit_code == 0
                 mock_run.assert_called_once()
+
+    def test_create_split_random_preserve_test(self, runner, tmp_output_dir):
+        """Test create-split random preserve-test wiring."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'random',
+                    '--dataset', dataset_name,
+                    '--preserve-test',
+                    '--output', str(tmp_output_dir / "split")
+                ])
+
+                assert result.exit_code == 0
+                mock_run.assert_called_once()
+                strategy = mock_run.call_args.args[0]
+                runner_cfg = mock_run.call_args.args[1]
+                assert strategy.test_ratio == 0.0
+                assert runner_cfg.dataset_partition == "train"
+                assert runner_cfg.preserve_test is True
+
+    def test_create_split_preserve_test_requires_random(self, runner, tmp_output_dir):
+        """Test create-split preserve-test validation for non-random strategies."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            result = runner.invoke(cli, [
+                'create-split',
+                'species',
+                '--dataset', dataset_name,
+                '--preserve-test',
+                '--species', 'human',
+                '--output', str(tmp_output_dir / "split")
+            ])
+
+            assert result.exit_code != 0
+            assert "--preserve-test is currently only supported for random splits." in result.output
     
     def test_create_split_species(self, runner, tmp_output_dir):
         """Test create-split with species split."""

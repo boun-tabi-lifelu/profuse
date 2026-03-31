@@ -2024,6 +2024,7 @@ class RunnerConfig:
     dataset_similarity: Optional[str] = None
     dataset_partition: Optional[Literal["train", "val", "test"]] = None
     dataset_similarity_partition: Optional[Literal["train", "val", "test"]] = None
+    preserve_test: bool = False
     structures_dir: Optional[str] = None
 
     # manager options (optional)
@@ -2070,11 +2071,12 @@ def _select_partition(
 def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> SplitResult:
     logger.info(
         "[run_split_from_paths] Starting strategy=%s dataset=%s dataset_partition=%s "
-        "dataset_similarity=%s dataset_similarity_partition=%s dataset_t1=%s dataset_t2=%s "
+        "preserve_test=%s dataset_similarity=%s dataset_similarity_partition=%s dataset_t1=%s dataset_t2=%s "
         "structures_dir=%s output=%s",
         strategy.__class__.__name__,
         cfg.dataset,
         cfg.dataset_partition,
+        cfg.preserve_test,
         cfg.dataset_similarity,
         cfg.dataset_similarity_partition,
         cfg.dataset_t1,
@@ -2082,6 +2084,9 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         cfg.structures_dir,
         cfg.output_path,
     )
+    if cfg.preserve_test and cfg.dataset_partition != "train":
+        raise ValueError("preserve_test requires dataset_partition='train'.")
+
     ds0 = _load_dataset_with_manager(
         cfg.dataset,
         go_obo_path=cfg.go_obo_path,
@@ -2152,6 +2157,31 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         logger.info("[run_split_from_paths] Using structures_dir=%s", ctx.structures_dir)
 
     result = strategy.split(ds0, ctx)
+    if cfg.preserve_test:
+        if result.test.records:
+            raise ValueError(
+                "preserve_test requires the split strategy to leave the generated test split empty. "
+                "Use RandomSplit(test_ratio=0.0) or the create-split --preserve-test option."
+            )
+        preserved_test = _load_dataset_with_manager(
+            cfg.dataset,
+            go_obo_path=cfg.go_obo_path,
+            support_threshold=cfg.support_threshold,
+            transform_labels=False,
+        )
+        preserved_test = _select_partition(preserved_test, "test", role="preserved_test")
+        SplitLabelPolicy.mark_dataset(preserved_test, result.split_type, "test")
+        result = SplitResult(
+            train=result.train,
+            val=result.val,
+            test=preserved_test,
+            test_subsets=result.test_subsets,
+            split_type=result.split_type,
+        )
+        logger.info(
+            "[run_split_from_paths] Preserved existing test partition proteins=%d",
+            len(result.test.records),
+        )
     logger.info(
         "[run_split_from_paths] Split complete split_type=%s train=%d val=%d test=%d subsets=%d",
         result.split_type.value,

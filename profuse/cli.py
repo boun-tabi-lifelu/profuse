@@ -1037,6 +1037,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     type=click.Choice(["train", "val", "test"]),
     help="Optional partition to select from --dataset-similarity, or from --dataset when the reference dataset is omitted.",
 )
+@click.option(
+    "--preserve-test/--no-preserve-test",
+    default=False,
+    help="For random splits on already-partitioned datasets, keep the existing test partition unchanged and split only the existing train partition into new train/val partitions.",
+)
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -1069,6 +1074,7 @@ def create_split(
     dataset_similarity: Optional[str] = None,
     dataset_partition: Optional[str] = None,
     dataset_similarity_partition: Optional[str] = None,
+    preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     foldseek_metric: str = 'pident'
 ) -> None:
@@ -1100,6 +1106,11 @@ def create_split(
         --dataset-similarity-partition [train|val|test]
             Optional partition of --dataset-similarity, or of --dataset when
             --dataset-similarity is omitted.
+
+        --preserve-test / --no-preserve-test
+            For random splits on datasets that already expose split metadata,
+            keep the existing test partition unchanged and split the current
+            train partition into new train/val partitions.
 
         --output PATH
             Output directory for the split. Defaults to <data_root>/benchmarks/<dataset>/<split_type>_split.
@@ -1134,6 +1145,9 @@ def create_split(
         - Random split (uses defaults: 10% test, 10% val)
         profuse create-split random --dataset exp_seq_only
         # NOT IMPLEMENTED
+
+        - Random split that preserves the existing test partition
+        profuse create-split random --dataset cafa3_s50 --preserve-test --output data/benchmarks/cafa3_s50_random
 
         - Sequence-similarity split with custom thresholds
         profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
@@ -1209,14 +1223,31 @@ def create_split(
     if resolved_similarity_dataset is None and dataset_similarity_partition:
         resolved_similarity_dataset = resolved_dataset
 
+    effective_dataset_partition = dataset_partition
+    effective_test_ratio = test_ratio
+    if preserve_test:
+        if split_type != "random":
+            raise click.BadParameter(
+                "--preserve-test is currently only supported for random splits.",
+                param_hint="--preserve-test",
+            )
+        if dataset_partition not in (None, "train"):
+            raise click.BadParameter(
+                "--preserve-test requires --dataset-partition train (or omitting --dataset-partition).",
+                param_hint="--dataset-partition",
+            )
+        effective_dataset_partition = "train"
+        effective_test_ratio = 0.0
+
     # Build runner config (loads datasets, writes artifacts)
     runner_cfg = RunnerConfig(
         dataset=resolved_dataset,
         dataset_t1=resolved_dataset2,
         dataset_t2=resolved_dataset3,
         dataset_similarity=resolved_similarity_dataset,
-        dataset_partition=dataset_partition,
+        dataset_partition=effective_dataset_partition,
         dataset_similarity_partition=dataset_similarity_partition,
+        preserve_test=preserve_test,
         output_path=str(output_dir),
         structures_dir=str(structures_dir) if structures_dir is not None else None,
         protein_ids=True,
@@ -1228,7 +1259,7 @@ def create_split(
     )
     # Strategy selection
     if split_type == "random":
-        strategy = RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+        strategy = RandomSplit(test_ratio=effective_test_ratio, val_ratio=val_ratio, seed=seed)
 
     elif split_type == "species":
         if not species:
