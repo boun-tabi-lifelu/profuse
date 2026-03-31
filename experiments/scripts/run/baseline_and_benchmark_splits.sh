@@ -214,6 +214,8 @@ for aspect in "${ASPECTS[@]}"; do
     if [[ -n "$SPLIT_THRESHOLDS" ]]; then
       baseline_cmd+=("split_runtime.thresholds=[${SPLIT_THRESHOLDS}]")
     fi
+  if [[ -n "$SUPPORT_THRESHOLD" ]]; then
+    baseline_cmd+=("+dataset.support_threshold=${SUPPORT_THRESHOLD}")
   fi
 
   log "Running baseline ${BASELINE_TYPE} for ${aspect}"

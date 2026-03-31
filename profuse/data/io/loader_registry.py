@@ -21,16 +21,10 @@ def get_loader(name: str) -> LoaderFn:
     return _LOADER_REGISTRY[key]
 
 
-def _load_dataset(path: str, fmt: str) -> ProteinDataset:
-    dataset = ProteinDataset()
-    dataset.load(path, format=fmt)
-    return dataset
-
-
-_LOADER_REGISTRY["json"] = lambda path: _load_dataset(path, "json")
-_LOADER_REGISTRY["parquet"] = lambda path: _load_dataset(path, "parquet")
-_LOADER_REGISTRY["hdf5"] = lambda path: _load_dataset(path, "hdf5")
-_LOADER_REGISTRY["lmdb"] = lambda path: _load_dataset(path, "lmdb")
+_LOADER_REGISTRY["json"] = lambda path: ProteinDataset.from_json(path)
+_LOADER_REGISTRY["parquet"] = lambda path: ProteinDataset.from_parquet(path)
+_LOADER_REGISTRY["hdf5"] = lambda path: ProteinDataset.from_hdf5(path)
+_LOADER_REGISTRY["lmdb"] = lambda path: ProteinDataset.from_lmdb(path)
 _LOADER_REGISTRY["cafa5"] = load_cafa5
 _LOADER_REGISTRY["cafa6"] = load_cafa6
 _LOADER_REGISTRY["cafa3"] = load_cafa3
