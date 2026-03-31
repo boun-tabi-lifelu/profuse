@@ -363,7 +363,7 @@ class TestBuildUidStructureSymlinkDir:
     def _make_dataset(self, uids: list[str], structs_dir: Path) -> ProteinDataset:
         ds = ProteinDataset()
         for uid in uids:
-            (structs_dir / f"{uid.lower()}.cif").touch()
+            (structs_dir / f"{uid}.cif").touch()
             ds.add_record(ProteinRecord(
                 uid=uid,
                 structures={uid: StructureInfo(source="pdb", structure_id=uid)},
@@ -429,8 +429,8 @@ class TestBuildUidStructureSymlinkDir:
         structs.mkdir(); out.mkdir()
 
         # Both .cif and .pdb exist — .cif should win (prefer_exts default)
-        (structs / "p1.cif").touch()
-        (structs / "p1.pdb").touch()
+        (structs / "P1.cif").touch()
+        (structs / "P1.pdb").touch()
         ds = ProteinDataset()
         ds.add_record(ProteinRecord(
             uid="P1",

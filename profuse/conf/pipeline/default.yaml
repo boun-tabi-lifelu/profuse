@@ -1,3 +1,5 @@
+# @package _global_
+
 # Default pipeline configuration (library-level)
 # Experiment-specific pipelines like cafa5, cafa6, blastknn are in experiments/configs/pipeline/
 

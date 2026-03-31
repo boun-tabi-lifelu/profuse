@@ -233,16 +233,12 @@ class BaseModel(nn.Module, abc.ABC):
             if self.go_featuriser is not None and hasattr(self.go_featuriser, "term2id"):
                 term2id = getattr(self.go_featuriser, "term2id", None)
                 if isinstance(term2id, dict) and term2id:
-                    candidate_terms = [
-                        term for term, _ in sorted(term2id.items(), key=lambda kv: kv[1])
-                    ]
+                    candidate_terms = list(term2id.keys())
 
             if candidate_terms is None and hasattr(self, "label2id"):
                 label2id = getattr(self, "label2id", None)
                 if isinstance(label2id, dict) and label2id:
-                    candidate_terms = [
-                        term for term, _ in sorted(label2id.items(), key=lambda kv: kv[1])
-                    ]
+                    candidate_terms = list(label2id.keys())
 
             if candidate_terms is None:
                 raise ValueError(
@@ -261,9 +257,7 @@ class BaseModel(nn.Module, abc.ABC):
                     "Cannot infer batch size to auto-construct GO input for crossmodal fusion."
                 )
 
-            go_input = BatchGOInput(
-                go_terms=[list(candidate_terms) for _ in range(batch_size)]
-            )
+            go_input = BatchGOInput(go_terms=[candidate_terms] * batch_size)
 
         go_repr = None
         if go_input is not None:
