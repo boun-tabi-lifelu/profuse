@@ -5,7 +5,7 @@
 
 defaults:
   - /dataset_creation: custom
-  - /split@_global_: default
+  - /split_creation: default
   - _self_
 
 name: "default_pipeline"

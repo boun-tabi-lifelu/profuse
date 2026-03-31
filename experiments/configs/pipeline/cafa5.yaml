@@ -4,7 +4,7 @@
 
 defaults:
   - /dataset_creation: cafa5
-  - /split@_global_: cafa5_split
+  - /split_creation: cafa5_split
   - _self_
 
 name: "cafa5_pipeline"

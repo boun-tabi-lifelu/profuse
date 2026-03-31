@@ -1199,6 +1199,8 @@ class TestBenchmarkCommand(TestCLIBase):
         go_file = tmp_output_dir / "benchmarks" / "cafa5" / "go-basic.obo"
         go_file.parent.mkdir(parents=True, exist_ok=True)
         go_file.write_text("[Term]\nid: GO:0003674\n")
+        ia_file = go_file.parent / "IA.txt"
+        ia_file.write_text("GO:0003674\t1.0\n")
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
             result = runner.invoke(cli, [

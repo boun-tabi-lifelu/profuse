@@ -1,5 +1,5 @@
 defaults:
-  - split@_global_: default
+  - split_creation: default
   - env: default
   - _self_
 
