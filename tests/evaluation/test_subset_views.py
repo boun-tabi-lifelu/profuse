@@ -83,7 +83,15 @@ def test_evaluator_builds_subset_views_from_test_manifest(minimal_eval_files):
 
     calls = []
 
-    def fake_evaluate(predictions, ground_truth, go_ontology, filename, save_dir=None, file_prefix=""):
+    def fake_evaluate(
+        predictions,
+        ground_truth,
+        go_ontology,
+        filename,
+        save_dir=None,
+        file_prefix="",
+        compute_term_metrics=True,
+    ):
         rows = len(ground_truth["MFO"].ids) if "MFO" in ground_truth else 0
         calls.append(rows)
         return EvaluationResults(items=[]), None
@@ -118,7 +126,15 @@ def test_evaluator_composes_subset_and_term_filter_views(minimal_eval_files, tmp
 
     calls = []
 
-    def fake_evaluate(predictions, ground_truth, go_ontology, filename, save_dir=None, file_prefix=""):
+    def fake_evaluate(
+        predictions,
+        ground_truth,
+        go_ontology,
+        filename,
+        save_dir=None,
+        file_prefix="",
+        compute_term_metrics=True,
+    ):
         rows = len(ground_truth["MFO"].ids) if "MFO" in ground_truth else 0
         calls.append((rows, None if save_dir is None else Path(save_dir).name))
         return EvaluationResults(items=[]), df_terms
