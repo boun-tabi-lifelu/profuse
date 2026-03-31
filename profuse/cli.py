@@ -21,7 +21,7 @@ def cli(ctx):
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
 @click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
-@click.option('--benchmark', help='Download benchmark dataset(s). Comma-separated list (e.g., cafa5,blast_knn)')
+@click.option('--benchmark', help='Download a benchmark dataset (e.g., cafa5 or blast_knn)')
 @click.option(
     "--output-dir",
     type=click.Path(path_type=Path, file_okay=False),
@@ -299,7 +299,14 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--seq-sources', help='Comma-separated sequence sources to include for goa annotations filtering (e.g., swissprot,cafa5)')
 @click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
-@click.option('--support-threshold', help='Minimum protein-level support for GO terms to be retained')
+@click.option('--support-threshold', type=int, help='Minimum protein-level support for GO terms to be retained')
+@click.option(
+    '--test-targets',
+    type=click.Choice(['annotated', 'superset']),
+    default='annotated',
+    show_default=True,
+    help='For CAFA benchmark datasets, keep only annotated test targets or the full test superset.',
+)
 @click.option('--protein-ids-file',
               type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
               help='Path to a file containing UniProt accessions. '
@@ -340,7 +347,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.pass_context
 def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], 
                    goa_version: Optional[str], benchmark: Optional[str], disable_propagation: Optional[bool], sifts: Optional[bool], 
-                   seq_sources: Optional[str], support_threshold: Optional[int],
+                   seq_sources: Optional[str], support_threshold: Optional[int], test_targets: str,
                    evidence_codes: Optional[str], protein_ids_file: Optional[Path],
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
@@ -370,7 +377,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             Downloads GOA files that provide functional annotations for proteins.
         
         --benchmark TEXT
-            If set, downloads specified benchmark dataset(s) (e.g., 'cafa5', 'blast_knn') and uses their protein sets for filtering.
+            If set, resolves a single benchmark dataset (e.g., 'cafa5' or 'blast_knn') and uses its protein set for filtering.
 
         --disable-propagation
             If set, disables GO annotation propagation. By default, GO annotations are propagated using the GO ontology.
@@ -387,6 +394,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 
         --support-threshold INTEGER
             Minimum protein-level support for GO terms to be retained. Terms with support below this threshold will be pruned.
+
+        --test-targets [annotated|superset]
+            For CAFA benchmark datasets, controls whether the test split keeps only proteins
+            with released labels or the full inference superset. For CAFA5/6, `annotated`
+            currently remains train-only until test annotations are released. Default: annotated.
 
         --protein-ids-file PATH
             File with accessions for large sets.
@@ -467,8 +479,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         uniprot_version=uniprot_version,
         go_version=go_version,
         goa_version=goa_version,
+        benchmark=benchmark,
         evidence_codes=evidence_codes,
         seq_sources=seq_sources,
+        support_threshold=support_threshold,
+        test_targets=test_targets,
         structure_source=structure_source,
         structure_strategy=structure_strategy,
         extract_pdb_chains=extract_pdb_chains,
@@ -493,6 +508,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     evidence_codes_list = None
     seq_sources_list: List[str] = []
     go_obo_path: Optional[Path] = None
+    benchmark_go_obo_path: Optional[Path] = None
     if uniprot_version or protein_ids_file:
         click.echo("Step 1: Downloading and processing UniProt data...")
 
@@ -735,35 +751,47 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"Downloaded GO data to {go_obo_path}")
 
     if benchmark: 
-        click.echo(f"Step 1: Downloading benchmark dataset(s)...")
+        click.echo("Step 1: Resolving benchmark dataset...")
 
         from profuse.data.benchmarks.registry import benchmark_registry
-        from profuse.data.benchmarks.downloader import BenchmarkDownloader
+        from profuse.data.dataset_manager import ProteinDatasetManager
 
-        benchmark_list = [name.strip().lower() for name in benchmark.split(',')]
-        
-        for benchmark_name in benchmark_list:
-            if benchmark_name not in benchmark_registry.names():
-                raise click.BadParameter(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
+        benchmark_list = [name.strip().lower() for name in benchmark.split(',') if name.strip()]
+        if len(benchmark_list) != 1:
+            raise click.BadParameter(
+                "Only a single benchmark is supported for create-dataset."
+            )
 
-            click.echo(f"Downloading {benchmark_name} dataset...")
+        benchmark_name = benchmark_list[0]
+        if benchmark_name not in benchmark_registry.names():
+            raise click.BadParameter(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
 
-            benchmark_dir = root_path / "benchmarks" / benchmark_name
-            benchmark_downloader = BenchmarkDownloader(benchmark_dir)
-
-            benchmark_path = benchmark_downloader.download(benchmark_name)
-            click.echo(f"Downloaded {benchmark_name} data to {benchmark_path}")
-            from profuse.data.dataset_manager import ProteinDatasetManager
-     
-            go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
-            if go_obo_path is None:
-                go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
-
-        click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
-
-        mgr = ProteinDatasetManager(dataset_name=benchmark_name, transform_labels=False, go_obo_path=str(go_obo_path) if go_obo_path else None)
+        click.echo(f"Resolving {benchmark_name} dataset...")
+        benchmark_dir = root_path / "benchmarks" / benchmark_name
+        mgr = ProteinDatasetManager(
+            source=benchmark_dir,
+            dataset_name=benchmark_name,
+            transform_labels=False,
+            download_if_missing=True,
+            test_targets=test_targets,
+        )
         mgr.ensure_ready()
+        benchmark_path = mgr.root if mgr.root is not None else benchmark_dir
+        click.echo(f"Using {benchmark_name} data from {benchmark_path}")
+
+        local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
+        if local_go_obo_path is None:
+            local_go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
+        if benchmark_go_obo_path is None and local_go_obo_path is not None:
+            benchmark_go_obo_path = local_go_obo_path
+
         dataset = mgr.dataset
+
+        if go_obo_path is None and benchmark_go_obo_path is not None:
+            go_obo_path = benchmark_go_obo_path
+        if go_obo_path is not None:
+            click.echo(f"Found GO OBO file for benchmark at {go_obo_path}")
+
         click.echo(f"Loaded {benchmark_name} dataset with {len(dataset.records)} proteins")
 
     if go_obo_path and dataset.records:
@@ -887,11 +915,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         "uniprot_version": uniprot_version,
         "go_version": go_version,
         "goa_version": goa_version,
+        "benchmark": [name.strip().lower() for name in benchmark.split(",") if name.strip()] if benchmark else None,
         
         # Filtering options
         "evidence_codes": evidence_codes_list,
         "protein_ids_file": str(protein_ids_file) if protein_ids_file else None,
         "seq_sources": seq_sources_list if seq_sources else None,
+        "support_threshold": support_threshold,
+        "test_targets": test_targets,
         
         # Structure options
         "structure_source": structure_source,
@@ -978,6 +1009,26 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--dataset-3', "dataset3",
               help="Third-release dataset name (reserved for 3-way temporal split)",
 )
+@click.option(
+    "--dataset-similarity",
+    "dataset_similarity",
+    help="Reference dataset used for subset-only sequence/structural similarity splits.",
+)
+@click.option(
+    "--dataset-partition",
+    type=click.Choice(["train", "val", "test"]),
+    help="Optional partition to select from --dataset when it already contains split metadata.",
+)
+@click.option(
+    "--dataset-similarity-partition",
+    type=click.Choice(["train", "val", "test"]),
+    help="Optional partition to select from --dataset-similarity, or from --dataset when the reference dataset is omitted.",
+)
+@click.option(
+    "--preserve-test/--no-preserve-test",
+    default=False,
+    help="For random splits on already-partitioned datasets, keep the existing test partition unchanged and split only the existing train partition into new train/val partitions.",
+)
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
@@ -986,8 +1037,34 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
-
-def create_split(split_type: str, dataset: str, output_path: str, test_ratio: float, val_ratio: float, seed: int, species: str, test_species: str, thresholds: str, dataset2: str = None, dataset3: str = None):
+@click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
+              help='Directory with structures (required for structural similarity split)')
+@click.option(
+    '--foldseek-metric',
+    type=click.Choice(['pident', 'tm_score']),
+    default='pident',
+    show_default=True,
+    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score).',
+)
+def create_split(
+    split_type: str,
+    dataset: str,
+    output_path: Optional[str],
+    test_ratio: float,
+    val_ratio: float,
+    seed: int,
+    species: Optional[str],
+    test_species: Optional[str],
+    thresholds: str,
+    dataset2: Optional[str] = None,
+    dataset3: Optional[str] = None,
+    dataset_similarity: Optional[str] = None,
+    dataset_partition: Optional[str] = None,
+    dataset_similarity_partition: Optional[str] = None,
+    preserve_test: bool = False,
+    structures_dir: Optional[str] = None,
+    foldseek_metric: str = 'pident'
+) -> None:
     """
     Create dataset splits based on specified criteria.
 
@@ -998,13 +1075,29 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
             - sequence_similarity    : split using sequence identity thresholds (e.g., 0.3, 0.4, 0.7, 0.95)
             - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
             - temporal               : split by time using two dataset releases (needs --dataset-2)
-            - species                : split by species (needs --species and --test-species)
+            - species                : split by species (needs --species, optional --test-species)
 
         --dataset TEXT (required)
             Name of the dataset folder under <data_root>/benchmarks/ that contains dataset.json.
 
         --dataset-2 TEXT
             Name of the second dataset folder under <data_root>/benchmarks/ (required for temporal split).
+
+        --dataset-similarity TEXT
+            Reference dataset used to compute similarity against for subset-only
+            sequence_similarity or structural_similarity runs.
+
+        --dataset-partition [train|val|test]
+            Optional partition of --dataset when the source dataset already contains split metadata.
+
+        --dataset-similarity-partition [train|val|test]
+            Optional partition of --dataset-similarity, or of --dataset when
+            --dataset-similarity is omitted.
+
+        --preserve-test / --no-preserve-test
+            For random splits on datasets that already expose split metadata,
+            keep the existing test partition unchanged and split the current
+            train partition into new train/val partitions.
 
         --output PATH
             Output directory for the split. Defaults to <data_root>/benchmarks/<dataset>/<split_type>_split.
@@ -1040,8 +1133,14 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
         profuse create-split random --dataset exp_seq_only
         # NOT IMPLEMENTED
 
+        - Random split that preserves the existing test partition
+        profuse create-split random --dataset cafa3_s50 --preserve-test --output data/benchmarks/cafa3_s50_random
+
         - Sequence-similarity split with custom thresholds
         profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
+
+        - Sequence subsets for an existing benchmark test split against train
+        profuse create-split sequence_similarity --dataset cafa3 --dataset-partition test --dataset-similarity-partition train
 
         - Structural-similarity split (requires structures + Foldseek)
         profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6,0.5,0.9
@@ -1052,98 +1151,194 @@ def create_split(split_type: str, dataset: str, output_path: str, test_ratio: fl
 
         - Species split (train on one species, test on another)
         profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
-        Note: Species split is currently under development. Supported species will be listed in the documentation.
-        # NOT IMPLEMENTED
+        If --test-species is omitted, all non-source species are used as test.
     """
+
+
+    from profuse.data.split import (
+        RunnerConfig,
+        run_split_from_paths,
+        RandomSplit,
+        SpeciesSplit,
+        TemporalSplit,
+        ThreeWayTemporalSplit,
+        SequenceSimilaritySplit,
+        StructuralSimilaritySplit,
+        TemporalSimilarityStratifiedSplit,
+    )
+    from profuse.models.baselines.foldseek import FoldseekBaseline
+    from pathlib import Path
+
+    def _resolve_cli_dataset_ref(ref: Optional[str]) -> Optional[str]:
+        if not ref:
+            return None
+        expanded = Path(ref).expanduser()
+        if expanded.exists():
+            return str(expanded)
+        if benchmark_registry.has(ref):
+            return ref
+        if any(token in ref for token in ("/", "~")) or ref.endswith((".json", ".parquet", ".h5", ".hdf5", ".lmdb")):
+            return str(expanded)
+        return str(_get_data_root() / "benchmarks" / ref)
 
     root_path = _get_data_root() / "benchmarks" / dataset
     if output_path is None:
-        output_path = root_path / f"{split_type}_split"
+        output_dir = root_path / f"{split_type}_split"
     else:
-        output_path = Path(output_path)
+        output_dir = Path(output_path)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path.mkdir(parents=True, exist_ok=True)
+    processed_thresholds = [float(t.strip()) for t in thresholds.split(",") if t.strip()]
+    if not processed_thresholds:
+        raise click.BadParameter("No thresholds provided.", param_hint="--thresholds")
 
-    dataset_file_path = root_path / "dataset.json"
-    if not dataset_file_path.exists():
-        raise click.UsageError(
-            f"Dataset file not found: {dataset_file_path}. Please ensure the dataset exists in the specified path."
-        )
+    if split_type in ("sequence_similarity",):
+        for t in processed_thresholds:
+            normalized = t / 100.0 if t > 1.0 else t
+            if normalized < 0.4 or normalized > 1.0:
+                raise click.BadParameter(
+                    "For proteins, thresholds must be in [0.4, 1.0] or [40, 100].",
+                    param_hint="--thresholds",
+                )
 
-    processed_thresholds: List[float] = [float(t.strip()) for t in thresholds.split(",")]
+    from profuse.data.benchmarks.registry import benchmark_registry
 
-    for t in processed_thresholds:
-        if t < 0.4 or t > 1.0:
+    resolved_dataset = _resolve_cli_dataset_ref(dataset)
+    resolved_dataset2 = _resolve_cli_dataset_ref(dataset2)
+    resolved_dataset3 = _resolve_cli_dataset_ref(dataset3)
+    resolved_similarity_dataset = _resolve_cli_dataset_ref(dataset_similarity)
+    if resolved_similarity_dataset is None and dataset_similarity_partition:
+        resolved_similarity_dataset = resolved_dataset
+
+    effective_dataset_partition = dataset_partition
+    effective_test_ratio = test_ratio
+    if preserve_test:
+        if split_type != "random":
             raise click.BadParameter(
-                "For proteins, thresholds must be in [0.4, 1.0].", param_hint="--thresholds"
+                "--preserve-test is currently only supported for random splits.",
+                param_hint="--preserve-test",
             )
+        if dataset_partition not in (None, "train"):
+            raise click.BadParameter(
+                "--preserve-test requires --dataset-partition train (or omitting --dataset-partition).",
+                param_hint="--dataset-partition",
+            )
+        effective_dataset_partition = "train"
+        effective_test_ratio = 0.0
 
+    # Build runner config (loads datasets, writes artifacts)
+    runner_cfg = RunnerConfig(
+        dataset=resolved_dataset,
+        dataset_t1=resolved_dataset2,
+        dataset_t2=resolved_dataset3,
+        dataset_similarity=resolved_similarity_dataset,
+        dataset_partition=effective_dataset_partition,
+        dataset_similarity_partition=dataset_similarity_partition,
+        preserve_test=preserve_test,
+        output_path=str(output_dir),
+        structures_dir=str(structures_dir) if structures_dir is not None else None,
+        protein_ids=True,
+        annotations=True,
+        annotation_format="cafa5",
+        sequences=True,
+        go_obo_path=None,                # or expose a CLI flag for this
+        support_threshold=None,           # or expose a CLI flag for this
+    )
+    # Strategy selection
     if split_type == "random":
-        from profuse.data.split import RandomSplit
+        strategy = RandomSplit(test_ratio=effective_test_ratio, val_ratio=val_ratio, seed=seed)
 
-        RandomSplit(
-            dataset_path=dataset_file_path,
-            output_path=output_path,
-            test_ratio=test_ratio,
-            val_ratio=val_ratio,
-            seed=seed,
-        ).split_and_save()
-    elif split_type == "sequence_similarity":
-        from profuse.data.split import SequenceSimilaritySplit
-
-        SequenceSimilaritySplit(
-            thresholds=thresholds,
-            dataset_path=dataset_file_path,
-            output_path=output_path,
-            test_ratio=test_ratio,
-            val_ratio=val_ratio,
-            seed=seed,
-        ).split_and_save()
-    elif split_type == "structural_similarity":
-        from profuse.data.structural_utils import check_foldseek
-        from profuse.data.split import StructuralSimilaritySplit
-
-        check_foldseek()
-        StructuralSimilaritySplit(thresholds=thresholds, dataset_path=dataset_file_path, output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save()
-    elif split_type == 'temporal':
-        three_way: bool = False
-        if dataset2 is None:
-            raise click.BadParameter(
-                "You must supply --dataset-2 when using the temporal split.",
-                param_hint="--dataset-2",
-            )
-        dataset2_file_path = _get_data_root() / "benchmarks" / dataset2 / "dataset.json"
-        if not dataset2_file_path.exists():
-            raise click.UsageError(f"Second dataset file not found: {dataset2_file_path}. Please ensure the second dataset exists in the specified path.")
-        if dataset3 is not None:
-            three_way = True
-            dataset3_file_path = _get_data_root() / "benchmarks" / dataset3 / "dataset.json"
-            if not dataset3_file_path.exists():
-                raise click.UsageError(f"Third dataset file not found: {dataset3_file_path}. Please ensure the third dataset exists in the specified path.")
-        if three_way:
-            from profuse.data.split import ThreeWayTemporalSplit
-            click.echo("Performing three-way temporal split...")
-            ThreeWayTemporalSplit(dataset_path_1=dataset_file_path, dataset_path_2=dataset2_file_path, dataset_path_3=dataset3_file_path, output_path=output_path).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
-        else:
-            from profuse.data.split import TemporalSplit
-            click.echo("Performing two-way temporal split...")
-            TemporalSplit(dataset_path=dataset_file_path, dataset_path_2=dataset2_file_path
-                      , output_path=output_path, test_ratio=test_ratio, val_ratio=val_ratio, seed=seed).split_and_save(protein_ids=True, annotations=True, annotation_format="cafa5", sequences=True)
-    elif split_type == 'species':
-        from profuse.data.split import SpeciesSplit
-
-        SpeciesSplit(
+    elif split_type == "species":
+        if not species:
+            raise click.BadParameter("You must supply --species for species split.", param_hint="--species")
+        strategy = SpeciesSplit(
             species=species,
             test_species=test_species,
-            dataset_path=dataset_file_path,
-            output_path=output_path,
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
-        ).split_and_save()
-    else:
-        raise ValueError(f"Unknown split type: {split_type}")
+        )
 
+    elif split_type == "sequence_similarity":
+        strategy = SequenceSimilaritySplit(
+            thresholds=processed_thresholds,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+
+    elif split_type == "structural_similarity":
+        if structures_dir is None:
+            raise click.BadParameter("You must supply --structures-dir for structural_similarity.", param_hint="--structures-dir")
+
+        # auto-detect common structure file suffix in provided structures_dir
+        structures_path = Path(structures_dir)
+        preferred_exts = [".cif", ".mmcif", ".pdb", ".bcif"]
+        detected_suffix = None
+        for ext in preferred_exts:
+            try:
+                if any(structures_path.rglob(f"*{ext}")):
+                    detected_suffix = ext
+                    break
+            except Exception:
+                # ignore permission / IO issues during detection
+                pass
+        if detected_suffix is None:
+            detected_suffix = ".cif"  # fallback
+            click.echo(f"Warning: could not detect structure file extension in {structures_dir}, defaulting to {detected_suffix}")
+        else:
+            click.echo(f"Detected structure file extension: {detected_suffix}")
+
+        # You can wire this from your config system; here we construct a baseline minimally.
+        foldseek = FoldseekBaseline(
+            work_dir=str(output_dir / "foldseek_work"),
+            similarity_metric=foldseek_metric,
+        )
+        strategy = StructuralSimilaritySplit(
+            thresholds=processed_thresholds,
+            foldseek=foldseek,
+            query_suffix=detected_suffix,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+
+    elif split_type == "temporal":
+        if dataset2 is None:
+            raise click.BadParameter("You must supply --dataset-2 for temporal.", param_hint="--dataset-2")
+
+        if dataset3 is not None:
+            strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
+        else:
+            strategy = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
+
+    elif split_type == "temporal_similarity_stratified":
+        # Example: temporal split + similarity buckets
+        if dataset2 is None:
+            raise click.BadParameter("You must supply --dataset-2 for temporal_similarity_stratified.", param_hint="--dataset-2")
+        if structures_dir is None:
+            raise click.BadParameter("You must supply --structures-dir for temporal_similarity_stratified.", param_hint="--structures-dir")
+
+        strategy = TemporalSimilarityStratifiedSplit(
+            seq_thr=50.0,
+            struct_thr=0.5,
+            val_ratio=val_ratio,
+            seed=seed,
+            num_workers=8,
+            query_suffix=".cif",
+            work_dir=str(output_dir / "split_work"),
+            foldseek_kwargs={"similarity_metric": foldseek_metric},
+        )
+
+    else:
+        raise click.BadParameter(
+            f"Unknown split_type: {split_type}. "
+            "Expected one of: random, species, sequence_similarity, structural_similarity, temporal, temporal_similarity_stratified."
+        )
+
+    # Run & save
+    run_split_from_paths(strategy, runner_cfg)
+    click.echo(f"Split saved to: {output_dir}")
 
 @cli.command()
 @click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
@@ -2279,17 +2474,41 @@ def _resolve_benchmark_resources(
         benchmark_root = requested.resolve()
         dataset_ref = str(benchmark_root)
     else:
-        # validate benchmark exists (registered benchmark mode)
-        _ = benchmark_registry.get(name)
-
         benchmarks_dir = _get_data_root() / "benchmarks"
-        benchmark_root = benchmarks_dir / name
-        benchmark_root.mkdir(parents=True, exist_ok=True)
 
-        # ensure dataset is present
-        downloader = BenchmarkDownloader(benchmark_root)
-        _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
-        dataset_ref = name
+        try:
+            # validate benchmark exists (registered benchmark mode)
+            _ = benchmark_registry.get(name)
+        except ValueError as registry_error:
+            # Support local benchmark variants that exist on disk but are not part of the
+            # built-in registry, e.g. sequence-similarity subsets such as "cafa3_s50".
+            candidate_names = []
+            for candidate in (name, name.replace("_", "-"), name.replace("-", "_")):
+                if candidate not in candidate_names:
+                    candidate_names.append(candidate)
+
+            local_benchmark = next(
+                (
+                    (benchmarks_dir / candidate).resolve()
+                    for candidate in candidate_names
+                    if (benchmarks_dir / candidate).exists() and (benchmarks_dir / candidate).is_dir()
+                ),
+                None,
+            )
+            if local_benchmark is None:
+                raise registry_error
+
+            benchmark_root = local_benchmark
+            dataset_ref = str(benchmark_root)
+            click.echo(f"✓ Using local benchmark directory: {benchmark_root}")
+        else:
+            benchmark_root = benchmarks_dir / name
+            benchmark_root.mkdir(parents=True, exist_ok=True)
+
+            # ensure dataset is present
+            downloader = BenchmarkDownloader(benchmark_root)
+            _ = downloader.download(name)  # returns some dataset path; benchmark_root is what we need
+            dataset_ref = name
 
     # GO OBO: explicit path > download by version > bundled file
     resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)

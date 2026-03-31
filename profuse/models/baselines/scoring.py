@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Dict, Type, Mapping, Callable
+from typing import List, Dict, Type, Mapping, Callable, Optional
 from collections import defaultdict
 
 @dataclass
@@ -28,6 +28,7 @@ class AlignmentHit:
     qlen: int
     slen: int
     length: int
+    tm_score: Optional[float] = None   # TM-score (Foldseek alntmscore, 0–1)
 
     # ---------- identities (ID, qID, tID, aID) ----------
 
@@ -326,3 +327,26 @@ class MaxIdentity(ScoringScheme):  # S11
     def score(self, hits, train_records, max_predictions):
         return _max_scheme(hits, train_records, max_predictions,
                            value_fn=lambda h: h.identity)
+
+# ------------------------------
+# S12: TM-score weighted (Foldseek-only)
+# S₁₂(q) = (Σ tmscore_k(q)) / (Σ tmscore_k)
+# ------------------------------
+@register_scheme
+class TmScore(ScoringScheme):  # S12
+    name = "tm_score"
+    def score(self, hits, train_records, max_predictions):
+        return _weighted_sum_scheme(hits, train_records, max_predictions,
+                                    weight_fn=lambda h: h.tm_score if h.tm_score is not None else 0.0)
+
+
+# ------------------------------
+# S13: max TM-score (Foldseek-only)
+# S₁₃(q) = max_k tmscore_k(q)
+# ------------------------------
+@register_scheme
+class MaxTmScore(ScoringScheme):  # S13
+    name = "max_tm_score"
+    def score(self, hits, train_records, max_predictions):
+        return _max_scheme(hits, train_records, max_predictions,
+                           value_fn=lambda h: h.tm_score if h.tm_score is not None else 0.0)

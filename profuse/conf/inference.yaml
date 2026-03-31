@@ -18,7 +18,8 @@ inference:
   # Used only when model_source="local"
   model_filename: "model.pt"
 
-  # CPU / CUDA device for loading model weights
+  # CPU / CUDA device for loading model weights.
+  # Use "auto" to prefer CUDA when available.
   map_location: "cuda:0"
 
   # strict state_dict loading (applies to local load; for hf defaults to false)
@@ -55,6 +56,9 @@ inference:
   ######################################################################
   dataset: null
 
+  # Dataset split used when source="dataset".
+  split: "test"
+
   # Example override (UNCOMMENT to use a different dataset at inference):
   #
   # dataset:
@@ -67,6 +71,9 @@ inference:
 
   ######################################################################
   # --- DATALOADER SETTINGS ---
+  #
+  # For dataset inference, these values are applied to the effective
+  # datamodule config before loaders are built.
   ######################################################################
   batch_size: 16
   num_workers: 4
@@ -74,7 +81,7 @@ inference:
   ######################################################################
   # --- INFERENCE DEVICE ---
   ######################################################################
-  device: "cuda"   # or "cpu"
+  device: "cuda"   # "cuda", "cpu", or "auto"
 
   ######################################################################
   # --- THRESHOLD FOR FILTERING PREDICTIONS ---

@@ -5,7 +5,7 @@
 # Experiment-specific pipelines (cafa5, cafa6, blastknn) are in experiments/configs/pipeline/
 
 defaults:
-  - pipeline@pipeline: default  # Override with experiment-specific: pipeline=cafa5
+  - pipeline: default  # Override with experiment-specific: pipeline=cafa5
   - env: default
   - _self_
 

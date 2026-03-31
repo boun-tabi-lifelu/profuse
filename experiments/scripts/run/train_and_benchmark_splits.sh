@@ -37,6 +37,22 @@ RESULTS_ROOT="results"
 SUPPORT_THRESHOLD=""
 DRY_RUN=0
 
+SPLIT_TYPE=""
+SPLIT_DATASET=""
+SPLIT_DATASET_T1=""
+SPLIT_DATASET_T2=""
+SPLIT_OUTPUT_ROOT=""
+SPLIT_STRUCTURES_DIR=""
+SPLIT_WORK_ROOT=""
+SPLIT_THRESHOLDS=""
+SPLIT_TEST_RATIO=0.1
+SPLIT_VAL_RATIO=0.1
+SPLIT_SEED=42
+SPLIT_SEQ_THR=50.0
+SPLIT_STRUCT_THR=0.5
+SPLIT_NUM_WORKERS=8
+SPLIT_QUERY_SUFFIX=".cif"
+
 TRAIN_OVERRIDES=()
 TRAIN_OVERRIDES_MFO=()
 TRAIN_OVERRIDES_BPO=()
@@ -63,6 +79,21 @@ Optional:
   --output-root <dir>                   Default: predictions
   --results-root <dir>                  Default: results
   --support-threshold <number>
+  --split-type <type>                   Optional runtime split type
+  --split-dataset <name_or_path>        Optional t0 dataset override
+  --split-dataset-t1 <name_or_path>     Optional t1 dataset (temporal)
+  --split-dataset-t2 <name_or_path>     Optional t2 dataset (3-way temporal)
+  --split-output-root <dir>             Split artifacts root (per-aspect subdirs)
+  --split-structures-dir <dir>          Structures dir for structure-aware splits
+  --split-work-root <dir>               Work dir root for structure/aligner tools
+  --split-thresholds <csv>              Similarity thresholds (e.g. 0.5,0.7,0.95)
+  --split-test-ratio <float>            Default: 0.1
+  --split-val-ratio <float>             Default: 0.1
+  --split-seed <int>                    Default: 42
+  --split-seq-thr <float>               Temporal stratified seq threshold
+  --split-struct-thr <float>            Temporal stratified struct threshold
+  --split-num-workers <int>             Default: 8
+  --split-query-suffix <suffix>         Default: .cif
   --train-override <k=v>                Repeatable
   --train-override-mfo <k=v>            Repeatable
   --train-override-bpo <k=v>            Repeatable
@@ -99,6 +130,21 @@ while [[ $# -gt 0 ]]; do
     --output-root) OUTPUT_ROOT="$2"; shift 2 ;;
     --results-root) RESULTS_ROOT="$2"; shift 2 ;;
     --support-threshold) SUPPORT_THRESHOLD="$2"; shift 2 ;;
+    --split-type) SPLIT_TYPE="$2"; shift 2 ;;
+    --split-dataset) SPLIT_DATASET="$2"; shift 2 ;;
+    --split-dataset-t1) SPLIT_DATASET_T1="$2"; shift 2 ;;
+    --split-dataset-t2) SPLIT_DATASET_T2="$2"; shift 2 ;;
+    --split-output-root) SPLIT_OUTPUT_ROOT="$2"; shift 2 ;;
+    --split-structures-dir) SPLIT_STRUCTURES_DIR="$2"; shift 2 ;;
+    --split-work-root) SPLIT_WORK_ROOT="$2"; shift 2 ;;
+    --split-thresholds) SPLIT_THRESHOLDS="$2"; shift 2 ;;
+    --split-test-ratio) SPLIT_TEST_RATIO="$2"; shift 2 ;;
+    --split-val-ratio) SPLIT_VAL_RATIO="$2"; shift 2 ;;
+    --split-seed) SPLIT_SEED="$2"; shift 2 ;;
+    --split-seq-thr) SPLIT_SEQ_THR="$2"; shift 2 ;;
+    --split-struct-thr) SPLIT_STRUCT_THR="$2"; shift 2 ;;
+    --split-num-workers) SPLIT_NUM_WORKERS="$2"; shift 2 ;;
+    --split-query-suffix) SPLIT_QUERY_SUFFIX="$2"; shift 2 ;;
     --train-override) TRAIN_OVERRIDES+=("$2"); shift 2 ;;
     --train-override-mfo) TRAIN_OVERRIDES_MFO+=("$2"); shift 2 ;;
     --train-override-bpo) TRAIN_OVERRIDES_BPO+=("$2"); shift 2 ;;
@@ -144,6 +190,9 @@ log "Running split pipeline"
 log "  model=$MODEL dataset=$DATASET benchmark_task=$BENCHMARK_TASK benchmark_id=$BENCHMARK_ID run_tag=$RUN_TAG"
 log "  exp_prefix=$EXP_PREFIX epochs=$MAX_EPOCHS batch_size=$BATCH_SIZE"
 log "  go_obo=$GO_OBO ia_file=${IA_FILE:-<none>}"
+if [[ -n "$SPLIT_TYPE" ]]; then
+  log "  runtime_split: type=$SPLIT_TYPE dataset=${SPLIT_DATASET:-<dataset.source>} t1=${SPLIT_DATASET_T1:-<none>} t2=${SPLIT_DATASET_T2:-<none>}"
+fi
 
 for aspect in "${ASPECTS[@]}"; do
   aspect_dir="$(aspect_to_dir "$aspect")"
@@ -164,6 +213,44 @@ for aspect in "${ASPECTS[@]}"; do
     "output_dir=${output_dir}"
     "logger.offline=${LOGGER_OFFLINE}"
   )
+
+  if [[ -n "$SPLIT_TYPE" ]]; then
+    split_output_base="${SPLIT_OUTPUT_ROOT:-${OUTPUT_ROOT}/${BENCHMARK_ID}/${RUN_TAG}/splits}"
+    split_work_base="${SPLIT_WORK_ROOT:-${OUTPUT_ROOT}/${BENCHMARK_ID}/${RUN_TAG}/split_work}"
+    split_output_dir="${split_output_base}/${aspect_dir}"
+    split_work_dir="${split_work_base}/${aspect_dir}"
+
+    train_cmd+=(
+      "split_runtime=default"
+      "split_runtime.enabled=true"
+      "split_runtime.type=${SPLIT_TYPE}"
+      "split_runtime.output_dir=${split_output_dir}"
+      "split_runtime.work_dir=${split_work_dir}"
+      "split_runtime.test_ratio=${SPLIT_TEST_RATIO}"
+      "split_runtime.val_ratio=${SPLIT_VAL_RATIO}"
+      "split_runtime.seed=${SPLIT_SEED}"
+      "split_runtime.seq_thr=${SPLIT_SEQ_THR}"
+      "split_runtime.struct_thr=${SPLIT_STRUCT_THR}"
+      "split_runtime.num_workers=${SPLIT_NUM_WORKERS}"
+      "split_runtime.query_suffix=${SPLIT_QUERY_SUFFIX}"
+    )
+
+    if [[ -n "$SPLIT_DATASET" ]]; then
+      train_cmd+=("split_runtime.dataset=${SPLIT_DATASET}")
+    fi
+    if [[ -n "$SPLIT_DATASET_T1" ]]; then
+      train_cmd+=("split_runtime.dataset_t1=${SPLIT_DATASET_T1}")
+    fi
+    if [[ -n "$SPLIT_DATASET_T2" ]]; then
+      train_cmd+=("split_runtime.dataset_t2=${SPLIT_DATASET_T2}")
+    fi
+    if [[ -n "$SPLIT_STRUCTURES_DIR" ]]; then
+      train_cmd+=("split_runtime.structures_dir=${SPLIT_STRUCTURES_DIR}")
+    fi
+    if [[ -n "$SPLIT_THRESHOLDS" ]]; then
+      train_cmd+=("split_runtime.thresholds=[${SPLIT_THRESHOLDS}]")
+    fi
+  fi
 
   if [[ -n "$SUPPORT_THRESHOLD" ]]; then
     train_cmd+=("+dataset.support_threshold=${SUPPORT_THRESHOLD}")
