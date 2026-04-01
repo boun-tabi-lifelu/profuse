@@ -826,16 +826,17 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.run_split_from_paths') as mock_run:
-                result = runner.invoke(cli, [
-                    'create-split',
-                    'sequence_similarity',
-                    '--dataset', dataset_name,
-                    '--output', str(tmp_output_dir / "split")
-                ])
-                
-                assert result.exit_code == 0
-                mock_run.assert_called_once()
+            with patch('profuse.cli._ensure_split_backend_available'):
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'sequence_similarity',
+                        '--dataset', dataset_name,
+                        '--output', str(tmp_output_dir / "split")
+                    ])
+                    
+                    assert result.exit_code == 0
+                    mock_run.assert_called_once()
 
     def test_create_split_sequence_similarity_preserve_test(self, runner, tmp_output_dir):
         """Test create-split sequence similarity preserve-test wiring."""
@@ -848,26 +849,27 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
 
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.run_split_from_paths') as mock_run:
-                result = runner.invoke(cli, [
-                    'create-split',
-                    'sequence_similarity',
-                    '--dataset', dataset_name,
-                    '--preserve-test',
-                    '--thresholds', '0.4',
-                    '--output', str(tmp_output_dir / "split")
-                ])
+            with patch('profuse.cli._ensure_split_backend_available'):
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'sequence_similarity',
+                        '--dataset', dataset_name,
+                        '--preserve-test',
+                        '--thresholds', '0.4',
+                        '--output', str(tmp_output_dir / "split")
+                    ])
 
-                assert result.exit_code == 0
-                mock_run.assert_called_once()
-                strategy = mock_run.call_args.args[0]
-                runner_cfg = mock_run.call_args.args[1]
-                assert strategy.split_type.value == "sequence_similarity"
-                assert strategy.test_ratio == 0.0
-                assert runner_cfg.dataset_partition == "train"
-                assert runner_cfg.dataset_similarity is None
-                assert runner_cfg.dataset_similarity_partition is None
-                assert runner_cfg.preserve_test is True
+                    assert result.exit_code == 0
+                    mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    runner_cfg = mock_run.call_args.args[1]
+                    assert strategy.split_type.value == "sequence_similarity"
+                    assert strategy.test_ratio == 0.0
+                    assert runner_cfg.dataset_partition == "train"
+                    assert runner_cfg.dataset_similarity is None
+                    assert runner_cfg.dataset_similarity_partition is None
+                    assert runner_cfg.preserve_test is True
 
     def test_create_split_sequence_similarity_subset_mode(self, runner, tmp_output_dir):
         """Test create-split subset-only wiring for sequence similarity."""
@@ -880,23 +882,42 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
 
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+            with patch('profuse.cli._ensure_split_backend_available'):
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'sequence_similarity',
+                        '--dataset', dataset_name,
+                        '--dataset-partition', 'test',
+                        '--dataset-similarity-partition', 'train',
+                        '--output', str(tmp_output_dir / "split")
+                    ])
+
+                    assert result.exit_code == 0
+                    mock_run.assert_called_once()
+                    runner_cfg = mock_run.call_args.args[1]
+                    assert runner_cfg.dataset == dataset_name
+                    assert runner_cfg.dataset_partition == "test"
+                    assert runner_cfg.dataset_similarity == dataset_name
+                    assert runner_cfg.dataset_similarity_partition == "train"
+
+    def test_create_split_sequence_similarity_missing_backend_fails_before_creating_output(self, runner, tmp_output_dir):
+        """Test create-split sequence similarity fails early when CD-HIT is unavailable."""
+        dataset_name = "cafa3"
+        output_dir = tmp_output_dir / "split"
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.cli.shutil.which', return_value=None):
                 result = runner.invoke(cli, [
                     'create-split',
                     'sequence_similarity',
                     '--dataset', dataset_name,
-                    '--dataset-partition', 'test',
-                    '--dataset-similarity-partition', 'train',
-                    '--output', str(tmp_output_dir / "split")
+                    '--output', str(output_dir)
                 ])
 
-                assert result.exit_code == 0
-                mock_run.assert_called_once()
-                runner_cfg = mock_run.call_args.args[1]
-                assert runner_cfg.dataset == dataset_name
-                assert runner_cfg.dataset_partition == "test"
-                assert runner_cfg.dataset_similarity == dataset_name
-                assert runner_cfg.dataset_similarity_partition == "train"
+        assert result.exit_code != 0
+        assert "sequence_similarity requires external tool(s) on PATH: cd-hit, cd-hit-2d" in result.output
+        assert not output_dir.exists()
     
     def test_create_split_structural_similarity(self, runner, tmp_output_dir):
         """Test create-split with structural similarity split."""
@@ -924,18 +945,19 @@ class TestCreateSplitCommand(TestCLIBase):
         (structures_dir / "dummy.cif").write_text("data_dummy\n")
 
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
-                with patch('profuse.data.split.run_split_from_paths') as mock_run:
-                    result = runner.invoke(cli, [
-                        'create-split',
-                        'structural_similarity',
-                        '--dataset', dataset_name,
-                        '--output', str(tmp_output_dir / "split"),
-                        '--structures-dir', str(structures_dir)
-                    ])
+            with patch('profuse.cli._ensure_split_backend_available'):
+                with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
+                    with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                        result = runner.invoke(cli, [
+                            'create-split',
+                            'structural_similarity',
+                            '--dataset', dataset_name,
+                            '--output', str(tmp_output_dir / "split"),
+                            '--structures-dir', str(structures_dir)
+                        ])
 
-                    assert result.exit_code == 0
-                    mock_run.assert_called_once()
+                        assert result.exit_code == 0
+                        mock_run.assert_called_once()
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""

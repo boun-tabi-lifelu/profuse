@@ -1,6 +1,7 @@
 from __future__ import annotations
 from email.policy import default
 import click
+import shutil
 from typing import List, Optional, Tuple, Sequence
 from pathlib import Path
 
@@ -12,6 +13,21 @@ def cli(ctx):
     if ctx.invoked_subcommand is None:
         click.echo("ProFuSE v1.0 - Use 'profuse --help' for commands")
         ctx.exit()
+
+
+def _ensure_split_backend_available(split_type: str) -> None:
+    required_tools = {
+        "sequence_similarity": ("cd-hit", "cd-hit-2d"),
+        "structural_similarity": ("foldseek",),
+        "temporal_similarity_stratified": ("mmseqs", "foldseek"),
+    }.get(split_type, ())
+
+    missing = [tool for tool in required_tools if shutil.which(tool) is None]
+    if missing:
+        raise click.ClickException(
+            f"{split_type} requires external tool(s) on PATH: {', '.join(missing)}. "
+            "Install them and rerun the split."
+        )
 
 
 @cli.command()
@@ -1186,7 +1202,6 @@ def create_split(
         output_dir = root_path / f"{split_type}_split"
     else:
         output_dir = Path(output_path)
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     processed_thresholds = [float(t.strip()) for t in thresholds.split(",") if t.strip()]
     if not processed_thresholds:
@@ -1344,6 +1359,8 @@ def create_split(
             f"Unknown split_type: {split_type}. "
             "Expected one of: random, species, sequence_similarity, structural_similarity, temporal, temporal_similarity_stratified."
         )
+
+    _ensure_split_backend_available(split_type)
 
     # Run & save
     run_split_from_paths(strategy, runner_cfg)
