@@ -1,4 +1,5 @@
 import types
+from pathlib import Path
 
 from omegaconf import OmegaConf
 
@@ -11,10 +12,14 @@ def test_main_ensures_dataset_manager_ready_before_autodetecting_num_classes(mon
     class _DummyMgr:
         def __init__(self):
             self.go_terms_to_ids = {}
+            self.support_threshold = 50
 
         def ensure_ready(self):
             calls["ensure_ready_called"] = True
             self.go_terms_to_ids = {"GO:0000001": 0, "GO:0000002": 1}
+
+        def save_go_terms_to_ids(self, path):
+            Path(path).write_text('{"GO:0000001": 0, "GO:0000002": 1}')
 
     class _DummyDataModule:
         def __init__(self, **kwargs):
@@ -102,3 +107,5 @@ def test_main_ensures_dataset_manager_ready_before_autodetecting_num_classes(mon
     assert calls["id2label_at_model_init"] == {0: "GO:0000001", 1: "GO:0000002"}
     assert calls["bound_label_map"] == {"GO:0000001": 0, "GO:0000002": 1}
     assert calls["fit_called"] is True
+    assert cfg.dataset.support_threshold == 50
+    assert Path(cfg.dataset.label_map_path).exists()
