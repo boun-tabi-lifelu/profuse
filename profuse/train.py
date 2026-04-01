@@ -111,9 +111,10 @@ def main(cfg: DictConfig):
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
 
-    # datamodule loaded twice? setup() is called by Trainer.fit(), so we can defer loading until then. This also allows any runtime-generated splits to be created before loading.
-    # loader.setup()
-    # logger.info("Dataset loaded: %s", loader)
+    # Ensure the manager has loaded the dataset before deriving label-space-dependent
+    # config like num_classes/label maps. Trainer.fit() will still call setup() later
+    # to construct torch datasets and dataloaders.
+    loader.mgr.ensure_ready()
 
     # Auto-detect num_classes if not provided
     if cfg.dataset.num_classes is None:
