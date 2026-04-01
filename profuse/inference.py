@@ -283,9 +283,8 @@ def main(cfg: DictConfig) -> None:
     # ------------------------------------------------------------------ #
     if model_source == "local":
         assert run_dir is not None
-        config_path = run_dir / "config.yaml"
-        if not config_path.is_file():
-            raise FileNotFoundError(f"Training config not found at {config_path}")
+        config_path = BaseModel.resolve_config_path(str(run_dir), model_filename)
+        logger.info("Using training config from: %s", config_path)
         train_cfg = OmegaConf.load(config_path)
         resolved_train_model_cfg = (
             _resolve_cfg_paths(train_cfg.model)

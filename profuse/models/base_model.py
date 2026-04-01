@@ -3,6 +3,7 @@ import torch
 import torch.nn as nn
 import logging
 import os
+from pathlib import Path
 
 # set logging level to INFO
 logging.basicConfig(level=logging.INFO)
@@ -452,6 +453,43 @@ class BaseModel(nn.Module, abc.ABC):
         logger.info(f"Saved model to {model_path}")
         logger.info(f"Saved config to {config_path}")
 
+    @staticmethod
+    def resolve_config_path(load_dir: str, filename: str = "model.pt") -> Path:
+        """
+        Resolve the most likely config.yaml location for a locally trained model.
+
+        Supported layouts:
+          - <load_dir>/config.yaml
+          - <load_dir>/.hydra/config.yaml
+          - <checkpoint_parent>/config.yaml when filename points into a subdir
+          - <load_dir>/checkpoints/config.yaml for Lightning checkpoint runs
+        """
+        load_dir_path = Path(load_dir)
+        model_path = load_dir_path / filename
+        checkpoint_parent = model_path.parent
+
+        candidates = [
+            checkpoint_parent / "config.yaml",
+            load_dir_path / "config.yaml",
+            load_dir_path / "checkpoints" / "config.yaml",
+            load_dir_path / ".hydra" / "config.yaml",
+        ]
+
+        seen = set()
+        for candidate in candidates:
+            candidate = candidate.resolve()
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            if candidate.is_file():
+                return candidate
+
+        searched = ", ".join(str(path) for path in candidates)
+        raise FileNotFoundError(
+            f"Config file not found for load_dir={load_dir!r}, filename={filename!r}. "
+            f"Searched: {searched}"
+        )
+
     @classmethod
     def load_from_dir(cls, load_dir: str, 
                       filename: str = "model.pt", 
@@ -467,14 +505,12 @@ class BaseModel(nn.Module, abc.ABC):
             config.yaml   # Hydra run config OR bare model config
             epoch=..step=..ckpt  # Lightning checkpoint with 'state_dict'
         """
-        config_path = os.path.join(load_dir, "config.yaml")
+        config_path = cls.resolve_config_path(load_dir, filename)
         model_path = os.path.join(load_dir, filename)
 
-        assert os.path.exists(config_path), f"Config file not found: {config_path}"
         assert os.path.exists(model_path), f"Model file not found: {model_path}"
 
   
-
         config = OmegaConf.load(config_path)
         if isinstance(config, DictConfig) and "model" in config:
             model_cfg = config.model
