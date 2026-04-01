@@ -103,15 +103,17 @@ def main(cfg: DictConfig):
         OmegaConf.update(cfg, "dataset.dataset_name", None, force_add=True)
         OmegaConf.update(cfg, "dataset.download_if_missing", False, force_add=True)
 
-    logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
+    logger.debug("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
 
 
     logger.info("Loading dataset with config: %s", cfg.dataset)
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
-    loader.setup()
-    logger.info("Dataset loaded: %s", loader)
+
+    # datamodule loaded twice? setup() is called by Trainer.fit(), so we can defer loading until then. This also allows any runtime-generated splits to be created before loading.
+    # loader.setup()
+    # logger.info("Dataset loaded: %s", loader)
 
     # Auto-detect num_classes if not provided
     if cfg.dataset.num_classes is None:
