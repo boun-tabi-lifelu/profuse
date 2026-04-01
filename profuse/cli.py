@@ -1027,7 +1027,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option(
     "--preserve-test/--no-preserve-test",
     default=False,
-    help="For random splits on already-partitioned datasets, keep the existing test partition unchanged and split only the existing train partition into new train/val partitions.",
+    help="For random and similarity splits on already-partitioned datasets, keep the existing test partition unchanged and split only the existing train partition into new train/val partitions.",
 )
 @click.option('--output',  "output_path",  help='Output split path')
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
@@ -1213,9 +1213,9 @@ def create_split(
     effective_dataset_partition = dataset_partition
     effective_test_ratio = test_ratio
     if preserve_test:
-        if split_type != "random":
+        if split_type not in {"random", "sequence_similarity", "structural_similarity"}:
             raise click.BadParameter(
-                "--preserve-test is currently only supported for random splits.",
+                "--preserve-test is currently only supported for random, sequence_similarity, and structural_similarity splits.",
                 param_hint="--preserve-test",
             )
         if dataset_partition not in (None, "train"):
@@ -1223,8 +1223,17 @@ def create_split(
                 "--preserve-test requires --dataset-partition train (or omitting --dataset-partition).",
                 param_hint="--dataset-partition",
             )
+        if dataset_similarity or dataset_similarity_partition:
+            raise click.BadParameter(
+                "--preserve-test cannot be combined with --dataset-similarity or "
+                "--dataset-similarity-partition because the preserved test split is "
+                "automatically subsetted against the generated train split.",
+                param_hint="--preserve-test",
+            )
         effective_dataset_partition = "train"
         effective_test_ratio = 0.0
+        resolved_similarity_dataset = None
+        dataset_similarity_partition = None
 
     # Build runner config (loads datasets, writes artifacts)
     runner_cfg = RunnerConfig(
@@ -1262,7 +1271,7 @@ def create_split(
     elif split_type == "sequence_similarity":
         strategy = SequenceSimilaritySplit(
             thresholds=processed_thresholds,
-            test_ratio=test_ratio,
+            test_ratio=effective_test_ratio,
             val_ratio=val_ratio,
             seed=seed,
         )
@@ -1298,7 +1307,7 @@ def create_split(
             thresholds=processed_thresholds,
             foldseek=foldseek,
             query_suffix=detected_suffix,
-            test_ratio=test_ratio,
+            test_ratio=effective_test_ratio,
             val_ratio=val_ratio,
             seed=seed,
         )

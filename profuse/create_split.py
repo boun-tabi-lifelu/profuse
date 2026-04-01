@@ -27,6 +27,8 @@ from omegaconf import DictConfig, OmegaConf
 from profuse.data.runtime_split import _build_split_strategy
 from profuse.data.split import (
     RandomSplit,
+    SequenceSimilaritySplit,
+    StructuralSimilaritySplit,
     RunnerConfig,
     run_split_from_paths,
     BaseSplitStrategy,
@@ -108,14 +110,34 @@ class SplitCreator:
             if self.cfg.datasets.get("partition") is not None
             else None
         )
+        dataset_similarity_partition = (
+            str(self.cfg.datasets.similarity_partition)
+            if self.cfg.datasets.get("similarity_partition") is not None
+            else None
+        )
         if preserve_test:
-            if split_type != "random":
-                raise ValueError("preserve_test is currently only supported for random splits.")
+            if split_type not in {"random", *similarity_split_types}:
+                raise ValueError(
+                    "preserve_test is currently only supported for random, "
+                    "sequence_similarity, and structural_similarity splits."
+                )
             if dataset_partition not in (None, "train"):
                 raise ValueError("preserve_test requires datasets.partition=train or an omitted partition.")
+            if dataset_similarity is not None or dataset_similarity_partition is not None:
+                raise ValueError(
+                    "preserve_test cannot be combined with datasets.similarity_path, "
+                    "an extra similarity dataset path, or datasets.similarity_partition "
+                    "because the preserved test split is automatically subsetted against "
+                    "the generated train split."
+                )
             dataset_partition = "train"
-            if not isinstance(strategy, RandomSplit):
-                raise ValueError("preserve_test requires a RandomSplit strategy.")
+            dataset_similarity = None
+            dataset_similarity_partition = None
+            if not isinstance(strategy, (RandomSplit, SequenceSimilaritySplit, StructuralSimilaritySplit)):
+                raise ValueError(
+                    "preserve_test requires a RandomSplit, SequenceSimilaritySplit, "
+                    "or StructuralSimilaritySplit strategy."
+                )
             strategy.test_ratio = 0.0
 
         runner_cfg = RunnerConfig(
@@ -124,11 +146,7 @@ class SplitCreator:
             dataset_t2=dataset_t2,
             dataset_similarity=dataset_similarity,
             dataset_partition=dataset_partition,
-            dataset_similarity_partition=(
-                str(self.cfg.datasets.similarity_partition)
-                if self.cfg.datasets.get("similarity_partition") is not None
-                else None
-            ),
+            dataset_similarity_partition=dataset_similarity_partition,
             preserve_test=preserve_test,
             output_path=str(self.output_dir),
             structures_dir=structures_dir,

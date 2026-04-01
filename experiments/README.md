@@ -19,10 +19,11 @@ In this checkout, `model=esm_mlp_preset` uses `ESM-2-8M`, not ESM1b. For an
 ESM1b-plus-MLP workflow, use `model=esm_precomputed_preset` and point it at
 pooled ESM1b protein embeddings.
 
-Also note that the current CLI only supports `--preserve-test` for `random`
-splits. There is no train/val-only preserve-test mode for
-`sequence_similarity` yet, so the CAFA3 similarity workflow below is a full
-train/val/test sequence-similarity split.
+The CLI supports `--preserve-test` for `random`, `sequence_similarity`, and
+`structural_similarity` splits. For similarity-based preserve-test workflows,
+ProFuSE keeps the benchmark `test` partition unchanged, re-splits only the
+existing `train` partition into new `train/val` splits, and rebuilds the test
+subset annotations against the generated train split.
 
 ## Shared setup
 
@@ -148,7 +149,8 @@ profuse benchmark run \
 
 ## CAFA3 sequence-similarity split
 
-Create a full sequence-similarity split:
+Create a sequence-similarity train/val split while preserving the existing
+CAFA3 test split:
 
 ```bash
 profuse create-split sequence_similarity \

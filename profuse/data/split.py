@@ -249,8 +249,11 @@ class BaseSplitStrategy(ABC):
         """
         Deterministic: first carve test, then carve val from remaining.
         """
-        if len(ids) < 3:
-            raise ValueError(f"Dataset too small to split: {len(ids)} proteins")
+        min_required = 1 + int(test_ratio > 0) + int(val_ratio > 0)
+        if len(ids) < min_required:
+            raise ValueError(
+                f"Dataset too small to split: need at least {min_required} items, got {len(ids)}."
+            )
 
         # split out test
         if test_ratio > 0:
@@ -988,23 +991,18 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             )
 
         clusters: List[List[str]] = list(cluster2pdb.values())
-        if len(clusters) < 3:
-            raise ValueError("Not enough clusters to split.")
+        min_clusters = 1 + int(self.test_ratio > 0) + int(self.val_ratio > 0)
+        if len(clusters) < min_clusters:
+            raise ValueError(
+                f"Not enough clusters to split: need at least {min_clusters}, got {len(clusters)}."
+            )
 
         # --- cluster-level train / val / test split ---
-        train_clusters, valtest_clusters = train_test_split(
+        train_clusters, val_clusters, test_clusters = self.three_way_split_ids(
             clusters,
-            test_size=self.test_ratio + self.val_ratio,
-            random_state=self.seed,
-        )
-        test_frac_within = (
-            self.test_ratio / (self.test_ratio + self.val_ratio)
-            if (self.test_ratio + self.val_ratio) > 0 else 0
-        )
-        val_clusters, test_clusters = train_test_split(
-            valtest_clusters,
-            test_size=test_frac_within,
-            random_state=self.seed,
+            self.test_ratio,
+            self.val_ratio,
+            self.seed,
         )
 
         train_ids     = [u for c in train_clusters for u in c] + dropped_ids  # ← add dropped
@@ -1441,26 +1439,19 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             len(clusters), len(structurable_ids), self.max_threshold,
         )
 
-        if len(clusters) < 3:
+        min_clusters = 1 + int(self.test_ratio > 0) + int(self.val_ratio > 0)
+        if len(clusters) < min_clusters:
             raise ValueError(
-                f"Not enough clusters to split ({len(clusters)} clusters from "
-                f"{len(structurable_ids)} proteins). Consider lowering max_threshold."
+                f"Not enough clusters to split: need at least {min_clusters}, got {len(clusters)} "
+                f"from {len(structurable_ids)} proteins. Consider lowering max_threshold."
             )
 
         # --- Step 5: Cluster-level train / val / test split ---
-        train_clusters, valtest_clusters = train_test_split(
+        train_clusters, val_clusters, test_clusters = self.three_way_split_ids(
             clusters,
-            test_size=self.test_ratio + self.val_ratio,
-            random_state=self.seed,
-        )
-        test_frac_within = (
-            self.test_ratio / (self.test_ratio + self.val_ratio)
-            if (self.test_ratio + self.val_ratio) > 0 else 0
-        )
-        val_clusters, test_clusters = train_test_split(
-            valtest_clusters,
-            test_size=test_frac_within,
-            random_state=self.seed,
+            self.test_ratio,
+            self.val_ratio,
+            self.seed,
         )
 
         train_ids = [u for c in train_clusters for u in c]
@@ -2086,6 +2077,14 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
     )
     if cfg.preserve_test and cfg.dataset_partition != "train":
         raise ValueError("preserve_test requires dataset_partition='train'.")
+    if cfg.preserve_test and (
+        cfg.dataset_similarity is not None or cfg.dataset_similarity_partition is not None
+    ):
+        raise ValueError(
+            "preserve_test cannot be combined with dataset_similarity or "
+            "dataset_similarity_partition. The preserved test split is automatically "
+            "subsetted against the generated train split."
+        )
 
     ds0 = _load_dataset_with_manager(
         cfg.dataset,
@@ -2170,12 +2169,28 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             transform_labels=False,
         )
         preserved_test = _select_partition(preserved_test, "test", role="preserved_test")
-        SplitLabelPolicy.mark_dataset(preserved_test, result.split_type, "test")
+        preserved_test_subsets = result.test_subsets
+        if isinstance(strategy, (SequenceSimilaritySplit, StructuralSimilaritySplit)):
+            subset_ctx = SplitContext(
+                similarity_dataset=result.train,
+                structures_dir=ctx.structures_dir,
+            )
+            subset_result = strategy.split(preserved_test, subset_ctx)
+            preserved_test = subset_result.test
+            preserved_test_subsets = subset_result.test_subsets
+            logger.info(
+                "[run_split_from_paths] Rebuilt preserved test subsets against generated train split "
+                "proteins=%d subsets=%d",
+                len(preserved_test.records),
+                len(preserved_test_subsets),
+            )
+        else:
+            SplitLabelPolicy.mark_dataset(preserved_test, result.split_type, "test")
         result = SplitResult(
             train=result.train,
             val=result.val,
             test=preserved_test,
-            test_subsets=result.test_subsets,
+            test_subsets=preserved_test_subsets,
             split_type=result.split_type,
         )
         logger.info(
