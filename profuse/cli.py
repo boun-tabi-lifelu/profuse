@@ -865,13 +865,34 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             click.echo(f"  - Unique GO terms after aspect mapping: {unique_final}")
             click.echo(f"  - Net change in unique terms: {unique_final - unique_before}")
 
-            if support_threshold is not None:
-                click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
-                dataset, stats_prune = dataset.prune_go_terms_by_support(min_support=support_threshold, inplace=True)
-                click.echo(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
-                                        
         else:
             click.echo(f"  - Warning: GO file not found at {go_obo_path}, skipping GO aspect mapping.")
+
+    if support_threshold is not None and dataset.records:
+        click.echo(f"Step 2.6: Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
+        dataset, stats_prune = dataset.prune_go_terms_by_support(
+            min_support=support_threshold,
+            inplace=True,
+        )
+        click.echo(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
+
+        remaining_support = dataset.compute_go_support()
+        violations = [
+            (aspect, go_id, count)
+            for aspect, counts in remaining_support.items()
+            for go_id, count in counts.items()
+            if count < support_threshold
+        ]
+        if violations:
+            sample = ", ".join(
+                f"{aspect}:{go_id}={count}"
+                for aspect, go_id, count in violations[:5]
+            )
+            raise click.ClickException(
+                "Support-threshold pruning verification failed; remaining GO terms were found "
+                f"below {support_threshold}. Sample: {sample}"
+            )
+        click.echo("  - Verified all remaining GO terms meet the support threshold.")
 
 
     if not sequence_only and dataset.records:
@@ -920,6 +941,16 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         click.echo(f"  - Dataset file (JSON): {dataset_path}")
 
     metadata_path = output_path / "metadata.json"
+
+    if go_obo_path is not None and go_obo_path.exists():
+        for target_name in ("go.obo", "go-basic.obo"):
+            target_path = output_path / target_name
+            try:
+                if target_path.resolve() == go_obo_path.resolve():
+                    continue
+            except FileNotFoundError:
+                pass
+            shutil.copy2(go_obo_path, target_path)
 
     # Comprehensive metadata including all CLI options
     metadata = {

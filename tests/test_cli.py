@@ -544,6 +544,136 @@ class TestCreateDatasetCommand(TestCLIBase):
         assert captured[0]["download_if_missing"] is True
         assert captured[0]["test_targets"] == "annotated"
 
+    @patch("profuse.data.downloaders.UniProtDownloader")
+    def test_create_dataset_support_threshold_prunes_saved_dataset(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """Support-threshold filtering should remove under-supported GO terms before save."""
+        mock_downloader_instance = Mock()
+        mock_dataset = ProteinDataset()
+        for idx in range(50):
+            annotations = [GOAnnotation(term_id="GO:GOOD", aspect="MFO")]
+            if idx < 49:
+                annotations.append(GOAnnotation(term_id="GO:BAD", aspect="MFO"))
+            protein_id = f"P{idx:05d}"
+            mock_dataset.records[protein_id] = ProteinRecord(
+                uid=protein_id,
+                sequence="MPEPTIDE",
+                go_annotations=annotations,
+            )
+
+        mock_downloader_instance.download.return_value = (Path("/fake/uniprot.tab"), mock_dataset)
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        with patch("profuse.data.utils._check_existing_filtered_dataset", return_value=None):
+            result = runner.invoke(
+                cli,
+                [
+                    "create-dataset",
+                    "--uniprot-version",
+                    "2024_04",
+                    "--name",
+                    "cafa3-s50-test",
+                    "--support-threshold",
+                    "50",
+                    "--output-dir",
+                    str(tmp_output_dir),
+                ],
+            )
+
+        assert result.exit_code == 0
+        assert "Verified all remaining GO terms meet the support threshold." in result.output
+
+        dataset_path = tmp_output_dir / "benchmarks" / "cafa3-s50-test" / "dataset.json"
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(dataset_path, format="json")
+
+        assert set(saved_dataset.get_go_terms("MFO")) == {"GO:GOOD"}
+        assert all("GO:BAD" not in record.get_go_terms("MFO") for record in saved_dataset.records.values())
+
+        metadata_path = tmp_output_dir / "benchmarks" / "cafa3-s50-test" / "metadata.json"
+        with open(metadata_path) as f:
+            metadata = json.load(f)
+        assert metadata["support_threshold"] == 50
+
+    def test_create_dataset_with_benchmark_copies_go_obo(self, runner, tmp_output_dir):
+        """Benchmark-backed filtered datasets should keep a local GO OBO copy."""
+        benchmark_dir = tmp_output_dir / "benchmarks" / "cafa3"
+        benchmark_dir.mkdir(parents=True, exist_ok=True)
+        benchmark_obo = benchmark_dir / "go.obo"
+        benchmark_obo.write_text("format-version: 1.2\n")
+
+        fake_dataset = ProteinDataset()
+        for idx in range(50):
+            annotations = [GOAnnotation(term_id="GO:GOOD", aspect="MFO")]
+            if idx < 49:
+                annotations.append(GOAnnotation(term_id="GO:BAD", aspect="MFO"))
+            protein_id = f"P{idx:05d}"
+            fake_dataset.records[protein_id] = ProteinRecord(
+                uid=protein_id,
+                sequence="MPEPTIDE",
+                go_annotations=annotations,
+            )
+
+        class FakeManager:
+            def __init__(self, **kwargs):
+                self.root = Path(kwargs["source"])
+                self.dataset = fake_dataset
+
+            def ensure_ready(self):
+                return None
+
+        class FakeGOOntology:
+            def load(self, obo_file, load_obsolete=False):
+                return self
+
+        with patch("profuse.data.utils._check_existing_filtered_dataset", return_value=None):
+            with patch("profuse.data.dataset_manager.ProteinDatasetManager", FakeManager):
+                with patch("profuse.data.goontology.GOOntology", FakeGOOntology):
+                    with patch.object(
+                        ProteinDataset,
+                        "manage_obsolete_terms",
+                        lambda self, go_ontology, strategy="remove", inplace=True: (
+                            self,
+                            {
+                                "obsolete_found": 0,
+                                "obsolete_removed": 0,
+                                "obsolete_replaced": 0,
+                                "obsolete_kept": 0,
+                                "duplicates_merged": 0,
+                            },
+                        ),
+                    ):
+                        with patch.object(
+                            ProteinDataset,
+                            "propagate_go_annotations",
+                            lambda self, go_ontology, inplace=True: (
+                                self,
+                                {"aspect_updates": 0},
+                            ),
+                        ):
+                            result = runner.invoke(
+                                cli,
+                                [
+                                    "create-dataset",
+                                    "--benchmark",
+                                    "cafa3",
+                                    "--name",
+                                    "cafa3-s50-created",
+                                    "--support-threshold",
+                                    "50",
+                                    "--output-dir",
+                                    str(tmp_output_dir),
+                                ],
+                            )
+
+        assert result.exit_code == 0
+        output_dir = tmp_output_dir / "benchmarks" / "cafa3-s50-created"
+        assert (output_dir / "go.obo").exists()
+        assert (output_dir / "go-basic.obo").exists()
+
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(output_dir / "dataset.json", format="json")
+        assert set(saved_dataset.get_go_terms("MFO")) == {"GO:GOOD"}
+
     def test_existing_dataset_check_matches_benchmark_and_support_threshold(self, tmp_output_dir):
         """Compatible benchmark datasets should be reusable across identical reruns."""
         from profuse.data.utils import _check_existing_filtered_dataset
