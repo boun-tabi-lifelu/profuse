@@ -4,7 +4,7 @@ import torch.nn as nn
 import logging
 import os
 from pathlib import Path
-
+from tqdm import tqdm
 # set logging level to INFO
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -317,7 +317,7 @@ class BaseModel(nn.Module, abc.ABC):
         all_rows: List[Tuple[str, str, float]] = []
 
         with torch.no_grad():
-            for batch in loader:
+            for batch in tqdm(loader):
                 if hasattr(batch, "to"):
                     batch = batch.to(device)
 
@@ -648,4 +648,3 @@ if __name__ == "__main__":
 
     output = structure_model(batch)
     print(output)
-    # run python -m profuse
