@@ -12,6 +12,7 @@ from profuse.data.benchmarks.downloader import BenchmarkDownloader
 from profuse.data.io.loader_registry import get_loader
 from profuse.data.benchmarks.registry import benchmark_registry
 from profuse.data.goontology import GOOntology
+from profuse.label_space import load_dataset_metadata
 
 logging.basicConfig(
     level=logging.INFO,
@@ -295,6 +296,24 @@ class ProteinDatasetManager:
         logger.info("Loading dataset %s with %s format from %s", self.dataset_name, self.format, self.root)
         if self.root is None:
             raise FileNotFoundError("Dataset source is not set.")
+
+        dataset_metadata = load_dataset_metadata(self.root)
+        if dataset_metadata is not None and "support_threshold" in dataset_metadata:
+            metadata_support_threshold = dataset_metadata.get("support_threshold")
+            if metadata_support_threshold is not None:
+                metadata_support_threshold = int(metadata_support_threshold)
+                if self.support_threshold is None:
+                    self.support_threshold = metadata_support_threshold
+                    logger.info(
+                        "Inferred support_threshold=%d from dataset metadata at %s",
+                        metadata_support_threshold,
+                        Path(self.root).resolve(),
+                    )
+                elif int(self.support_threshold) != metadata_support_threshold:
+                    raise ValueError(
+                        "Configured support_threshold does not match local dataset metadata: "
+                        f"{self.support_threshold} != {metadata_support_threshold} for {self.root}"
+                    )
 
         dataset: Optional[ProteinDataset] = None
 

@@ -10,6 +10,7 @@ from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.evaluation.schema import GroundTruth, Prediction
 from profuse.evaluation.plotting import generate_all_plots
 import pandas as pd
+from profuse.label_space import load_prediction_label_map
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -461,6 +462,19 @@ class Evaluator:
         matrices: Dict[OntologyAspect, np.ndarray] = {}
         ids_map: Dict[OntologyAspect, Dict[str, int]] = {}
         idx_topo = self._idx_full
+        used_terms: Dict[OntologyAspect, set[str]] = {a: set() for a in _ASPECTS}
+
+        declared_label2id = load_prediction_label_map(pred_file)
+        declared_terms_by_aspect: Optional[Dict[OntologyAspect, set[str]]] = None
+        if declared_label2id:
+            declared_terms_by_aspect = {a: set() for a in _ASPECTS}
+            for term in declared_label2id:
+                primary = self.go.primary_id(term)
+                aspect = self.go.aspect_of(primary)
+                if aspect is None or aspect not in self._idx_full:
+                    continue
+                if primary in self._idx_full[aspect]:
+                    declared_terms_by_aspect[aspect].add(primary)
 
         for a, gt in gts.items():
             ids_map[a] = dict(gt.ids)
@@ -505,6 +519,7 @@ class Evaluator:
                 if primary != term_in:
                     replaced[a] += 1
                 matrices[a][i, j] = max(matrices[a][i, j], prob)
+                used_terms[a].add(primary)
 
         if skipped_unknown_proteins:
             logger.warning(
@@ -523,6 +538,36 @@ class Evaluator:
             )
 
         logger.info("Replaced alternative GO IDs in predictions: %s", replaced)
+
+        if declared_terms_by_aspect is not None:
+            for a in _ASPECTS:
+                declared_terms = declared_terms_by_aspect.get(a, set())
+                emitted_terms = used_terms.get(a, set())
+                if emitted_terms and not emitted_terms.issubset(declared_terms):
+                    unexpected = sorted(emitted_terms - declared_terms)
+                    sample = ", ".join(unexpected[:5])
+                    raise ValueError(
+                        f"Prediction file {pred_file} contains {len(unexpected)} GO terms in aspect {a} "
+                        f"that are absent from its label-map sidecar. Sample: {sample}"
+                    )
+                if declared_terms:
+                    logger.info(
+                        "Prediction label space [%s:%s]: declared=%d evaluation_space=%d emitted=%d",
+                        a,
+                        pred_file.name,
+                        len(declared_terms),
+                        len(self._terms_full.get(a, [])),
+                        len(emitted_terms),
+                    )
+                    if len(declared_terms) != len(self._terms_full.get(a, [])):
+                        logger.warning(
+                            "Prediction label space for %s in %s is smaller than the evaluation space "
+                            "(declared=%d, evaluation=%d). Terms outside the model head will remain unpredicted.",
+                            a,
+                            pred_file.name,
+                            len(declared_terms),
+                            len(self._terms_full.get(a, [])),
+                        )
 
         preds: Dict[OntologyAspect, Prediction] = {}
         for a, mat in matrices.items():

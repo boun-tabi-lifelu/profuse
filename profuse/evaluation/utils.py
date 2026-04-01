@@ -8,6 +8,7 @@ from typing import List, Dict, Union, Optional
 import logging
 
 from profuse.models.schema.outputs import BatchAnnotationOutput
+from profuse.label_space import normalize_label2id, write_prediction_label_map
 logger = logging.getLogger(__name__)
 
 def save_predictions_to_csv(
@@ -45,13 +46,14 @@ def save_predictions_to_csv(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     if go_terms_to_ids is not None:
-        idx_to_go = {v: k for k, v in go_terms_to_ids.items()}
+        go_to_idx = normalize_label2id(go_terms_to_ids)
+        idx_to_go = {v: k for k, v in go_to_idx.items()}
         logger.info(f"Using provided GO term mappings with {len(idx_to_go)} terms")
     else:   
         # Load GO mapping if provided
         if go_terms_to_ids_path and Path(go_terms_to_ids_path).exists():
             with open(go_terms_to_ids_path, "r") as f:
-                go_to_idx = json.load(f)
+                go_to_idx = normalize_label2id(json.load(f))
             idx_to_go = {int(v): k for k, v in go_to_idx.items()}
             logger.info(f"Loaded {len(idx_to_go)} GO term mappings from {go_terms_to_ids_path}")
         else:
@@ -97,7 +99,7 @@ def save_predictions_to_csv(
     df.to_csv(out_path, index=False)
     logger.info(f"Saved predictions to {out_path} ({len(df)} rows, {N} proteins, {C} classes)")
 
-    with open(output_dir / "go_terms_to_ids.json", "w") as f:
-        json.dump(go_terms_to_ids, f)
+    label_map_path = write_prediction_label_map(out_path, go_to_idx)
+    logger.info("Saved GO term mappings to %s", label_map_path)
 
     return out_path
