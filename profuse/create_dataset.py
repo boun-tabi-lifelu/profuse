@@ -22,11 +22,15 @@ Usage:
         filtering.evidence_codes="[EXP,IDA],[EXP,IDA,IPI]"
 """
 
+import logging
+import json
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
 import hydra
 from omegaconf import DictConfig, OmegaConf
-from pathlib import Path
-import logging
-from typing import List, Optional, Dict
 
 from profuse.data.dataset import ProteinDataset
 from profuse.data.downloaders import (
@@ -41,6 +45,582 @@ from profuse.data.benchmarks.downloader import BenchmarkDownloader
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class DatasetCreationRequest:
+    """Serializable request for the shared dataset-creation workflow."""
+
+    name: str
+    output_dir: Path
+    uniprot_version: Optional[str] = None
+    go_version: Optional[str] = None
+    goa_version: Optional[str] = None
+    benchmark: Optional[str] = None
+    propagate_go: bool = True
+    sifts: bool = False
+    seq_sources: List[str] = field(default_factory=list)
+    support_threshold: Optional[int] = None
+    test_targets: str = "annotated"
+    evidence_codes: List[str] = field(default_factory=list)
+    protein_ids_file: Optional[Path] = None
+    structure_source: Optional[str] = None
+    structure_strategy: Optional[str] = None
+    extract_pdb_chains: bool = False
+    structure_format: str = "pdb"
+    max_workers: int = 8
+    afdb_version: int = 4
+    download_structures: bool = False
+    go_strategy: str = "remove"
+    output_format: str = "json"
+    filter_cafa5: bool = False
+    save_metadata: bool = True
+    save_statistics: bool = True
+
+
+@dataclass
+class DatasetCreationResult:
+    dataset: Optional[ProteinDataset]
+    output_path: Path
+    dataset_path: Optional[Path] = None
+    metadata_path: Optional[Path] = None
+    stats_path: Optional[Path] = None
+    sequence_only: bool = True
+    existing_dataset_path: Optional[Path] = None
+
+
+def _load_existing_dataset(dataset_path: Path, fmt: str) -> ProteinDataset:
+    dataset = ProteinDataset()
+    if fmt == "parquet":
+        return ProteinDataset.load_parquet(dataset_path)
+    if fmt == "hdf5":
+        dataset.load(input_path=dataset_path, format="hdf5")
+        return dataset
+    if fmt == "lmdb":
+        dataset.load(input_path=dataset_path, format="lmdb")
+        return dataset
+    dataset.load(input_path=dataset_path, format="json")
+    return dataset
+
+
+def _save_dataset_metadata(
+    *,
+    dataset: ProteinDataset,
+    metadata_path: Path,
+    request: DatasetCreationRequest,
+    sequence_only: bool,
+) -> None:
+    metadata = {
+        "total_proteins": len(dataset.records),
+        "total_annotations": sum(len(rec.go_annotations) for rec in dataset.records.values()),
+        "total_structures": sum(len(rec.structures) for rec in dataset.records.values()),
+        "uniprot_version": request.uniprot_version,
+        "go_version": request.go_version,
+        "goa_version": request.goa_version,
+        "benchmark": [name.strip().lower() for name in request.benchmark.split(",") if name.strip()] if request.benchmark else None,
+        "evidence_codes": request.evidence_codes or None,
+        "protein_ids_file": str(request.protein_ids_file) if request.protein_ids_file else None,
+        "seq_sources": request.seq_sources or None,
+        "support_threshold": request.support_threshold,
+        "test_targets": request.test_targets,
+        "structure_source": request.structure_source,
+        "structure_strategy": request.structure_strategy,
+        "extract_pdb_chains": request.extract_pdb_chains,
+        "download_structures": request.download_structures,
+        "structure_format": request.structure_format if request.download_structures else None,
+        "afdb_version": request.afdb_version if request.download_structures else None,
+        "propagate_go": request.propagate_go,
+        "go_strategy": request.go_strategy,
+        "sifts_used": request.sifts,
+        "sequence_only": sequence_only,
+        "output_format": request.output_format,
+    }
+    with open(metadata_path, "w") as f:
+        json.dump(metadata, f, indent=2)
+
+
+def _save_dataset_statistics(
+    *,
+    dataset: ProteinDataset,
+    stats_path: Path,
+    sequence_only: bool,
+) -> None:
+    with open(stats_path, "w") as f:
+        f.write("Dataset Statistics\n")
+        f.write("==================\n\n")
+        f.write(f"Total proteins: {len(dataset.records)}\n")
+        f.write(
+            f"Total GO annotations: {sum(len(rec.go_annotations) for rec in dataset.records.values())}\n"
+        )
+        f.write(
+            f"Total structures: {sum(len(rec.structures) for rec in dataset.records.values())}\n"
+        )
+
+        if not sequence_only:
+            pdb_count = sum(
+                1
+                for rec in dataset.records.values()
+                for struct in rec.structures.values()
+                if struct.source == "pdb"
+            )
+            afdb_count = sum(
+                1
+                for rec in dataset.records.values()
+                for struct in rec.structures.values()
+                if struct.source == "afdb"
+            )
+            f.write(f"PDB structures: {pdb_count}\n")
+            f.write(f"AlphaFold structures: {afdb_count}\n")
+        else:
+            f.write("Sequence-only dataset (no structures)\n")
+
+        aspects = {"MFO": 0, "BPO": 0, "CCO": 0}
+        for rec in dataset.records.values():
+            for ann in rec.go_annotations:
+                if ann.aspect in aspects:
+                    aspects[ann.aspect] += 1
+
+        f.write(f"Molecular Function annotations: {aspects['MFO']}\n")
+        f.write(f"Biological Process annotations: {aspects['BPO']}\n")
+        f.write(f"Cellular Component annotations: {aspects['CCO']}\n")
+
+
+def create_dataset_from_request(
+    request: DatasetCreationRequest,
+    *,
+    announce: Optional[Callable[[str], None]] = None,
+) -> DatasetCreationResult:
+    """Shared implementation used by the CLI and Hydra dataset-creation paths."""
+    from profuse.data.utils import _check_existing_filtered_dataset
+
+    def _announce(message: str) -> None:
+        if announce is not None:
+            announce(message)
+
+    root_path = Path(request.output_dir)
+    output_path = root_path / "benchmarks" / request.name
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    existing_dataset_path = _check_existing_filtered_dataset(
+        root_path=root_path,
+        use_sifts=request.sifts,
+        uniprot_version=request.uniprot_version,
+        go_version=request.go_version,
+        goa_version=request.goa_version,
+        benchmark=request.benchmark,
+        evidence_codes=request.evidence_codes,
+        seq_sources=request.seq_sources,
+        support_threshold=request.support_threshold,
+        test_targets=request.test_targets,
+        structure_source=request.structure_source,
+        structure_strategy=request.structure_strategy,
+        extract_pdb_chains=request.extract_pdb_chains,
+        download_structures=request.download_structures,
+        propagate_go=request.propagate_go,
+        go_strategy=request.go_strategy,
+        output_format=request.output_format,
+    )
+    if existing_dataset_path:
+        dataset_path = Path(existing_dataset_path)
+        dataset = _load_existing_dataset(dataset_path, request.output_format)
+        return DatasetCreationResult(
+            dataset=dataset,
+            output_path=output_path,
+            dataset_path=dataset_path,
+            sequence_only=request.structure_source is None and not request.extract_pdb_chains and not request.download_structures,
+            existing_dataset_path=dataset_path,
+        )
+
+    sequence_only = request.structure_source is None and not request.extract_pdb_chains and not request.download_structures
+
+    dataset = ProteinDataset()
+    evidence_codes_list = [code.strip().upper() for code in request.evidence_codes if str(code).strip()]
+    seq_sources_list = [src.strip().lower() for src in request.seq_sources if str(src).strip()]
+    go_obo_path: Optional[Path] = None
+    benchmark_go_obo_path: Optional[Path] = None
+
+    def _read_ids_file(p: Path) -> list[str]:
+        ids: list[str] = []
+        if p.suffix.lower() == ".csv":
+            import pandas as pd
+
+            df = pd.read_csv(p)
+            col = "uid" if "uid" in df.columns else None
+            if not col:
+                raise ValueError(f"{p} is CSV but has no 'uid' column.")
+            ids = [str(x).strip() for x in df[col].dropna().tolist()]
+        else:
+            with p.open() as f:
+                for line in f:
+                    s = line.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    ids.append(s)
+        return ids
+
+    if request.uniprot_version or request.protein_ids_file:
+        logger.info("Downloading and processing UniProt data")
+        uniprot_dir = root_path / "raw" / "uniprot" / f"release_{request.uniprot_version}"
+        uniprot_downloader = UniProtDownloader(uniprot_dir)
+
+        ids_from_file: list[str] = []
+        if request.protein_ids_file:
+            ids_from_file = _read_ids_file(request.protein_ids_file)
+
+        if request.sifts:
+            logger.info("Downloading SIFTS mappings for UniProt to PDB structures")
+            from profuse.data.downloaders import SIFTSDownloader
+
+            sifts_dir = root_path / "raw" / "sifts"
+            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
+        else:
+            pdb_go_mapping = None
+
+        dataset = uniprot_downloader.download(
+            version=request.uniprot_version,
+            evidence_codes=evidence_codes_list,
+            dataset_name=request.name,
+            output_filename=f"uniprot_{request.uniprot_version}",
+            extract_pdb_chains=request.extract_pdb_chains,
+            structure_source=request.structure_source,
+            structure_strategy=request.structure_strategy,
+            pdb_go_mapping=pdb_go_mapping,
+        )[1]
+
+        if ids_from_file:
+            before = len(dataset.records)
+            dataset.filter_by_protein_ids(list(set(ids_from_file)), inplace=True)
+            logger.info("Filtered by protein IDs: kept %d/%d records", len(dataset.records), before)
+
+        logger.info("Downloaded UniProt data to %s", uniprot_downloader.output_dir)
+        logger.info("Loaded %d protein records from UniProt", len(dataset.records))
+
+    if request.goa_version:
+        logger.info("Downloading GOA data (version %s)", request.goa_version)
+        goa_dir = root_path / "raw" / "goa" / f"release_{request.goa_version}"
+        goa_downloader = GOADownloader(goa_dir)
+        goa_csv_path = goa_downloader.download(version=request.goa_version, evidence_codes=evidence_codes_list)
+        logger.info("Downloaded GOA data to %s", goa_csv_path)
+
+        goa_dataset: ProteinDataset = goa_downloader.parse_goa(
+            goa_version=request.goa_version,
+            evidence_codes=evidence_codes_list,
+        )
+
+        if "current-swissprot" in seq_sources_list:
+            logger.info("Processing current-swissprot sequence source")
+            current_fasta_dir = root_path / "raw" / "uniprot" / "current_fasta"
+            fasta_path = current_fasta_dir / "uniprot_sprot.fasta"
+            if not fasta_path.exists():
+                logger.info("Current SwissProt FASTA not found, downloading")
+                fasta_downloader = UniProtCurrentFastaDownloader(current_fasta_dir)
+                fasta_path = fasta_downloader.download_and_extract(keep_compressed=True)
+                logger.info("Downloaded current SwissProt FASTA to %s", fasta_path)
+            else:
+                logger.info("Using existing current SwissProt FASTA: %s", fasta_path)
+
+            dataset = goa_downloader.filter_current_swissprot(
+                goa_dataset=goa_dataset,
+                fasta_path=fasta_path,
+                goa_version=request.goa_version,
+                evidence_codes=evidence_codes_list,
+            )
+            logger.info(
+                "Created dataset from current-swissprot with %d proteins and %d GO annotations",
+                len(dataset.records),
+                sum(len(r.go_annotations) for r in dataset.records.values()),
+            )
+
+        if "cafa5" in seq_sources_list:
+            logger.info("Processing cafa5 sequence source")
+            cafa5_dir = root_path / "benchmarks" / "cafa5"
+            if not cafa5_dir.exists() or not any(cafa5_dir.iterdir()):
+                logger.info("CAFA5 dataset not found, downloading")
+                benchmark_downloader = BenchmarkDownloader(cafa5_dir)
+                cafa5_path = benchmark_downloader.download("cafa5")
+                logger.info("Downloaded CAFA5 dataset to %s", cafa5_path)
+            else:
+                logger.info("Using existing CAFA5 dataset: %s", cafa5_dir)
+
+            cafa5_fasta_path = cafa5_dir / "Train" / "train_sequences.fasta"
+            cafa5_dataset = goa_downloader.filter_cafa5(
+                goa_dataset=goa_dataset,
+                cafa5_fasta_path=cafa5_fasta_path,
+                goa_version=request.goa_version,
+                evidence_codes=evidence_codes_list,
+            )
+            if dataset and len(dataset.records) > 0:
+                logger.info(
+                    "Merging CAFA5 dataset (%d proteins) with existing dataset (%d proteins)",
+                    len(cafa5_dataset.records),
+                    len(dataset.records),
+                )
+                for uid, record in cafa5_dataset.records.items():
+                    if uid not in dataset.records:
+                        dataset.add_record(record)
+                logger.info(
+                    "Merged dataset now has %d proteins and %d GO annotations",
+                    len(dataset.records),
+                    sum(len(r.go_annotations) for r in dataset.records.values()),
+                )
+            else:
+                dataset = cafa5_dataset
+                logger.info(
+                    "Created dataset from cafa5 with %d proteins and %d GO annotations",
+                    len(dataset.records),
+                    sum(len(r.go_annotations) for r in dataset.records.values()),
+                )
+
+        if len(dataset.records) > 0:
+            missing_proteins = None
+            if request.filter_cafa5:
+                from profuse.data.io.cafa import filter_to_cafa5_proteins
+
+                cafa5_train_path = root_path / "benchmarks" / "cafa5" / "Train" / "train_sequences.fasta"
+                cafa5_test_path = root_path / "benchmarks" / "cafa5" / "Test(Targets)" / "testsuperset.fasta"
+                if not cafa5_train_path.exists() or not cafa5_test_path.exists():
+                    logger.info("CAFA5 data not found, downloading")
+                    benchmark_downloader = BenchmarkDownloader(root_path / "benchmarks" / "cafa5")
+                    cafa5_path = benchmark_downloader.download("cafa5")
+                    logger.info("Downloaded CAFA5 dataset to %s", cafa5_path)
+
+                logger.info("Filtering dataset to proteins present in the CAFA5 training set and test superset")
+                before = len(dataset.records)
+                filtering_set = filter_to_cafa5_proteins(cafa5_train_path, cafa5_test_path)
+                logger.info("CAFA5 contains %d unique proteins", len(filtering_set))
+                dataset.filter_by_protein_ids(filtering_set, inplace=True)
+                after = len(dataset.records)
+                logger.info("Filtered dataset: kept %d/%d records (%.1f%%)", after, before, after / before * 100)
+                missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+                logger.info("Initially missing proteins from GOA: %d", len(missing_proteins))
+                missing_proteins = missing_proteins & filtering_set
+                logger.info("Missing proteins after CAFA5 filtering: %d", len(missing_proteins))
+            else:
+                missing_proteins = goa_dataset.records.keys() - dataset.records.keys()
+                logger.info(
+                    "GOA dataset has %d proteins, current dataset has %d proteins, missing %d proteins from GOA",
+                    len(goa_dataset.records),
+                    len(dataset.records),
+                    len(missing_proteins),
+                )
+
+            if missing_proteins:
+                rest_downloader = UniProtRestAPIDownloader()
+                updated_records = rest_downloader.get_sequences_with_records(
+                    protein_ids=missing_proteins,
+                    goa_dataset=goa_dataset,
+                    max_workers=request.max_workers,
+                )
+                for record in updated_records:
+                    dataset.add_record(record)
+                logger.info("Successfully added %d missing proteins with sequences from UniProt REST API", len(updated_records))
+
+        if dataset and len(dataset.records) == 0:
+            dataset = goa_dataset
+            logger.info("No sequence-source specific dataset created, using GOA dataset with %d proteins", len(dataset.records))
+
+    if request.sifts:
+        logger.info("Downloading SIFTS mappings")
+        from profuse.data.downloaders import SIFTSDownloader
+
+        sifts_dir = root_path / "raw" / "sifts"
+        sifts_downloader = SIFTSDownloader(sifts_dir)
+        sifts_mappings_path, sifts_dataset = sifts_downloader.download(
+            evidence_codes=evidence_codes_list,
+            output_filename="sifts_pdb_chain_go",
+        )
+        logger.info("Created dataset with SIFTS mappings at %s", sifts_mappings_path)
+        logger.info("SIFTS dataset contains %d PDB chain records", len(sifts_dataset.records))
+
+    if request.go_version:
+        logger.info("Downloading GO data")
+        go_dir = root_path / "raw" / "go"
+        go_downloader = GODownloader(go_dir)
+        go_obo_path = go_downloader.download(request.go_version)
+        logger.info("Downloaded GO data to %s", go_obo_path)
+
+    if request.benchmark:
+        logger.info("Resolving benchmark dataset")
+        from profuse.data.benchmarks.registry import benchmark_registry
+        from profuse.data.dataset_manager import ProteinDatasetManager
+
+        benchmark_list = [name.strip().lower() for name in request.benchmark.split(",") if name.strip()]
+        if len(benchmark_list) != 1:
+            raise ValueError("Only a single benchmark is supported for create-dataset.")
+        benchmark_name = benchmark_list[0]
+        if benchmark_name not in benchmark_registry.names():
+            raise ValueError(f"Invalid benchmark: {benchmark_name}. Valid options: {', '.join(benchmark_registry.names())}")
+
+        benchmark_dir = root_path / "benchmarks" / benchmark_name
+        mgr = ProteinDatasetManager(
+            source=benchmark_dir,
+            dataset_name=benchmark_name,
+            transform_labels=False,
+            download_if_missing=True,
+            test_targets=request.test_targets,
+        )
+        mgr.ensure_ready()
+        benchmark_path = mgr.root if mgr.root is not None else benchmark_dir
+        _announce(f"Using {benchmark_name} data from {benchmark_path}")
+
+        local_go_obo_path = benchmark_path / "go.obo" if (benchmark_path / "go.obo").exists() else None
+        if local_go_obo_path is None:
+            local_go_obo_path = benchmark_path / "go-basic.obo" if (benchmark_path / "go-basic.obo").exists() else None
+        if benchmark_go_obo_path is None and local_go_obo_path is not None:
+            benchmark_go_obo_path = local_go_obo_path
+
+        dataset = mgr.dataset
+
+        if go_obo_path is None and benchmark_go_obo_path is not None:
+            go_obo_path = benchmark_go_obo_path
+        if go_obo_path is not None:
+            logger.info("Found GO OBO file for benchmark at %s", go_obo_path)
+
+        logger.info("Loaded %s dataset with %d proteins", benchmark_name, len(dataset.records))
+
+    if go_obo_path and dataset.records:
+        logger.info("Mapping GO terms to aspects")
+        if not go_obo_path.exists():
+            raise ValueError(f"GO OBO file not found at {go_obo_path}")
+        from profuse.data.goontology import GOOntology
+
+        load_obsolete = request.go_strategy is not None
+        go_ontology = GOOntology()
+        go_ontology.load(obo_file=go_obo_path, load_obsolete=load_obsolete)
+
+        unique_before = len(dataset.get_go_terms())
+        logger.info("Unique GO terms before mapping: %d", unique_before)
+
+        if request.go_strategy and load_obsolete:
+            logger.info("Handling obsolete GO terms (strategy: %s)", request.go_strategy)
+            dataset, obsolete_stats = dataset.manage_obsolete_terms(
+                go_ontology=go_ontology,
+                strategy=request.go_strategy,
+                inplace=True,
+            )
+            logger.info("Obsolete terms found: %d", obsolete_stats["obsolete_found"])
+
+        if request.propagate_go:
+            logger.info("Propagating GO annotations using the GO ontology")
+            dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
+            logger.info("Updated %d annotations with corrected aspects", stats_prop["aspect_updates"])
+        else:
+            logger.info("Mapping GO annotations to aspects without propagation")
+            dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)
+            logger.info("Updated %d annotations with corrected aspects", stats_map["aspect_updates"])
+
+        unique_final = len(dataset.get_go_terms())
+        logger.info("Unique GO terms after aspect mapping: %d", unique_final)
+        logger.info("Net change in unique terms: %d", unique_final - unique_before)
+
+    if request.support_threshold is not None and dataset.records:
+        logger.info("Pruning low-support GO terms (protein-level support >= %d)", request.support_threshold)
+        dataset, stats_prune = dataset.prune_go_terms_by_support(
+            min_support=request.support_threshold,
+            inplace=True,
+        )
+        logger.info("Removed %d terms; kept %d terms", stats_prune["removed_terms"], stats_prune["kept_terms"])
+
+        remaining_support = dataset.compute_go_support()
+        violations = [
+            (aspect, go_id, count)
+            for aspect, counts in remaining_support.items()
+            for go_id, count in counts.items()
+            if count < request.support_threshold
+        ]
+        if violations:
+            sample = ", ".join(
+                f"{aspect}:{go_id}={count}"
+                for aspect, go_id, count in violations[:5]
+            )
+            raise ValueError(
+                "Support-threshold pruning verification failed; remaining GO terms were found "
+                f"below {request.support_threshold}. Sample: {sample}"
+            )
+        _announce("  - Verified all remaining GO terms meet the support threshold.")
+
+    if not sequence_only and dataset.records:
+        logger.info("Applying dataset curation steps")
+        if any(rec.structures for rec in dataset.records.values()):
+            logger.info("Selecting best structures")
+            dataset.filter_best_structures()
+        logger.info("Eliminating redundant sequences")
+        dataset.filter_redundant_sequences(threshold=0.95)
+        if request.extract_pdb_chains:
+            logger.info("Transferring annotations from UniProt")
+            dataset.filter_annotations_from_uniprot()
+
+    if request.download_structures and not sequence_only and dataset.records:
+        logger.info("Downloading protein structures")
+        dataset.download_structures(
+            output_path=output_path,
+            format=request.structure_format,
+            max_workers=request.max_workers,
+        )
+        logger.info("Downloaded structures to %s", output_path)
+
+    logger.info("Saving dataset")
+    if request.output_format == "parquet":
+        dataset_path = output_path / "dataset.parquet"
+        dataset.save_parquet(dataset_path)
+    elif request.output_format == "hdf5":
+        dataset_path = output_path / "dataset.h5"
+        dataset.save(dataset_path, fmt="hdf5")
+    elif request.output_format == "lmdb":
+        dataset_path = output_path / "dataset.lmdb"
+        dataset.save(dataset_path, fmt="lmdb")
+    else:
+        dataset_path = output_path / "dataset.json"
+        dataset.save(dataset_path, fmt="json")
+    logger.info("Dataset file (%s): %s", request.output_format.upper(), dataset_path)
+
+    metadata_path = output_path / "metadata.json"
+    stats_path = output_path / "statistics.txt"
+
+    if go_obo_path is not None and go_obo_path.exists():
+        for target_name in ("go.obo", "go-basic.obo"):
+            target_path = output_path / target_name
+            try:
+                if target_path.resolve() == go_obo_path.resolve():
+                    continue
+            except FileNotFoundError:
+                pass
+            shutil.copy2(go_obo_path, target_path)
+
+    if request.save_metadata:
+        _save_dataset_metadata(
+            dataset=dataset,
+            metadata_path=metadata_path,
+            request=request,
+            sequence_only=sequence_only,
+        )
+    else:
+        metadata_path = None
+
+    if request.save_statistics:
+        _save_dataset_statistics(
+            dataset=dataset,
+            stats_path=stats_path,
+            sequence_only=sequence_only,
+        )
+    else:
+        stats_path = None
+
+    logger.info(
+        "Dataset creation complete: dataset=%s path=%s format=%s proteins=%d",
+        request.name,
+        dataset_path,
+        request.output_format,
+        len(dataset.records),
+    )
+    return DatasetCreationResult(
+        dataset=dataset,
+        output_path=output_path,
+        dataset_path=dataset_path,
+        metadata_path=metadata_path,
+        stats_path=stats_path,
+        sequence_only=sequence_only,
+    )
 
 class DatasetCreator:
     """Unified dataset creation from Hydra config."""
@@ -100,259 +680,47 @@ class DatasetCreator:
         Returns:
             Created ProteinDataset
         """
-        
-        data_root = self.output_dir
         logger.info(dataset_cfg.name)
 
-        evidence_codes = list(self.cfg.filtering.evidence_codes)
-        logger.info(f"Evidence codes: {', '.join(evidence_codes)}")
-        
-        dataset = ProteinDataset()
-        
-        # Path 1: UniProt-based dataset creation
-        if hasattr(dataset_cfg, 'uniprot_version') and dataset_cfg.uniprot_version:
-            logger.info(f"Creating dataset from UniProt {dataset_cfg.uniprot_version}")
-            uniprot_downloader = UniProtDownloader(self.output_dir / "raw" / "uniprot" / f"release_{dataset_cfg.uniprot_version}")
+        sources_cfg = self.cfg.get("sources", {})
+        filtering_cfg = self.cfg.get("filtering", {})
+        go_versions = list(sources_cfg.get("go", {}).get("versions", []))
 
-            # Download and parse UniProt
-            dataset = uniprot_downloader.download(
-                version=dataset_cfg.uniprot_version,
-                evidence_codes=evidence_codes,
-                output_filename=f"uniprot_{dataset_cfg.uniprot_version}"
-            )[1]  # Returns (path, dataset)
-            
-            logger.info(f"Loaded {len(dataset.records)} proteins from UniProt")
-        
-        # Path 2: GOA-based dataset creation
-        elif hasattr(dataset_cfg, 'goa_version') and dataset_cfg.goa_version:
-            logger.info(f"Creating dataset from GOA {dataset_cfg.goa_version}")
-            goa_downloader = GOADownloader(self.output_dir / "raw" / "goa" / f"release_{dataset_cfg.goa_version}")
-            
-            goa_path = goa_downloader.download(version=dataset_cfg.goa_version, evidence_codes=evidence_codes)
-
-            # Parse GOA
-            goa_dataset = goa_downloader.parse_goa(
-                goa_version=dataset_cfg.goa_version,
-                evidence_codes=evidence_codes
-            )
-            
-            logger.info(f"Parsed {len(goa_dataset.records)} proteins from GOA")
-            
-            # Process sequence sources
-            seq_sources = self.cfg.sources.get('seq_sources', [])
-            seq_sources_list = [src.strip().lower() for src in seq_sources]
-            
-            # Filter by current-swissprot
-            if 'current-swissprot' in seq_sources_list:
-                logger.info("Filtering by current-swissprot...")
-                
-                current_fasta_dir = data_root / "raw" / "uniprot" / "current_fasta"
-                fasta_path = current_fasta_dir / "uniprot_sprot.fasta"
-                if not fasta_path.exists():
-                    logger.info("  Downloading current SwissProt FASTA...")
-                    uniprot_fasta_downloader = UniProtCurrentFastaDownloader(current_fasta_dir)
-                    fasta_path = uniprot_fasta_downloader.download_and_extract(keep_compressed=True)
-                    logger.info(f"Downloaded current SwissProt FASTA to {fasta_path}")
-                else:
-                    logger.info(f"Using existing current SwissProt FASTA: {fasta_path}")
-                
-                current_swissprot_dataset = goa_downloader.filter_current_swissprot(
-                    goa_dataset=goa_dataset,
-                    fasta_path=fasta_path,
-                    goa_version=dataset_cfg.goa_version,
-                    evidence_codes=evidence_codes
-                )
-
-                dataset = current_swissprot_dataset
-                logger.info(f"  After current-swissprot filtering: {len(dataset.records)} proteins")
-            
-            # Filter by cafa5
-            if 'cafa5' in seq_sources_list:
-                logger.info("Filtering by CAFA5...")
-                
-                # Check if CAFA5 benchmark exists, download if needed
-                cafa5_dir = data_root / "benchmarks" / "cafa5"
-                if not cafa5_dir.exists() or not any(cafa5_dir.iterdir()):
-                    logger.info("  Downloading CAFA5 benchmark...")
-                    benchmark_downloader = BenchmarkDownloader(cafa5_dir)
-                    cafa5_path = benchmark_downloader.download('cafa5')
-                    logger.info(f"Downloaded CAFA5 dataset to {cafa5_path}")
-                else:
-                    logger.info(f"Using existing CAFA5 dataset: {cafa5_dir}")
-                
-                # Parse the CAFA5 FASTA and filter GOA annotations to create dataset
-                cafa5_fasta_path = cafa5_dir / "Train" / "train_sequences.fasta"
-                cafa5_dataset = goa_downloader.filter_cafa5(
-                    goa_dataset=goa_dataset,
-                    cafa5_fasta_path=cafa5_fasta_path,
-                    goa_version=dataset_cfg.goa_version,
-                    evidence_codes=evidence_codes
-                )
-                    
-                # Merge with existing dataset if there is one
-                if dataset and len(dataset.records) > 0:
-                    logger.info(f"Merging CAFA5 dataset ({len(cafa5_dataset.records)} proteins) with existing dataset ({len(dataset.records)} proteins)...")
-                    # Manual merge: add all records from cafa5_dataset to dataset
-                    for uid, record in cafa5_dataset.records.items():
-                        if uid in dataset.records:
-                            continue
-                        else:
-                            dataset.add_record(record)
-                    logger.info(f"Merged dataset now has {len(dataset.records)} proteins")
-                else:
-                    dataset = cafa5_dataset
-                    logger.info(f"Created dataset from cafa5 with {len(dataset.records)} proteins")
-
-            if len(dataset.records) > 0:
-                missing_sequences = goa_dataset.records.keys() - dataset.records.keys()
-                logger.info(f"  - GOA dataset has {len(goa_dataset.records)} proteins, current dataset has {len(dataset.records)} proteins, missing {len(missing_sequences)} proteins from GOA")
-   
-                if missing_sequences:
-                    logger.info(f"Fetching {len(missing_sequences)} missing sequences from UniProt REST API...")
-                    uniprot_rest_downloader = UniProtRestAPIDownloader()
-
-                    # Get max_workers from processing config, default to 8
-                    max_workers = self.cfg.get("processing", {}).get("max_workers", 8)
-                    updated_records = uniprot_rest_downloader.get_sequences_with_records(
-                        protein_ids=missing_sequences,
-                        goa_dataset=goa_dataset,
-                        max_workers=max_workers
-                    )
-                    
-                    for record in updated_records:
-                        dataset.add_record(record)
-                    
-                    logger.info(f"  Added {len(updated_records)} proteins with sequences")
-                    logger.info(f"  - After adding missing proteins, dataset now has {len(dataset.records)} proteins")
-                    logger.info(f"  - Now missing proteins: {len(goa_dataset.records.keys() - dataset.records.keys())}")
-
-            # If no sequence sources specified, use GOA dataset directly
-            if  len(dataset.records) == 0:
-                dataset = goa_dataset
-                logger.info(f"Using GOA dataset directly: {len(dataset.records)} proteins")
-
-        # Step: GO ontology processing (if enabled)
-        go_versions = self.cfg.sources.get('go', {}).get('versions', [])
-        if go_versions and len(dataset.records) > 0:
-            go_version = go_versions[0]
-            
-            logger.info("Downloading GO data...")
-            go_dir = self.output_dir / "raw" / "go"
-            go_downloader = GODownloader(go_dir)
-
-            go_obo_path = go_downloader.download(go_version)
-            logger.info(f"Downloaded GO data to {go_obo_path}")
-            
-            if go_obo_path and go_obo_path.exists():
-                from profuse.data.goontology import GOOntology
-                
-                # Get GO processing options
-                go_processing = self.cfg.get('go_processing', {})
-                propagate_go = go_processing.get('propagate', True)
-                go_strategy = go_processing.get('go_strategy', 'remove')
-                
-                # Determine if we need obsolete term tracking based on strategy
-                load_obsolete = go_strategy is not None
-                
-                go_ontology = GOOntology()
-                go_ontology.load(obo_file=go_obo_path, load_obsolete=load_obsolete)
-                
-                # Track unique GO terms before processing
-                unique_before = len(dataset.get_go_terms())
-                logger.info(f"  - Unique GO terms before: {unique_before}")
-                
-                # Handle obsolete terms if strategy is provided
-                if go_strategy and load_obsolete:
-                    logger.info(f"  - Handling obsolete GO terms (strategy: {go_strategy})...")
-                    dataset, obsolete_stats = dataset.manage_obsolete_terms(
-                        go_ontology=go_ontology,
-                        strategy=go_strategy,
-                        inplace=True
-                    )
-                    logger.info(f"  - Obsolete terms found: {obsolete_stats['obsolete_found']}")
-                    
-                    if go_strategy == "remove":
-                        logger.info(f"  - Obsolete terms removed (total annotations): {obsolete_stats['obsolete_removed']}")
-                    elif go_strategy == "replace":
-                        logger.info(f"  - Obsolete terms replaced: {obsolete_stats['obsolete_replaced']}")
-                        logger.info(f"  - Obsolete terms removed (no replacement): {obsolete_stats['obsolete_removed']}")
-                    elif go_strategy == "keep":
-                        logger.info(f"  - Obsolete terms kept: {obsolete_stats['obsolete_kept']}")
-                    
-                    logger.info(f"  - Duplicates merged: {obsolete_stats['duplicates_merged']}")
-                
-                # Propagate or just map aspects
-                if propagate_go:
-                    logger.info("  - Propagating GO annotations using the GO ontology...")
-                    dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
-                    logger.info(f"  - Updated {stats_prop['aspect_updates']} annotations with corrected aspects")
-                else:
-                    logger.info("  - Mapping GO annotations to aspects without propagation...")
-                    dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)
-                    logger.info(f"  - Updated {stats_map['aspect_updates']} annotations with corrected aspects")
-                
-                unique_final = len(dataset.get_go_terms())
-                logger.info(f"  - Unique GO terms after processing: {unique_final}")
-                logger.info(f"  - Net change in unique terms: {unique_final - unique_before}")
-                
-                # Prune low-support GO terms if threshold is specified
-                support_threshold = self.cfg.get('filtering', {}).get('support_threshold')
-                if support_threshold is not None:
-                    logger.info(f"Pruning low-support GO terms (protein-level support ≥ {support_threshold})...")
-                    dataset, stats_prune = dataset.prune_go_terms_by_support(min_support=support_threshold, inplace=True)
-                    logger.info(f"  - Removed {stats_prune['removed_terms']} terms; kept {stats_prune['kept_terms']} terms")
-            else:
-                logger.warning(f"GO file not found at {go_obo_path}, skipping GO aspect mapping")
-
-        # Apply filtering
-        if 'sequence' in self.cfg.filtering:
-            dataset = self._filter_sequences(dataset)
-        
-        # Quality control
-        if self.cfg.get('quality_control', {}).get('check_sequence_completeness', True):
-            dataset = self._ensure_sequence_completeness(dataset)
-        
-        if self.cfg.get('quality_control', {}).get('check_annotation_consistency', False):
-            dataset = self._check_annotation_consistency(dataset)
-        
-        if self.cfg.get('quality_control', {}).get('remove_duplicates', True):
-            dataset = self._remove_duplicates(dataset)
-        
-        if self.cfg.get('quality_control', {}).get('validate_go_terms', False):
-            dataset = self._validate_go_terms(dataset)
-        
-        # Save dataset
-        logger.info("Saving dataset...")
-        output_path = self.output_dir / "benchmarks" / dataset_cfg.name
-        output_path.mkdir(parents=True, exist_ok=True)
-        
-        # Get output format from config (default: json)
-        output_format = self.cfg.get('output', {}).get('format', 'json')
-        
-        if output_format == 'parquet':
-            dataset_file = output_path / "dataset.parquet"
-            dataset.save_parquet(dataset_file)
-            logger.info(f"Saved to: {dataset_file} (Parquet format)")
-        elif output_format == "hdf5":
-            dataset_file = output_path / "dataset.h5"
-            dataset.save(dataset_file, fmt="hdf5")
-            logger.info(f"Saved to: {dataset_file} (HDF5 format)")
-        elif output_format == "lmdb":
-            dataset_file = output_path / "dataset.lmdb"
-            dataset.save(dataset_file, fmt="lmdb")
-            logger.info(f"Saved to: {dataset_file} (LMDB format)")
-        else:
-            dataset_file = output_path / "dataset.json"
-            dataset.save(dataset_file, fmt="json")
-            logger.info(f"Saved to: {dataset_file} (JSON format)")
-        
-        logger.info(f"Final dataset: {len(dataset.records)} proteins")
-        
-        # Save metadata if enabled
-        if self.cfg.get('output', {}).get('save_metadata', False):
-            self._save_metadata(output_path, dataset_cfg)
-        
-        return dataset
+        request = DatasetCreationRequest(
+            name=str(dataset_cfg.name),
+            output_dir=self.output_dir,
+            uniprot_version=str(dataset_cfg.get("uniprot_version")) if dataset_cfg.get("uniprot_version") else None,
+            go_version=str(go_versions[0]) if go_versions else None,
+            goa_version=str(dataset_cfg.get("goa_version")) if dataset_cfg.get("goa_version") else None,
+            benchmark=str(dataset_cfg.get("benchmark")) if dataset_cfg.get("benchmark") else None,
+            propagate_go=bool(self.cfg.get("go_processing", {}).get("propagate", True)),
+            sifts=bool(sources_cfg.get("sifts", False)),
+            seq_sources=[str(src) for src in sources_cfg.get("seq_sources", [])],
+            support_threshold=(
+                int(filtering_cfg.get("support_threshold"))
+                if filtering_cfg.get("support_threshold") is not None
+                else None
+            ),
+            test_targets=str(self.cfg.get("filtering", {}).get("test_targets", "annotated")),
+            evidence_codes=[str(code) for code in filtering_cfg.get("evidence_codes", [])],
+            protein_ids_file=Path(str(dataset_cfg.get("protein_ids_file"))) if dataset_cfg.get("protein_ids_file") else None,
+            structure_source=str(dataset_cfg.get("structure_source")) if dataset_cfg.get("structure_source") else None,
+            structure_strategy=str(dataset_cfg.get("structure_strategy")) if dataset_cfg.get("structure_strategy") else None,
+            extract_pdb_chains=bool(dataset_cfg.get("extract_pdb_chains", False)),
+            structure_format=str(dataset_cfg.get("structure_format", "pdb")),
+            max_workers=int(self.cfg.get("processing", {}).get("max_workers", 8)),
+            afdb_version=int(dataset_cfg.get("afdb_version", 4)),
+            download_structures=bool(dataset_cfg.get("download_structures", False)),
+            go_strategy=str(self.cfg.get("go_processing", {}).get("go_strategy", "remove")),
+            output_format=str(self.cfg.get("output", {}).get("format", "json")),
+            filter_cafa5=bool(dataset_cfg.get("filter_cafa5", False)),
+            save_metadata=bool(self.cfg.get("output", {}).get("save_metadata", False)),
+            save_statistics=bool(self.cfg.get("output", {}).get("save_statistics", False)),
+        )
+        result = create_dataset_from_request(request)
+        if result.dataset is None:
+            raise ValueError(f"Dataset creation returned no dataset for {dataset_cfg.name}")
+        return result.dataset
     
     
     def _filter_sequences(self, dataset: ProteinDataset) -> ProteinDataset:

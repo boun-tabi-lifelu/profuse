@@ -24,15 +24,19 @@ import hydra
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 
-from profuse.data.runtime_split import _build_split_strategy
 from profuse.data.split import (
     RandomSplit,
     SequenceSimilaritySplit,
     StructuralSimilaritySplit,
+    SpeciesSplit,
+    TemporalSplit,
+    ThreeWayTemporalSplit,
+    TemporalSimilarityStratifiedSplit,
     RunnerConfig,
     run_split_from_paths,
     BaseSplitStrategy,
 )
+from profuse.models.baselines.foldseek import FoldseekBaseline
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +50,211 @@ def _resolve_split_cfg(cfg: DictConfig) -> DictConfig:
     if "split" in cfg and isinstance(cfg.split, DictConfig) and "datasets" in cfg.split:
         return cfg.split
     return cfg
+
+
+def build_split_strategy_and_runner(
+    cfg: DictConfig,
+    output_dir: Path,
+) -> tuple[BaseSplitStrategy, RunnerConfig]:
+    """Build the split strategy and runner config from resolved split config."""
+    cfg = _resolve_split_cfg(cfg)
+
+    split_cfg = cfg.split
+    datasets_cfg = cfg.datasets
+
+    dataset_paths = [str(Path(p).expanduser()) for p in datasets_cfg.paths]
+    if not dataset_paths:
+        raise ValueError("split_creation.datasets.paths must contain at least one dataset path.")
+
+    split_type = str(split_cfg.type)
+    similarity_split_types = {"sequence_similarity", "structural_similarity"}
+    temporal_split_types = {"temporal", "three_way_temporal", "temporal_similarity_stratified"}
+    preserve_test = bool(split_cfg.get("preserve_test", False))
+
+    dataset = dataset_paths[0]
+    dataset_t1 = dataset_paths[1] if len(dataset_paths) > 1 and split_type in temporal_split_types else None
+    dataset_t2 = dataset_paths[2] if len(dataset_paths) > 2 and split_type in {"temporal", "three_way_temporal"} else None
+
+    dataset_similarity = None
+    if split_type in similarity_split_types:
+        similarity_path = datasets_cfg.get("similarity_path")
+        if similarity_path:
+            dataset_similarity = str(Path(str(similarity_path)).expanduser())
+        elif len(dataset_paths) > 1:
+            dataset_similarity = dataset_paths[1]
+
+    structures_dir = None
+    if datasets_cfg.get("structures_dir"):
+        structures_dir = str(datasets_cfg.structures_dir)
+    elif split_cfg.get("structures_dir"):
+        structures_dir = str(split_cfg.structures_dir)
+
+    dataset_partition = (
+        str(datasets_cfg.partition)
+        if datasets_cfg.get("partition") is not None
+        else None
+    )
+    dataset_similarity_partition = (
+        str(datasets_cfg.similarity_partition)
+        if datasets_cfg.get("similarity_partition") is not None
+        else None
+    )
+
+    test_ratio = float(split_cfg.get("test_ratio", 0.1))
+    val_ratio = float(split_cfg.get("val_ratio", 0.1))
+    seed = int(split_cfg.get("seed", 42))
+    raw_thresholds = split_cfg.get("thresholds", [0.4, 0.5, 0.7, 0.95])
+    if isinstance(raw_thresholds, str):
+        processed_thresholds = [float(t.strip()) for t in raw_thresholds.split(",") if t.strip()]
+    else:
+        processed_thresholds = [float(t) for t in raw_thresholds]
+    if not processed_thresholds:
+        processed_thresholds = [0.4, 0.5, 0.7, 0.95]
+
+    strategy_cfg = split_cfg.get("strategy")
+    if isinstance(strategy_cfg, DictConfig) and "_target_" in strategy_cfg:
+        strategy: BaseSplitStrategy = instantiate(strategy_cfg)
+    elif split_type == "random":
+        strategy = RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+    elif split_type == "species":
+        species = split_cfg.get("species")
+        if not species:
+            raise ValueError("split_creation.split.species is required for species split.")
+        strategy = SpeciesSplit(
+            species=str(species),
+            test_species=str(split_cfg.get("test_species")) if split_cfg.get("test_species") else None,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+    elif split_type == "sequence_similarity":
+        strategy = SequenceSimilaritySplit(
+            thresholds=processed_thresholds,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+    elif split_type == "structural_similarity":
+        if structures_dir is None:
+            raise ValueError("split_creation requires structures_dir for structural_similarity.")
+
+        structures_path = Path(structures_dir)
+        preferred_exts = [".cif", ".mmcif", ".pdb", ".bcif"]
+        detected_suffix = None
+        for ext in preferred_exts:
+            try:
+                if any(structures_path.rglob(f"*{ext}")):
+                    detected_suffix = ext
+                    break
+            except Exception:
+                pass
+        if detected_suffix is None:
+            detected_suffix = ".cif"
+            logger.warning(
+                "Could not detect structure file extension in %s, defaulting to %s",
+                structures_dir,
+                detected_suffix,
+            )
+        else:
+            logger.info("Detected structure file extension: %s", detected_suffix)
+
+        foldseek = FoldseekBaseline(
+            work_dir=str(output_dir / "foldseek_work"),
+            similarity_metric=str(split_cfg.get("foldseek_metric", "pident")),
+        )
+        strategy = StructuralSimilaritySplit(
+            thresholds=processed_thresholds,
+            foldseek=foldseek,
+            query_suffix=detected_suffix,
+            test_ratio=test_ratio,
+            val_ratio=val_ratio,
+            seed=seed,
+        )
+    elif split_type == "temporal":
+        if dataset_t1 is None:
+            raise ValueError("split_creation requires datasets.paths[1] for temporal split.")
+        if dataset_t2 is not None:
+            strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
+        else:
+            strategy = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
+    elif split_type == "three_way_temporal":
+        if dataset_t1 is None or dataset_t2 is None:
+            raise ValueError("split_creation requires three dataset paths for three_way_temporal split.")
+        strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
+    elif split_type == "temporal_similarity_stratified":
+        if dataset_t1 is None:
+            raise ValueError("split_creation requires datasets.paths[1] for temporal_similarity_stratified.")
+        if structures_dir is None:
+            raise ValueError("split_creation requires structures_dir for temporal_similarity_stratified.")
+        strategy = TemporalSimilarityStratifiedSplit(
+            seq_thr=float(split_cfg.get("seq_thr", 50.0)),
+            struct_thr=float(split_cfg.get("struct_thr", 0.5)),
+            val_ratio=val_ratio,
+            seed=seed,
+            num_workers=int(split_cfg.get("num_workers", 8)),
+            query_suffix=str(split_cfg.get("query_suffix", ".cif")),
+            work_dir=str(output_dir / "split_work"),
+            foldseek_kwargs={"similarity_metric": str(split_cfg.get("foldseek_metric", "pident"))},
+        )
+    else:
+        raise ValueError(
+            f"Unsupported split type '{split_type}'. "
+            "Expected one of: random, species, sequence_similarity, structural_similarity, "
+            "temporal, three_way_temporal, temporal_similarity_stratified."
+        )
+
+    if preserve_test:
+        if split_type not in {"random", *similarity_split_types}:
+            raise ValueError(
+                "preserve_test is currently only supported for random, "
+                "sequence_similarity, and structural_similarity splits."
+            )
+        if dataset_partition not in (None, "train"):
+            raise ValueError("preserve_test requires datasets.partition=train or an omitted partition.")
+        if dataset_similarity is not None or dataset_similarity_partition is not None:
+            raise ValueError(
+                "preserve_test cannot be combined with datasets.similarity_path, "
+                "an extra similarity dataset path, or datasets.similarity_partition "
+                "because the preserved test split is automatically subsetted against "
+                "the generated train split."
+            )
+        dataset_partition = "train"
+        dataset_similarity = None
+        dataset_similarity_partition = None
+        if not isinstance(strategy, (RandomSplit, SequenceSimilaritySplit, StructuralSimilaritySplit)):
+            raise ValueError(
+                "preserve_test requires a RandomSplit, SequenceSimilaritySplit, "
+                "or StructuralSimilaritySplit strategy."
+            )
+        strategy.test_ratio = 0.0
+
+    runner_cfg = RunnerConfig(
+        dataset=dataset,
+        dataset_t1=dataset_t1,
+        dataset_t2=dataset_t2,
+        dataset_similarity=dataset_similarity,
+        dataset_partition=dataset_partition,
+        dataset_similarity_partition=dataset_similarity_partition,
+        preserve_test=preserve_test,
+        output_path=str(output_dir),
+        structures_dir=structures_dir,
+        protein_ids=bool(split_cfg.get("protein_ids", True)),
+        annotations=bool(split_cfg.get("annotations", True)),
+        annotation_format=str(split_cfg.get("annotation_format", "cafa5")),
+        sequences=bool(split_cfg.get("sequences", True)),
+        go_obo_path=(
+            str(datasets_cfg.get("go_obo_path"))
+            if datasets_cfg.get("go_obo_path") is not None
+            else None
+        ),
+        support_threshold=(
+            int(datasets_cfg.get("support_threshold"))
+            if datasets_cfg.get("support_threshold") is not None
+            else None
+        ),
+        test_subset_manifest_name=str(split_cfg.get("test_subset_manifest_name", "test.csv")),
+    )
+    return strategy, runner_cfg
 
 
 class SplitCreator:
@@ -66,106 +275,7 @@ class SplitCreator:
         logger.info(f"Split type: {self.cfg.split.type}")
         logger.info("=" * 80)
 
-        # Instantiate strategy from Hydra config (Hydra-friendly)
-        # Example in YAML:
-        # strategy:
-        #   _target_: profuse.data.splitting.splits.TemporalSplit
-        #   val_ratio: 0.1
-        #   seed: 42
-        if isinstance(self.cfg.split.strategy, DictConfig) and "_target_" in self.cfg.split.strategy:
-            strategy: BaseSplitStrategy = instantiate(self.cfg.split.strategy)
-        else:
-            strategy = _build_split_strategy(self.cfg.split, self.output_dir)
-
-        dataset_paths = [str(Path(p).expanduser()) for p in self.cfg.datasets.paths]
-        if not dataset_paths:
-            raise ValueError("split_creation.datasets.paths must contain at least one dataset path.")
-
-        split_type = str(self.cfg.split.type)
-        similarity_split_types = {"sequence_similarity", "structural_similarity"}
-        temporal_split_types = {"temporal", "three_way_temporal", "temporal_similarity_stratified"}
-        preserve_test = bool(self.cfg.split.get("preserve_test", False))
-
-        dataset = dataset_paths[0]
-        dataset_t1 = dataset_paths[1] if len(dataset_paths) > 1 and split_type in temporal_split_types else None
-        dataset_t2 = dataset_paths[2] if len(dataset_paths) > 2 and split_type in {"temporal", "three_way_temporal"} else None
-
-        dataset_similarity = None
-        if split_type in similarity_split_types:
-            similarity_path = self.cfg.datasets.get("similarity_path")
-            if similarity_path:
-                dataset_similarity = str(Path(str(similarity_path)).expanduser())
-            elif len(dataset_paths) > 1:
-                dataset_similarity = dataset_paths[1]
-
-        # Optional structures dir for structural splits / temporal stratified
-        structures_dir = None
-        if "structures_dir" in self.cfg.datasets and self.cfg.datasets.structures_dir:
-            structures_dir = str(self.cfg.datasets.structures_dir)
-        elif "structures_dir" in self.cfg.split and self.cfg.split.structures_dir:
-            structures_dir = str(self.cfg.split.structures_dir)
-
-        dataset_partition = (
-            str(self.cfg.datasets.partition)
-            if self.cfg.datasets.get("partition") is not None
-            else None
-        )
-        dataset_similarity_partition = (
-            str(self.cfg.datasets.similarity_partition)
-            if self.cfg.datasets.get("similarity_partition") is not None
-            else None
-        )
-        if preserve_test:
-            if split_type not in {"random", *similarity_split_types}:
-                raise ValueError(
-                    "preserve_test is currently only supported for random, "
-                    "sequence_similarity, and structural_similarity splits."
-                )
-            if dataset_partition not in (None, "train"):
-                raise ValueError("preserve_test requires datasets.partition=train or an omitted partition.")
-            if dataset_similarity is not None or dataset_similarity_partition is not None:
-                raise ValueError(
-                    "preserve_test cannot be combined with datasets.similarity_path, "
-                    "an extra similarity dataset path, or datasets.similarity_partition "
-                    "because the preserved test split is automatically subsetted against "
-                    "the generated train split."
-                )
-            dataset_partition = "train"
-            dataset_similarity = None
-            dataset_similarity_partition = None
-            if not isinstance(strategy, (RandomSplit, SequenceSimilaritySplit, StructuralSimilaritySplit)):
-                raise ValueError(
-                    "preserve_test requires a RandomSplit, SequenceSimilaritySplit, "
-                    "or StructuralSimilaritySplit strategy."
-                )
-            strategy.test_ratio = 0.0
-
-        runner_cfg = RunnerConfig(
-            dataset=dataset,
-            dataset_t1=dataset_t1,
-            dataset_t2=dataset_t2,
-            dataset_similarity=dataset_similarity,
-            dataset_partition=dataset_partition,
-            dataset_similarity_partition=dataset_similarity_partition,
-            preserve_test=preserve_test,
-            output_path=str(self.output_dir),
-            structures_dir=structures_dir,
-            protein_ids=bool(self.cfg.split.get("protein_ids", True)),
-            annotations=bool(self.cfg.split.get("annotations", True)),
-            annotation_format=str(self.cfg.split.get("annotation_format", "cafa5")),
-            sequences=bool(self.cfg.split.get("sequences", True)),
-            go_obo_path=(
-                str(self.cfg.datasets.get("go_obo_path"))
-                if self.cfg.datasets.get("go_obo_path") is not None
-                else None
-            ),
-            support_threshold=(
-                int(self.cfg.datasets.get("support_threshold"))
-                if self.cfg.datasets.get("support_threshold") is not None
-                else None
-            ),
-            test_subset_manifest_name=str(self.cfg.split.get("test_subset_manifest_name", "test.csv")),
-        )
+        strategy, runner_cfg = build_split_strategy_and_runner(self.cfg, self.output_dir)
         # Execute
         result = run_split_from_paths(strategy, runner_cfg)
 

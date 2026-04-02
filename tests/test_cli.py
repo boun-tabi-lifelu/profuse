@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, mock_open
 from click.testing import CliRunner
-from profuse.cli import cli, _resolve_benchmark_resources, _resolve_evaluation_ia_file
+from profuse.cli import cli, _resolve_benchmark_resources
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.evaluation.resource_resolution import resolve_evaluation_ia_file
 
 class TestCLIBase:
     """Base class for CLI tests with common setup."""
@@ -1289,7 +1290,7 @@ class TestEvaluateRealCommand(TestCLIBase):
         bundled_ia = tmp_output_dir / "IA.txt"
         bundled_ia.write_text("GO:0003674\t1.0\n")
 
-        resolved = _resolve_evaluation_ia_file(
+        resolved = resolve_evaluation_ia_file(
             ground_truth=str(gt_file),
             go_obo_path=tmp_output_dir / "go.obo",
             ia_file=None,
@@ -1300,8 +1301,8 @@ class TestEvaluateRealCommand(TestCLIBase):
 
         assert resolved == bundled_ia
 
-    @patch("profuse.cli._annotation_dataset_from_file")
-    @patch("profuse.cli._compute_ia_from_dataset_records")
+    @patch("profuse.evaluation.resource_resolution.annotation_dataset_from_file")
+    @patch("profuse.evaluation.resource_resolution.compute_ia_from_dataset_records")
     def test_resolve_evaluation_ia_file_computes_from_annotation_file(
         self,
         mock_compute_ia,
@@ -1318,7 +1319,7 @@ class TestEvaluateRealCommand(TestCLIBase):
             records={"P1": ProteinRecord(uid="P1", go_annotations=[GOAnnotation(term_id="GO:0003674", aspect="MFO")])}
         )
 
-        resolved = _resolve_evaluation_ia_file(
+        resolved = resolve_evaluation_ia_file(
             ground_truth=str(gt_file),
             go_obo_path=go_obo,
             ia_file=None,
