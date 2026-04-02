@@ -205,3 +205,35 @@ def test_po2go_with_go_featuriser():
         f"Expected (2, {num_candidates}), got {output.logits.shape}"
     )
 
+
+def test_po2go_default_refinement_head_defaults():
+    """PO2GO should expose explicit defaults for the refinement head."""
+    protein_dim = 32
+    label_dim = 16
+    latent_dim = 8
+    num_candidates = 5
+
+    protein_encoder = MockProteinEncoder(output_dim=protein_dim)
+    go_encoder = MockGOEncoder(output_dim=label_dim)
+    fusion = LatentFusion(
+        latent_dim=latent_dim,
+        hidden_dims=[24],
+        dropout=0.1,
+        protein_dim=protein_dim,
+        label_dim=label_dim,
+    )
+
+    model = PO2GO(
+        protein_encoder=protein_encoder,
+        go_encoder=go_encoder,
+        fusion=fusion,
+        head=None,
+        candidate_go_terms=[f"GO:{i:04d}" for i in range(num_candidates)],
+    )
+
+    head_cfg = model.heads[0].get_config()
+    assert head_cfg["input_dim"] == num_candidates
+    assert head_cfg["output_dim"] == num_candidates
+    assert head_cfg["hidden_dims"] == [512]
+    assert head_cfg["dropout"] == 0.1
+    assert head_cfg["activation"] == "relu"
