@@ -36,7 +36,7 @@ class BaseModel(nn.Module, abc.ABC):
         consumes classwise scores after fusion, so its input width should match
         the class dimension.
         """
-        if isinstance(fusion, nn.ModuleDict):
+        if isinstance(fusion, (dict, nn.ModuleDict)):
             if "crossmodal" in fusion and output_dim not in (None, 0):
                 return int(output_dim)
 
@@ -45,6 +45,10 @@ class BaseModel(nn.Module, abc.ABC):
                     fusion_dim = getattr(fusion[key], "output_dim", None)
                     if fusion_dim not in (None, 0):
                         return int(fusion_dim)
+        elif fusion is not None:
+            fusion_dim = getattr(fusion, "output_dim", None)
+            if fusion_dim not in (None, 0):
+                return int(fusion_dim)
 
         encoder_dim = getattr(protein_encoder, "output_dim", None)
         if encoder_dim not in (None, 0):

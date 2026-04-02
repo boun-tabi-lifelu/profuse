@@ -186,17 +186,18 @@ class TestCreateDatasetCommand(TestCLIBase):
         mock_go_instance = Mock()
         mock_obo_file = tmp_output_dir / "go-basic.obo"
         mock_obo_file.parent.mkdir(parents=True, exist_ok=True)
-        mock_obo_file.write_text("[Term]\nid: GO:0003674\nname: molecular_function\n")
+        mock_obo_file.write_text("[Term]\nid: GO:0003674\nname: molecular_function\nnamespace: molecular_function\n")
         mock_go_instance.download.return_value = mock_obo_file
         mock_go_downloader.return_value = mock_go_instance
-        
-        result = runner.invoke(cli, [
-            'create-dataset',
-            '--uniprot-version', '2024_04',
-            '--go-version', '2024-06-17',
-            '--name', 'test-dataset',
-            '--output-dir', str(tmp_output_dir)
-        ])
+
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            result = runner.invoke(cli, [
+                'create-dataset',
+                '--uniprot-version', '2024_04',
+                '--go-version', '2024-06-17',
+                '--name', 'test-dataset',
+                '--output-dir', str(tmp_output_dir)
+            ])
         
         assert result.exit_code == 0
         assert "Dataset created successfully!" in result.output
@@ -214,13 +215,14 @@ class TestCreateDatasetCommand(TestCLIBase):
         mock_downloader_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
-        result = runner.invoke(cli, [
-            'create-dataset',
-            '--uniprot-version', '2024_04',
-            '--evidence-codes', 'EXP,IDA,IPI',
-            '--name', 'test-dataset',
-            '--output-dir', str(tmp_output_dir)
-        ])
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            result = runner.invoke(cli, [
+                'create-dataset',
+                '--uniprot-version', '2024_04',
+                '--evidence-codes', 'EXP,IDA,IPI',
+                '--name', 'test-dataset',
+                '--output-dir', str(tmp_output_dir)
+            ])
         
         assert result.exit_code == 0
         assert "Dataset created successfully!" in result.output
@@ -396,7 +398,7 @@ class TestCreateDatasetCommand(TestCLIBase):
         fasta_path.write_text(">sp|P12345|TEST_HUMAN Test protein\nMKTVLGLVLL\n")
         
         with patch('profuse.data.dataset.ProteinDataset.save') as mock_save:
-            with patch.object(Path, 'exists', return_value=True):
+            with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
                 result = runner.invoke(cli, [
                     'create-dataset',
                     '--goa-version', '2016-06-08',

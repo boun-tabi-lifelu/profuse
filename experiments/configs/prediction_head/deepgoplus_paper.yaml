@@ -1,6 +1,7 @@
 _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
 input_dim: null
 output_dim: ${dataset.num_classes}
-hidden_dims: [${dataset.num_classes}]
+hidden_dims:
+  - ${dataset.num_classes}
 dropout: 0.0
 activation: relu

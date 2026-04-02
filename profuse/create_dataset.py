@@ -33,14 +33,8 @@ import hydra
 from omegaconf import DictConfig, OmegaConf
 
 from profuse.data.dataset import ProteinDataset
-from profuse.data.downloaders import (
-    GOADownloader,
-    UniProtDownloader,
-    GODownloader,
-    UniProtCurrentFastaDownloader,
-    UniProtRestAPIDownloader
-)
-from profuse.data.benchmarks.downloader import BenchmarkDownloader
+from profuse.data import downloaders as data_downloaders
+from profuse.data.benchmarks import downloader as benchmark_downloader_module
 
 
 
@@ -261,7 +255,7 @@ def create_dataset_from_request(
     if request.uniprot_version or request.protein_ids_file:
         logger.info("Downloading and processing UniProt data")
         uniprot_dir = root_path / "raw" / "uniprot" / f"release_{request.uniprot_version}"
-        uniprot_downloader = UniProtDownloader(uniprot_dir)
+        uniprot_downloader = data_downloaders.UniProtDownloader(uniprot_dir)
 
         ids_from_file: list[str] = []
         if request.protein_ids_file:
@@ -298,7 +292,7 @@ def create_dataset_from_request(
     if request.goa_version:
         logger.info("Downloading GOA data (version %s)", request.goa_version)
         goa_dir = root_path / "raw" / "goa" / f"release_{request.goa_version}"
-        goa_downloader = GOADownloader(goa_dir)
+        goa_downloader = data_downloaders.GOADownloader(goa_dir)
         goa_csv_path = goa_downloader.download(version=request.goa_version, evidence_codes=evidence_codes_list)
         logger.info("Downloaded GOA data to %s", goa_csv_path)
 
@@ -313,7 +307,7 @@ def create_dataset_from_request(
             fasta_path = current_fasta_dir / "uniprot_sprot.fasta"
             if not fasta_path.exists():
                 logger.info("Current SwissProt FASTA not found, downloading")
-                fasta_downloader = UniProtCurrentFastaDownloader(current_fasta_dir)
+                fasta_downloader = data_downloaders.UniProtCurrentFastaDownloader(current_fasta_dir)
                 fasta_path = fasta_downloader.download_and_extract(keep_compressed=True)
                 logger.info("Downloaded current SwissProt FASTA to %s", fasta_path)
             else:
@@ -336,7 +330,7 @@ def create_dataset_from_request(
             cafa5_dir = root_path / "benchmarks" / "cafa5"
             if not cafa5_dir.exists() or not any(cafa5_dir.iterdir()):
                 logger.info("CAFA5 dataset not found, downloading")
-                benchmark_downloader = BenchmarkDownloader(cafa5_dir)
+                benchmark_downloader = benchmark_downloader_module.BenchmarkDownloader(cafa5_dir)
                 cafa5_path = benchmark_downloader.download("cafa5")
                 logger.info("Downloaded CAFA5 dataset to %s", cafa5_path)
             else:
@@ -380,7 +374,7 @@ def create_dataset_from_request(
                 cafa5_test_path = root_path / "benchmarks" / "cafa5" / "Test(Targets)" / "testsuperset.fasta"
                 if not cafa5_train_path.exists() or not cafa5_test_path.exists():
                     logger.info("CAFA5 data not found, downloading")
-                    benchmark_downloader = BenchmarkDownloader(root_path / "benchmarks" / "cafa5")
+                    benchmark_downloader = benchmark_downloader_module.BenchmarkDownloader(root_path / "benchmarks" / "cafa5")
                     cafa5_path = benchmark_downloader.download("cafa5")
                     logger.info("Downloaded CAFA5 dataset to %s", cafa5_path)
 
@@ -405,7 +399,7 @@ def create_dataset_from_request(
                 )
 
             if missing_proteins:
-                rest_downloader = UniProtRestAPIDownloader()
+                rest_downloader = data_downloaders.UniProtRestAPIDownloader()
                 updated_records = rest_downloader.get_sequences_with_records(
                     protein_ids=missing_proteins,
                     goa_dataset=goa_dataset,
@@ -435,7 +429,7 @@ def create_dataset_from_request(
     if request.go_version:
         logger.info("Downloading GO data")
         go_dir = root_path / "raw" / "go"
-        go_downloader = GODownloader(go_dir)
+        go_downloader = data_downloaders.GODownloader(go_dir)
         go_obo_path = go_downloader.download(request.go_version)
         logger.info("Downloaded GO data to %s", go_obo_path)
 
@@ -478,7 +472,9 @@ def create_dataset_from_request(
 
         logger.info("Loaded %s dataset with %d proteins", benchmark_name, len(dataset.records))
 
-    if go_obo_path and dataset.records:
+    has_go_annotations = any(rec.go_annotations for rec in dataset.records.values())
+
+    if go_obo_path and has_go_annotations:
         logger.info("Mapping GO terms to aspects")
         if not go_obo_path.exists():
             raise ValueError(f"GO OBO file not found at {go_obo_path}")
@@ -513,7 +509,7 @@ def create_dataset_from_request(
         logger.info("Unique GO terms after aspect mapping: %d", unique_final)
         logger.info("Net change in unique terms: %d", unique_final - unique_before)
 
-    if request.support_threshold is not None and dataset.records:
+    if request.support_threshold is not None and has_go_annotations:
         logger.info("Pruning low-support GO terms (protein-level support >= %d)", request.support_threshold)
         dataset, stats_prune = dataset.prune_go_terms_by_support(
             min_support=request.support_threshold,
