@@ -576,23 +576,26 @@ class MetricsCalculator:
             ic_arr = None
 
         # ---- FAST CORE ----
-        # Use float32 to reduce memory bandwidth and speed up cumsums
-        pred = np.asarray(pred_matrix, dtype=np.float32)
+        # Keep float precision aligned with the reference implementation.
+        # Downcasting self.tau_arr / predictions to float32 changes inclusive
+        # boundary behavior for values like 0.6 versus arange-generated taus
+        # such as 0.6000000000000001, which breaks parity with _compute_metrics.
+        pred = np.asarray(pred_matrix, dtype=np.float64)
         gt_bool = np.asarray(ground_truth_matrix, dtype=bool)
 
         P, T = pred.shape
-        tau = np.asarray(self.tau_arr, dtype=np.float32)
+        tau = np.asarray(self.tau_arr, dtype=np.float64)
         K = tau.shape[0]
 
         # weights per term
         if ic_arr is None:
             # unweighted
-            gt_w = gt_bool.astype(np.float32)                # (P,T)
+            gt_w = gt_bool.astype(np.float64)                # (P,T)
             gt_total = gt_w.sum(axis=1)                      # (P,)
-            pred_total = np.float32(T)                       # scalar
+            pred_total = float(T)                            # scalar
         else:
-            w = np.asarray(ic_arr, dtype=np.float32)         # (T,)
-            gt_w = gt_bool.astype(np.float32) * w[None, :]   # (P,T)
+            w = np.asarray(ic_arr, dtype=np.float64)         # (T,)
+            gt_w = gt_bool.astype(np.float64) * w[None, :]   # (P,T)
             gt_total = gt_w.sum(axis=1)                      # (P,)
 
         # Sort predictions ascending per protein
@@ -606,34 +609,34 @@ class MetricsCalculator:
             # predicted weight is just count -> prefix is [0..T] for every row
             # we avoid building a huge (P,T+1) array for pred_prefix in the unweighted case
             tp_prefix = np.concatenate(
-                [np.zeros((P, 1), dtype=np.float32),
-                np.cumsum(tp_sorted, axis=1, dtype=np.float32)],
+                [np.zeros((P, 1), dtype=np.float64),
+                np.cumsum(tp_sorted, axis=1, dtype=np.float64)],
                 axis=1
             )                                                # (P, T+1)
             tp_total = gt_total                               # (P,)
         else:
-            w = np.asarray(ic_arr, dtype=np.float32)
+            w = np.asarray(ic_arr, dtype=np.float64)
             w_sorted = w[order]                               # (P,T)
             pred_prefix = np.concatenate(
-                [np.zeros((P, 1), dtype=np.float32),
-                np.cumsum(w_sorted, axis=1, dtype=np.float32)],
+                [np.zeros((P, 1), dtype=np.float64),
+                np.cumsum(w_sorted, axis=1, dtype=np.float64)],
                 axis=1
             )                                                # (P, T+1)
             tp_prefix = np.concatenate(
-                [np.zeros((P, 1), dtype=np.float32),
-                np.cumsum(tp_sorted, axis=1, dtype=np.float32)],
+                [np.zeros((P, 1), dtype=np.float64),
+                np.cumsum(tp_sorted, axis=1, dtype=np.float64)],
                 axis=1
             )                                                # (P, T+1)
             pred_total = pred_prefix[:, -1]                  # (P,)
             tp_total = tp_prefix[:, -1]                      # (P,)
 
         # Outputs
-        n_out  = np.empty(K, dtype=np.float32)
-        tp_out = np.empty(K, dtype=np.float32)
-        fp_out = np.empty(K, dtype=np.float32)
-        fn_out = np.empty(K, dtype=np.float32)
-        pr_out = np.empty(K, dtype=np.float32)
-        rc_out = np.empty(K, dtype=np.float32)
+        n_out  = np.empty(K, dtype=np.float64)
+        tp_out = np.empty(K, dtype=np.float64)
+        fp_out = np.empty(K, dtype=np.float64)
+        fn_out = np.empty(K, dtype=np.float64)
+        pr_out = np.empty(K, dtype=np.float64)
+        rc_out = np.empty(K, dtype=np.float64)
 
         # Main loop over tau: O(K*P*logT) for searchsorted + O(K*P) arithmetic
         for k, tval in enumerate(tau):
@@ -646,20 +649,20 @@ class MetricsCalculator:
 
             if ic_arr is None:
                 # suffix predicted weight per protein is count
-                pred_w = (T - idx).astype(np.float32)
+                pred_w = (T - idx).astype(np.float64)
             else:
                 pred_w = pred_total - np.take_along_axis(pred_prefix, idx[:, None], axis=1).ravel()
 
             fp_w = pred_w - tp_w
             fn_w = gt_total - tp_w
 
-            n_out[k]  = (pred_w > 0).sum(dtype=np.float32)
-            tp_out[k] = tp_w.sum(dtype=np.float32)
-            fp_out[k] = fp_w.sum(dtype=np.float32)
-            fn_out[k] = fn_w.sum(dtype=np.float32)
+            n_out[k]  = (pred_w > 0).sum(dtype=np.float64)
+            tp_out[k] = tp_w.sum(dtype=np.float64)
+            fp_out[k] = fp_w.sum(dtype=np.float64)
+            fn_out[k] = fn_w.sum(dtype=np.float64)
 
-            pr_out[k] = np.divide(tp_w, pred_w, out=np.zeros_like(tp_w), where=pred_w > 0).sum(dtype=np.float32)
-            rc_out[k] = np.divide(tp_w, gt_total, out=np.zeros_like(tp_w), where=gt_total > 0).sum(dtype=np.float32)
+            pr_out[k] = np.divide(tp_w, pred_w, out=np.zeros_like(tp_w), where=pred_w > 0).sum(dtype=np.float64)
+            rc_out[k] = np.divide(tp_w, gt_total, out=np.zeros_like(tp_w), where=gt_total > 0).sum(dtype=np.float64)
 
         metrics = np.stack([n_out, tp_out, fp_out, fn_out, pr_out, rc_out], axis=1)
         return pd.DataFrame(metrics, columns=["n", "tp", "fp", "fn", "pr", "rc"])

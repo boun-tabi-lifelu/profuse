@@ -19,6 +19,15 @@ import pandas as pd
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.models.base_model import BaseModel
+from profuse.models.hub import (
+    MODEL_REGISTRY,
+    ensure_model_registered,
+    extract_model_key,
+    has_custom_pretrained_loader,
+    load_model_config,
+    load_pretrained_model,
+    resolve_pretrained_config_path,
+)
 from profuse.models.schema.inputs import BatchProteinInput
 
 from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
@@ -33,6 +42,7 @@ from profuse.label_space import (
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
 
 
 MODEL_IMPORT_PATHS: Dict[str, str] = {
@@ -90,49 +100,57 @@ def _ensure_model_registered(model_key: str) -> None:
             f"Model key '{model_key}' was not registered after importing '{module_path}'."
         )
 
-
 def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     inference_cfg = cfg.inference
     repo_id = inference_cfg.get("hf_repo_id", None)
     if not repo_id:
         raise ValueError("inference.model_source='hf' requires inference.hf_repo_id.")
 
-    from huggingface_hub import hf_hub_download
-
     revision = inference_cfg.get("hf_revision", None)
     cache_dir = inference_cfg.get("hf_cache_dir", None)
     token = inference_cfg.get("hf_token", None)
     local_files_only = bool(inference_cfg.get("hf_local_files_only", False))
+    strict = bool(inference_cfg.get("strict", False))
 
-    config_path = hf_hub_download(
-        repo_id=repo_id,
-        filename="config.json",
+    config_path = resolve_pretrained_config_path(
+        repo_id,
         revision=revision,
         cache_dir=cache_dir,
-        token=token,
         local_files_only=local_files_only,
+        token=token,
     )
-    with open(config_path) as f:
-        config = json.load(f)
+    config = load_model_config(config_path)
+    model_key = extract_model_key(config)
 
-    model_key = config.get("model_key", None)
-    if not model_key:
-        raise ValueError(f"HF repo '{repo_id}' config.json does not include 'model_key'.")
+    if model_key:
+        ensure_model_registered(model_key)
+        model_cls = MODEL_REGISTRY[model_key]
+        if has_custom_pretrained_loader(model_cls):
+            logger.info(
+                "Loading model from HF Hub repo '%s' via custom model loader '%s'",
+                repo_id,
+                model_key,
+            )
+            return model_cls.from_pretrained(
+                repo_id,
+                revision=revision,
+                cache_dir=cache_dir,
+                token=token,
+                local_files_only=local_files_only,
+                map_location=map_location,
+                strict=strict,
+            )
 
-    _ensure_model_registered(model_key)
-    model_cls = _get_model_registry()[model_key]
-
-    logger.info("Loading model from HF Hub repo '%s' (model_key=%s)", repo_id, model_key)
-    model = model_cls.from_pretrained(
+    logger.info("Loading model from HF Hub repo '%s' via generic loader", repo_id)
+    return load_pretrained_model(
         repo_id,
         revision=revision,
         cache_dir=cache_dir,
         token=token,
         local_files_only=local_files_only,
         map_location=map_location,
-        strict=bool(inference_cfg.get("strict", False)),
+        strict=strict,
     )
-    return model
 
 
 def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:

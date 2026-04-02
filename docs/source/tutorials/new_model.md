@@ -507,6 +507,42 @@ aspect: ${dataset.aspect}
 
 ## Model Registration and Hub Integration
 
+### Unified Model Creation
+
+Prefer `BaseModel.create(...)` when code needs to accept multiple model specifications through one interface.
+
+It supports:
+
+- Hydra-style config objects
+- Registered model keys such as `"deepgoplus"` or `"embedding_mlp"`
+- Explicit model classes
+- Hub config payloads containing `model_key`
+- Full component-level `BaseModel` configs
+
+Examples:
+
+```python
+from profuse.models.base_model import BaseModel
+from profuse.models.sequential.emb_mlp import EmbeddingMLP, EmbeddingMLPConfig
+
+# From a registry key + kwargs
+model = BaseModel.create(
+    model="embedding_mlp",
+    init_kwargs={"encoder_dim": 1280, "source_name": "esm1b_hf"},
+)
+
+# From an explicit class + structured config
+model = BaseModel.create(
+    model=EmbeddingMLP,
+    config=EmbeddingMLPConfig(encoder_dim=1280, source_name="esm1b_hf"),
+)
+
+# From a loaded config payload
+model = BaseModel.create(config=cfg)
+```
+
+Using this entrypoint keeps direct class construction, config-driven construction, and deserialization on the same code path.
+
 ### Hub Compatibility
 
 To make your model compatible with Hugging Face Hub:
@@ -567,6 +603,13 @@ model.save_pretrained("./my_model")
 # Push to Hub
 model.push_to_hub("username/my-protein-model")
 ```
+
+Artifact formats:
+
+- `save_pretrained()` writes `config.json` and `pytorch_model.safetensors`
+- `BaseModel.save(...)` writes `config.yaml` and `model.pt`
+
+Both layouts can now be reconstructed through the unified loader, including `from_pretrained(...)` and `python -m profuse.inference inference.model_source=hf ...`. For new Hub uploads, prefer `save_pretrained()` because it stores the Hub-native config payload and `model_key`.
 
 Load from Hub:
 

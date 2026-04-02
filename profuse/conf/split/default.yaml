@@ -1,0 +1,18 @@
+# Default split creation configuration template
+# Copy and modify this template for experiment-specific splits
+
+# Split configuration
+type: null  # temporal, random, or sequence_similarity
+strategy: null  # two_way or three_way
+dataset_names: []  # Names for each dataset in the split
+protein_ids: true  # Include protein IDs
+annotations: true  # Include annotations
+annotation_format: null  # cafa5, etc.
+sequences: true  # Include sequences
+output_name: null  # Output dataset name
+
+# Output configuration
+output:
+  data_dir: ${env.paths.data_dir}
+  save_splits: true
+  save_metadata: true
