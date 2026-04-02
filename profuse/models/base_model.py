@@ -3,7 +3,8 @@ import torch
 import torch.nn as nn
 import logging
 import os
-
+from pathlib import Path
+from tqdm import tqdm
 # set logging level to INFO
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -21,6 +22,86 @@ from .schema.inputs import BatchProteinInput, BatchGOInput
 from .schema.outputs import BatchAnnotationOutput, BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput, BatchGOEmbeddingOutput
 
 class BaseModel(nn.Module, abc.ABC):
+    @staticmethod
+    def _infer_function_head_input_dim(
+        protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
+        fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]],
+        *,
+        output_dim: Optional[int] = None,
+    ) -> int:
+        """Infer FunctionPredictionHead.input_dim from the active model stack.
+
+        For standard protein-only classifiers, the head consumes the protein
+        encoder output directly. For crossmodal PO2GO-style models, the head
+        consumes classwise scores after fusion, so its input width should match
+        the class dimension.
+        """
+        if isinstance(fusion, (dict, nn.ModuleDict)):
+            if "crossmodal" in fusion and output_dim not in (None, 0):
+                return int(output_dim)
+
+            for key in ("late", "default"):
+                if key in fusion:
+                    fusion_dim = getattr(fusion[key], "output_dim", None)
+                    if fusion_dim not in (None, 0):
+                        return int(fusion_dim)
+        elif fusion is not None:
+            fusion_dim = getattr(fusion, "output_dim", None)
+            if fusion_dim not in (None, 0):
+                return int(fusion_dim)
+
+        encoder_dim = getattr(protein_encoder, "output_dim", None)
+        if encoder_dim not in (None, 0):
+            return int(encoder_dim)
+
+        raise ValueError(
+            "Cannot infer FunctionPredictionHead.input_dim automatically. "
+            "Set heads.input_dim explicitly, or use an encoder/fusion that "
+            "exposes output_dim."
+        )
+
+    @classmethod
+    def _resolve_head_config(
+        cls,
+        head_cfg: Union[DictConfig, dict],
+        protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
+        fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]],
+    ) -> Union[DictConfig, dict]:
+        """Fill auto-resolved FunctionPredictionHead fields before instantiate()."""
+        if not isinstance(head_cfg, (DictConfig, dict)):
+            return head_cfg
+
+        target = head_cfg.get("_target_", None)
+        if target != "profuse.models.prediction_heads.classifier.FunctionPredictionHead":
+            return head_cfg
+
+        input_dim = head_cfg.get("input_dim", None)
+        if input_dim not in (None, "", "auto"):
+            return head_cfg
+
+        output_dim = head_cfg.get("output_dim", None)
+        resolved_input_dim = cls._infer_function_head_input_dim(
+            protein_encoder,
+            fusion,
+            output_dim=output_dim,
+        )
+
+        if isinstance(head_cfg, DictConfig):
+            resolved_cfg = OmegaConf.create(
+                OmegaConf.to_container(head_cfg, resolve=False)
+            )
+            OmegaConf.update(
+                resolved_cfg,
+                "input_dim",
+                int(resolved_input_dim),
+                force_add=True,
+            )
+            return resolved_cfg
+
+        resolved_cfg = dict(head_cfg)
+        resolved_cfg["input_dim"] = int(resolved_input_dim)
+        return resolved_cfg
+
     def __init__(
         self,
         protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
@@ -316,7 +397,7 @@ class BaseModel(nn.Module, abc.ABC):
         all_rows: List[Tuple[str, str, float]] = []
 
         with torch.no_grad():
-            for batch in loader:
+            for batch in tqdm(loader):
                 if hasattr(batch, "to"):
                     batch = batch.to(device)
 
@@ -396,6 +477,43 @@ class BaseModel(nn.Module, abc.ABC):
         logger.info(f"Saved model to {model_path}")
         logger.info(f"Saved config to {config_path}")
 
+    @staticmethod
+    def resolve_config_path(load_dir: str, filename: str = "model.pt") -> Path:
+        """
+        Resolve the most likely config.yaml location for a locally trained model.
+
+        Supported layouts:
+          - <load_dir>/config.yaml
+          - <load_dir>/.hydra/config.yaml
+          - <checkpoint_parent>/config.yaml when filename points into a subdir
+          - <load_dir>/checkpoints/config.yaml for Lightning checkpoint runs
+        """
+        load_dir_path = Path(load_dir)
+        model_path = load_dir_path / filename
+        checkpoint_parent = model_path.parent
+
+        candidates = [
+            checkpoint_parent / "config.yaml",
+            load_dir_path / "config.yaml",
+            load_dir_path / "checkpoints" / "config.yaml",
+            load_dir_path / ".hydra" / "config.yaml",
+        ]
+
+        seen = set()
+        for candidate in candidates:
+            candidate = candidate.resolve()
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            if candidate.is_file():
+                return candidate
+
+        searched = ", ".join(str(path) for path in candidates)
+        raise FileNotFoundError(
+            f"Config file not found for load_dir={load_dir!r}, filename={filename!r}. "
+            f"Searched: {searched}"
+        )
+
     @classmethod
     def load_from_dir(cls, load_dir: str, 
                       filename: str = "model.pt", 
@@ -411,14 +529,12 @@ class BaseModel(nn.Module, abc.ABC):
             config.yaml   # Hydra run config OR bare model config
             epoch=..step=..ckpt  # Lightning checkpoint with 'state_dict'
         """
-        config_path = os.path.join(load_dir, "config.yaml")
+        config_path = cls.resolve_config_path(load_dir, filename)
         model_path = os.path.join(load_dir, filename)
 
-        assert os.path.exists(config_path), f"Config file not found: {config_path}"
         assert os.path.exists(model_path), f"Model file not found: {model_path}"
 
   
-
         config = OmegaConf.load(config_path)
         if isinstance(config, DictConfig) and "model" in config:
             model_cfg = config.model
@@ -556,4 +672,3 @@ if __name__ == "__main__":
 
     output = structure_model(batch)
     print(output)
-    # run python -m profuse

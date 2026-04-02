@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from typing import List, Union, Optional, Dict, Any
 from dataclasses import dataclass, field, asdict
 import torch.nn as nn
@@ -11,13 +12,46 @@ from profuse.models.fusion.mlp_fusion import MLPFusion, MLPFusionConfig
 from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
 
+INTERLABELGO_RESIDUAL_BY_ASPECT = {
+    "BPO": True,
+    "CCO": False,
+    "MFO": False,
+}
+
 
 @dataclass
 class InterLabelGOConfig:
-    protein_encoder: ESMEncoderConfig = ESMEncoderConfig(path="~/.cache/profuse/esm", model="ESM-2-3B", layers=[34,35,36])
-    pooling: ReducePoolingConfig = ReducePoolingConfig("mean")
-    fusion: MLPFusionConfig = MLPFusionConfig()             
-    head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1)  # override in YAML
+    protein_encoder: ESMEncoderConfig = field(
+        default_factory=lambda: ESMEncoderConfig(
+            path="~/.cache/profuse/esm",
+            model="ESM-2-3B",
+            layers=[34, 35, 36],
+        )
+    )
+    pooling: ReducePoolingConfig = field(
+        default_factory=lambda: ReducePoolingConfig("mean")
+    )
+    fusion: MLPFusionConfig = field(
+        default_factory=lambda: MLPFusionConfig(
+            branch_hidden=[2048],
+            branch_dropout=0.3,
+            branch_activation="gelu",
+            shared_weights=False,
+            pre_input_norm="bn",
+            post_concat_dim=2048,
+            add_residual=False,
+            residual_dropout=0.1,
+            residual_activation="gelu",
+            residual_norm="bn",
+        )
+    )
+    head: FunctionHeadConfig = field(
+        default_factory=lambda: FunctionHeadConfig(
+            output_dim=1,
+            hidden_dims=[],
+            dropout=0.0,
+        )
+    )
     go_encoder: Optional[Dict[str, Any]] = None
     task_transform: Optional[Dict[str, Any]] = None
     aspect: Optional[str] = None  # e.g., "MF", "BP", "CC"
@@ -34,27 +68,58 @@ class InterLabelGOPresetConfig:
     esm_model: str = "ESM-2-3B" 
     esm_layers: Optional[List[int]] = field(default_factory=lambda: [34, 35, 36])
     pooling: str = "mean"
-    head_hidden: List[int] = field(default_factory=lambda: [512, 256])
-    dropout: float = 0.1
+    branch_hidden: List[int] = field(default_factory=lambda: [2048])
+    branch_dropout: float = 0.3
+    branch_activation: str = "gelu"
+    shared_weights: bool = False
+    pre_input_norm: str = "bn"
+    post_concat_dim: int = 2048
+    add_residual: Optional[bool] = None
+    infer_add_residual_from_aspect: bool = True
+    residual_dropout: float = 0.1
+    residual_activation: str = "gelu"
+    residual_norm: str = "bn"
+    head_hidden: List[int] = field(default_factory=list)
+    dropout: float = 0.0
     num_classes: Optional[int] = None
     aspect: Optional[str] = None
     label2id: Optional[Dict[str, int]] = None
     id2label: Optional[Dict[int, str]] = None
 
 
-def build_interlabelgo(
+def make_interlabelgo_config(
     cfg: InterLabelGOPresetConfig,
     head_cfg: Optional[Dict[str, Any]] = None,
-) -> "InterLabelGOModel":
-    """
-    Beginner-friendly builder that composes a generic InterLabelConfig
-    and calls InterLabelGOModel.from_config(). No duplicated logic.
-    """
-    if isinstance(head_cfg, dict):
+    fusion_cfg: Optional[Dict[str, Any]] = None,
+) -> InterLabelGOConfig:
+    if isinstance(head_cfg, Mapping):
         if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
             cfg.head_hidden = list(head_cfg["hidden_dims"])
         if "dropout" in head_cfg and head_cfg["dropout"] is not None:
             cfg.dropout = float(head_cfg["dropout"])
+
+    late_fusion_cfg = fusion_cfg.get("late") if isinstance(fusion_cfg, Mapping) else None
+    if isinstance(late_fusion_cfg, Mapping):
+        if "branch_hidden" in late_fusion_cfg and late_fusion_cfg["branch_hidden"] is not None:
+            cfg.branch_hidden = list(late_fusion_cfg["branch_hidden"])
+        if "branch_dropout" in late_fusion_cfg and late_fusion_cfg["branch_dropout"] is not None:
+            cfg.branch_dropout = float(late_fusion_cfg["branch_dropout"])
+        if "branch_activation" in late_fusion_cfg and late_fusion_cfg["branch_activation"] is not None:
+            cfg.branch_activation = str(late_fusion_cfg["branch_activation"])
+        if "shared_weights" in late_fusion_cfg and late_fusion_cfg["shared_weights"] is not None:
+            cfg.shared_weights = bool(late_fusion_cfg["shared_weights"])
+        if "pre_input_norm" in late_fusion_cfg and late_fusion_cfg["pre_input_norm"] is not None:
+            cfg.pre_input_norm = str(late_fusion_cfg["pre_input_norm"])
+        if "post_concat_dim" in late_fusion_cfg and late_fusion_cfg["post_concat_dim"] is not None:
+            cfg.post_concat_dim = int(late_fusion_cfg["post_concat_dim"])
+        if "add_residual" in late_fusion_cfg and late_fusion_cfg["add_residual"] is not None:
+            cfg.add_residual = bool(late_fusion_cfg["add_residual"])
+        if "residual_dropout" in late_fusion_cfg and late_fusion_cfg["residual_dropout"] is not None:
+            cfg.residual_dropout = float(late_fusion_cfg["residual_dropout"])
+        if "residual_activation" in late_fusion_cfg and late_fusion_cfg["residual_activation"] is not None:
+            cfg.residual_activation = str(late_fusion_cfg["residual_activation"])
+        if "residual_norm" in late_fusion_cfg and late_fusion_cfg["residual_norm"] is not None:
+            cfg.residual_norm = str(late_fusion_cfg["residual_norm"])
 
     cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
     cfg.id2label = json.load(open(cfg.id2label)) if isinstance(cfg.id2label, str) else cfg.id2label
@@ -62,16 +127,54 @@ def build_interlabelgo(
     assert cfg.num_classes is not None or cfg.label2id is not None, "Either num_classes or label2id must be provided."
     assert isinstance(cfg.label2id, dict) or cfg.label2id is None, "label2id must be a dict if provided."
 
-    generic = InterLabelGOConfig(
-        protein_encoder=ESMEncoderConfig(model=cfg.esm_model, layers=cfg.esm_layers),
+    add_residual = cfg.add_residual
+    if add_residual is None and cfg.infer_add_residual_from_aspect:
+        add_residual = INTERLABELGO_RESIDUAL_BY_ASPECT.get(cfg.aspect or "", False)
+    if add_residual is None:
+        add_residual = False
+
+    return InterLabelGOConfig(
+        protein_encoder=ESMEncoderConfig(
+            path=cfg.path,
+            model=cfg.esm_model,
+            layers=cfg.esm_layers,
+        ),
         pooling=ReducePoolingConfig(cfg.pooling),
-        # TODO: expose fusion params?
-        fusion=MLPFusionConfig(), # might be included later
-        head=FunctionHeadConfig(hidden_dims=cfg.head_hidden, dropout=cfg.dropout, output_dim=len(cfg.label2id) if cfg.label2id else (cfg.num_classes or 1)),
+        fusion=MLPFusionConfig(
+            branch_hidden=cfg.branch_hidden,
+            branch_dropout=cfg.branch_dropout,
+            branch_activation=cfg.branch_activation,
+            shared_weights=cfg.shared_weights,
+            pre_input_norm=cfg.pre_input_norm,
+            post_concat_dim=cfg.post_concat_dim,
+            add_residual=add_residual,
+            residual_dropout=cfg.residual_dropout,
+            residual_activation=cfg.residual_activation,
+            residual_norm=cfg.residual_norm,
+        ),
+        head=FunctionHeadConfig(
+            hidden_dims=cfg.head_hidden,
+            dropout=cfg.dropout,
+            output_dim=len(cfg.label2id) if cfg.label2id else (cfg.num_classes or 1),
+        ),
+        aspect=cfg.aspect,
         label2id=cfg.label2id,
         id2label=cfg.id2label,
     )
-    return InterLabelGOModel.from_config(generic)
+
+
+def build_interlabelgo(
+    cfg: InterLabelGOPresetConfig,
+    head_cfg: Optional[Dict[str, Any]] = None,
+    fusion_cfg: Optional[Dict[str, Any]] = None,
+) -> "InterLabelGOModel":
+    """
+    Beginner-friendly builder that composes a generic InterLabelConfig
+    and calls InterLabelGOModel.from_config(). No duplicated logic.
+    """
+    return InterLabelGOModel.from_config(
+        make_interlabelgo_config(cfg, head_cfg=head_cfg, fusion_cfg=fusion_cfg)
+    )
 
 @register_model("interlabel_go")
 class InterLabelGOModel(HubBaseModel):
@@ -123,7 +226,7 @@ class InterLabelGOModel(HubBaseModel):
         protein_encoder = ESMProteinEncoder(**cfg.protein_encoder.to_kwargs())
         pooling = ReducePooling(**cfg.pooling.to_kwargs())
         fusion = nn.ModuleDict({"late": MLPFusion(**cfg.fusion.to_kwargs())})
-        n_branches = len(cfg.protein_encoder.layers)
+        n_branches = len(cfg.protein_encoder.layers) if cfg.protein_encoder.layers else 1
         per_branch_out = cfg.fusion.branch_hidden[-1]
         concat_dim = per_branch_out * n_branches
         final_dim = concat_dim if cfg.fusion.post_concat_dim is None else cfg.fusion.post_concat_dim
@@ -224,7 +327,7 @@ class InterLabelGOModel(HubBaseModel):
                 InterLabelGOConfig(
                     protein_encoder=ESMEncoderConfig(**ilc["protein_encoder"]),
                     pooling=ReducePoolingConfig(**ilc["pooling"]),
-                    fusion=BaseFusionConfig(**ilc["fusion"]),
+                    fusion=MLPFusionConfig(**ilc["fusion"]),
                     head=FunctionHeadConfig(**ilc["head"]),
                     go_encoder=ilc.get("go_encoder"),
                     task_transform=ilc.get("task_transform"),

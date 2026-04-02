@@ -150,8 +150,11 @@ class BaseLightningModule(pl.LightningModule):
             # Fallbacks in case ModelCheckpoint is not found
             base_dir = Path(ckpt_cb.dirpath) if (ckpt_cb and ckpt_cb.dirpath) else Path(self.trainer.default_root_dir)
             out_dir = base_dir 
-            out_dir.mkdir(parents=True, exist_ok=True)  
-            OmegaConf.save(self.cfg, out_dir / "config.yaml")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            resolved_cfg = OmegaConf.create(
+                OmegaConf.to_container(self.cfg, resolve=True)
+            )
+            OmegaConf.save(resolved_cfg, out_dir / "config.yaml")
 
     @classmethod
     def load_from_dir(
