@@ -61,6 +61,12 @@ python -m profuse.data_pipeline pipeline=cafa5
 
 Create the pooled ESM1b embeddings once per dataset.
 
+Storage/training guidance for pooled protein embeddings:
+- keep `$CAFA3_EMBED_DIR` / `$CAFA5_EMBED_DIR` as the archival source of truth
+- `embeddings.parquet` is useful for interchange and Hub publishing
+- use `backend=in_memory` when the pooled table fits in RAM
+- use `backend=memmap` with `cache_dir=$.../cache` when host RAM is tight
+
 ```bash
 python -m profuse.embed_protein \
   dataset=cafa3 \

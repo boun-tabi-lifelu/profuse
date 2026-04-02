@@ -8,8 +8,11 @@ report_stats: True
 num_classes: 489 # 489 for MFO
 dataset_type: structure
 batch_size: 16
-num_workers: 4
-pin_memory: True
+loader_profile: auto
+num_workers: null
+pin_memory: null
+persistent_workers: null
+prefetch_factor: null
 shuffle_train: True
 label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json
 structure_raw_dir: ${dataset.source}/pdb

@@ -442,21 +442,10 @@ class ResidueMemmapStore(BaseEmbeddingStore):
     def memmap(self) -> np.memmap:
         if self._memmap is None:
             if not self.data_path.exists():
-                if self.manifest_path is None:
-                    raise FileNotFoundError(
-                        f"Memmap file and manifest not found: {self.data_path}\n"
-                        "Cannot build ResidueMemmapStore without source data."
-                    )
-                else:
-                    logger.warning(
-                        f"Memmap file not found: {self.data_path}\n"
-                        "Attempting to build from shards as fallback..."
-                    )
-                    ResidueMemmapStore.build_from_shards(
-                        manifest_path=self.manifest_path,
-                        out_dir=self.data_path.parent,
-                        base_name=self.data_path.stem,
-                    )
+                raise FileNotFoundError(
+                    f"Memmap file not found: {self.data_path}. "
+                    "Build the cache from shards first."
+                )
 
             self._memmap = np.memmap(
                 self.data_path,

@@ -145,6 +145,16 @@ python -m profuse.embed_protein \
   +embed_protein=profuse_cafa5_esm1b
 ```
 
+Protein embeddings are the dense pooled case:
+- archive/shareable artifacts: `shard_*.pt`, `manifest.json`, `index.json`
+- optional protein-only interchange artifact: `embeddings.parquet`
+- simplest training path: `backend=in_memory` with `local_dir=$PROT_EMBED_DIR`
+- lower-RAM training path: `backend=memmap` with `local_dir=$PROT_EMBED_DIR`
+  and `cache_dir=$PROT_EMBED_DIR/cache`
+
+For protein embeddings, the archival directory is the source of truth. A
+memmap cache is derived runtime state and can be deleted/rebuilt.
+
 Residue-level embeddings:
 
 ```bash
@@ -155,6 +165,18 @@ python -m profuse.embed_protein \
   pooling=none \
   +embed_residue=profuse_cafa5_esm1b
 ```
+
+Residue embeddings now default to a low-RAM generation profile:
+- `dataset.loader_profile=auto` resolves to `low_ram`
+- `embedding.shard_size=64` keeps shard buffers smaller during export
+- residue outputs are archival shards only; parquet export is not supported
+
+For training, keep the saved shards as the source of truth and point residue models at:
+- `manifest_path=$RES_EMBED_DIR/manifest.json`
+- `cache_dir=$RES_EMBED_DIR/cache`
+
+The training cache is intended for local consumption and can be deleted/rebuilt.
+The shard files plus `manifest.json`/`index.json` are the shareable artifacts.
 
 Hugging Face Hub upload during embedding generation:
 
@@ -177,6 +199,17 @@ python -m profuse.embed_protein \
 python -m profuse.train model=deepgoplus dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_cafa3_mfo
 python -m profuse.train model=po2go_transformer dataset=cafa3 dataset.aspect=BPO exp_name=po2go_tf_cafa3_bpo
 ```
+
+For models that consume residue-level precomputed embeddings such as
+`deepgoplus_w_esm1b` and `deepfri_esm`, `dataset.loader_profile=auto` now
+resolves to a low-RAM loader setup (`num_workers=0`, no persistent workers, no
+prefetch). Use `dataset.loader_profile=standard` only if you intentionally want
+more throughput and have enough host RAM.
+
+For protein-precomputed models such as `esm_precomputed_preset` or
+`po2go_precomputed`, use:
+- `backend=in_memory` when the pooled embedding table fits comfortably in RAM
+- `backend=memmap` when RAM is the bottleneck and you want a rebuildable local cache
 
 ### B) Preset config models (`*_preset.yaml`)
 
