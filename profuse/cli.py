@@ -1170,6 +1170,19 @@ def evaluate():
     pass
 
 
+def _parse_multi_value_option(values: Sequence[str]) -> List[str]:
+    parsed: List[str] = []
+    seen = set()
+    for raw in values:
+        for item in str(raw).split(","):
+            value = item.strip()
+            if not value or value in seen:
+                continue
+            parsed.append(value)
+            seen.add(value)
+    return parsed
+
+
 
 @cli.command()
 @click.argument("ground_truth")
@@ -1187,12 +1200,29 @@ def evaluate():
 @click.option("--exclude-generic", type=bool, default=False, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
-@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus with the same prediction file. Main evaluation stays on the primary split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
+@click.option(
+    "--test-subset-manifest",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+    help="Path to a test subset manifest CSV such as test.csv with columns like uid,seq_40,seq_50.",
+)
+@click.option(
+    "--test-subset",
+    "test_subsets",
+    multiple=True,
+    help="Subset column(s) from the test subset manifest to evaluate. May be passed multiple times or as comma-separated values. Defaults to all manifest columns.",
+)
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus. Main evaluation stays on the primary split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv. Requires a dataset or benchmark ground-truth source with explicit splits.")
+@click.option(
+    "--threshold-predictions",
+    type=click.Path(exists=True),
+    default=None,
+    help="Optional prediction file or directory used only for threshold selection on --threshold-split. "
+    "When evaluating multiple prediction files, filenames must match the main predictions.",
+)
 @click.option("--save-dir", help="Path to save evaluation results")
 @click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
-
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], threshold_split: Optional[str], threshold_predictions: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1219,7 +1249,11 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         --threshold-split [val|test]:
             Run an additional pass on that split to determine best taus, then
             save main-split rows at those taus in `metrics_best_tau_<split>.csv`.
-            Note: requires PID overlap between predictions and the threshold split.
+            Note: requires PID overlap between the threshold predictions and the threshold split.
+            Flat annotation files cannot provide a distinct validation/test split here.
+        --threshold-predictions:
+            Optional prediction file or directory used only for threshold selection.
+            This is useful when validation and test predictions are stored separately.
         --term-filters:
             Build additional term-sliced evaluations.
             Format: 'property:min-max;property:min-max'
@@ -1250,6 +1284,15 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
 
+        # Evaluate all subset columns from a split manifest
+        profuse evaluate cafa3-s50 predictions.tsv --go-obo-version 2024-01-01 \\
+            --test-subset-manifest data/benchmarks/cafa3-s50_seq_subsets/test.csv --save-dir results/
+
+        # Evaluate only selected protein subsets and compose them with term filters
+        profuse evaluate cafa3-s50 predictions.tsv --go-obo-version 2024-01-01 \\
+            --test-subset-manifest data/benchmarks/cafa3-s50_seq_subsets/test.csv \\
+            --test-subset seq_40 --test-subset seq_50 --term-filters "ic:0-5;ic:5-max"
+
         # Custom evaluation parameters
         profuse evaluate ground_truth.tsv predictions.tsv \\
             --valid-rel "is_a,part_of,regulates" \\
@@ -1275,11 +1318,14 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
     _configure_profuse_logging()
     output_root = Path(save_dir) if save_dir else _default_eval_output_root(predictions)
+    if threshold_predictions and not threshold_split:
+        raise click.BadParameter("--threshold-predictions requires --threshold-split.")
     logger.info("Starting evaluation")
     logger.info(
-        "Evaluation request: ground_truth=%s predictions=%s output=%s threshold_split=%s plot=%s",
+        "Evaluation request: ground_truth=%s predictions=%s threshold_predictions=%s output=%s threshold_split=%s plot=%s",
         ground_truth,
         predictions,
+        threshold_predictions or "reuse-main",
         output_root,
         threshold_split or "none",
         plot,
@@ -1334,8 +1380,12 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             n_cpu=n_cpu,
             exclude_generic=exclude_generic,
             threshold_split=threshold_split,
+            threshold_predictions=threshold_predictions,
             exclude_terms=exclude_terms.split(",") if exclude_terms else None,
-            filter_by_predictions=filter_by_predictions)
+            filter_by_predictions=filter_by_predictions,
+            test_subset_manifest=test_subset_manifest,
+            test_subsets=_parse_multi_value_option(test_subsets),
+        )
 
         results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
     except ValueError as exc:
@@ -1381,11 +1431,29 @@ def benchmark():
 @click.option("--exclude-generic", type=bool, default=True, help="Exclude generic terms (default: False)")
 @click.option("--exclude-terms", type=str, help="Comma-separated list of GO terms to exclude from evaluation")
 @click.option("--filter-by-predictions", type=bool, default=False, help="Filter ground truth to only proteins present in predictions (reduces memory but may bias metrics)")
-@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus with the same prediction file. Main evaluation stays on --split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
+@click.option(
+    "--test-subset-manifest",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+    help="Path to a test subset manifest CSV such as test.csv with columns like uid,seq_40,seq_50.",
+)
+@click.option(
+    "--test-subset",
+    "test_subsets",
+    multiple=True,
+    help="Subset column(s) from the test subset manifest to evaluate. May be passed multiple times or as comma-separated values. Defaults to all manifest columns.",
+)
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus. Main evaluation stays on --split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
+@click.option(
+    "--threshold-predictions",
+    type=click.Path(exists=True),
+    default=None,
+    help="Optional prediction file or directory used only for threshold selection on --threshold-split. "
+    "When evaluating multiple prediction files, filenames must match the main predictions.",
+)
 @click.option("--save-dir", help="Path to save evaluation results")
 @click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, threshold_split: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], threshold_split: Optional[str], threshold_predictions: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
     """
     Run evaluation for a benchmark dataset.
 
@@ -1450,11 +1518,14 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             Note: Reduces memory but may bias metrics
 
         --threshold-split [val|test]
-            Optional secondary split to pick best taus using the same prediction file
+            Optional secondary split to pick best taus
             (for example, choose taus on val and apply them to --split=test outputs).
             Main split metrics are still computed normally; threshold-selected rows are
             exported to `metrics_best_tau_<split>.csv`.
-            Note: requires PID overlap between predictions and the threshold split.
+            Note: requires PID overlap between the threshold predictions and the threshold split.
+        --threshold-predictions TEXT
+            Optional prediction file or directory used only for threshold selection.
+            This is useful when validation and test predictions are stored separately.
 
         --save-dir TEXT
             Directory path to save evaluation results and plots
@@ -1484,17 +1555,24 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         # Run with frequency filtering  
         profuse benchmark run cafa5 predictions.tsv --save-dir results/ \\
             --term-filters "frequency:0-100;frequency:100-max"
+
+        # Evaluate benchmark predictions across sequence subsets from test.csv
+        profuse benchmark run cafa3-s50 predictions.tsv --save-dir results/ \\
+            --test-subset-manifest data/benchmarks/cafa3-s50_seq_subsets/test.csv
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
 
     _configure_profuse_logging()
     output_root = Path(save_dir) if save_dir else _default_eval_output_root(predictions)
+    if threshold_predictions and not threshold_split:
+        raise click.BadParameter("--threshold-predictions requires --threshold-split.")
     logger.info("Starting benchmark evaluation")
     logger.info(
-        "Benchmark request: benchmark=%s split=%s predictions=%s output=%s threshold_split=%s plot=%s",
+        "Benchmark request: benchmark=%s split=%s predictions=%s threshold_predictions=%s output=%s threshold_split=%s plot=%s",
         name,
         split,
         predictions,
+        threshold_predictions or "reuse-main",
         output_root,
         threshold_split or "none",
         plot,
@@ -1550,7 +1628,10 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             exclude_terms=exclude_terms.split(",") if exclude_terms else None,
             filter_by_predictions=filter_by_predictions,
             threshold_split=threshold_split,
+            threshold_predictions=threshold_predictions,
             split=split,
+            test_subset_manifest=test_subset_manifest,
+            test_subsets=_parse_multi_value_option(test_subsets),
         )
 
         results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)

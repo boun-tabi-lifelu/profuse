@@ -1,6 +1,7 @@
 import logging
+import re
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
@@ -9,6 +10,7 @@ from profuse.data.dataset_manager import ProteinDatasetManager
 from profuse.evaluation.metrics_calculator import MetricsCalculator
 from profuse.evaluation.schema import GroundTruth, Prediction
 from profuse.evaluation.plotting import generate_all_plots
+from profuse.evaluation.test_subsets import TestSubsetManifest, sanitize_view_name
 import pandas as pd
 from profuse.label_space import load_prediction_label_map
 
@@ -78,13 +80,86 @@ class Evaluator:
         if isinstance(predictions, (str, Path)):
             p = Path(predictions)
             if p.is_dir():
-                files = sorted(list(p.glob("*.tsv")) + list(p.glob("*.csv")))
+                files = sorted(
+                    file
+                    for pattern in ("*.tsv", "*.csv")
+                    for file in p.rglob(pattern)
+                    if file.is_file()
+                )
+                if not files:
+                    raise ValueError(
+                        f"prediction directory does not contain any *.tsv or *.csv files: {p}"
+                    )
                 return files
             if p.is_file():
                 return [p]
             raise ValueError(f"predictions path does not exist: {p}")
         # Sequence[str|Path]
         return [Path(x) for x in predictions]
+
+    @staticmethod
+    def _pair_threshold_prediction_files(
+        pred_files: Sequence[Path],
+        threshold_predictions: Optional[Union[str, Path, Sequence[Union[str, Path]]]],
+    ) -> Dict[Path, Path]:
+        """
+        Map each main prediction file to the file used for threshold selection.
+
+        Rules:
+        - no threshold predictions provided: reuse the main prediction files
+        - single main prediction file: require exactly one threshold file
+        - multiple main prediction files: require filename-based matching
+        """
+        if threshold_predictions is None:
+            return {pred_file: pred_file for pred_file in pred_files}
+
+        threshold_files = Evaluator._collect_prediction_files(threshold_predictions)
+        if not threshold_files:
+            raise ValueError("threshold_predictions did not resolve to any prediction files")
+
+        if len(pred_files) == 1:
+            if len(threshold_files) != 1:
+                raise ValueError(
+                    "A single evaluation prediction file requires exactly one "
+                    "threshold prediction file."
+                )
+            return {pred_files[0]: threshold_files[0]}
+
+        pred_by_name: Dict[str, Path] = {}
+        for pred_file in pred_files:
+            if pred_file.name in pred_by_name:
+                raise ValueError(
+                    "Cannot pair multiple prediction files by name because at least two "
+                    f"evaluation files share the same basename: {pred_file.name}"
+                )
+            pred_by_name[pred_file.name] = pred_file
+
+        threshold_by_name: Dict[str, Path] = {}
+        for threshold_file in threshold_files:
+            if threshold_file.name in threshold_by_name:
+                raise ValueError(
+                    "Cannot pair threshold prediction files by name because at least two "
+                    f"threshold files share the same basename: {threshold_file.name}"
+                )
+            threshold_by_name[threshold_file.name] = threshold_file
+
+        missing = sorted(set(pred_by_name) - set(threshold_by_name))
+        extra = sorted(set(threshold_by_name) - set(pred_by_name))
+        if missing or extra:
+            parts: List[str] = [
+                "When evaluating multiple prediction files, threshold prediction files "
+                "must use the same filenames as the main prediction files."
+            ]
+            if missing:
+                parts.append(f"Missing matches for: {', '.join(missing)}.")
+            if extra:
+                parts.append(f"Unmatched threshold files: {', '.join(extra)}.")
+            raise ValueError(" ".join(parts))
+
+        return {
+            pred_file: threshold_by_name[pred_file.name]
+            for pred_file in pred_files
+        }
 
     @staticmethod
     def _prescan_prediction_files(pred_files: List[Path]) -> set[str]:
@@ -117,7 +192,11 @@ class Evaluator:
         exclude_terms: Optional[List[str]] = None,
         split: str = "test",
         filter_by_predictions: bool = False,
+        test_subset_manifest: Optional[Union[str, Path]] = None,
+        test_subsets: Optional[Sequence[str]] = None,
         threshold_split: Optional[str] = None,
+        threshold_predictions: Optional[Union[str, Path, Sequence[Union[str, Path]]]] = None,
+        # optional future: labelspace_terms_by_aspect to enforce evaluation subset
         labelspace_terms: Optional[Dict[OntologyAspect, List[str]]] = None,
     ):
         """
@@ -139,11 +218,18 @@ class Evaluator:
             exclude_terms: Explicit GO terms to mask out.
             split: Main evaluation split.
             filter_by_predictions: Restrict GT proteins to predicted proteins.
+            test_subset_manifest: Optional `test.csv` manifest for protein subset views.
+            test_subsets: Optional subset column names to evaluate from the manifest.
             threshold_split: Optional split used to choose best taus.
+            threshold_predictions: Optional prediction file(s) used only for threshold selection.
             labelspace_terms: Optional per-aspect term subset mask.
         """
         self.obo_file = Path(obo_file)
         self.pred_files = self._collect_prediction_files(predictions)
+        self.threshold_prediction_files = self._pair_threshold_prediction_files(
+            self.pred_files,
+            threshold_predictions,
+        )
 
         self.th_step = float(th_step)
         self.norm = str(norm)
@@ -156,6 +242,32 @@ class Evaluator:
         self.exclude_terms = set(exclude_terms or [])
         self.split = split
         self.filter_by_predictions = bool(filter_by_predictions)
+        self.test_subset_manifest = (
+            TestSubsetManifest.from_csv(test_subset_manifest)
+            if test_subset_manifest is not None
+            else None
+        )
+        self.requested_test_subsets = [str(name).strip() for name in (test_subsets or []) if str(name).strip()]
+        if self.requested_test_subsets and self.test_subset_manifest is None:
+            raise ValueError(
+                "Requested test subsets but no test subset manifest was provided. "
+                "Pass --test-subset-manifest <test.csv>."
+            )
+        self.selected_test_subsets = (
+            self.test_subset_manifest.selected_subset_names(self.requested_test_subsets)
+            if self.test_subset_manifest is not None
+            else []
+        )
+        if self.test_subset_manifest is not None:
+            logger.info(
+                "Loaded test subset manifest %s with subset columns: %s",
+                self.test_subset_manifest.path,
+                ", ".join(self.test_subset_manifest.subset_names),
+            )
+            logger.info(
+                "Evaluating protein subset views: %s",
+                ", ".join(self.selected_test_subsets) if self.selected_test_subsets else "none",
+            )
         self.threshold_split = threshold_split
         logger.info(
             "Initializing evaluator: prediction_files=%d split=%s threshold_split=%s "
@@ -247,15 +359,39 @@ class Evaluator:
                 self.threshold_split = None
             else:
                 try:
+                    threshold_predicted_protein_ids = predicted_protein_ids
+                    threshold_pred_files = list(dict.fromkeys(self.threshold_prediction_files.values()))
+                    if self.filter_by_predictions and threshold_pred_files != self.pred_files:
+                        logger.info(
+                            "Pre-scanning threshold prediction files for split '%s' "
+                            "(filter_by_predictions=True)...",
+                            self.threshold_split,
+                        )
+                        threshold_predicted_protein_ids = self._prescan_prediction_files(threshold_pred_files)
+                        logger.info(
+                            "Found %d unique proteins in threshold predictions",
+                            len(threshold_predicted_protein_ids),
+                        )
+
                     self.threshold_ground_truth = self._load_ground_truth(
                         ground_truth=ground_truth,
                         split=self.threshold_split,
-                        filter_protein_ids=predicted_protein_ids,
+                        filter_protein_ids=threshold_predicted_protein_ids,
                     )
                     self.threshold_predictions = {
-                        p: self._parse_prediction_file(p, self.threshold_ground_truth)
-                        for p in self.pred_files
+                        pred_file: self._parse_prediction_file(threshold_pred_file, self.threshold_ground_truth)
+                        for pred_file, threshold_pred_file in self.threshold_prediction_files.items()
                     }
+                    separate_threshold_files = {
+                        pred_file.name: threshold_pred_file.name
+                        for pred_file, threshold_pred_file in self.threshold_prediction_files.items()
+                        if pred_file != threshold_pred_file
+                    }
+                    if separate_threshold_files:
+                        logger.info(
+                            "Using separate threshold prediction files: %s",
+                            separate_threshold_files,
+                        )
                     logger.info(
                         "Loaded threshold split '%s' for threshold selection: %s",
                         self.threshold_split,
@@ -366,6 +502,152 @@ class Evaluator:
 
         return out_preds, out_gts
 
+    @staticmethod
+    def _ordered_protein_ids(ids_map: Mapping[str, int]) -> List[str]:
+        return [uid for uid, _ in sorted(ids_map.items(), key=lambda item: item[1])]
+
+    @staticmethod
+    def _copy_ground_truth_rows(gt: GroundTruth, protein_ids: Sequence[str]) -> GroundTruth:
+        row_idx = np.array([gt.ids[uid] for uid in protein_ids], dtype=int)
+        ids = {uid: idx for idx, uid in enumerate(protein_ids)}
+        gt_copy = GroundTruth(
+            ids=ids,
+            matrix=gt.matrix[row_idx].copy(),
+            namespace=gt.namespace,
+            idx_topo=gt.idx_topo,
+        )
+        if gt.propagated_matrix is not None:
+            gt_copy.propagated_matrix = gt.propagated_matrix[row_idx].copy()
+        return gt_copy
+
+    @staticmethod
+    def _copy_prediction_rows(pred: Prediction, protein_ids: Sequence[str]) -> Prediction:
+        row_idx = np.array([pred.ids[uid] for uid in protein_ids], dtype=int)
+        ids = {uid: idx for idx, uid in enumerate(protein_ids)}
+        pred_copy = Prediction(
+            ids=ids,
+            matrix=pred.matrix[row_idx].copy(),
+            namespace=pred.namespace,
+            idx_topo=pred.idx_topo,
+        )
+        if pred.propagated_matrix is not None:
+            pred_copy.propagated_matrix = pred.propagated_matrix[row_idx].copy()
+        return pred_copy
+
+    def _apply_protein_subset_view(
+        self,
+        preds: Dict[OntologyAspect, Prediction],
+        gts: Dict[OntologyAspect, GroundTruth],
+        protein_ids: Optional[Set[str]],
+        *,
+        view_name: str,
+    ) -> tuple[Dict[OntologyAspect, Prediction], Dict[OntologyAspect, GroundTruth]]:
+        if protein_ids is None:
+            return preds, gts
+
+        out_preds: Dict[OntologyAspect, Prediction] = {}
+        out_gts: Dict[OntologyAspect, GroundTruth] = {}
+        matched_counts: Dict[str, int] = {}
+
+        for aspect, gt in gts.items():
+            matching_ids = [
+                uid for uid in self._ordered_protein_ids(gt.ids)
+                if uid in protein_ids
+            ]
+            if not matching_ids:
+                continue
+
+            out_gts[aspect] = self._copy_ground_truth_rows(gt, matching_ids)
+            matched_counts[aspect] = len(matching_ids)
+
+            pred = preds.get(aspect)
+            if pred is not None:
+                pred_matching_ids = [uid for uid in matching_ids if uid in pred.ids]
+                if pred_matching_ids:
+                    out_preds[aspect] = self._copy_prediction_rows(pred, pred_matching_ids)
+
+        logger.info(
+            "Protein subset view %s matched GT proteins: %s",
+            view_name,
+            ", ".join(f"{aspect}={count}" for aspect, count in sorted(matched_counts.items())) or "none",
+        )
+        return out_preds, out_gts
+
+    @staticmethod
+    def _normalize_term_view_name(slice_name: str) -> str:
+        match = re.fullmatch(r"([^:]+):([^-]+)-(.+)", slice_name)
+        if not match:
+            return sanitize_view_name(slice_name)
+
+        prop, lo_raw, hi_raw = match.groups()
+
+        def _normalize_number(raw: str) -> str:
+            raw = raw.strip().lower()
+            if raw == "max":
+                return "max"
+            try:
+                value = float(raw)
+            except ValueError:
+                return sanitize_view_name(raw)
+            if value.is_integer():
+                return str(int(value))
+            return str(value).rstrip("0").rstrip(".").replace(".", "p")
+
+        return f"{sanitize_view_name(prop)}_{_normalize_number(lo_raw)}_{_normalize_number(hi_raw)}"
+
+    def _compose_view_name(
+        self,
+        *,
+        subset_name: Optional[str] = None,
+        term_slice_name: Optional[str] = None,
+    ) -> str:
+        base = "All" if subset_name is None else f"subset:{subset_name}"
+        if term_slice_name is None:
+            return base
+        return f"{base}|terms:{self._normalize_term_view_name(term_slice_name)}"
+
+    def _resolve_view_save_dir(
+        self,
+        save_path: Optional[Path],
+        *,
+        view_name: str,
+        use_view_dirs: bool,
+    ) -> Optional[Path]:
+        if save_path is None:
+            return None
+        if not use_view_dirs and view_name == "All":
+            save_path.mkdir(parents=True, exist_ok=True)
+            return save_path
+        view_dir = save_path / sanitize_view_name(view_name)
+        view_dir.mkdir(parents=True, exist_ok=True)
+        return view_dir
+
+    def _build_protein_views(
+        self,
+        preds: Dict[OntologyAspect, Prediction],
+        gts: Dict[OntologyAspect, GroundTruth],
+    ) -> List[Tuple[Optional[str], str, Dict[OntologyAspect, Prediction], Dict[OntologyAspect, GroundTruth]]]:
+        protein_views: List[
+            Tuple[Optional[str], str, Dict[OntologyAspect, Prediction], Dict[OntologyAspect, GroundTruth]]
+        ] = [(None, "All", preds, gts)]
+
+        if self.test_subset_manifest is None:
+            return protein_views
+
+        for subset_name, subset_ids in self.test_subset_manifest.selected_subset_members(
+            self.selected_test_subsets
+        ).items():
+            view_name = self._compose_view_name(subset_name=subset_name)
+            subset_preds, subset_gts = self._apply_protein_subset_view(
+                preds,
+                gts,
+                subset_ids,
+                view_name=view_name,
+            )
+            protein_views.append((subset_name, view_name, subset_preds, subset_gts))
+
+        return protein_views
+
     # -----------------------------
     # Ground truth loading (full space)
     # -----------------------------
@@ -381,6 +663,12 @@ class Evaluator:
 
         gt_path = Path(ground_truth) if isinstance(ground_truth, (str, Path)) else None
         if gt_path and gt_path.exists() and gt_path.suffix.lower() in {".tsv", ".csv", ".txt"}:
+            if split != self.split:
+                raise ValueError(
+                    f"Ground truth file {gt_path} is a single flat annotation file and "
+                    f"cannot provide a separate '{split}' split. Use a dataset or benchmark "
+                    "source with explicit train/val/test splits for --threshold-split."
+                )
             return self._parse_ground_truth_file(gt_path, filter_protein_ids=filter_protein_ids)
 
         # if ground_truth is not a file path, treat it as a dataset name and load via manager
@@ -968,7 +1256,7 @@ class Evaluator:
         compute_term_metrics: bool,
     ):
         """Delegate one metrics-calculator call with evaluator defaults."""
-        return self.metrics_calculator.evaluate(
+        result = self.metrics_calculator.evaluate(
             predictions=preds,
             ground_truth=gts,
             go_ontology=self.go,
@@ -977,6 +1265,10 @@ class Evaluator:
             file_prefix="",
             compute_term_metrics=compute_term_metrics,
         )
+        if isinstance(result, tuple) and len(result) == 2:
+            results_struct, metrics_terms_df = result
+            return results_struct, pd.DataFrame(), metrics_terms_df
+        return result
 
     def _compute_threshold_taus(
         self,
@@ -1002,8 +1294,14 @@ class Evaluator:
         for pred_file, threshold_preds in self.threshold_predictions.items():
             key = self._prediction_key(pred_file)
             model_name = self._model_name(pred_file)
+            threshold_pred_file = self.threshold_prediction_files.get(pred_file, pred_file)
+            logger.info(
+                "Selecting taus for %s using threshold predictions from %s",
+                pred_file.name,
+                threshold_pred_file.name,
+            )
             thresh_results, thresh_metrics_full, _ = self._run_metrics(
-                pred_file=pred_file,
+                pred_file=threshold_pred_file,
                 preds=threshold_preds,
                 gts=self.threshold_ground_truth,
                 compute_term_metrics=False,
@@ -1038,11 +1336,14 @@ class Evaluator:
 
         Returns either:
         - `EvaluationResults` when `term_filters` is not set.
-        - `dict[str, EvaluationResults]` with `"All"` and per-slice entries otherwise.
+        - `dict[str, EvaluationResults]` with protein-view and term-slice entries otherwise.
         """
         model_name = self._model_name(pred_file)
         logger.info("Evaluating prediction file %s", pred_file.name)
         preds_view, gts_view = self._masked_views(preds, self.ground_truth)
+        protein_views = self._build_protein_views(preds_view, gts_view)
+        use_view_dirs = len(protein_views) > 1 or bool(term_filters)
+        model_prefix = model_name if len(self.predictions) > 1 else ""
         logger.info(
             "Prepared masked views for %s: prediction_aspects=%s ground_truth_aspects=%s",
             pred_file.name,
@@ -1050,85 +1351,117 @@ class Evaluator:
             list(gts_view.keys()),
         )
 
-        paths = self._output_paths(
-            save_dir=save_root,
-            structured=structured,
-            model_name=model_name if structured else "",
-            threshold_tag=self.threshold_split,
-        )
+        file_results: Dict[str, object] = {}
+        for subset_name, view_name, view_preds, view_gts in protein_views:
+            logger.info("Evaluating protein view %s for %s", view_name, pred_file.name)
 
-        results_struct, metrics_full_df, metrics_terms_df = self._run_metrics(
-            pred_file=pred_file,
-            preds=preds_view,
-            gts=gts_view,
-            compute_term_metrics=bool(term_filters),
-        )
-        self._persist_metrics(metrics_full_df, results_struct, metrics_terms_df, paths, model_name)
-
-        if taus_for_file:
-            self._apply_threshold_taus_to_results(results_struct, taus_for_file)
-            self._write_best_tau_metrics(metrics_full_df, taus_for_file, paths.get("metrics_best_tau"))
-
-        if not term_filters:
-            return results_struct
-
-        file_results: Dict[str, object] = {"All": results_struct}
-        if metrics_terms_df is None or metrics_terms_df.empty:
-            logger.warning("No per-term dataframe returned; skipping term slicing for %s", pred_file.name)
-            return file_results
-
-        try:
-            slices = build_slices_from_df_terms(metrics_terms_df, spec=term_filters)
-        except Exception as e:
-            logger.warning("Failed to build term slices (%s). Returning full results only.", e)
-            return file_results
-
-        for term_slice in slices:
-            keep_mask_by_aspect: Dict[str, np.ndarray] = {}
-            for aspect, gt in gts_view.items():
-                keep_terms = term_slice.keep_terms.get(aspect, set())
-                full_terms = self._label_space_terms.get(aspect) or self._terms_full.get(aspect, [])
-                if not full_terms:
-                    continue
-                if not keep_terms:
-                    keep_mask_by_aspect[aspect] = np.zeros(len(full_terms), dtype=bool)
-                    continue
-                keep_mask_by_aspect[aspect] = build_keep_mask_from_terms(
-                    idx_topo=gt.idx_topo,
-                    full_terms_in_order=full_terms,
-                    keep_terms=keep_terms,
-                )
-
-            sliced_preds, sliced_gts = apply_column_mask_views(
-                preds=preds_view,
-                gts=gts_view,
-                keep_mask_by_aspect=keep_mask_by_aspect,
+            view_root = self._resolve_view_save_dir(
+                save_root,
+                view_name=view_name,
+                use_view_dirs=use_view_dirs,
             )
+            if view_root is None:
+                view_root = save_root
 
-            sliced_results, sliced_full_df, _ = self._run_metrics(
-                pred_file=pred_file,
-                preds=sliced_preds,
-                gts=sliced_gts,
-                compute_term_metrics=False,
-            )
-
-            safe = "".join(c if (c.isalnum() or c in ("-", "_", ".")) else "_" for c in term_slice.name)
-            slice_root = save_root / "term_filtered" / safe
-            slice_paths = self._output_paths(
-                save_dir=slice_root,
-                structured=False,
-                model_name=model_name if len(self.predictions) > 1 else "",
+            paths = self._output_paths(
+                save_dir=view_root,
+                structured=structured and not use_view_dirs,
+                model_name=model_name if (structured and not use_view_dirs) else model_prefix,
                 threshold_tag=self.threshold_split,
             )
-            # Persist metrics BEFORE applying threshold taus so metrics_best.csv
-            # reflects the slice's own best taus, not the threshold-split taus.
-            self._persist_metrics(sliced_full_df, sliced_results, None, slice_paths, f"{model_name}:{term_slice.name}")
+
+            results_struct, metrics_full_df, metrics_terms_df = self._run_metrics(
+                pred_file=pred_file,
+                preds=view_preds,
+                gts=view_gts,
+                compute_term_metrics=bool(term_filters),
+            )
+            self._persist_metrics(metrics_full_df, results_struct, metrics_terms_df, paths, model_name)
+
             if taus_for_file:
-                self._apply_threshold_taus_to_results(sliced_results, taus_for_file)
-                self._write_best_tau_metrics(sliced_full_df, taus_for_file, slice_paths.get("metrics_best_tau"))
+                self._apply_threshold_taus_to_results(results_struct, taus_for_file)
+                self._write_best_tau_metrics(metrics_full_df, taus_for_file, paths.get("metrics_best_tau"))
 
-            file_results[term_slice.name] = sliced_results
+            file_results[view_name] = results_struct
 
+            if not term_filters:
+                continue
+
+            if metrics_terms_df is None or metrics_terms_df.empty:
+                logger.warning("No per-term dataframe returned; skipping term slicing for %s", view_name)
+                continue
+
+            try:
+                slices = build_slices_from_df_terms(metrics_terms_df, spec=term_filters)
+            except Exception as e:
+                logger.warning("Failed to build term slices for %s (%s). Returning base view only.", view_name, e)
+                continue
+
+            for term_slice in slices:
+                keep_mask_by_aspect: Dict[str, np.ndarray] = {}
+                for aspect, gt in view_gts.items():
+                    keep_terms = term_slice.keep_terms.get(aspect, set())
+                    full_terms = self._label_space_terms.get(aspect) or self._terms_full.get(aspect, [])
+                    if not full_terms:
+                        continue
+                    if not keep_terms:
+                        keep_mask_by_aspect[aspect] = np.zeros(len(full_terms), dtype=bool)
+                        continue
+                    keep_mask_by_aspect[aspect] = build_keep_mask_from_terms(
+                        idx_topo=gt.idx_topo,
+                        full_terms_in_order=full_terms,
+                        keep_terms=keep_terms,
+                    )
+
+                sliced_preds, sliced_gts = apply_column_mask_views(
+                    preds=view_preds,
+                    gts=view_gts,
+                    keep_mask_by_aspect=keep_mask_by_aspect,
+                )
+
+                sliced_results, sliced_full_df, _ = self._run_metrics(
+                    pred_file=pred_file,
+                    preds=sliced_preds,
+                    gts=sliced_gts,
+                    compute_term_metrics=False,
+                )
+
+                slice_view_name = self._compose_view_name(
+                    subset_name=subset_name,
+                    term_slice_name=term_slice.name,
+                )
+                slice_root = self._resolve_view_save_dir(
+                    save_root,
+                    view_name=slice_view_name,
+                    use_view_dirs=True,
+                )
+                if slice_root is None:
+                    slice_root = save_root
+                slice_paths = self._output_paths(
+                    save_dir=slice_root,
+                    structured=False,
+                    model_name=model_prefix,
+                    threshold_tag=self.threshold_split,
+                )
+                self._persist_metrics(
+                    sliced_full_df,
+                    sliced_results,
+                    None,
+                    slice_paths,
+                    f"{model_name}:{term_slice.name}",
+                )
+                if taus_for_file:
+                    self._apply_threshold_taus_to_results(sliced_results, taus_for_file)
+                    self._write_best_tau_metrics(
+                        sliced_full_df,
+                        taus_for_file,
+                        slice_paths.get("metrics_best_tau"),
+                    )
+
+                file_results[slice_view_name] = sliced_results
+
+        if len(file_results) == 1 and "All" in file_results and not term_filters:
+            return file_results["All"]
         return file_results
 
     def evaluate(
@@ -1173,7 +1506,6 @@ class Evaluator:
                 term_filters=term_filters,
                 taus_for_file=threshold_taus.get(key),
             )
-
         if plot and save_path is not None:
             logger.info("Generating evaluation plots in %s", save_path)
             generate_all_plots(save_path)

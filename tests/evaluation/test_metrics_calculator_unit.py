@@ -13,8 +13,16 @@ class FakeOntology:
         self.ids = list(ids)
         # Presence of .ic controls weighted vs unweighted branch in MetricsCalculator
         self.ic = ic_values  # may be None or list/array
-        self.ic_arr = ic_values  # Add ic_arr attribute that MetricsCalculator expects
-        self._ic_map = {tid: (ic_values[i] if ic_values is not None else 1.0) for i, tid in enumerate(self.ids)}
+        self.ic_arr = None if ic_values is None else np.asarray(ic_values, dtype=float)
+        self.toi_ia = (
+            None
+            if self.ic_arr is None
+            else np.flatnonzero(self.ic_arr > 0).tolist()
+        )
+        self._ic_map = {
+            tid: (self.ic_arr[i] if self.ic_arr is not None else 1.0)
+            for i, tid in enumerate(self.ids)
+        }
 
     def get_ic(self, term_id: str) -> float:
         # When ic is None we still return 1.0 so weighting is neutral
@@ -114,6 +122,42 @@ def test_compute_metrics_unweighted_end_to_end():
     assert {"ns", "tau", "cov", "mi", "ru", "f", "s", "pr_micro", "rc_micro", "f_micro"}.issubset(df_n.columns)
     # Coverage in [0,1]
     assert (df_n["cov"].between(0, 1)).all()
+
+
+def test_compute_metrics_fast_matches_reference_for_weighted_and_unweighted():
+    terms = ["GO:1", "GO:2", "GO:3", "GO:4"]
+    gt_sets = [{"GO:1", "GO:3"}, {"GO:2"}, {"GO:1", "GO:4"}]
+    preds = [
+        {"GO:1": 0.9, "GO:2": 0.4, "GO:3": 0.8},
+        {"GO:2": 0.7, "GO:4": 0.3},
+        {"GO:1": 0.6, "GO:3": 0.2, "GO:4": 0.95},
+    ]
+    pred, gt = _make_pred_gt_for_terms(terms, gt_sets, preds)
+    ont = FakeOntology(terms, ic_values=np.array([1.5, 0.0, 2.0, 0.75]))
+
+    mc = MetricsCalculator(tau_step=0.2, n_cpu=1)
+
+    reference_unweighted = mc._compute_metrics(pred, gt, ont, use_weighted=False).reset_index(drop=True)
+    fast_unweighted = mc._compute_metrics_fast(pred, gt, ont, use_weighted=False).reset_index(drop=True)
+    pd.testing.assert_frame_equal(
+        reference_unweighted,
+        fast_unweighted,
+        check_dtype=False,
+        check_exact=False,
+        atol=1e-6,
+        rtol=1e-6,
+    )
+
+    reference_weighted = mc._compute_metrics(pred, gt, ont, use_weighted=True).reset_index(drop=True)
+    fast_weighted = mc._compute_metrics_fast(pred, gt, ont, use_weighted=True).reset_index(drop=True)
+    pd.testing.assert_frame_equal(
+        reference_weighted,
+        fast_weighted,
+        check_dtype=False,
+        check_exact=False,
+        atol=1e-6,
+        rtol=1e-6,
+    )
 
 @pytest.mark.skip(reason="Weighted metrics test is currently skipped.")
 def test_compute_metrics_weighted_with_ic():

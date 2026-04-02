@@ -124,3 +124,14 @@ profuse collect-predictions \
 2. Use `profuse evaluate` for custom datasets or non-registered workflows.
 3. Keep ontology and IA choices fixed across model comparisons.
 4. Use term filters to diagnose where each component helps most.
+
+## Plotting follow-up
+
+For a dedicated walkthrough of:
+
+- per-view precision-recall curves
+- similarity-bin comparisons
+- GO depth / IC / frequency comparison plots
+- notebook-style plotting snippets
+
+see [Plotting Tutorial](plotting.md).

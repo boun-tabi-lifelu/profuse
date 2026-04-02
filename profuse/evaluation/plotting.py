@@ -1,10 +1,12 @@
 """Plotting functions for evaluation results visualization."""
 
+from collections import defaultdict
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
 import pandas as pd
 from pathlib import Path
+import re
 from typing import Dict, List, Optional, Union
 
 # Set style
@@ -14,6 +16,59 @@ plt.rcParams['font.size'] = 10
 plt.rcParams['axes.labelsize'] = 11
 plt.rcParams['axes.titlesize'] = 12
 plt.rcParams['legend.fontsize'] = 9
+
+_PLOT_DISCOVERY_SKIP_DIRS = frozenset({"plots", "all", "best", "__pycache__"})
+
+
+def _metrics_search_dirs(results_dir: Path, filename: str) -> List[Path]:
+    """Return candidate directories that may contain a given metrics artifact."""
+    results_dir = Path(results_dir)
+    dirs = [results_dir]
+
+    if filename.startswith("metrics_full") or filename.startswith("metrics_terms"):
+        dirs.append(results_dir / "all")
+    if filename.startswith("metrics_best"):
+        dirs.append(results_dir / "best")
+
+    unique_dirs: List[Path] = []
+    for directory in dirs:
+        if directory not in unique_dirs:
+            unique_dirs.append(directory)
+    return unique_dirs
+
+
+def _figure_output_paths(output_path: Union[str, Path]) -> Dict[str, Path]:
+    """Normalize a requested output path into sibling PNG and PDF paths."""
+    output_path = Path(output_path)
+    base = output_path.with_suffix("") if output_path.suffix else output_path
+    return {
+        "png": base.with_suffix(".png"),
+        "pdf": base.with_suffix(".pdf"),
+    }
+
+
+def _save_figure_outputs(
+    fig: plt.Figure,
+    output_path: Union[str, Path],
+    *,
+    label: str,
+) -> Dict[str, Path]:
+    """Save a matplotlib figure as sibling PNG and PDF files."""
+    paths = _figure_output_paths(output_path)
+    for path in paths.values():
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    fig.savefig(paths["png"], dpi=300, bbox_inches="tight")
+    fig.savefig(paths["pdf"], bbox_inches="tight")
+    print(f"✓ Saved {label} to: {paths['png']} and {paths['pdf']}")
+    return paths
+
+
+def _record_saved_outputs(saved_files: Dict[str, Path], key: str, output_path: Union[str, Path]) -> None:
+    """Record sibling PNG and PDF outputs in the generated-files index."""
+    for fmt, path in _figure_output_paths(output_path).items():
+        if path.exists():
+            saved_files[key if fmt == "png" else f"{key}_{fmt}"] = path
 
 
 def _find_metrics_files(results_dir: Path, filename: str) -> Dict[str, Path]:
@@ -34,21 +89,381 @@ def _find_metrics_files(results_dir: Path, filename: str) -> Dict[str, Path]:
         Dictionary mapping model name -> full path to metrics file
     """
     results_dir = Path(results_dir)
-    metrics_files = {}
-    
-    # Look for model-specific files (e.g., model1_metrics_full.csv)
-    for csv_file in results_dir.glob(f"*_{filename}"):
-        # Extract model name from filename
-        model_name = csv_file.stem.replace(f"_{filename.replace('.csv', '')}", "")
-        metrics_files[model_name] = csv_file
-    
-    # If no model-specific files found, look for single file
-    if not metrics_files:
-        single_file = results_dir / filename
+    for search_dir in _metrics_search_dirs(results_dir, filename):
+        if not search_dir.exists():
+            continue
+
+        metrics_files: Dict[str, Path] = {}
+
+        # Look for model-specific files (e.g., model1_metrics_full.csv)
+        for csv_file in search_dir.glob(f"*_{filename}"):
+            model_name = csv_file.stem.replace(f"_{filename.replace('.csv', '')}", "")
+            metrics_files[model_name] = csv_file
+
+        if metrics_files:
+            return metrics_files
+
+        single_file = search_dir / filename
         if single_file.exists():
-            metrics_files["model"] = single_file
-    
-    return metrics_files
+            return {"model": single_file}
+
+    return {}
+
+
+def _has_plot_metrics(results_dir: Path) -> bool:
+    """Return True when a directory contains metrics artifacts usable for plotting."""
+    results_dir = Path(results_dir)
+    return bool(
+        _find_metrics_files(results_dir, "metrics_full.csv")
+        or _find_metrics_files(results_dir, "metrics_best.csv")
+    )
+
+
+def _discover_plot_targets(results_dir: Path) -> List[Path]:
+    """
+    Discover result directories that should each get their own plot set.
+
+    A target may store metrics directly in the directory or via the structured
+    `all/` and `best/` subdirectories.
+    """
+    results_dir = Path(results_dir)
+    targets: List[Path] = []
+
+    if _has_plot_metrics(results_dir):
+        targets.append(results_dir)
+
+    for candidate in sorted(results_dir.rglob("*")):
+        if not candidate.is_dir():
+            continue
+        rel_parts = candidate.relative_to(results_dir).parts
+        if any(part in _PLOT_DISCOVERY_SKIP_DIRS for part in rel_parts):
+            continue
+        if _has_plot_metrics(candidate):
+            targets.append(candidate)
+
+    return targets
+
+
+def _generate_plots_for_targets(
+    search_root: Path,
+    output_root: Path,
+    saved_files: Dict[str, Path],
+    prefix: str,
+) -> None:
+    """Generate plot sets for one results tree and any nested view directories."""
+    targets = _discover_plot_targets(search_root) or [search_root]
+
+    if len(targets) > 1 or targets[0] != search_root:
+        rel_names = [
+            "." if target == search_root else target.relative_to(search_root).as_posix()
+            for target in targets
+        ]
+        print(f"Found {len(targets)} plot targets under {search_root}: {rel_names}")
+
+    for target in targets:
+        rel = target.relative_to(search_root)
+        rel_label = "__".join(rel.parts)
+        target_output_dir = output_root if not rel.parts else output_root / rel
+        target_output_dir.mkdir(parents=True, exist_ok=True)
+
+        target_prefix = prefix
+        if rel_label:
+            target_prefix = f"{prefix}_{rel_label}" if prefix else rel_label
+            print(f"\nGenerating plots for view: {rel.as_posix()}")
+
+        _generate_plots_for_bin(target, target_output_dir, saved_files, target_prefix)
+
+    if len(targets) > 1:
+        views_output_dir = output_root / "views"
+        views_output_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            _generate_view_comparison_plots(search_root, views_output_dir, saved_files, prefix)
+        except Exception as exc:
+            print(f"Warning: Failed to generate cross-view plots for {search_root}: {exc}")
+
+
+def _format_metric_label(metric: str) -> str:
+    labels = {
+        "f": "Fmax",
+        "f_w": "Weighted Fmax",
+        "aupr": "AUPR",
+        "aupr_w": "Weighted AUPR",
+        "s": "Smin",
+        "s_w": "Weighted Smin",
+    }
+    return labels.get(metric, metric.upper())
+
+
+def _parse_view_number(raw: str) -> float:
+    value = str(raw).strip().lower()
+    if value == "max":
+        return float("inf")
+    return float(value.replace("p", "."))
+
+
+def _parse_view_name(view_name: str) -> Dict[str, object]:
+    base = view_name
+    subset_name: Optional[str] = None
+    term_prop: Optional[str] = None
+    term_range_label: Optional[str] = None
+    term_lo: Optional[float] = None
+    term_hi: Optional[float] = None
+
+    if "_terms_" in view_name:
+        base, term_part = view_name.split("_terms_", 1)
+        match = re.fullmatch(r"(?P<prop>[A-Za-z]+)_(?P<lo>[^_]+)_(?P<hi>[^_]+)", term_part)
+        if match:
+            term_prop = match.group("prop")
+            term_lo = _parse_view_number(match.group("lo"))
+            term_hi = _parse_view_number(match.group("hi"))
+            hi_label = "max" if np.isinf(term_hi) else match.group("hi").replace("p", ".")
+            lo_label = match.group("lo").replace("p", ".")
+            term_range_label = f"{lo_label}-{hi_label}"
+        else:
+            term_prop = term_part
+            term_range_label = term_part.replace("_", "-")
+
+    if base.startswith("subset_"):
+        subset_name = base[len("subset_"):]
+
+    if subset_name is None and term_prop is None and base == "All":
+        kind = "all"
+        label = "All"
+        sort_key = (-1, -1.0, "All")
+    elif subset_name is not None and term_prop is None:
+        kind = "subset"
+        label = subset_name
+        nums = re.findall(r"\d+(?:p\d+)?", subset_name)
+        numeric = _parse_view_number(nums[-1]) if nums else float("inf")
+        sort_key = (0, numeric, subset_name)
+    elif subset_name is None and term_prop is not None:
+        kind = "term"
+        label = f"{term_prop}:{term_range_label}"
+        sort_key = (0, term_lo if term_lo is not None else float("inf"), term_hi if term_hi is not None else float("inf"), label)
+    else:
+        kind = "subset_term"
+        label = f"{subset_name} | {term_prop}:{term_range_label}"
+        sort_key = (0, term_lo if term_lo is not None else float("inf"), term_hi if term_hi is not None else float("inf"), label)
+
+    return {
+        "name": view_name,
+        "kind": kind,
+        "label": label,
+        "subset": subset_name,
+        "term_prop": term_prop,
+        "term_range_label": term_range_label,
+        "sort_key": sort_key,
+    }
+
+
+def _discover_view_families(results_dir: Path) -> List[Dict[str, object]]:
+    """Group discovered view directories into comparison families."""
+    targets = _discover_plot_targets(results_dir)
+    if len(targets) <= 1:
+        return []
+
+    specs = []
+    for target in targets:
+        rel = target.relative_to(results_dir)
+        rel_name = "All" if not rel.parts else rel.as_posix().replace("/", "__")
+        meta = _parse_view_name(rel_name)
+        meta["path"] = target
+        specs.append(meta)
+
+    all_view = next((spec for spec in specs if spec["kind"] == "all"), None)
+    subset_only = [spec for spec in specs if spec["kind"] == "subset"]
+    term_only = [spec for spec in specs if spec["kind"] == "term"]
+    subset_term = [spec for spec in specs if spec["kind"] == "subset_term"]
+
+    families: List[Dict[str, object]] = []
+
+    if subset_only:
+        members = ([all_view] if all_view is not None else []) + sorted(subset_only, key=lambda spec: spec["sort_key"])
+        if len(members) > 1:
+            families.append(
+                {
+                    "slug": "subset",
+                    "title": "Protein subset comparison",
+                    "members": members,
+                }
+            )
+
+    term_by_prop: Dict[str, List[Dict[str, object]]] = defaultdict(list)
+    for spec in term_only:
+        term_by_prop[str(spec["term_prop"])].append(spec)
+    for prop, members in sorted(term_by_prop.items()):
+        ordered = ([all_view] if all_view is not None else []) + sorted(members, key=lambda spec: spec["sort_key"])
+        if len(ordered) > 1:
+            families.append(
+                {
+                    "slug": f"term_{prop}",
+                    "title": f"Term-slice comparison ({prop})",
+                    "members": ordered,
+                }
+            )
+
+    subset_base = {str(spec["subset"]): spec for spec in subset_only}
+    subset_term_by_group: Dict[tuple[str, str], List[Dict[str, object]]] = defaultdict(list)
+    for spec in subset_term:
+        subset_term_by_group[(str(spec["subset"]), str(spec["term_prop"]))].append(spec)
+    for (subset_name, prop), members in sorted(subset_term_by_group.items()):
+        base_member = subset_base.get(subset_name) or all_view
+        ordered = ([base_member] if base_member is not None else []) + sorted(members, key=lambda spec: spec["sort_key"])
+        if len(ordered) > 1:
+            families.append(
+                {
+                    "slug": f"subset_{subset_name}_term_{prop}",
+                    "title": f"{subset_name} term-slice comparison ({prop})",
+                    "members": ordered,
+                }
+            )
+
+    return families
+
+
+def _best_metric_value(df: pd.DataFrame, *, ontology: str, metric: str) -> Optional[float]:
+    rows = df[df["ns"] == ontology]
+    if rows.empty:
+        return None
+
+    preferred = rows[rows["best_metric"] == metric]
+    if not preferred.empty:
+        if metric in preferred.columns:
+            values = pd.to_numeric(preferred[metric], errors="coerce").dropna()
+            if not values.empty:
+                return float(values.iloc[0])
+        if "selected_score" in preferred.columns:
+            values = pd.to_numeric(preferred["selected_score"], errors="coerce").dropna()
+            if not values.empty:
+                return float(values.iloc[0])
+
+    if metric in rows.columns:
+        values = pd.to_numeric(rows[metric], errors="coerce").dropna()
+        if not values.empty:
+            return float(values.mean())
+
+    return None
+
+
+def plot_view_metric_comparison(
+    results_dir: Union[str, Path],
+    *,
+    family: str,
+    metric: str = "f",
+    ontologies: List[str] = ["MFO", "BPO", "CCO"],
+    output_path: Optional[Path] = None,
+    figsize: tuple = (12, 4),
+) -> plt.Figure:
+    """
+    Plot model performance across discovered evaluation views.
+
+    Families are inferred from evaluator output directories:
+    - `subset`: protein subset views such as sequence-similarity bins.
+    - `term_<prop>`: term-slice views such as GO depth / IC / frequency bins.
+    - `subset_<name>_term_<prop>`: term-slice views within one subset.
+    """
+    results_dir = Path(results_dir)
+    families = {item["slug"]: item for item in _discover_view_families(results_dir)}
+    if family not in families:
+        available = ", ".join(sorted(families)) or "none"
+        raise ValueError(f"Unknown view family {family!r}. Available families: {available}")
+
+    family_spec = families[family]
+    rows: List[Dict[str, object]] = []
+    ordered_labels = [str(member["label"]) for member in family_spec["members"]]
+
+    for member in family_spec["members"]:
+        metrics_files = _find_metrics_files(member["path"], "metrics_best.csv")
+        for model_name, csv_file in metrics_files.items():
+            df = pd.read_csv(csv_file)
+            for ontology in ontologies:
+                score = _best_metric_value(df, ontology=ontology, metric=metric)
+                if score is None:
+                    continue
+                rows.append(
+                    {
+                        "view_label": str(member["label"]),
+                        "model": model_name,
+                        "ns": ontology,
+                        "score": score,
+                    }
+                )
+
+    if not rows:
+        raise ValueError(f"No {metric} data found for view family {family!r} in {results_dir}")
+
+    plot_df = pd.DataFrame(rows)
+    fig, axes = plt.subplots(1, len(ontologies), figsize=figsize, squeeze=False)
+    axes_list = axes.flatten()
+    colors = plt.cm.tab20(np.linspace(0, 1, max(plot_df["model"].nunique(), 1)))
+    metric_label = _format_metric_label(metric)
+
+    for ax, ontology in zip(axes_list, ontologies):
+        ont_df = plot_df[plot_df["ns"] == ontology].copy()
+        if ont_df.empty:
+            ax.text(0.5, 0.5, f"No {metric_label} data", ha="center", va="center", transform=ax.transAxes)
+            ax.set_axis_off()
+            continue
+
+        ont_df["view_label"] = pd.Categorical(ont_df["view_label"], categories=ordered_labels, ordered=True)
+        for color_idx, (model_name, model_df) in enumerate(sorted(ont_df.groupby("model"))):
+            model_df = model_df.sort_values("view_label")
+            ax.plot(
+                model_df["view_label"].astype(str),
+                model_df["score"],
+                marker="o",
+                linewidth=2.0,
+                color=colors[color_idx],
+                label=model_name,
+            )
+
+        ax.set_title(f"{ontology} {metric_label}", fontsize=12, fontweight="bold")
+        ax.set_xlabel("View", fontsize=10, fontweight="bold")
+        ax.set_ylabel(metric_label, fontsize=10, fontweight="bold")
+        ax.grid(True, alpha=0.3, axis="y")
+        ax.tick_params(axis="x", rotation=35, labelsize=8)
+
+    legend_handles: List[object] = []
+    legend_labels: List[str] = []
+    for axis in axes_list:
+        handles, labels = axis.get_legend_handles_labels()
+        if handles:
+            legend_handles, legend_labels = handles, labels
+            break
+    if legend_handles:
+        fig.legend(legend_handles, legend_labels, loc="upper center", ncol=max(1, len(legend_labels)))
+    fig.suptitle(str(family_spec["title"]), fontsize=13, fontweight="bold")
+    plt.tight_layout(rect=[0, 0, 1, 0.90])
+
+    if output_path:
+        _save_figure_outputs(fig, output_path, label=f"view comparison ({family}, {metric_label})")
+    return fig
+
+
+def _generate_view_comparison_plots(
+    results_dir: Path,
+    output_dir: Path,
+    saved_files: Dict[str, Path],
+    prefix: str,
+) -> None:
+    """Generate cross-view summary plots for subset and term-slice families."""
+    for family in _discover_view_families(results_dir):
+        for metric, metric_slug in (("f", "fmax"), ("aupr", "aupr")):
+            output_path = output_dir / f"view_{family['slug']}_{metric_slug}.png"
+            try:
+                plot_view_metric_comparison(
+                    results_dir,
+                    family=str(family["slug"]),
+                    metric=metric,
+                    output_path=output_path,
+                )
+                key = f"{prefix}_{family['slug']}_{metric_slug}" if prefix else f"{family['slug']}_{metric_slug}"
+                _record_saved_outputs(saved_files, key, output_path)
+            except Exception as exc:
+                print(
+                    "  Warning: Could not generate view comparison "
+                    f"for family={family['slug']} metric={metric}: {exc}"
+                )
 
 
 def plot_combined_pr_curves_with_isolines(
@@ -60,12 +475,8 @@ def plot_combined_pr_curves_with_isolines(
     Plot all models' PR curves on a single plot (all ontologies together), with F-score isolines.
     """
     results_dir = Path(results_dir)
-    all_dir = results_dir / "all"
-    if not all_dir.exists():
-        raise ValueError(f"Results directory not found: {all_dir}")
     model_data = {}
-    for csv_file in all_dir.glob("*_metrics_full.csv"):
-        model_name = csv_file.stem.replace("_metrics_full", "")
+    for model_name, csv_file in _find_metrics_files(results_dir, "metrics_full.csv").items():
         df = pd.read_csv(csv_file)
         # Average metrics across ontologies for each threshold (tau)
         if 'tau' in df.columns:
@@ -74,7 +485,7 @@ def plot_combined_pr_curves_with_isolines(
             avg_df = df[['pr', 'rc', 'f']]
         model_data[model_name] = avg_df
     if not model_data:
-        raise ValueError(f"No metrics files found in {all_dir}")
+        raise ValueError(f"No metrics files found in {results_dir}")
     fig, ax = plt.subplots(figsize=figsize)
     colors = plt.cm.tab20(np.linspace(0, 1, len(model_data)))
     linestyles = ['-', '--', '-.', ':'] * 3
@@ -115,10 +526,7 @@ def plot_combined_pr_curves_with_isolines(
     ax.tick_params(labelsize=11)
     plt.tight_layout(rect=[0, 0, 0.80, 1])
     if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved combined PR curve to: {output_path}")
+        _save_figure_outputs(fig, output_path, label="combined PR curve")
     return fig
 
 def plot_fmax_aupr_bar(
@@ -130,25 +538,25 @@ def plot_fmax_aupr_bar(
     Plot Fmax and AUPR bar plot with error bars for each model.
     """
     results_dir = Path(results_dir)
-    best_dir = results_dir / "best"
-    if not best_dir.exists():
-        raise ValueError(f"Results directory not found: {best_dir}")
+    best_files = _find_metrics_files(results_dir, "metrics_best.csv")
+    full_files = _find_metrics_files(results_dir, "metrics_full.csv")
+
+    if not best_files:
+        raise ValueError(f"No metrics_best.csv files found in {results_dir}")
+
     model_stats = {}
-    # Compute Fmax from best/ and AUPR from all/
-    all_dir = results_dir / "all"
-    for csv_file in best_dir.glob("*_metrics_best.csv"):
-        model_name = csv_file.stem.replace("_metrics_best", "")
+    # Compute Fmax from best metrics and AUPR from full metrics.
+    for model_name, csv_file in best_files.items():
         df_best = pd.read_csv(csv_file)
         # Fmax per ontology
         fmax_vals = df_best[df_best['best_metric'] == 'f']['f'].values
         # Compute AUPR per ontology from full metrics
         aupr_vals = []
+        full_file = full_files.get(model_name)
+        df_full = pd.read_csv(full_file) if full_file is not None else None
         for ont in df_best['ns'].unique():
-            # Find corresponding full metrics file
-            full_file = all_dir / f"{model_name}_metrics_full.csv"
-            if not full_file.exists():
+            if df_full is None:
                 continue
-            df_full = pd.read_csv(full_file)
             ont_df = df_full[df_full['ns'] == ont].sort_values('rc')
             if len(ont_df) > 1:
                 aupr = np.trapz(ont_df['pr'], ont_df['rc'])
@@ -196,19 +604,16 @@ def plot_fmax_aupr_bar(
     ax.grid(True, alpha=0.3, axis='y')
     plt.tight_layout(rect=[0, 0, 0.85, 1])
     if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved Fmax/AUPR bar plot to: {output_path}")
+        _save_figure_outputs(fig, output_path, label="Fmax/AUPR bar plot")
     return fig
 
 
 def plot_pr_curves(
     results_dir: Union[str, Path],
     ontologies: List[str] = ["MFO", "BPO", "CCO"],
-    output_path: Optional[Path] = None,  # ignored, saves one file per ontology
+    output_path: Optional[Path] = None,
     figsize: tuple = (12, 12)
-) -> plt.Figure:
+) -> None:
     """
     Plot Precision-Recall curves for multiple models.
     
@@ -218,8 +623,6 @@ def plot_pr_curves(
         output_path: Where to save the figure (optional)
         figsize: Figure size (width, height)
     
-    Returns:
-        matplotlib Figure object
     """
     results_dir = Path(results_dir)
     # Find metrics files (handles both old and new structures)
@@ -302,15 +705,16 @@ def plot_pr_curves(
         ax.grid(True, alpha=0.3, linewidth=0.8)
         ax.tick_params(labelsize=11)
         plt.tight_layout(rect=[0, 0, 0.85, 1])
-        # Save each ontology plot as a separate PNG
-        # Use output_path if provided, otherwise default to results_dir/plots/
         if output_path:
-            out_path = output_path
+            requested_output = Path(output_path)
+            if len(ontologies) == 1:
+                out_path = requested_output
+            else:
+                out_suffix = requested_output.suffix or ".png"
+                out_path = requested_output.with_name(f"{requested_output.stem}_{ont}{out_suffix}")
         else:
             out_path = Path(results_dir) / 'plots' / f'pr_curves_{ont}.png'
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(out_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved PR curve for {ont} to: {out_path}")
+        _save_figure_outputs(fig, out_path, label=f"PR curve for {ont}")
         plt.close(fig)
     return None
 
@@ -405,10 +809,7 @@ def plot_metric_distribution(
     plt.tight_layout(rect=[0, 0.1, 1, 1])  # Leave space at bottom for rotated labels
     
     if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved {metric} distribution to: {output_path}")
+        _save_figure_outputs(fig, output_path, label=f"{metric} distribution")
     
     return fig
 
@@ -492,10 +893,7 @@ def plot_grade_metrics(
     plt.tight_layout()
     
     if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved grade metrics plot to: {output_path}")
+        _save_figure_outputs(fig, output_path, label="grade metrics plot")
     
     return fig
 
@@ -579,10 +977,7 @@ def plot_metric_comparison(
     plt.tight_layout()
 
     if output_path:
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches='tight')
-        print(f"✓ Saved {metric} comparison to: {output_path}")
+        _save_figure_outputs(fig, output_path, label=f"{metric} comparison")
 
     return fig
 
@@ -592,7 +987,7 @@ def generate_all_plots(
     output_dir: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Path]:
     """
-    Generate all standard plots for model comparison as PNGs.
+    Generate all standard plots for model comparison as PNG and PDF files.
     
     Args:
         results_dir: Directory containing model results
@@ -629,9 +1024,8 @@ def generate_all_plots(
             bin_output_dir = output_dir / bin_name
             bin_output_dir.mkdir(parents=True, exist_ok=True)
             
-            # Generate plots for this bin (models compared within this bin)
             try:
-                _generate_plots_for_bin(bin_dir, bin_output_dir, saved_files, bin_name)
+                _generate_plots_for_targets(bin_dir, bin_output_dir, saved_files, bin_name)
             except Exception as e:
                 print(f"Warning: Failed to generate plots for {bin_name}: {e}")
         
@@ -642,7 +1036,7 @@ def generate_all_plots(
     else:
         # Old structure: single evaluation, no term filtering
         output_dir.mkdir(parents=True, exist_ok=True)
-        _generate_plots_for_bin(results_dir, output_dir, saved_files, "")
+        _generate_plots_for_targets(results_dir, output_dir, saved_files, "")
         
         print(f"\n{'='*60}")
         print(f"✓ All plots saved to: {output_dir}")
@@ -665,8 +1059,7 @@ def _generate_plots_for_bin(
         output_path = output_dir / f"pr_curves_{ont}.png"
         try:
             plot_pr_curves(bin_dir, ontologies=[ont], output_path=output_path)
-            if output_path.exists():
-                saved_files[f'{prefix}pr_curves_{ont}'] = output_path
+            _record_saved_outputs(saved_files, f'{prefix}pr_curves_{ont}', output_path)
         except Exception as e:
             print(f"  Warning: Could not generate PR curves for {ont}: {e}")
     
@@ -674,7 +1067,7 @@ def _generate_plots_for_bin(
     output_path = output_dir / "fmax_comparison.png"
     try:
         plot_metric_comparison(bin_dir, metric='f', output_path=output_path)
-        saved_files[f'{prefix}fmax_comparison'] = output_path
+        _record_saved_outputs(saved_files, f'{prefix}fmax_comparison', output_path)
     except Exception as e:
         print(f"  Warning: Could not generate F-max comparison: {e}")
     
@@ -682,7 +1075,7 @@ def _generate_plots_for_bin(
     output_path = output_dir / "fmax_distribution.png"
     try:
         plot_metric_distribution(bin_dir, metric='f', output_path=output_path)
-        saved_files[f'{prefix}fmax_distribution'] = output_path
+        _record_saved_outputs(saved_files, f'{prefix}fmax_distribution', output_path)
     except Exception as e:
         print(f"  Warning: Could not generate F-max distribution: {e}")
     
@@ -690,7 +1083,7 @@ def _generate_plots_for_bin(
     output_path = output_dir / "fmax_aupr_bar_plot.png"
     try:
         plot_fmax_aupr_bar(bin_dir, output_path=output_path)
-        saved_files[f'{prefix}fmax_aupr_bar_plot'] = output_path
+        _record_saved_outputs(saved_files, f'{prefix}fmax_aupr_bar_plot', output_path)
     except Exception as e:
         print(f"  Warning: Could not generate Fmax/AUPR bar plot: {e}")
 
@@ -698,7 +1091,7 @@ def _generate_plots_for_bin(
     output_path = output_dir / "pr_curves_combined.png"
     try:
         plot_combined_pr_curves_with_isolines(bin_dir, output_path=output_path)
-        saved_files[f'{prefix}pr_curves_combined'] = output_path
+        _record_saved_outputs(saved_files, f'{prefix}pr_curves_combined', output_path)
     except Exception as e:
         print(f"  Warning: Could not generate combined PR curves: {e}")
     
@@ -706,101 +1099,7 @@ def _generate_plots_for_bin(
     output_path = output_dir / "grade_metrics.png"
     try:
         plot_grade_metrics(bin_dir, output_path=output_path)
-        saved_files[f'{prefix}grade_metrics'] = output_path
+        _record_saved_outputs(saved_files, f'{prefix}grade_metrics', output_path)
     except Exception as e:
         print(f"  Warning: Could not generate grade metrics plot: {e}")
-    
-    # 7. PDF Report
-    pdf_path = output_dir / "report.pdf"
-    try:
-        create_pdf_report(output_dir, output_pdf=pdf_path)
-        saved_files[f'{prefix}report_pdf'] = pdf_path
-    except Exception as e:
-        print(f"  Warning: Could not create PDF report: {e}")
-
-
-def create_pdf_report(
-    plots_dir: Union[str, Path],
-    output_pdf: Optional[Union[str, Path]] = None,
-    order: Optional[List[str]] = None,
-    quality: int = 95,
-) -> Path:
-    """
-    Create a multi-page PDF from PNGs found in plots_dir.
-
-    Args:
-        plots_dir: path to the directory containing plot PNG files
-        output_pdf: optional path for the output PDF. If None, defaults to
-            `plots_dir/report.pdf`.
-        order: optional list of filenames (just names, e.g. 'pr_curves_MFO.png')
-            specifying the order of pages. Missing files from the order are
-            skipped. Any other PNGs found will be appended after the ordered
-            ones.
-        quality: JPEG quality for embedded images (Pillow parameter, 1-95)
-
-    Returns:
-        Path to the written PDF file.
-    """
-    from PIL import Image
-
-    plots_dir = Path(plots_dir)
-    if output_pdf is None:
-        output_pdf = plots_dir / "report.pdf"
-    else:
-        output_pdf = Path(output_pdf)
-
-    if not plots_dir.exists():
-        raise ValueError(f"Plots directory not found: {plots_dir}")
-
-    # Ensure report dir exists
-    output_pdf.parent.mkdir(parents=True, exist_ok=True)
-
-    # Default order if not provided
-    default_order = [
-        'pr_curves_MFO.png', 'pr_curves_BPO.png', 'pr_curves_CCO.png',
-        'fmax_comparison.png', 'fmax_distribution.png', 'fmax_aupr_bar_plot.png',
-        'pr_curves_combined.png', 'grade_metrics.png'
-    ]
-
-    chosen = []
-    seen = set()
-
-    if order is None:
-        order = default_order
-
-    # Add ordered files first (if they exist)
-    for name in order:
-        p = plots_dir / name
-        if p.exists() and p.suffix.lower() in {'.png', '.jpg', '.jpeg'}:
-            chosen.append(p)
-            seen.add(p.name)
-
-    # Append any other png files not yet included (sorted for stability)
-    for p in sorted(plots_dir.glob('*.png')):
-        if p.name in seen:
-            continue
-        chosen.append(p)
-
-    if not chosen:
-        raise ValueError(f"No PNG images found in {plots_dir}")
-
-    # Open images and convert to RGB (required for PDF saving)
-    pil_imgs = []
-    for p in chosen:
-        try:
-            im = Image.open(p).convert('RGB')
-            pil_imgs.append(im)
-        except Exception:
-            # skip unreadable images but continue
-            continue
-
-    if not pil_imgs:
-        raise ValueError("No readable images to write to PDF")
-
-    # Save first image then append the rest
-    first, rest = pil_imgs[0], pil_imgs[1:]
-    first.save(output_pdf, save_all=True, append_images=rest, quality=quality)
-
-    print(f"✓ Saved PDF report to: {output_pdf}")
-    return output_pdf
     

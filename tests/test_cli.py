@@ -1286,6 +1286,120 @@ class TestEvaluateRealCommand(TestCLIBase):
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
 
+    @patch('profuse.cli.resolve_evaluation_ia_file')
+    @patch('profuse.evaluation.Evaluator')
+    @patch('profuse.evaluation.downloader.EvaluationDownloader')
+    def test_evaluate_allows_dataset_name_ground_truth(
+        self,
+        mock_downloader,
+        mock_evaluator,
+        mock_resolve_ia,
+        runner,
+        tmp_output_dir,
+    ):
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+
+        mock_downloader.download_go_obo.return_value = str(tmp_output_dir / "go.obo")
+        mock_resolve_ia.return_value = None
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"precision": 0.9, "recall": 0.8}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(cli, [
+            'evaluate',
+            'cafa5',
+            str(pred_file),
+            '--go-obo-version', '2023-01-01'
+        ])
+
+        assert result.exit_code == 0
+        kwargs = mock_evaluator.call_args.kwargs
+        assert kwargs["ground_truth"] == "cafa5"
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch('profuse.evaluation.Evaluator')
+    @patch('profuse.evaluation.downloader.EvaluationDownloader')
+    def test_evaluate_forwards_test_subset_manifest_options(self, mock_downloader, mock_evaluator, runner, tmp_output_dir):
+        gt_file = tmp_output_dir / "ground_truth.tsv"
+        pred_file = tmp_output_dir / "predictions.tsv"
+        manifest_file = tmp_output_dir / "test.csv"
+        gt_file.write_text("P12345\tGO:0003674\n")
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+        manifest_file.write_text("uid,seq_40\nP12345,true\n")
+
+        mock_downloader.download_go_obo.return_value = str(tmp_output_dir / "go.obo")
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"All": {"precision": 0.9}}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(cli, [
+            'evaluate',
+            str(gt_file),
+            str(pred_file),
+            '--go-obo-version', '2023-01-01',
+            '--test-subset-manifest', str(manifest_file),
+            '--test-subset', 'seq_40,seq_50',
+        ])
+
+        assert result.exit_code == 0
+        kwargs = mock_evaluator.call_args.kwargs
+        assert kwargs["test_subset_manifest"] == manifest_file
+        assert kwargs["test_subsets"] == ["seq_40", "seq_50"]
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch('profuse.evaluation.Evaluator')
+    @patch('profuse.evaluation.downloader.EvaluationDownloader')
+    def test_evaluate_forwards_threshold_predictions(self, mock_downloader, mock_evaluator, runner, tmp_output_dir):
+        gt_file = tmp_output_dir / "ground_truth.tsv"
+        pred_file = tmp_output_dir / "predictions_test.tsv"
+        threshold_pred_file = tmp_output_dir / "predictions_val.tsv"
+        gt_file.write_text("P12345\tGO:0003674\n")
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+        threshold_pred_file.write_text("P12345\tGO:0003674\t0.8\n")
+
+        mock_downloader.download_go_obo.return_value = str(tmp_output_dir / "go.obo")
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"All": {"precision": 0.9}}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(cli, [
+            'evaluate',
+            str(gt_file),
+            str(pred_file),
+            '--go-obo-version', '2023-01-01',
+            '--threshold-split', 'val',
+            '--threshold-predictions', str(threshold_pred_file),
+        ])
+
+        assert result.exit_code == 0
+        kwargs = mock_evaluator.call_args.kwargs
+        assert kwargs["threshold_split"] == "val"
+        assert kwargs["threshold_predictions"] == str(threshold_pred_file)
+        mock_eval_instance.evaluate.assert_called_once()
+
+    def test_evaluate_threshold_predictions_requires_threshold_split(self, runner, tmp_output_dir):
+        gt_file = tmp_output_dir / "ground_truth.tsv"
+        pred_file = tmp_output_dir / "predictions_test.tsv"
+        threshold_pred_file = tmp_output_dir / "predictions_val.tsv"
+        gt_file.write_text("P12345\tGO:0003674\n")
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+        threshold_pred_file.write_text("P12345\tGO:0003674\t0.8\n")
+
+        result = runner.invoke(cli, [
+            'evaluate',
+            str(gt_file),
+            str(pred_file),
+            '--go-obo-version', '2023-01-01',
+            '--threshold-predictions', str(threshold_pred_file),
+        ])
+
+        assert result.exit_code != 0
+        assert "--threshold-predictions requires --threshold-split" in result.output
+
     def test_resolve_evaluation_ia_file_uses_bundled_ia(self, tmp_output_dir):
         gt_file = tmp_output_dir / "dataset.json"
         gt_file.write_text("{}")
@@ -1447,6 +1561,78 @@ class TestBenchmarkCommand(TestCLIBase):
         
         assert result.exit_code == 0
         mock_evaluator.assert_called_once()
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch("profuse.cli._resolve_benchmark_resources")
+    @patch("profuse.evaluation.Evaluator")
+    def test_benchmark_run_forwards_test_subset_manifest_options(self, mock_evaluator, mock_resolve, runner, tmp_output_dir):
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+        manifest_file = tmp_output_dir / "test.csv"
+        manifest_file.write_text("uid,seq_40\nP12345,true\n")
+        benchmark_root = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        benchmark_root.mkdir(parents=True, exist_ok=True)
+        go_file = benchmark_root / "go-basic.obo"
+        go_file.write_text("[Term]\nid: GO:0003674\n")
+
+        mock_resolve.return_value = (
+            benchmark_root,
+            "cafa3-s50",
+            "test",
+            go_file,
+            None,
+        )
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"All": {"precision": 0.9}}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(cli, [
+            'benchmark', 'run', 'cafa3-s50',
+            str(pred_file),
+            '--test-subset-manifest', str(manifest_file),
+            '--test-subset', 'seq_40',
+        ])
+
+        assert result.exit_code == 0
+        kwargs = mock_evaluator.call_args.kwargs
+        assert kwargs["test_subset_manifest"] == manifest_file
+        assert kwargs["test_subsets"] == ["seq_40"]
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch("profuse.cli._resolve_benchmark_resources")
+    @patch("profuse.evaluation.Evaluator")
+    def test_benchmark_run_forwards_threshold_predictions(self, mock_evaluator, mock_resolve, runner, tmp_output_dir):
+        pred_file = tmp_output_dir / "predictions_test.tsv"
+        threshold_pred_file = tmp_output_dir / "predictions_val.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+        threshold_pred_file.write_text("P12345\tGO:0003674\t0.8\n")
+        benchmark_root = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        benchmark_root.mkdir(parents=True, exist_ok=True)
+        go_file = benchmark_root / "go-basic.obo"
+        go_file.write_text("[Term]\nid: GO:0003674\n")
+
+        mock_resolve.return_value = (
+            benchmark_root,
+            "cafa3-s50",
+            "test",
+            go_file,
+            None,
+        )
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"All": {"precision": 0.9}}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(cli, [
+            'benchmark', 'run', 'cafa3-s50',
+            str(pred_file),
+            '--threshold-split', 'val',
+            '--threshold-predictions', str(threshold_pred_file),
+        ])
+
+        assert result.exit_code == 0
+        kwargs = mock_evaluator.call_args.kwargs
+        assert kwargs["threshold_split"] == "val"
+        assert kwargs["threshold_predictions"] == str(threshold_pred_file)
         mock_eval_instance.evaluate.assert_called_once()
 
     @patch("profuse.evaluation.downloader.EvaluationDownloader.download_go_obo")

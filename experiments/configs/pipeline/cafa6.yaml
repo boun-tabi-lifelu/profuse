@@ -1,5 +1,3 @@
-# @package _global_
-
 # CAFA6 complete pipeline: create datasets → 2-way temporal split
 
 defaults:
