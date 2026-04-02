@@ -125,7 +125,7 @@ class EmbeddingMLP(HubBaseModel):
         self,
         encoder_dim: int = 1280,
         source_name: str = "hf",
-        head: Union[FunctionHeadConfig, Dict[str, Any], None] = None,
+        head: Union[FunctionHeadConfig, FunctionPredictionHead, Dict[str, Any], None] = None,
         featuriser: Optional[Union[ProteinFeaturizer, ProteinFeaturizerConfig, Dict[str, Any]]] = None,
         task_transform: Optional[nn.Module] = None,
         aspect: Optional[str] = None,

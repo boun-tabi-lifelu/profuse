@@ -55,6 +55,26 @@ def test_train_config_composes_with_models(model: str, dataset: str):
 
 
 @pytest.mark.parametrize(
+    "split_runtime",
+    ["none", "cafa3_random", "cafa3_sequence_similarity_s50"],
+)
+def test_train_config_composes_with_split_runtime(split_runtime: str):
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(
+            config_name="train",
+            overrides=[
+                "model=deepgoplus",
+                "dataset=cafa3",
+                f"split_runtime={split_runtime}",
+                "callbacks=none",
+                "scheduler=none",
+            ],
+        )
+
+    assert cfg.split_runtime is not None
+
+
+@pytest.mark.parametrize(
     "overrides",
     [
         ["dataset_creation=custom"],
@@ -92,7 +112,10 @@ def test_data_pipeline_composes(pipeline_name: str):
     with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
         cfg = compose(config_name="data_pipeline", overrides=[f"pipeline={pipeline_name}"])
 
-    assert cfg.pipeline is not None
+    # pipeline/* configs are merged at _global_ package level
+    assert cfg.name is not None
+    assert cfg.dataset_creation is not None
+    assert cfg.split_creation is not None
 
 
 def test_embed_protein_with_experiment_overlay_composes():

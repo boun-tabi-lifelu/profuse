@@ -314,7 +314,7 @@ class TestProteinDataModule:
 
     def test_datamodule_sequence_pipeline(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
 
         dm = ProteinDataModule(
             source=tmp_path,
@@ -339,7 +339,7 @@ class TestProteinDataModule:
 
     def test_datamodule_loader_shapes(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
         dm = ProteinDataModule(
             source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence",
             batch_size=1, num_workers=0, pin_memory=False, shuffle_train=False,
@@ -357,7 +357,7 @@ class TestProteinDataModule:
 
     def test_datamodule_params_and_manager_arg(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
 
         # with internal manager
         dm = ProteinDataModule(
@@ -385,7 +385,7 @@ class TestProteinDataModule:
 
     def test_datamodule_structure_type_raises(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
         dm = ProteinDataModule(source=tmp_path, format="cafa5", aspect="MFO", dataset_type="structure", num_workers=0, pin_memory=False)
         # Structure datasets don't raise NotImplementedError during setup anymore
         # They will work but may raise FileNotFoundError during data loading if structure files are missing
@@ -399,7 +399,7 @@ class TestProteinDataModule:
     def test_datamodule_mixed_batch_size_args(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         """Test datamodule with various batch size configurations."""
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
         
         # Test with batch size 1
         dm = ProteinDataModule(
@@ -422,7 +422,7 @@ class TestProteinDataModule:
     def test_datamodule_device_param(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         """Test datamodule device parameter."""
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
         
         dm = ProteinDataModule(
             source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence",
@@ -436,7 +436,7 @@ class TestProteinDataModule:
     def test_datamodule_class_weights(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dm_dataset: ProteinDataset):
         """Test datamodule class weights functionality."""
         self._touch(tmp_path)
-        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dm_dataset)
+        monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root, test_targets="annotated": sample_dm_dataset)
         
         dm = ProteinDataModule(
             source=tmp_path, format="cafa5", aspect="MFO", dataset_type="sequence",

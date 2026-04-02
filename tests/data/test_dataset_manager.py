@@ -59,7 +59,7 @@ def _touch_file(dir_path: Path, name: str = "marker.txt") -> Path:
 def test_ensure_ready_local_loads_and_transforms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     _touch_file(tmp_path)
 
-    def fake_load_cafa5(root: str) -> ProteinDataset:
+    def fake_load_cafa5(root: str, test_targets: str = "annotated") -> ProteinDataset:
         return sample_dataset
 
     monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", fake_load_cafa5)
@@ -115,11 +115,12 @@ def test_ensure_ready_triggers_download_when_missing(tmp_path: Path, monkeypatch
             fasta_file.write_text(">P1\nAAAA\n>P2\nBBBB\n")
             return self.root  # Return the benchmark dir
 
-    def fake_load_cafa5(root: str) -> ProteinDataset:
+    def fake_load_cafa5(root: str, test_targets: str = "annotated") -> ProteinDataset:
         # Just return the sample dataset, bypassing the real loading
         return sample_dataset
 
     monkeypatch.setattr("profuse.data.dataset_manager.BenchmarkDownloader", FakeDownloader)
+    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", fake_load_cafa5)
     
     # Mock the benchmark registry's loader function
     from profuse.data.benchmarks.registry import benchmark_registry
@@ -170,7 +171,10 @@ def test_ensure_ready_missing_no_download_raises(tmp_path: Path):
 def test_num_classes_mismatch_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     _touch_file(tmp_path)
 
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -188,7 +192,10 @@ def test_num_classes_mismatch_raises(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_save_go_terms_to_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     _touch_file(tmp_path)
 
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -211,7 +218,10 @@ def test_save_go_terms_to_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s
 def test_get_split_records_and_id_mapping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     _touch_file(tmp_path)
 
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -235,7 +245,10 @@ def test_get_split_records_and_id_mapping(tmp_path: Path, monkeypatch: pytest.Mo
 def test_different_go_aspects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     """Test filtering by different GO aspects (BPO, CCO)."""
     _touch_file(tmp_path)
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     # Test BPO aspect
     mgr_bpo = ProteinDatasetManager(
@@ -256,7 +269,7 @@ def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     _touch_file(tmp_path)
 
     # Test CAFA3
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa3", lambda root: sample_dataset)
+    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa3", lambda root, test_targets="annotated": sample_dataset)
     mgr_cafa3 = ProteinDatasetManager(
         source=tmp_path,
         format="cafa3",
@@ -268,7 +281,10 @@ def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert mgr_cafa3.num_classes == 2
 
     # Test CAFA4 (best-effort fallback through load_cafa_auto)
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa_auto", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa_auto",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
     mgr_cafa4 = ProteinDatasetManager(
         source=tmp_path,
         format="cafa4",
@@ -280,7 +296,10 @@ def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert mgr_cafa4.num_classes == 2
 
     # Test CAFA6
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa6", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa6",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
     mgr_cafa6 = ProteinDatasetManager(
         source=tmp_path,
         format="cafa6",
@@ -318,6 +337,42 @@ def test_different_dataset_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     )
     mgr_json.ensure_ready()
     assert mgr_json.num_classes == 2
+
+
+@pytest.mark.parametrize(
+    ("dataset_format", "loader_attr"),
+    [
+        ("cafa3", "load_cafa3"),
+        ("cafa5", "load_cafa5"),
+        ("cafa6", "load_cafa6"),
+    ],
+)
+def test_cafa_test_targets_forwarded_to_loader(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sample_dataset: ProteinDataset,
+    dataset_format: str,
+    loader_attr: str,
+):
+    """CAFA-family manager loads should forward annotated/superset test-target selection."""
+    _touch_file(tmp_path)
+    captured: dict[str, str] = {}
+
+    def fake_loader(root, test_targets="annotated"):
+        captured["test_targets"] = test_targets
+        return sample_dataset
+
+    monkeypatch.setattr(f"profuse.data.dataset_manager.{loader_attr}", fake_loader)
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format=dataset_format,
+        transform_labels=False,
+        test_targets="superset",
+    )
+    mgr.ensure_ready()
+
+    assert captured["test_targets"] == "superset"
 
 
 @pytest.mark.parametrize(
@@ -442,7 +497,10 @@ def test_registry_spec_without_loader_fn_uses_spec_format(
             loader_fn=None,
         ),
     )
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -496,7 +554,10 @@ def test_unregistered_dataset_name_falls_back_to_local(
 def test_transform_labels_false(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     """Test behavior when transform_labels=False."""
     _touch_file(tmp_path)
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -523,7 +584,7 @@ def test_ensure_ready_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     _touch_file(tmp_path)
     
     call_count = 0
-    def counting_load_cafa5(root: str) -> ProteinDataset:
+    def counting_load_cafa5(root: str, test_targets: str = "annotated") -> ProteinDataset:
         nonlocal call_count
         call_count += 1
         return sample_dataset
@@ -593,7 +654,10 @@ def test_unsupported_format_raises(tmp_path: Path):
 def test_no_aspect_filtering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     """Test behavior when no aspect filtering is applied."""
     _touch_file(tmp_path)
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -613,7 +677,10 @@ def test_no_aspect_filtering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sa
 def test_validation_split_handling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     """Test handling of validation split records."""
     _touch_file(tmp_path)
-    monkeypatch.setattr("profuse.data.dataset_manager.load_cafa5", lambda root: sample_dataset)
+    monkeypatch.setattr(
+        "profuse.data.dataset_manager.load_cafa5",
+        lambda root, test_targets="annotated": sample_dataset,
+    )
 
     mgr = ProteinDatasetManager(
         source=tmp_path,
@@ -649,4 +716,3 @@ def test_validation_split_handling(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert train_labels.shape == (1, 2)  # One protein, two classes
     assert val_labels.shape == (1, 2)
     assert test_labels.shape == (1, 2)
-

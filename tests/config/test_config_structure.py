@@ -56,6 +56,15 @@ class TestConfigStructure:
         assert len(yaml_files) == 1, f"Expected only default.yaml, found: {[f.name for f in yaml_files]}"
         assert yaml_files[0].name == "default.yaml"
 
+    def test_library_split_runtime_has_expected_templates(self):
+        """Library split_runtime/ should provide default + none templates."""
+        dir_path = LIBRARY_CONF / "split_runtime"
+        assert dir_path.exists(), "profuse/conf/split_runtime/ does not exist"
+
+        yaml_files = {f.name for f in dir_path.glob("*.yaml")}
+        assert "default.yaml" in yaml_files, "Missing split_runtime/default.yaml"
+        assert "none.yaml" in yaml_files, "Missing split_runtime/none.yaml"
+
     def test_library_ensemble_members_has_generic_templates(self):
         """Library ensemble_members/ should only contain generic templates."""
         dir_path = LIBRARY_CONF / "ensemble_members"
@@ -145,6 +154,14 @@ class TestConfigStructure:
         
         yaml_files = list(dir_path.glob("*_split.yaml"))
         assert len(yaml_files) >= 1, "No split configs found"
+
+    def test_experiments_split_runtime_exist(self):
+        """Experiment configs should contain runtime split presets."""
+        dir_path = EXPERIMENTS_CONF / "split_runtime"
+        assert dir_path.exists(), "experiments/configs/split_runtime/ does not exist"
+
+        yaml_files = list(dir_path.glob("*.yaml"))
+        assert len(yaml_files) >= 1, "No runtime split presets found"
 
 
 class TestConfigLoading:

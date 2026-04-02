@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, mock_open
 from click.testing import CliRunner
-from profuse.data.split import RandomSplit, SpeciesSplit, SequenceSimilaritySplit, StructuralSimilaritySplit
 from profuse.cli import cli, _resolve_benchmark_resources
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
@@ -502,6 +501,175 @@ class TestCreateDatasetCommand(TestCLIBase):
         # Should have called get_sequences_with_records for the missing proteins
         mock_rest_instance.get_sequences_with_records.assert_called_once()
 
+    def test_create_dataset_with_benchmark_uses_manager_resolution(self, runner, tmp_output_dir):
+        """Benchmark-backed dataset creation should resolve locally via ProteinDatasetManager."""
+        benchmark_dir = tmp_output_dir / "benchmarks" / "cafa3"
+        benchmark_dir.mkdir(parents=True, exist_ok=True)
+
+        fake_dataset = ProteinDataset()
+        fake_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                go_annotations=[],
+            )
+        }
+
+        captured: list[dict] = []
+
+        class FakeManager:
+            def __init__(self, **kwargs):
+                captured.append(kwargs)
+                self.root = Path(kwargs["source"])
+                self.dataset = fake_dataset
+
+            def ensure_ready(self):
+                return None
+
+        with patch("profuse.data.utils._check_existing_filtered_dataset", return_value=None):
+            with patch("profuse.data.dataset_manager.ProteinDatasetManager", FakeManager):
+                result = runner.invoke(cli, [
+                    "create-dataset",
+                    "--benchmark", "cafa3",
+                    "--name", "cafa3-s50",
+                    "--support-threshold", "50",
+                    "--output-dir", str(tmp_output_dir),
+                ])
+
+        assert result.exit_code == 0
+        assert "Using cafa3 data from" in result.output
+        assert captured
+        assert captured[0]["source"] == benchmark_dir
+        assert captured[0]["dataset_name"] == "cafa3"
+        assert captured[0]["download_if_missing"] is True
+        assert captured[0]["test_targets"] == "annotated"
+
+    def test_existing_dataset_check_matches_benchmark_and_support_threshold(self, tmp_output_dir):
+        """Compatible benchmark datasets should be reusable across identical reruns."""
+        from profuse.data.utils import _check_existing_filtered_dataset
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+
+        ds = ProteinDataset()
+        ds.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                go_annotations=[],
+            )
+        }
+        ds.save(dataset_dir / "dataset.json", fmt="json")
+
+        metadata = {
+            "benchmark": ["cafa3"],
+            "uniprot_version": None,
+            "go_version": None,
+            "goa_version": None,
+            "evidence_codes": ["EXP", "IDA"],
+            "protein_ids_file": None,
+            "seq_sources": None,
+            "support_threshold": 50,
+            "test_targets": "annotated",
+            "structure_source": None,
+            "structure_strategy": None,
+            "extract_pdb_chains": False,
+            "download_structures": False,
+            "structure_format": None,
+            "afdb_version": None,
+            "propagate_go": True,
+            "go_strategy": "remove",
+            "sifts_used": False,
+            "output_format": "json",
+        }
+        with open(dataset_dir / "metadata.json", "w") as f:
+            json.dump(metadata, f)
+
+        reused = _check_existing_filtered_dataset(
+            root_path=tmp_output_dir,
+            benchmark="cafa3",
+            evidence_codes="EXP,IDA",
+            uniprot_version=None,
+            go_version=None,
+            goa_version=None,
+            seq_sources=None,
+            support_threshold=50,
+            test_targets="annotated",
+            use_sifts=False,
+            structure_source=None,
+            structure_strategy=None,
+            extract_pdb_chains=False,
+            download_structures=False,
+            propagate_go=True,
+            go_strategy="remove",
+            output_format="json",
+        )
+
+        assert reused == dataset_dir / "dataset.json"
+
+    def test_existing_dataset_check_distinguishes_test_target_variants(self, tmp_output_dir):
+        """Annotated-only and superset CAFA3 datasets should not reuse each other."""
+        from profuse.data.utils import _check_existing_filtered_dataset
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+
+        ds = ProteinDataset()
+        ds.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                go_annotations=[],
+            )
+        }
+        ds.save(dataset_dir / "dataset.json", fmt="json")
+
+        metadata = {
+            "benchmark": ["cafa3"],
+            "uniprot_version": None,
+            "go_version": None,
+            "goa_version": None,
+            "evidence_codes": None,
+            "protein_ids_file": None,
+            "seq_sources": None,
+            "support_threshold": 50,
+            "test_targets": "annotated",
+            "structure_source": None,
+            "structure_strategy": None,
+            "extract_pdb_chains": False,
+            "download_structures": False,
+            "structure_format": None,
+            "afdb_version": None,
+            "propagate_go": True,
+            "go_strategy": "remove",
+            "sifts_used": False,
+            "output_format": "json",
+        }
+        with open(dataset_dir / "metadata.json", "w") as f:
+            json.dump(metadata, f)
+
+        reused = _check_existing_filtered_dataset(
+            root_path=tmp_output_dir,
+            benchmark="cafa3",
+            evidence_codes=None,
+            uniprot_version=None,
+            go_version=None,
+            goa_version=None,
+            seq_sources=None,
+            support_threshold=50,
+            test_targets="superset",
+            use_sifts=False,
+            structure_source=None,
+            structure_strategy=None,
+            extract_pdb_chains=False,
+            download_structures=False,
+            propagate_go=True,
+            go_strategy="remove",
+            output_format="json",
+        )
+
+        assert reused is None
+
 
 class TestCreateSplitCommand(TestCLIBase):
     """Test create-split command functionality."""
@@ -534,7 +702,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.RandomSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'random',
@@ -543,7 +711,58 @@ class TestCreateSplitCommand(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
+
+    def test_create_split_random_preserve_test(self, runner, tmp_output_dir):
+        """Test create-split random preserve-test wiring."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'random',
+                    '--dataset', dataset_name,
+                    '--preserve-test',
+                    '--output', str(tmp_output_dir / "split")
+                ])
+
+                assert result.exit_code == 0
+                mock_run.assert_called_once()
+                strategy = mock_run.call_args.args[0]
+                runner_cfg = mock_run.call_args.args[1]
+                assert strategy.test_ratio == 0.0
+                assert runner_cfg.dataset_partition == "train"
+                assert runner_cfg.preserve_test is True
+
+    def test_create_split_preserve_test_requires_random(self, runner, tmp_output_dir):
+        """Test create-split preserve-test validation for non-random strategies."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            result = runner.invoke(cli, [
+                'create-split',
+                'species',
+                '--dataset', dataset_name,
+                '--preserve-test',
+                '--species', 'human',
+                '--output', str(tmp_output_dir / "split")
+            ])
+
+            assert result.exit_code != 0
+            assert "--preserve-test is currently only supported for random splits." in result.output
     
     def test_create_split_species(self, runner, tmp_output_dir):
         """Test create-split with species split."""
@@ -567,7 +786,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.SpeciesSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'species',
@@ -576,9 +795,11 @@ class TestCreateSplitCommand(TestCLIBase):
                     '--species', 'human',
                     '--test-species', 'mouse'
                 ])
-                
+
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
+                strategy = mock_run.call_args.args[0]
+                assert strategy.split_type.value == "species"
     
     def test_create_split_sequence_similarity(self, runner, tmp_output_dir):
         """Test create-split with sequence similarity split."""
@@ -602,7 +823,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.SequenceSimilaritySplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'sequence_similarity',
@@ -611,7 +832,36 @@ class TestCreateSplitCommand(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
+
+    def test_create_split_sequence_similarity_subset_mode(self, runner, tmp_output_dir):
+        """Test create-split subset-only wiring for sequence similarity."""
+        dataset_name = "cafa3"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'sequence_similarity',
+                    '--dataset', dataset_name,
+                    '--dataset-partition', 'test',
+                    '--dataset-similarity-partition', 'train',
+                    '--output', str(tmp_output_dir / "split")
+                ])
+
+                assert result.exit_code == 0
+                mock_run.assert_called_once()
+                runner_cfg = mock_run.call_args.args[1]
+                assert runner_cfg.dataset == dataset_name
+                assert runner_cfg.dataset_partition == "test"
+                assert runner_cfg.dataset_similarity == dataset_name
+                assert runner_cfg.dataset_similarity_partition == "train"
     
     def test_create_split_structural_similarity(self, runner, tmp_output_dir):
         """Test create-split with structural similarity split."""
@@ -634,19 +884,23 @@ class TestCreateSplitCommand(TestCLIBase):
         with open(dataset_file, 'w') as f:
             json.dump(mock_data, f)
         
+        structures_dir = tmp_output_dir / "structures"
+        structures_dir.mkdir(parents=True, exist_ok=True)
+        (structures_dir / "dummy.cif").write_text("data_dummy\n")
+
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.structural_utils.check_foldseek') as mock_check:
-                with patch('profuse.data.split.StructuralSimilaritySplit.split_and_save') as mock_split:
+            with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
                     result = runner.invoke(cli, [
                         'create-split',
                         'structural_similarity',
                         '--dataset', dataset_name,
-                        '--output', str(tmp_output_dir / "split")
+                        '--output', str(tmp_output_dir / "split"),
+                        '--structures-dir', str(structures_dir)
                     ])
-                    
+
                     assert result.exit_code == 0
-                    mock_check.assert_called_once()
-                    mock_split.assert_called_once()
+                    mock_run.assert_called_once()
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
@@ -945,6 +1199,8 @@ class TestBenchmarkCommand(TestCLIBase):
         go_file = tmp_output_dir / "benchmarks" / "cafa5" / "go-basic.obo"
         go_file.parent.mkdir(parents=True, exist_ok=True)
         go_file.write_text("[Term]\nid: GO:0003674\n")
+        ia_file = go_file.parent / "IA.txt"
+        ia_file.write_text("GO:0003674\t1.0\n")
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
             result = runner.invoke(cli, [
@@ -1037,6 +1293,46 @@ class TestBenchmarkCommand(TestCLIBase):
             )
 
         assert result.exit_code == 0
+        mock_evaluator.assert_called_once()
+        mock_eval_instance.evaluate.assert_called_once()
+
+    @patch("profuse.data.benchmarks.downloader.BenchmarkDownloader.download")
+    @patch("profuse.data.benchmarks.registry.benchmark_registry.get")
+    @patch("profuse.cli._get_data_root")
+    @patch("profuse.evaluation.Evaluator")
+    def test_benchmark_run_local_benchmark_name_from_data_root(
+        self,
+        mock_evaluator,
+        mock_get_data_root,
+        mock_registry_get,
+        mock_download,
+        runner,
+        tmp_output_dir,
+    ):
+        """benchmark run should fall back to an unregistered local benchmark under data/benchmarks."""
+        mock_get_data_root.return_value = tmp_output_dir
+        mock_registry_get.side_effect = ValueError("Unknown benchmark 'cafa3_s50'")
+        mock_download.side_effect = AssertionError("downloader should not run for local benchmark fallback")
+
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+
+        local_benchmark = tmp_output_dir / "benchmarks" / "cafa3_s50"
+        local_benchmark.mkdir(parents=True, exist_ok=True)
+        (local_benchmark / "go.obo").write_text("[Term]\nid: GO:0003674\n")
+        (local_benchmark / "IA.txt").write_text("GO:0003674\t1.0\n")
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"precision": 0.9}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(
+            cli,
+            ["benchmark", "run", "cafa3_s50", str(pred_file)],
+        )
+
+        assert result.exit_code == 0
+        assert "Using local benchmark directory" in result.output
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
     
@@ -1490,7 +1786,7 @@ class TestHelperFunctions(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.TemporalSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'temporal',
@@ -1500,7 +1796,10 @@ class TestHelperFunctions(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
+                runner_cfg = mock_run.call_args.args[1]
+                assert runner_cfg.dataset == str(dataset1_dir)
+                assert runner_cfg.dataset_t1 == str(dataset2_dir)
     
     def test_create_split_three_way_temporal(self, runner, tmp_output_dir):
         """Test create-split with three-way temporal split."""
@@ -1526,7 +1825,7 @@ class TestHelperFunctions(TestCLIBase):
                 json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.data.split.ThreeWayTemporalSplit.split_and_save') as mock_split:
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
                 result = runner.invoke(cli, [
                     'create-split',
                     'temporal',
@@ -1537,8 +1836,11 @@ class TestHelperFunctions(TestCLIBase):
                 ])
                 
                 assert result.exit_code == 0
-                assert "three-way temporal split" in result.output
-                mock_split.assert_called_once()
+                mock_run.assert_called_once()
+                runner_cfg = mock_run.call_args.args[1]
+                assert runner_cfg.dataset == str(benchmarks_dir / 'dataset1')
+                assert runner_cfg.dataset_t1 == str(benchmarks_dir / 'dataset2')
+                assert runner_cfg.dataset_t2 == str(benchmarks_dir / 'dataset3')
     """Test CLI edge cases and error conditions."""
     
     def test_cli_help(self, runner):
@@ -1658,7 +1960,7 @@ class TestCLIIntegration(TestCLIBase):
             # Step 2: Create split (if dataset was created successfully)
             dataset_file = tmp_output_dir / "dataset" / "dataset.json"
             if dataset_file.exists():
-                with patch('profuse.data.split.RandomSplit.split_and_save') as mock_split:
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
                     result2 = runner.invoke(cli, [
                         'create-split',
                         'random',
@@ -1667,7 +1969,7 @@ class TestCLIIntegration(TestCLIBase):
                     ])
                     
                     assert result2.exit_code == 0
-                    mock_split.assert_called_once()
+                    mock_run.assert_called_once()
     
     def test_cli_output_consistency(self, runner, tmp_output_dir):
         """Test that CLI commands produce consistent output formats."""

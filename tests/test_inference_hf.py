@@ -1,4 +1,8 @@
-import torch
+import json
+import sys
+import types
+from pathlib import Path
+
 from omegaconf import OmegaConf
 
 import profuse.models.hub as hub_module
@@ -170,3 +174,204 @@ def test_extract_id_to_go_from_model_falls_back_to_label2id():
 
     id_to_go = _extract_id_to_go_from_model(_Model())
     assert id_to_go == {0: "GO:0001111", 1: "GO:0002222"}
+
+
+def test_main_resolves_local_model_and_dataset_paths_against_original_cwd(monkeypatch, tmp_path):
+    repo_root = tmp_path
+    model_dir_rel = Path("models/cafa3/MFO/esm1b_emb_v1_mfo/checkpoints")
+    model_dir_abs = repo_root / model_dir_rel
+    model_dir_abs.mkdir(parents=True)
+    label_map_abs = repo_root / "labels/label2id.json"
+    label_map_abs.parent.mkdir(parents=True)
+    label_map_abs.write_text(json.dumps({"GO:0000001": 0}))
+    (model_dir_abs / "config.yaml").write_text(
+        "\n".join(
+            [
+                "model:",
+                "  featuriser:",
+                "    cfg:",
+                "      precomputed_cfg:",
+                "        local_dir: data/embeddings/cafa3-esm1b-all",
+                "  label2id: labels/label2id.json",
+                "  protein_encoder:",
+                "    path: ~/.cache/profuse/esm",
+                "dataset:",
+                "  source: data/train_dataset",
+            ]
+        )
+        + "\n"
+    )
+
+    calls = {}
+
+    def fake_to_absolute_path(path_str):
+        path = Path(path_str)
+        return str(path if path.is_absolute() else repo_root / path)
+
+    class _DummyModel:
+        def to(self, device):
+            calls["device"] = device
+            return self
+
+        def eval(self):
+            calls["eval_called"] = True
+
+        def predict_loader(self, loader, **kwargs):
+            calls["loader"] = loader
+            calls["predict_kwargs"] = kwargs
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            calls["dataset_kwargs"] = kwargs
+
+        def setup(self, stage=None):
+            calls["dataset_stage"] = stage
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    def fake_load_from_dir(load_dir, **kwargs):
+        calls["load_dir"] = load_dir
+        calls["load_kwargs"] = kwargs
+        return _DummyModel()
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", fake_to_absolute_path)
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir="outputs/inference"))
+        ),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(fake_load_from_dir))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(model_dir_rel),
+                "model_filename": "model.pt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": "predictions.csv",
+                "dataset": {
+                    "source": "data/new_benchmark",
+                    "format": "json",
+                    "dataset_type": "sequence",
+                },
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert calls["load_dir"] == str(model_dir_abs)
+    assert (
+        calls["load_kwargs"]["config_override"]["featuriser"]["cfg"]["precomputed_cfg"]["local_dir"]
+        == str(repo_root / "data/embeddings/cafa3-esm1b-all")
+    )
+    assert calls["load_kwargs"]["config_override"]["label2id"] == str(repo_root / "labels/label2id.json")
+    assert (
+        calls["load_kwargs"]["config_override"]["protein_encoder"]["path"]
+        == str(Path("~/.cache/profuse/esm").expanduser())
+    )
+    assert calls["dataset_kwargs"]["source"] == str(repo_root / "data/new_benchmark")
+    assert calls["dataset_stage"] == "test"
+    assert (model_dir_abs / "predictions.csv").exists()
+
+
+def test_main_resolves_local_fasta_path_against_original_cwd(monkeypatch, tmp_path):
+    repo_root = tmp_path
+    model_dir_rel = Path("models/local/checkpoints")
+    model_dir_abs = repo_root / model_dir_rel
+    model_dir_abs.mkdir(parents=True)
+    (model_dir_abs / "config.yaml").write_text("model: {}\n")
+
+    fasta_rel = Path("data/queries.fasta")
+    fasta_abs = repo_root / fasta_rel
+    fasta_abs.parent.mkdir(parents=True)
+    fasta_abs.write_text(">P1\nMSEQ\n")
+
+    calls = {}
+
+    def fake_to_absolute_path(path_str):
+        path = Path(path_str)
+        return str(path if path.is_absolute() else repo_root / path)
+
+    class _DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return None
+
+        def predict_loader(self, loader, **kwargs):
+            calls["loader"] = loader
+            return []
+
+    class _DummySequenceDataset:
+        def __init__(self, records, device, external_sequences=None):
+            self.records = records
+            self.device = device
+            self.external_sequences = external_sequences
+            self.collate_fn = lambda batch: batch
+
+    class _DummyLoader(list):
+        def __init__(self):
+            super().__init__([1])
+
+    def fake_load_from_dir(load_dir, **kwargs):
+        calls["load_dir"] = load_dir
+        return _DummyModel()
+
+    def fake_load_sequences(path):
+        calls["fasta_path"] = path
+        return types.SimpleNamespace(records={"P1": object()})
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", fake_to_absolute_path)
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir="outputs/inference"))
+        ),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(fake_load_from_dir))
+    monkeypatch.setattr(
+        inference_module.ProteinDataset,
+        "load_sequences",
+        staticmethod(fake_load_sequences),
+    )
+    monkeypatch.setattr(inference_module, "SequenceDataset", _DummySequenceDataset)
+    monkeypatch.setattr(inference_module, "DataLoader", lambda *args, **kwargs: _DummyLoader())
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(model_dir_rel),
+                "model_filename": "model.pt",
+                "map_location": "cpu",
+                "source": "fasta",
+                "fasta_path": str(fasta_rel),
+                "batch_size": 1,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": "predictions.csv",
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert calls["load_dir"] == str(model_dir_abs)
+    assert calls["fasta_path"] == str(fasta_abs)
+    assert (model_dir_abs / "predictions.csv").exists()

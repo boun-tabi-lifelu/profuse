@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import json
 import importlib
@@ -9,7 +10,8 @@ from typing import List, Tuple, Dict, Any
 import hydra
 import torch
 from hydra.core.hydra_config import HydraConfig
-from omegaconf import DictConfig, OmegaConf
+from hydra.utils import to_absolute_path
+from omegaconf import DictConfig, ListConfig, OmegaConf
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 import pandas as pd
@@ -36,6 +38,65 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+<<<<<<< unify-model-instantiation
+=======
+MODEL_IMPORT_PATHS: Dict[str, str] = {
+    "deepgoplus": "profuse.models.sequential.deepgoplus",
+    "esm_mlp": "profuse.models.sequential.esm_mlp",
+    "embedding_mlp": "profuse.models.sequential.emb_mlp",
+    "interlabel_go": "profuse.models.sequential.interlabelgo",
+    "po2go": "profuse.models.sequential.po2go",
+    "deepfri": "profuse.models.structural.deepfri",
+    "ensemble": "profuse.models.ensemble.hub",
+}
+
+DATASET_PATH_KEYS = (
+    "source",
+    "go_obo_path",
+    "label_map_path",
+    "structure_raw_dir",
+    "structure_processed_dir",
+)
+
+MODEL_PATH_KEYS = (
+    "path",
+    "cache_dir",
+    "local_dir",
+    "manifest_path",
+    "hf_cache_dir",
+    "label2id",
+    "id2label",
+)
+
+CONFIG_PATH_KEYS = set(DATASET_PATH_KEYS) | set(MODEL_PATH_KEYS)
+
+
+def _get_model_registry():
+    from profuse.models.hub import MODEL_REGISTRY
+
+    return MODEL_REGISTRY
+
+
+def _ensure_model_registered(model_key: str) -> None:
+    model_registry = _get_model_registry()
+    if model_key in model_registry:
+        return
+
+    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
+    if module_path is None:
+        raise ValueError(
+            f"Unknown model_key '{model_key}' and no import path is registered for it."
+        )
+
+    importlib.import_module(module_path)
+    model_registry = _get_model_registry()
+    if model_key not in model_registry:
+        raise ValueError(
+            f"Model key '{model_key}' was not registered after importing '{module_path}'."
+        )
+
+
+>>>>>>> main
 def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     inference_cfg = cfg.inference
     repo_id = inference_cfg.get("hf_repo_id", None)
@@ -101,6 +162,82 @@ def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:
     return None
 
 
+def _resolve_runtime_device(device: str, map_location: str) -> tuple[str, str]:
+    resolved_device = device
+    resolved_map_location = map_location
+
+    if device == "auto":
+        resolved_device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    if map_location == "auto":
+        resolved_map_location = "cuda:0" if torch.cuda.is_available() else "cpu"
+
+    return resolved_device, resolved_map_location
+
+
+def _resolve_local_path(path_value: str | Path | None) -> Path | None:
+    if path_value is None:
+        return None
+
+    path_str = str(path_value).strip()
+    if not path_str:
+        return None
+
+    expanded_path = Path(path_str).expanduser()
+    if expanded_path.is_absolute():
+        return expanded_path
+
+    return Path(to_absolute_path(str(expanded_path)))
+
+
+def _resolve_cfg_paths(cfg: Any) -> Any:
+    if cfg is None:
+        return None
+
+    def _resolve_value(key: str | None, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {child_key: _resolve_value(child_key, child_value) for child_key, child_value in value.items()}
+
+        if isinstance(value, list):
+            return [_resolve_value(None, item) for item in value]
+
+        if key in CONFIG_PATH_KEYS and isinstance(value, (str, Path)):
+            resolved_value = _resolve_local_path(value)
+            if resolved_value is not None:
+                return str(resolved_value)
+
+        return value
+
+    container = OmegaConf.to_container(cfg, resolve=True) if isinstance(cfg, (DictConfig, ListConfig)) else cfg
+    resolved_container = _resolve_value(None, container)
+
+    if isinstance(cfg, DictConfig):
+        return OmegaConf.create(resolved_container)
+    if isinstance(cfg, ListConfig):
+        return OmegaConf.create(resolved_container)
+    return resolved_container
+
+
+def _load_mapping_config(mapping_value: Any) -> Dict[str, Any] | None:
+    if mapping_value is None:
+        return None
+
+    raw_value = OmegaConf.to_container(mapping_value, resolve=True) if isinstance(mapping_value, (DictConfig, ListConfig)) else mapping_value
+    if isinstance(raw_value, str):
+        mapping_path = _resolve_local_path(raw_value)
+        if mapping_path is None or not mapping_path.is_file():
+            raise FileNotFoundError(f"Label mapping file not found at {mapping_path}")
+        with open(mapping_path) as f:
+            raw_value = json.load(f)
+
+    if raw_value is None:
+        return None
+    if not isinstance(raw_value, dict):
+        raise TypeError(f"Expected label mapping to be a dict or JSON path, got {type(raw_value)}")
+
+    return raw_value
+
+
 @hydra.main(config_path="conf", config_name="inference", version_base="1.1")
 def main(cfg: DictConfig) -> None:
     """
@@ -112,6 +249,7 @@ def main(cfg: DictConfig) -> None:
         -> use a dataset via ProteinDataModule:
              * if cfg.inference.dataset is provided, use that
              * otherwise, fall back to the dataset config from the training run
+             * cfg.inference.split chooses the dataset split ("val" or "test")
 
     Expected conf/infer.yaml example:
 
@@ -121,6 +259,7 @@ def main(cfg: DictConfig) -> None:
           map_location: cuda:0
           source: fasta                   # "fasta" or "dataset"
           fasta_path: data/queries.fasta  # used only if source="fasta"
+          split: test                     # used only if source="dataset"
           batch_size: 16
           num_workers: 4
           device: cuda
@@ -136,20 +275,26 @@ def main(cfg: DictConfig) -> None:
     if model_source not in {"local", "hf"}:
         raise ValueError(f"Unknown inference.model_source='{model_source}'. Use 'local' or 'hf'.")
 
-    run_dir = Path(cfg.inference.model_dir) if model_source == "local" else None
+    run_dir = _resolve_local_path(cfg.inference.get("model_dir", None)) if model_source == "local" else None
     model_filename = cfg.inference.get("model_filename", "model.pt")
     map_location = cfg.inference.get("map_location", "cpu")
     source = cfg.inference.get("source", "fasta")
-    fasta_path = Path(cfg.inference.get("fasta_path", "")) if source == "fasta" else None
+    dataset_split = str(cfg.inference.get("split", "test")).lower()
+    fasta_path = _resolve_local_path(cfg.inference.get("fasta_path", None)) if source == "fasta" else None
     batch_size = int(cfg.inference.get("batch_size", 16))
     num_workers = int(cfg.inference.get("num_workers", 4))
     device = cfg.inference.get("device", "cpu")
     threshold = float(cfg.inference.get("threshold", 0.0))
     output_csv = cfg.inference.get("output_csv", "predictions.csv")
+    device, map_location = _resolve_runtime_device(device, map_location)
 
-    hydra_run_dir = Path(HydraConfig.get().run.dir)
+    hydra_run_dir = _resolve_local_path(HydraConfig.get().run.dir)
+    if hydra_run_dir is None:
+        raise RuntimeError("Hydra run directory is unavailable.")
     logger.info("Hydra run dir: %s", hydra_run_dir)
     if model_source == "local":
+        if run_dir is None:
+            raise ValueError("inference.model_dir is required when inference.model_source='local'.")
         logger.info("Loading trained local run from: %s", run_dir)
     else:
         logger.info("Loading trained model from HF Hub repository.")
@@ -163,6 +308,11 @@ def main(cfg: DictConfig) -> None:
         if not config_path.is_file():
             raise FileNotFoundError(f"Training config not found at {config_path}")
         train_cfg = OmegaConf.load(config_path)
+        resolved_train_model_cfg = (
+            _resolve_cfg_paths(train_cfg.model)
+            if isinstance(train_cfg, DictConfig) and "model" in train_cfg
+            else None
+        )
         # Dataset config from training run (fallback)
         if isinstance(train_cfg, DictConfig) and "dataset" in train_cfg:
             train_dataset_cfg = train_cfg.dataset
@@ -170,6 +320,7 @@ def main(cfg: DictConfig) -> None:
             train_dataset_cfg = None
     else:
         train_cfg = None
+        resolved_train_model_cfg = None
         train_dataset_cfg = None
 
     # Inference-time dataset override (highest priority)
@@ -194,30 +345,50 @@ def main(cfg: DictConfig) -> None:
                     "HF model inference will support only source='fasta'."
                 )
 
+    dataset_cfg = _resolve_cfg_paths(dataset_cfg)
+
+    if source == "dataset":
+        if dataset_split not in {"val", "test"}:
+            raise ValueError(
+                f"Unknown inference.split='{dataset_split}', expected 'val' or 'test'."
+            )
+
+        if dataset_cfg is not None:
+            if not isinstance(dataset_cfg, DictConfig):
+                dataset_cfg = OmegaConf.create(dataset_cfg)
+            else:
+                dataset_cfg = copy.deepcopy(dataset_cfg)
+
+            OmegaConf.update(dataset_cfg, "batch_size", batch_size, force_add=True)
+            OmegaConf.update(dataset_cfg, "num_workers", num_workers, force_add=True)
+            OmegaConf.update(dataset_cfg, "device", device, force_add=True)
+
     # ------------------------------------------------------------------ #
     # Load GO mapping from training config (model.id2label / model.label2id)
     # ------------------------------------------------------------------ #
     id_to_go: Dict[int, str] | None = None
 
-    if isinstance(train_cfg, DictConfig) and "model" in train_cfg:
-        model_cfg = train_cfg.model
+    if resolved_train_model_cfg is not None:
+        model_cfg = resolved_train_model_cfg
 
         # Prefer explicit id2label if present
         if "id2label" in model_cfg and model_cfg.id2label is not None:
-            raw = OmegaConf.to_container(model_cfg.id2label, resolve=True)
+            raw = _load_mapping_config(model_cfg.id2label)
             # keys might be str; ensure int
-            id_to_go = {int(k): str(v) for k, v in raw.items()}
-            logger.info("Recovered %d GO terms from model.id2label.", len(id_to_go))
+            if raw is not None:
+                id_to_go = {int(k): str(v) for k, v in raw.items()}
+                logger.info("Recovered %d GO terms from model.id2label.", len(id_to_go))
 
         # Otherwise build from label2id if available
         elif "label2id" in model_cfg and model_cfg.label2id is not None:
-            raw = OmegaConf.to_container(model_cfg.label2id, resolve=True)
+            raw = _load_mapping_config(model_cfg.label2id)
             # raw: {go_term: id}; invert
-            id_to_go = {int(v): str(k) for k, v in raw.items()}
-            logger.info(
-                "Recovered %d GO terms from model.label2id (inverted to id2label).",
-                len(id_to_go),
-            )
+            if raw is not None:
+                id_to_go = {int(v): str(k) for k, v in raw.items()}
+                logger.info(
+                    "Recovered %d GO terms from model.label2id (inverted to id2label).",
+                    len(id_to_go),
+                )
         else:
             logger.warning(
                 "No model.id2label or model.label2id found in training config. "
@@ -240,7 +411,7 @@ def main(cfg: DictConfig) -> None:
             filename=model_filename,
             map_location=map_location,
             strict=bool(cfg.inference.get("strict", True)),
-            config_override=None,
+            config_override=resolved_train_model_cfg,
         )
     else:
         model = _load_model_from_hf(cfg, map_location=map_location)
@@ -264,18 +435,26 @@ def main(cfg: DictConfig) -> None:
                 "  - a top-level 'dataset' section in the training config."
             )
 
-        logger.info("Using dataset test split for inference.")
+        logger.info("Using dataset %s split for inference.", dataset_split)
         # dataset_cfg is already a DictConfig with kwargs for ProteinDataModule
         dm = ProteinDataModule(**dataset_cfg)
-        dm.setup(stage="test")
+        dm.setup(stage=dataset_split)
 
-        if hasattr(dm, "test_dataloader"):
-            loader = dm.test_dataloader()
+        if dataset_split == "val":
+            if hasattr(dm, "val_dataloader"):
+                loader = dm.val_dataloader()
+            else:
+                loader = None
         else:
-            loader = dm.get_test_loader()
+            if hasattr(dm, "test_dataloader"):
+                loader = dm.test_dataloader()
+            else:
+                loader = dm.get_test_loader()
 
         if loader is None:
-            raise RuntimeError("No test dataloader available from ProteinDataModule.")
+            raise RuntimeError(
+                f"No {dataset_split} dataloader available from ProteinDataModule."
+            )
 
     elif source == "fasta":
         if fasta_path is None or not fasta_path.is_file():

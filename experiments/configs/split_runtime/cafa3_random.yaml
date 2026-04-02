@@ -1,0 +1,11 @@
+enabled: true
+type: random
+dataset: cafa3
+test_ratio: 0.1
+val_ratio: 0.1
+seed: 42
+output_dir: ${env.paths.benchmarks_dir}/cafa3/random_runtime_split
+protein_ids: true
+annotations: true
+sequences: true
+annotation_format: cafa5

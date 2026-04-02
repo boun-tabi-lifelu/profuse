@@ -24,7 +24,7 @@ featuriser:
       _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
       feature_key: hf
       level: residue
-      backend: memmap
+      backend: hdf5
       manifest_path: data/embeddings/profuse-cafa5-esm1b-residue-all/manifest.json
       max_cached_shards: 2
       cache_dir: data/embeddings/profuse-cafa5-esm1b-residue-all

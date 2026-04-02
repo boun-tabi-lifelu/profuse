@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 CafaVersion = Literal["3", "5", "6"]
 OntologyAspect = Literal["MFO", "BPO", "CCO"]
+CafaTestTargets = Literal["annotated", "superset"]
+
 
 def _build_dataset_from_cafa(
     sequences: Dict[str, str],
@@ -51,11 +53,144 @@ def _build_dataset_from_cafa(
     return dataset
 
 
+def _resolve_cafa_test_dir(path: Path) -> Path:
+    for candidate in (path / "Test (Targets)", path / "Test(Targets)"):
+        if candidate.exists():
+            return candidate
+    return path / "Test (Targets)"
+
+
+def _load_cafa_test_annotations(
+    test_terms_file: Path,
+    *,
+    version: CafaVersion,
+    dataset_root: Path,
+) -> Dict[str, List[GOAnnotation]]:
+    uid_to_go_test: Dict[str, List[GOAnnotation]] = defaultdict(list)
+
+    if not test_terms_file.exists():
+        return uid_to_go_test
+
+    preview_df = pd.read_csv(test_terms_file, sep="\t", dtype=str, header=None)
+    if preview_df.empty:
+        return uid_to_go_test
+
+    first_cell = str(preview_df.iloc[0, 0]).strip().lower()
+    if first_cell == "entryid":
+        test_df = pd.read_csv(test_terms_file, sep="\t", dtype=str)
+    else:
+        n_cols = preview_df.shape[1]
+        if n_cols >= 3:
+            preview_df.columns = ["EntryID", "term", "aspect", *[f"extra_{i}" for i in range(n_cols - 3)]]
+        elif n_cols == 2:
+            preview_df.columns = ["EntryID", "term"]
+        else:
+            raise ValueError(f"Unsupported CAFA test terms format in {test_terms_file}")
+        test_df = preview_df
+
+    has_aspect = "aspect" in test_df.columns and test_df["aspect"].notna().any()
+    aspect_mapping = _get_aspect_mapping(version) if has_aspect else None
+    go_ontology = None
+    if not has_aspect:
+        for go_path in (dataset_root / "go.obo", dataset_root / "go-basic.obo"):
+            if go_path.exists():
+                from profuse.data.goontology import GOOntology
+                go_ontology = GOOntology().load(obo_file=go_path)
+                break
+
+    for _, row in tqdm(
+        test_df.iterrows(),
+        total=len(test_df),
+        desc="Building GO annotations (test)",
+        miniters=max(1, int(len(test_df) * 0.05)),
+    ):
+        uid = row["EntryID"]
+        term = row["term"]
+        if not isinstance(term, str) or not term.startswith("GO:"):
+            continue
+
+        aspect = None
+        if has_aspect and aspect_mapping is not None:
+            aspect = aspect_mapping.get(str(row.get("aspect")))
+        elif go_ontology is not None:
+            aspect = go_ontology.aspect_of(term)
+
+        uid_to_go_test[uid].append(GOAnnotation(term_id=term, aspect=aspect))
+
+    return uid_to_go_test
+
+
+def _maybe_attach_cafa_test_split(
+    train_ds: ProteinDataset,
+    *,
+    dataset_root: Path,
+    version: CafaVersion,
+    test_targets: CafaTestTargets,
+) -> ProteinDataset:
+    test_dir = _resolve_cafa_test_dir(dataset_root)
+    test_fasta = test_dir / "testsuperset.fasta"
+    test_terms = test_dir / "test_terms.tsv"
+
+    if not test_fasta.exists():
+        if test_targets == "superset":
+            logger.info("CAFA%s has no testsuperset.fasta under %s; returning train-only dataset", version, test_dir)
+        return train_ds
+
+    test_seqs = load_cafa_fasta(test_fasta, version=version if version in {"5", "6"} else None)
+    uid_to_go_test = _load_cafa_test_annotations(test_terms, version=version, dataset_root=dataset_root)
+
+    test_sequences = test_seqs.get_sequences()
+    annotated_test_ids = set(uid_to_go_test.keys())
+
+    if test_targets == "annotated":
+        if not annotated_test_ids:
+            logger.info(
+                "CAFA%s has no released test annotations; skipping test split because test_targets=annotated",
+                version,
+            )
+            return train_ds
+        test_sequences = {
+            uid: seq
+            for uid, seq in test_sequences.items()
+            if uid in annotated_test_ids
+        }
+        logger.info(
+            "CAFA%s test split using annotated targets only: %d/%d proteins retained",
+            version,
+            len(test_sequences),
+            len(test_seqs.records),
+        )
+    else:
+        logger.info(
+            "CAFA%s test split using full inference superset: %d proteins (%d annotated)",
+            version,
+            len(test_sequences),
+            len(annotated_test_ids),
+        )
+
+    if not test_sequences:
+        return train_ds
+
+    test_ds = _build_dataset_from_cafa(
+        sequences=test_sequences,
+        uid_to_go=uid_to_go_test,
+        uid_to_taxon=None,
+        split="test",
+        cafa_version=version,
+        name_suffix="_test",
+    )
+    return train_ds + test_ds
+
+
 # ---------------------------------------------------------------------------
 # CAFA 5 & 6 (full directory format)
 # ---------------------------------------------------------------------------
 
-def load_cafa(path: Union[str, Path], version: Optional[Literal["5", "6"]] = None) -> ProteinDataset:
+def load_cafa(
+    path: Union[str, Path],
+    version: Optional[Literal["5", "6"]] = None,
+    test_targets: CafaTestTargets = "annotated",
+) -> ProteinDataset:
     """
     Load CAFA5/6 dataset from a directory containing:
 
@@ -124,25 +259,35 @@ def load_cafa(path: Union[str, Path], version: Optional[Literal["5", "6"]] = Non
 
         uid_to_go[uid].append(GOAnnotation(term_id=term, aspect=standard_aspect))
 
-    # Build dataset
-    dataset = _build_dataset_from_cafa(
+    # Build train dataset
+    train_ds = _build_dataset_from_cafa(
         sequences=seq_records.get_sequences(),
         uid_to_go=uid_to_go,
         uid_to_taxon=uid_to_tax,
         split="train",
         cafa_version=version,
     )
+    dataset = _maybe_attach_cafa_test_split(
+        train_ds,
+        dataset_root=path,
+        version=version,
+        test_targets=test_targets,
+    )
+    dataset.metadata["name"] = f"cafa{version}"
+    dataset.metadata["type"] = "sequence"
+    dataset.metadata["cafa_version"] = version
+    dataset.metadata["test_targets"] = test_targets
     return dataset
 
 
-def load_cafa5(path: Union[str, Path]) -> ProteinDataset:
+def load_cafa5(path: Union[str, Path], test_targets: CafaTestTargets = "annotated") -> ProteinDataset:
     """Backward-compatible convenience wrapper for CAFA5."""
-    return load_cafa(path, version="5")
+    return load_cafa(path, version="5", test_targets=test_targets)
 
 
-def load_cafa6(path: Union[str, Path]) -> ProteinDataset:
+def load_cafa6(path: Union[str, Path], test_targets: CafaTestTargets = "annotated") -> ProteinDataset:
     """Convenience wrapper for CAFA6."""
-    return load_cafa(path, version="6")
+    return load_cafa(path, version="6", test_targets=test_targets)
 
 
 def load_cafa_files(
@@ -252,7 +397,10 @@ def load_cafa_files(
 # CAFA3 (different layout)
 # ---------------------------------------------------------------------------
 
-def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
+def load_cafa3(
+    path: Union[str, Path],
+    test_targets: CafaTestTargets = "annotated",
+) -> ProteinDataset:
     """
     Load CAFA3 dataset.
 
@@ -262,10 +410,13 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
         Test (Targets)/testsuperset.fasta
         Test (Targets)/test_terms.tsv
 
-    Aspect is not provided for CAFA3; we store aspect=None.
+    By default, the test split keeps only proteins that have annotations in
+    `test_terms.tsv`. Use `test_targets="superset"` to keep the full test
+    superset for inference-only workflows.
+
+    Aspect is not provided for CAFA3 train; we store aspect=None there.
     """
     path = Path(path)
-
     # --- Train ---
     train_fasta = path / "Train" / "uniprot_sprot_exp.fasta"
     train_terms = path / "Train" / "uniprot_sprot_exp.txt"
@@ -302,43 +453,16 @@ def load_cafa3(path: Union[str, Path]) -> ProteinDataset:
         name_suffix="_train",
     )
 
-    # --- Test ---
-    test_dir = path / "Test (Targets)"
-    test_fasta = test_dir / "testsuperset.fasta"
-    test_terms = test_dir / "test_terms.tsv"
-    go_path = path / "go.obo"
-    from profuse.data.goontology import GOOntology
-    go_ontology = GOOntology().load(obo_file=go_path)
-
-    if not test_fasta.exists() or not test_terms.exists():
-        raise FileNotFoundError(
-            f"CAFA3 test files not found under {test_dir} "
-            f"(expected testsuperset.fasta / test_terms.tsv)"
-        )
-
-    test_seqs = load_cafa_fasta(test_fasta)
-    test_df = pd.read_csv(test_terms, sep="\t", header=None, dtype=str)
-    test_df.columns = ["EntryID", "term"]
-    uid_to_go_test: Dict[str, List[GOAnnotation]] = defaultdict(list)
-    for _, row in tqdm(test_df.iterrows(), total=len(test_df), desc="Building GO annotations (test)", miniters=int(len(test_df)*0.05)):
-        uid = row["EntryID"]
-        term = row["term"]
-        if isinstance(term, str) and term.startswith("GO:"):
-            uid_to_go_test[uid].append(GOAnnotation(term_id=term, aspect=go_ontology.aspect_of(term)))
-
-    test_ds = _build_dataset_from_cafa(
-        sequences=test_seqs.get_sequences(),
-        uid_to_go=uid_to_go_test,
-        uid_to_taxon=None,
-        split="test",
-        cafa_version="3",
-        name_suffix="_test",
+    dataset = _maybe_attach_cafa_test_split(
+        train_ds,
+        dataset_root=path,
+        version="3",
+        test_targets=test_targets,
     )
-    # Concatenate using ProteinDataset.__add__
-    dataset = train_ds + test_ds
     dataset.metadata["name"] = "cafa3"
     dataset.metadata["type"] = "sequence"
     dataset.metadata["cafa_version"] = "3"
+    dataset.metadata["test_targets"] = test_targets
     return dataset
 
 
@@ -455,32 +579,6 @@ def _get_aspect_mapping(version: str) -> dict:
             "F": "MFO",  # Function -> Molecular Function
             "C": "CCO"   # Component -> Cellular Component
         }
-
-
-def load_cafa5(path: str) -> ProteinDataset:
-    """
-    Load CAFA5 dataset (backward compatibility wrapper).
-    
-    Args:
-        path (str): Path to the CAFA5 dataset directory.
-        
-    Returns:
-        ProteinDataset: ProteinDataset object containing the CAFA5 dataset.
-    """
-    return load_cafa(path, version="5")
-
-
-def load_cafa6(path: str) -> ProteinDataset:
-    """
-    Load CAFA6 dataset.
-    
-    Args:
-        path (str): Path to the CAFA6 dataset directory.
-        
-    Returns:
-        ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
-    """
-    return load_cafa(path, version="6")
 
 def write_cafa(dataset: ProteinDataset, path: str, version: Literal["5", "6"] = "5"):
     """
@@ -683,7 +781,11 @@ def load_cafa6_fasta(fasta_path: Union[str, Path]) -> ProteinDataset:
     return load_cafa_fasta(fasta_path, version="6")
 
 
-def load_cafa_auto(path: Union[str, Path], version: Optional[Literal["5", "6"]] = None) -> ProteinDataset:
+def load_cafa_auto(
+    path: Union[str, Path],
+    version: Optional[Literal["5", "6"]] = None,
+    test_targets: CafaTestTargets = "annotated",
+) -> ProteinDataset:
     """
     Automatically load CAFA dataset from either a directory (full format) or a FASTA file.
     
@@ -700,7 +802,7 @@ def load_cafa_auto(path: Union[str, Path], version: Optional[Literal["5", "6"]] 
     
     if path.is_dir():
         # Directory format - use full CAFA loader
-        return load_cafa(str(path), version=version)
+        return load_cafa(str(path), version=version, test_targets=test_targets)
     elif path.is_file() and path.suffix.lower() in ['.fasta', '.fa', '.fas']:
         # Single FASTA file - use FASTA-only loader
         return load_cafa_fasta(path, version=version)
@@ -708,7 +810,10 @@ def load_cafa_auto(path: Union[str, Path], version: Optional[Literal["5", "6"]] 
         raise ValueError(f"Invalid path: {path}. Must be either a directory with CAFA format or a FASTA file.")
 
 
-def load_cafa5_auto(path: Union[str, Path]) -> ProteinDataset:
+def load_cafa5_auto(
+    path: Union[str, Path],
+    test_targets: CafaTestTargets = "annotated",
+) -> ProteinDataset:
     """
     Automatically load CAFA5 dataset (backward compatibility wrapper).
     
@@ -718,10 +823,13 @@ def load_cafa5_auto(path: Union[str, Path]) -> ProteinDataset:
     Returns:
         ProteinDataset: ProteinDataset object containing the CAFA5 dataset.
     """
-    return load_cafa_auto(path, version="5")
+    return load_cafa_auto(path, version="5", test_targets=test_targets)
 
 
-def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
+def load_cafa6_auto(
+    path: Union[str, Path],
+    test_targets: CafaTestTargets = "annotated",
+) -> ProteinDataset:
     """
     Automatically load CAFA6 dataset.
     
@@ -731,7 +839,7 @@ def load_cafa6_auto(path: Union[str, Path]) -> ProteinDataset:
     Returns:
         ProteinDataset: ProteinDataset object containing the CAFA6 dataset.
     """
-    return load_cafa_auto(path, version="6")
+    return load_cafa_auto(path, version="6", test_targets=test_targets)
 
 def filter_to_cafa5_proteins(train_path: Union[str, Path], test_path: Union[str, Path]) -> set[str]:
     """

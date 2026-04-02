@@ -40,6 +40,26 @@ def init_mp() -> None:
             pass
 
 
+def _create_datamodule(
+    dataset_cfg: DictConfig,
+    **dataset_overrides: Any,
+) -> ProteinDataModule:
+    """Build a datamodule from dataset config plus optional runtime overrides."""
+    dataset_kwargs = {
+        key: value for key, value in dataset_cfg.items()
+        if not str(key).startswith("_")
+    }
+    ignored_keys = sorted(
+        key for key in dataset_cfg.keys()
+        if str(key).startswith("_")
+    )
+    if ignored_keys:
+        logger.info("Ignoring dataset config metadata keys: %s", ignored_keys)
+    if dataset_overrides:
+        dataset_kwargs.update(dataset_overrides)
+    return ProteinDataModule(**dataset_kwargs)
+
+
 # --------------------------------------------------------------------------- #
 # Encoding helpers
 # --------------------------------------------------------------------------- #
@@ -418,9 +438,7 @@ def main(cfg: DictConfig) -> None:
     else:
         logger.info("No pooling module provided.")
 
-    dm = ProteinDataModule(**cfg.dataset)
-    if getattr(dm, "device", None) is None:
-        dm.device = device
+    dm = _create_datamodule(cfg.dataset, device=device)
     dm.setup(stage=None)
 
     split_names: List[str] = embed_cfg.get("include_splits", ["train", "val", "test"])

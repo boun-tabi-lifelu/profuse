@@ -5,7 +5,11 @@ import torch.nn as nn
 
 from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
-from profuse.models.prediction_heads.classifier import FunctionHeadConfig, FunctionPredictionHead
+from profuse.models.prediction_heads.classifier import (
+    FunctionHeadConfig,
+    FunctionPredictionHead,
+    normalize_function_head_config,
+)
 from profuse.models.encoders.structure.gnn import GNNEncoder, GNNEncoderConfig
 
 # -----------------------------
@@ -88,7 +92,7 @@ class DeepFRI(HubBaseModel):
         self,
         protein_encoder: Union[GNNEncoderConfig, Dict[str, Any], None] = None,
         pooling: Union[ReducePoolingConfig, ReducePooling, None] = None,
-        head: Union[FunctionHeadConfig, Dict[str, Any], None] = None,
+        head: Union[FunctionHeadConfig, FunctionPredictionHead, Dict[str, Any], None] = None,
         featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
         ontology: Optional[str] = None,
@@ -114,15 +118,18 @@ class DeepFRI(HubBaseModel):
             raise TypeError("pooling must be ReducePooling or ReducePoolingConfig")
 
         # ---- head ----
-        if head is None:
-            head = FunctionHeadConfig(output_dim=1, hidden_dims=[512], dropout=0.3)
-        if is_dataclass(head):
-            head = asdict(head)
+        head_cfg = normalize_function_head_config(
+            head,
+            default_output_dim=1,
+            default_hidden_dims=[512],
+            default_dropout=0.3,
+        )
         pred_head = FunctionPredictionHead(
             input_dim=head_in,
-            output_dim=head["output_dim"],
-            hidden_dims=head.get("hidden_dims", [512]),
-            dropout=head.get("dropout", 0.3),
+            output_dim=head_cfg["output_dim"],
+            hidden_dims=head_cfg["hidden_dims"],
+            dropout=head_cfg["dropout"],
+            activation=head_cfg["activation"],
         )
 
         super().__init__(
