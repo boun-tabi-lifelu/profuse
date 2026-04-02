@@ -1,17 +1,32 @@
-# ESM1b MLP BPO Experiments
+# ESM1b MLP Experiment Commands
 
-This note documents direct repo commands for BPO runs with pooled ESM1b
-embeddings plus an MLP head. It intentionally avoids
-`experiments/scripts/run/*` and `experiments/scripts/lib/*`.
+This note documents direct repo commands for pooled ESM1b protein embeddings
+plus an MLP head. It covers:
 
-Protein-sequence-similarity subset evaluation is intentionally omitted here for
-now. The evaluation scope below is:
+- `cafa3_terms_gt_10`
+- `cafa3_terms_gt_50`
+- preserved-test CAFA3 random train/val variants
+- preserved-test CAFA3 sequence-similarity train/val variants
+- `profuse-cafa5` on its default split
 
-- BPO only
-- CAFA3 random split
-- CAFA3 sequence-similarity split
-- `profuse-cafa5` default split
-- term-slice evaluation by GO depth, GO frequency, and IC
+The CAFA3 filtered datasets already remove GO terms below the requested support
+threshold, so the training and inference commands below do not use
+`+dataset.support_threshold=...`.
+
+## Related Guides
+
+- [experiments_overview.md](experiments_overview.md): shared scope, ownership,
+  outputs, dataset preparation, and QA checklist.
+- [deepgoplus_family.md](deepgoplus_family.md): `deepgoplus` and
+  `deepgoplus_w_esm1b` for sequence novelty, label-distribution, and
+  support-threshold experiments.
+- [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed` for
+  sequence novelty, label-distribution, and support-threshold experiments.
+- [deepfri_family.md](deepfri_family.md): `deepfri` and `deepfri_esm` for
+  structural novelty experiments.
+- [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):
+  sequence baselines plus temporal robustness, GO semantic drift, and final
+  artifact assembly.
 
 ## Important note on model choice
 
@@ -19,26 +34,22 @@ In this checkout, `model=esm_mlp_preset` uses `ESM-2-8M`, not ESM1b. For an
 ESM1b-plus-MLP workflow, use `model=esm_precomputed_preset` and point it at
 pooled ESM1b protein embeddings.
 
-The CLI supports `--preserve-test` for `random`, `sequence_similarity`, and
-`structural_similarity` splits. For similarity-based preserve-test workflows,
-ProFuSE keeps the benchmark `test` partition unchanged, re-splits only the
-existing `train` partition into new `train/val` splits, and rebuilds the test
-subset annotations against the generated train split.
-
 ## Shared setup
 
-Run everything from the repo root:
+Run everything from the repo root. These examples assume `bash`.
 
 ```bash
 export ROOT=$PWD
-export TERM_FILTERS="depth:0-3;depth:3-6;depth:6-max;frequency:0-10;frequency:10-100;frequency:100-max;ic:0-5;ic:5-10;ic:10-max"
-export CAFA3_OBO=$ROOT/data/benchmarks/cafa3/go.obo
+export ASPECT=MFO
+export EPOCHS=50
+
+export CAFA3_EMBED_DIR=$ROOT/data/embeddings/cafa3-esm1b-all
+export CAFA5_EMBED_DIR=$ROOT/data/embeddings/profuse-cafa5-esm1b-all
 export CAFA5_OBO=$ROOT/data/benchmarks/cafa5/Train/go-basic.obo
 ```
 
 Assumptions:
 
-- `data/benchmarks/cafa3` already exists.
 - `data/benchmarks/profuse-cafa5` already exists. If it does not, build it
   with:
 
@@ -46,7 +57,8 @@ Assumptions:
 python -m profuse.data_pipeline pipeline=cafa5
 ```
 
-Create pooled ESM1b embeddings once per benchmark:
+- If you do not already have pooled ESM1b embeddings, create them once per
+  benchmark:
 
 ```bash
 python -m profuse.embed_protein \
@@ -54,7 +66,7 @@ python -m profuse.embed_protein \
   encoder=esm1b \
   pooling=mean \
   embedding.level=protein \
-  embedding.output_dir=$ROOT/data/embeddings/cafa3-esm1b-all \
+  embedding.output_dir=$CAFA3_EMBED_DIR \
   embedding.model_name=ESM-1b \
   embedding.embedding_dim=1280 \
   embedding.write_shards=true \
@@ -71,227 +83,240 @@ python -m profuse.embed_protein \
   +embed_protein=profuse_cafa5_esm1b
 ```
 
-## CAFA3 random split
+## Create filtered CAFA3 datasets
 
-Create a random train/val split while preserving the existing CAFA3 test split:
+Create the filtered CAFA3 benchmarks once. These dataset directories contain
+the pruned GO annotations, so later training and inference commands should just
+point at them directly.
 
 ```bash
-profuse create-split random \
-  --dataset cafa3 \
-  --preserve-test \
-  --output $ROOT/data/benchmarks/cafa3_random_tv
+profuse create-dataset \
+  --benchmark cafa3 \
+  --name cafa3_terms_gt_10 \
+  --support-threshold 10 \
+  --test-targets annotated \
+  --output-dir $ROOT/data \
+  --output-format hdf5
 ```
 
-Train the BPO ESM1b-MLP model:
+```bash
+profuse create-dataset \
+  --benchmark cafa3 \
+  --name cafa3_terms_gt_50 \
+  --support-threshold 50 \
+  --test-targets annotated \
+  --output-dir $ROOT/data \
+  --output-format hdf5
+```
+
+Use either filtered benchmark by changing only:
 
 ```bash
-export RUN=esm1b_mlp_preset_cafa3_random_bpo
-export SPLIT_DIR=$ROOT/data/benchmarks/cafa3_random_tv
+export DATASET_ID=cafa3_terms_gt_50
+```
 
-python -m profuse.train \
+or:
+
+```bash
+export DATASET_ID=cafa3_terms_gt_10
+```
+
+## CAFA3 random train/val variant
+
+Create a random train/val split while preserving the existing filtered CAFA3
+test split:
+
+```bash
+export DATASET_ID=cafa3_terms_gt_50
+export DATASET_DIR=$ROOT/data/benchmarks/$DATASET_ID
+export BENCHMARK_ID=${DATASET_ID}_random_tv
+export BENCHMARK_DIR=$ROOT/data/benchmarks/$BENCHMARK_ID
+
+profuse create-split random \
+  --dataset $DATASET_DIR \
+  --preserve-test \
+  --seed 42 \
+  --output $BENCHMARK_DIR
+```
+
+Train:
+
+```bash
+export RUN=esm1b_mlp_preset_${BENCHMARK_ID}_${ASPECT,,}
+
+CUDA_VISIBLE_DEVICES=1 python -m profuse.train \
   model=esm_precomputed_preset \
   dataset=cafa3 \
-  dataset.source=$SPLIT_DIR \
+  dataset.source=$BENCHMARK_DIR \
   dataset.format=null \
-  dataset.dataset_name=cafa3_random_tv \
+  dataset.dataset_name=$BENCHMARK_ID \
   dataset.download_if_missing=false \
-  dataset.aspect=BPO \
-  model.aspect=BPO \
-  model.featuriser.precomputed_cfg.manifest_path=$ROOT/data/embeddings/cafa3-esm1b-all/manifest.json \
-  model.featuriser.precomputed_cfg.cache_dir=$ROOT/data/embeddings/cafa3-esm1b-all \
-  model.featuriser.precomputed_cfg.local_dir=$ROOT/data/embeddings/cafa3-esm1b-all \
-  trainer.max_epochs=50 \
+  dataset.go_obo_path=$BENCHMARK_DIR/go.obo \
+  dataset.aspect=$ASPECT \
+  model.aspect=$ASPECT \
+  model.featuriser.precomputed_cfg.manifest_path=$CAFA3_EMBED_DIR/manifest.json \
+  model.featuriser.precomputed_cfg.cache_dir=$CAFA3_EMBED_DIR \
+  model.featuriser.precomputed_cfg.local_dir=$CAFA3_EMBED_DIR \
+  trainer.max_epochs=$EPOCHS \
   exp_name=$RUN \
   test=false
 ```
 
-Run validation and test inference:
+Inference:
+
+```bash
+export SPLIT=val
+```
+
+Run the same command again with `export SPLIT=test` for test predictions.
 
 ```bash
 python -m profuse.inference \
-  inference.model_dir=$ROOT/models/cafa3_random_tv/BPO/$RUN \
+  inference.model_dir=$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN \
   inference.model_filename=checkpoints/best_model.ckpt \
   inference.source=dataset \
-  inference.split=val \
-  inference.output_csv=$ROOT/predictions/cafa3_random_tv/$RUN/val/predictions_BPO_${RUN}.csv
+  inference.split=$SPLIT \
+  inference.output_csv=$ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv
 ```
 
-```bash
-python -m profuse.inference \
-  inference.model_dir=$ROOT/models/cafa3_random_tv/BPO/$RUN \
-  inference.model_filename=checkpoints/best_model.ckpt \
-  inference.source=dataset \
-  inference.split=test \
-  inference.output_csv=$ROOT/predictions/cafa3_random_tv/$RUN/test/predictions_BPO_${RUN}.csv
-```
-
-Benchmark the validation and test predictions with BPO term slices:
+Evaluation:
 
 ```bash
 profuse benchmark run \
-  $SPLIT_DIR \
-  $ROOT/predictions/cafa3_random_tv/$RUN/val/predictions_BPO_${RUN}.csv \
-  --split val \
-  --go-obo $CAFA3_OBO \
-  --term-filters "$TERM_FILTERS" \
-  --save-dir $ROOT/results/cafa3_random_tv/$RUN/val
+  $BENCHMARK_DIR \
+  $ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv \
+  --split $SPLIT \
+  --go-obo $BENCHMARK_DIR/go.obo \
+  --save-dir $ROOT/results/$BENCHMARK_ID/$RUN/$SPLIT/${ASPECT,,}
 ```
 
-```bash
-profuse benchmark run \
-  $SPLIT_DIR \
-  $ROOT/predictions/cafa3_random_tv/$RUN/test/predictions_BPO_${RUN}.csv \
-  --split test \
-  --go-obo $CAFA3_OBO \
-  --term-filters "$TERM_FILTERS" \
-  --save-dir $ROOT/results/cafa3_random_tv/$RUN/test
-```
-
-## CAFA3 sequence-similarity split
+## CAFA3 sequence-similarity train/val variant
 
 Create a sequence-similarity train/val split while preserving the existing
-CAFA3 test split:
+filtered CAFA3 test split:
 
 ```bash
+export DATASET_ID=cafa3_terms_gt_50
+export DATASET_DIR=$ROOT/data/benchmarks/$DATASET_ID
+export BENCHMARK_ID=${DATASET_ID}_seqsim_s40_tv
+export BENCHMARK_DIR=$ROOT/data/benchmarks/$BENCHMARK_ID
+
 profuse create-split sequence_similarity \
-  --dataset cafa3 \
+  --dataset $DATASET_DIR \
   --preserve-test \
   --thresholds 0.4 \
-  --output $ROOT/data/benchmarks/cafa3_seqsim_s40
+  --seed 42 \
+  --output $BENCHMARK_DIR
 ```
 
-Train the BPO ESM1b-MLP model:
+Train:
 
 ```bash
-export RUN=esm1b_mlp_preset_cafa3_seqsim_bpo
-export SPLIT_DIR=$ROOT/data/benchmarks/cafa3_seqsim_s40
+export RUN=esm1b_mlp_preset_${BENCHMARK_ID}_${ASPECT,,}
 
-python -m profuse.train \
+CUDA_VISIBLE_DEVICES=1 python -m profuse.train \
   model=esm_precomputed_preset \
   dataset=cafa3 \
-  dataset.source=$SPLIT_DIR \
+  dataset.source=$BENCHMARK_DIR \
   dataset.format=null \
-  dataset.dataset_name=cafa3_seqsim_s40 \
+  dataset.dataset_name=$BENCHMARK_ID \
   dataset.download_if_missing=false \
-  dataset.aspect=BPO \
-  model.aspect=BPO \
-  model.featuriser.precomputed_cfg.manifest_path=$ROOT/data/embeddings/cafa3-esm1b-all/manifest.json \
-  model.featuriser.precomputed_cfg.cache_dir=$ROOT/data/embeddings/cafa3-esm1b-all \
-  model.featuriser.precomputed_cfg.local_dir=$ROOT/data/embeddings/cafa3-esm1b-all \
-  trainer.max_epochs=50 \
+  dataset.go_obo_path=$BENCHMARK_DIR/go.obo \
+  dataset.aspect=$ASPECT \
+  model.aspect=$ASPECT \
+  model.featuriser.precomputed_cfg.manifest_path=$CAFA3_EMBED_DIR/manifest.json \
+  model.featuriser.precomputed_cfg.cache_dir=$CAFA3_EMBED_DIR \
+  model.featuriser.precomputed_cfg.local_dir=$CAFA3_EMBED_DIR \
+  trainer.max_epochs=$EPOCHS \
   exp_name=$RUN \
   test=false
 ```
 
-Run validation and test inference:
+Inference:
+
+```bash
+export SPLIT=val
+```
+
+Run the same command again with `export SPLIT=test` for test predictions.
 
 ```bash
 python -m profuse.inference \
-  inference.model_dir=$ROOT/models/cafa3_seqsim_s40/BPO/$RUN \
+  inference.model_dir=$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN \
   inference.model_filename=checkpoints/best_model.ckpt \
   inference.source=dataset \
-  inference.split=val \
-  inference.output_csv=$ROOT/predictions/cafa3_seqsim_s40/$RUN/val/predictions_BPO_${RUN}.csv
+  inference.split=$SPLIT \
+  inference.output_csv=$ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv
 ```
 
-```bash
-python -m profuse.inference \
-  inference.model_dir=$ROOT/models/cafa3_seqsim_s40/BPO/$RUN \
-  inference.model_filename=checkpoints/best_model.ckpt \
-  inference.source=dataset \
-  inference.split=test \
-  inference.output_csv=$ROOT/predictions/cafa3_seqsim_s40/$RUN/test/predictions_BPO_${RUN}.csv
-```
-
-Benchmark the validation and test predictions with BPO term slices:
+Evaluation:
 
 ```bash
 profuse benchmark run \
-  $SPLIT_DIR \
-  $ROOT/predictions/cafa3_seqsim_s40/$RUN/val/predictions_BPO_${RUN}.csv \
-  --split val \
-  --go-obo $CAFA3_OBO \
-  --term-filters "$TERM_FILTERS" \
-  --save-dir $ROOT/results/cafa3_seqsim_s40/$RUN/val
-```
-
-```bash
-profuse benchmark run \
-  $SPLIT_DIR \
-  $ROOT/predictions/cafa3_seqsim_s40/$RUN/test/predictions_BPO_${RUN}.csv \
-  --split test \
-  --go-obo $CAFA3_OBO \
-  --term-filters "$TERM_FILTERS" \
-  --save-dir $ROOT/results/cafa3_seqsim_s40/$RUN/test
+  $BENCHMARK_DIR \
+  $ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv \
+  --split $SPLIT \
+  --go-obo $BENCHMARK_DIR/go.obo \
+  --save-dir $ROOT/results/$BENCHMARK_ID/$RUN/$SPLIT/${ASPECT,,}
 ```
 
 ## `profuse-cafa5` default split
 
-Train the BPO ESM1b-MLP model on the default `profuse-cafa5` split:
+`profuse-cafa5` already ships with its default split, so no extra split-creation
+step is needed.
+
+Train:
 
 ```bash
-export RUN=esm1b_mlp_preset_profuse_cafa5_bpo
-export SPLIT_DIR=$ROOT/data/benchmarks/profuse-cafa5
+export BENCHMARK_ID=profuse-cafa5
+export BENCHMARK_DIR=$ROOT/data/benchmarks/$BENCHMARK_ID
+export RUN=esm1b_mlp_preset_${BENCHMARK_ID}_${ASPECT,,}
 
-python -m profuse.train \
+CUDA_VISIBLE_DEVICES=1 python -m profuse.train \
   model=esm_precomputed_preset \
   dataset=profuse-cafa5 \
-  dataset.aspect=BPO \
-  model.aspect=BPO \
-  trainer.max_epochs=50 \
+  dataset.aspect=$ASPECT \
+  model.aspect=$ASPECT \
+  model.featuriser.precomputed_cfg.manifest_path=$CAFA5_EMBED_DIR/manifest.json \
+  model.featuriser.precomputed_cfg.cache_dir=$CAFA5_EMBED_DIR \
+  model.featuriser.precomputed_cfg.local_dir=$CAFA5_EMBED_DIR \
+  trainer.max_epochs=$EPOCHS \
   exp_name=$RUN \
   test=false
 ```
 
-Run validation and test inference:
+Inference:
+
+```bash
+export SPLIT=val
+```
+
+Run the same command again with `export SPLIT=test` for test predictions.
 
 ```bash
 python -m profuse.inference \
-  inference.model_dir=$ROOT/models/profuse-cafa5/BPO/$RUN \
+  inference.model_dir=$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN \
   inference.model_filename=checkpoints/best_model.ckpt \
   inference.source=dataset \
-  inference.split=val \
-  inference.output_csv=$ROOT/predictions/profuse-cafa5/$RUN/val/predictions_BPO_${RUN}.csv
+  inference.split=$SPLIT \
+  inference.output_csv=$ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv
 ```
 
-```bash
-python -m profuse.inference \
-  inference.model_dir=$ROOT/models/profuse-cafa5/BPO/$RUN \
-  inference.model_filename=checkpoints/best_model.ckpt \
-  inference.source=dataset \
-  inference.split=test \
-  inference.output_csv=$ROOT/predictions/profuse-cafa5/$RUN/test/predictions_BPO_${RUN}.csv
-```
-
-Benchmark the validation and test predictions with BPO term slices:
+Evaluation:
 
 ```bash
 profuse benchmark run \
-  $SPLIT_DIR \
-  $ROOT/predictions/profuse-cafa5/$RUN/val/predictions_BPO_${RUN}.csv \
-  --split val \
+  $BENCHMARK_DIR \
+  $ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv \
+  --split $SPLIT \
   --go-obo $CAFA5_OBO \
-  --term-filters "$TERM_FILTERS" \
-  --save-dir $ROOT/results/profuse-cafa5/$RUN/val
-```
-
-```bash
-profuse benchmark run \
-  $SPLIT_DIR \
-  $ROOT/predictions/profuse-cafa5/$RUN/test/predictions_BPO_${RUN}.csv \
-  --split test \
-  --go-obo $CAFA5_OBO \
-  --term-filters "$TERM_FILTERS" \
-  --save-dir $ROOT/results/profuse-cafa5/$RUN/test
+  --save-dir $ROOT/results/$BENCHMARK_ID/$RUN/$SPLIT/${ASPECT,,}
 ```
 
 ## Output layout
 
 These commands write to:
 
-- `models/<dataset_name>/BPO/<run_name>/`
-- `predictions/<dataset_name>/<run_name>/{val,test}/`
-- `results/<dataset_name>/<run_name>/{val,test}/`
-
-The term-sliced metrics are saved under each benchmark result directory in
-`term_filtered/`, alongside the standard `all/` and `best/` outputs.
+- `models/<benchmark_id>/<aspect>/<run_name>/`
+- `predictions/<benchmark_id>/<run_name>/{val,test}/`
+- `results/<benchmark_id>/<run_name>/{val,test}/`
