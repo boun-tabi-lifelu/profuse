@@ -93,13 +93,35 @@ def _warn_deprecated_download_evidence_codes(
     return value
 
 
+def _load_dataset_for_structure_download(dataset_path: Path):
+    from profuse.data.dataset import ProteinDataset
+    import pickle
+
+    if dataset_path.suffix.lower() == ".pkl":
+        with open(dataset_path, "rb") as handle:
+            dataset = pickle.load(handle)
+        if not isinstance(dataset, ProteinDataset):
+            raise click.UsageError(
+                f"Unsupported legacy pickle payload in {dataset_path}. Expected ProteinDataset."
+            )
+        return dataset
+
+    try:
+        return ProteinDataset.load_from_path(dataset_path)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
 @click.option('--goa-version', help='GOA release version (e.g., 2024-01-01)')
 @click.option('--sifts', is_flag=True, help='Download SIFTS mappings for UniProt to PDB structures')
 @click.option('--current-fasta', is_flag=True, help='Download current UniProt FASTA dataset')
-@click.option('--dataset-file', help='Path to existing protein dataset file (JSON or pickle)')
+@click.option(
+    '--dataset-file',
+    help='Path to an existing protein dataset file or directory (JSON, Parquet, HDF5, LMDB, or legacy pickle).',
+)
 @click.option('--benchmark', help='Download a benchmark dataset (e.g., cafa5 or blast_knn)')
 @click.option(
     "--output-dir",
@@ -167,8 +189,9 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             Available benchmarks: cafa5, blast_knn.
 
         --dataset-file TEXT
-            Path to an existing protein dataset (JSON or pickle format) containing protein records.
-            Structures will be downloaded for the proteins in this dataset if provided.
+            Path to an existing protein dataset file or dataset directory.
+            Supported dataset inputs: JSON, Parquet, HDF5, LMDB, or legacy pickle.
+            Structures will be downloaded for the proteins referenced by this dataset if provided.
 
         --output-dir PATH
             Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
@@ -212,8 +235,11 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download multiple benchmark datasets
         profuse download-dataset --benchmark cafa5,blast_knn
 
-        - Download structures from existing dataset
+        - Download structures from an existing dataset file
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
+
+        - Download structures from a dataset directory
+        profuse download-dataset --dataset-file data/benchmarks/datasets/
 
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
@@ -340,25 +366,11 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     if dataset_file:
         logger.info("Loading dataset from %s", dataset_file)
 
-        from profuse.data.dataset import ProteinDataset
-        import pickle
-
         dataset_path = Path(dataset_file)
         if not dataset_path.exists():
             raise click.UsageError(f"Dataset file not found: {dataset_file}")
 
-        # Load dataset
-        dataset = ProteinDataset()
-        if dataset_path.suffix == ".json":
-            dataset.load(dataset_path)
-        elif dataset_path.suffix == ".pkl":
-            with open(dataset_path, "rb") as f:
-                dataset = pickle.load(f)
-        else:
-            raise click.UsageError(
-                f"Unsupported dataset format: {dataset_path.suffix}. Use .json or .pkl"
-            )
-
+        dataset = _load_dataset_for_structure_download(dataset_path)
         logger.info("Loaded dataset with %d proteins", len(dataset.records))
 
         dataset.download_structures(

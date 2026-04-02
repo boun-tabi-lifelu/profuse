@@ -5,7 +5,7 @@ from pathlib import Path
 from io import StringIO
 
 from profuse.data.io import cafa, pdbch, blastknn
-from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 
 class TestCAFA5IO:
@@ -1358,3 +1358,58 @@ class TestIOIntegration:
         assert mfo_count == 1
         assert bpo_count == 1
         assert cco_count == 1 
+
+
+class TestProteinDatasetLoading:
+    def test_load_from_path_infers_dataset_directory(self, tmp_path):
+        dataset_dir = tmp_path / "dataset_dir"
+        dataset_dir.mkdir()
+
+        dataset = ProteinDataset()
+        dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEP",
+                structures={
+                    "pdb:1ABC_A": StructureInfo(source="pdb", structure_id="1ABC_A"),
+                },
+            )
+        }
+        dataset.save(dataset_dir / "dataset.json", fmt="json")
+
+        loaded = ProteinDataset.load_from_path(dataset_dir)
+        record = loaded.records["P00533"]
+
+        assert len(record.structures) == 1
+        assert next(iter(record.structures.values())).structure_id == "1ABC_A"
+
+    def test_load_from_path_reconstructs_parquet_structure_ids(self, monkeypatch, tmp_path):
+        parquet_path = tmp_path / "dataset.parquet"
+        parquet_path.write_text("")
+
+        monkeypatch.setattr(
+            pd,
+            "read_parquet",
+            lambda _: pd.DataFrame(
+                [
+                    {
+                        "uid": "P00533",
+                        "sequence": "MKTVRQERLKSIVRILERSKEP",
+                        "taxon_id": None,
+                        "go_terms": "",
+                        "go_aspects": "",
+                        "go_codes": "",
+                        "structures": "pdb:1ABC_A;afdb:AF-P00533-F1",
+                    }
+                ]
+            ),
+        )
+
+        loaded = ProteinDataset.load_from_path(parquet_path)
+        record = loaded.records["P00533"]
+
+        assert {structure.source for structure in record.structures.values()} == {"pdb", "afdb"}
+        assert {structure.structure_id for structure in record.structures.values()} == {
+            "1ABC_A",
+            "AF-P00533-F1",
+        }

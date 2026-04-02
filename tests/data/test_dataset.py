@@ -203,13 +203,23 @@ class TestProteinRecord:
         terms = record.get_go_terms("BPO")
         assert terms == []
     
-    def test_get_best_structure_not_implemented(self):
-        """Test that get_best_structure raises NotImplementedError."""
-        record = ProteinRecord(uid="P00533")
+    def test_get_best_structure_prefers_highest_coverage_then_lowest_resolution(self):
+        """Best structure selection should prefer higher coverage, then lower resolution."""
+        record = ProteinRecord(
+            uid="P07477",
+            structures={
+                "pdb:8ziy:C": StructureInfo(source="pdb", structure_id="8ziy", chain="C", coverage=1.0, resolution=2.64),
+                "pdb:8zj4:C": StructureInfo(source="pdb", structure_id="8zj4", chain="C", coverage=1.0, resolution=2.67),
+                "pdb:8zi4:C": StructureInfo(source="pdb", structure_id="8zi4", chain="C", coverage=1.0, resolution=2.95),
+                "pdb:2ra3:A": StructureInfo(source="pdb", structure_id="2ra3", chain="A", coverage=0.966, resolution=1.46),
+            },
+        )
+
         result = record.get_best_structure()
 
-        # Since get_best_structure is not implemented, it returns None
-        assert result == None
+        assert result is not None
+        assert result.structure_id == "8ziy"
+        assert result.chain == "C"
 
 class TestProteinDataset:
     """Test ProteinDataset functionality."""
@@ -316,12 +326,11 @@ class TestProteinDataset:
     def test_get_preferred_structures(self, sample_dataset):
         """Test getting preferred structures."""
         structures = sample_dataset.get_preferred_structures()
-        
-        # Since our sample structures don't meet the hard requirements (coverage >= 0.70, etc.),
-        # get_preferred_structures should return an empty dict
+
         assert isinstance(structures, dict)
-        # The sample structures don't have proper coverage/resolution data, so none pass the filter
-        assert len(structures) == 0
+        assert len(structures) == 2
+        assert structures["P00533"].structure_id == "1AKE_A"
+        assert structures["P12345"].structure_id == "2XYZ_B"
     
     def test_filter_by_evidence(self, sample_dataset):
         """Test filtering dataset by evidence codes."""
@@ -409,11 +418,29 @@ class TestProteinDataset:
         assert any(uid in filtered_dataset.records for uid in ["P00533", "P12345"])
         assert "Q98765" in filtered_dataset.records
     
-    def test_filter_best_structures_not_implemented(self, sample_dataset):
-        """Test that filter_best_structures raises NotImplementedError."""
-        # Since filter_best_structures is not implemented, it returns None        
+    def test_filter_best_structures_keeps_one_preferred_structure(self, sample_dataset):
+        """filter_best_structures should reduce each structured record to one preferred structure."""
+        sample_dataset.records["P00533"].structures["pdb:8ziy:C"] = StructureInfo(
+            source="pdb",
+            structure_id="8ziy",
+            chain="C",
+            coverage=1.0,
+            resolution=2.64,
+        )
+        sample_dataset.records["P00533"].structures["pdb:8zj4:C"] = StructureInfo(
+            source="pdb",
+            structure_id="8zj4",
+            chain="C",
+            coverage=1.0,
+            resolution=2.67,
+        )
+
         result = sample_dataset.filter_best_structures()
-        assert result == None
+
+        assert isinstance(result, ProteinDataset)
+        assert set(sample_dataset.records["P00533"].structures) == {"pdb:8ziy:C"}
+        assert set(sample_dataset.records["P12345"].structures) == {"pdb:2XYZ_B:B"}
+        assert sample_dataset.records["Q98765"].structures == {}
     
     def test_filter_annotations_from_uniprot_not_implemented(self, sample_dataset):
         """Test that filter_annotations_from_uniprot raises NotImplementedError."""

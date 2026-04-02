@@ -83,7 +83,10 @@ class UniProtDownloader(BaseDownloader):
             evidence_codes: Deprecated and ignored. Filter in create-dataset instead.
             output_filename: Base name for output files
             dataset_name: Deprecated and ignored.
-            extract_pdb_chains: Whether to extract PDB chain-level sequences
+            extract_pdb_chains: Whether to extract PDB chain-level sequences.
+            structure_source: Deprecated and ignored. Filter at dataset-creation time.
+            structure_strategy: Deprecated and ignored. Select best structures at dataset-creation time.
+            pdb_go_mapping: Deprecated and ignored. Apply SIFTS mapping at dataset-creation time.
             
         Returns:
             Tuple of (output_path, dataset)
@@ -91,35 +94,35 @@ class UniProtDownloader(BaseDownloader):
         
         logger.info(f"Starting UniProt download to {self.output_dir}")
 
-        if protein_ids is not None or evidence_codes is not None or dataset_name is not None:
+        if (
+            protein_ids is not None
+            or evidence_codes is not None
+            or dataset_name is not None
+            or structure_source is not None
+            or structure_strategy is not None
+            or pdb_go_mapping is not None
+        ):
             logger.warning(
-                "UniProtDownloader.download filters are deprecated and ignored. "
-                "protein_ids=%s evidence_codes=%s dataset_name=%s. "
-                "Use create-dataset for filtered UniProt datasets.",
+                "UniProtDownloader.download dataset-curation arguments are deprecated and ignored. "
+                "protein_ids=%s evidence_codes=%s dataset_name=%s structure_source=%s "
+                "structure_strategy=%s pdb_go_mapping=%s. "
+                "Use create-dataset for filtered or structure-curated UniProt datasets.",
                 protein_ids,
                 evidence_codes,
                 dataset_name,
+                structure_source,
+                structure_strategy,
+                "provided" if pdb_go_mapping is not None else None,
             )
 
-        # Determine if SIFTS is being used
-        use_sifts = pdb_go_mapping is not None
-        
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
 
-        # Apply structure filtering
-        if structure_source or structure_strategy:
-            dataset = self._filter_by_structure(dataset, structure_source, structure_strategy)
-
-        # Apply PDB-GO mapping
-        if pdb_go_mapping:
-            dataset = self._apply_pdb_go_mapping(dataset, pdb_go_mapping, structure_source)
-
         # Save the processed raw dataset without create-dataset level filtering.
         output_path = self._get_output_path(
             output_filename=output_filename,
-            use_sifts=use_sifts
+            use_sifts=False
         )
 
         # Save results

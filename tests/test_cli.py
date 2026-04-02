@@ -165,6 +165,79 @@ class TestDownloadDatasetCommand(TestCLIBase):
         
         assert result.exit_code != 0
         assert "Unsupported dataset format" in result.output
+        assert ".parquet" in result.output
+
+    def test_download_dataset_from_dataset_directory(self, runner, tmp_output_dir):
+        """download-dataset should resolve a dataset directory via the shared loader."""
+        dataset_dir = tmp_output_dir / "benchmark_dataset"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset = ProteinDataset()
+        dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEP",
+                structures={
+                    "pdb:1ABC_A": StructureInfo(source="pdb", structure_id="1ABC_A"),
+                    "afdb:AF-P00533-F1": StructureInfo(source="afdb", structure_id="AF-P00533-F1"),
+                },
+            )
+        }
+        dataset.save(dataset_dir / "dataset.json", fmt="json")
+
+        with patch.object(
+            ProteinDataset,
+            "download_structures",
+            autospec=True,
+            return_value=tmp_output_dir / "structures",
+        ) as mock_download_structures:
+            result = runner.invoke(cli, [
+                'download-dataset',
+                '--dataset-file', str(dataset_dir),
+                '--output-dir', str(tmp_output_dir)
+            ])
+
+        assert result.exit_code == 0
+        loaded_dataset = mock_download_structures.call_args.args[0]
+        loaded_record = loaded_dataset.records["P00533"]
+        assert {structure.source for structure in loaded_record.structures.values()} == {"pdb", "afdb"}
+        assert {structure.structure_id for structure in loaded_record.structures.values()} == {
+            "1ABC_A",
+            "AF-P00533-F1",
+        }
+
+    def test_download_dataset_supports_hdf5_dataset_file(self, runner, tmp_output_dir):
+        """download-dataset should accept non-JSON dataset artifacts through the shared loader."""
+        dataset_file = tmp_output_dir / "dataset.h5"
+        dataset_file.write_text("")
+
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEP",
+                structures={
+                    "pdb:1ABC_A": StructureInfo(source="pdb", structure_id="1ABC_A"),
+                },
+            )
+        }
+
+        with patch.object(ProteinDataset, "load_from_path", return_value=mock_dataset) as mock_load_from_path:
+            with patch.object(
+                ProteinDataset,
+                "download_structures",
+                autospec=True,
+                return_value=tmp_output_dir / "structures",
+            ) as mock_download_structures:
+                result = runner.invoke(cli, [
+                    'download-dataset',
+                    '--dataset-file', str(dataset_file),
+                    '--output-dir', str(tmp_output_dir)
+                ])
+
+        assert result.exit_code == 0
+        mock_load_from_path.assert_called_once_with(dataset_file)
+        assert mock_download_structures.call_args.args[0] is mock_dataset
 
 
 class TestCreateDatasetCommand(TestCLIBase):
@@ -345,7 +418,43 @@ class TestCreateDatasetCommand(TestCLIBase):
         
         assert result.exit_code == 0
         assert "Dataset created successfully!" in result.output
-    
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_create_dataset_best_pdb_not_forwarded_to_uniprot_downloader(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """best_pdb selection should be applied in dataset creation, not inside UniProtDownloader."""
+        mock_downloader_instance = Mock()
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P07477": ProteinRecord(
+                uid="P07477",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQ",
+                go_annotations=[],
+                structures={
+                    "pdb:8ziy:C": StructureInfo(source="pdb", structure_id="8ziy", chain="C", coverage=1.0, resolution=2.64),
+                    "afdb:AF-P07477-F1": StructureInfo(source="afdb", structure_id="AF-P07477-F1"),
+                },
+            )
+        }
+        mock_downloader_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            with patch.object(ProteinDataset, 'filter_redundant_sequences', return_value=mock_dataset):
+                with patch.object(ProteinDataset, 'save'):
+                    result = runner.invoke(cli, [
+                        'create-dataset',
+                        '--uniprot-version', '2024_04',
+                        '--structure-source', 'pdb',
+                        '--structure-strategy', 'best_pdb',
+                        '--name', 'test-dataset',
+                        '--output-dir', str(tmp_output_dir)
+                    ])
+
+        assert result.exit_code == 0
+        call_args = mock_downloader_instance.download.call_args
+        assert 'structure_source' not in call_args.kwargs
+        assert 'structure_strategy' not in call_args.kwargs
+
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_with_download_structures(self, mock_uniprot_downloader, runner, tmp_output_dir):
         """Test create-dataset with structure download."""

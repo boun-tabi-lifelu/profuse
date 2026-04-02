@@ -27,12 +27,12 @@ import json
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 import hydra
 from omegaconf import DictConfig, OmegaConf
 
-from profuse.data.dataset import ProteinDataset
+from profuse.data.dataset import GOAnnotation, ProteinDataset
 from profuse.data import downloaders as data_downloaders
 from profuse.data.benchmarks import downloader as benchmark_downloader_module
 
@@ -84,17 +84,7 @@ class DatasetCreationResult:
 
 
 def _load_existing_dataset(dataset_path: Path, fmt: str) -> ProteinDataset:
-    dataset = ProteinDataset()
-    if fmt == "parquet":
-        return ProteinDataset.load_parquet(dataset_path)
-    if fmt == "hdf5":
-        dataset.load(input_path=dataset_path, format="hdf5")
-        return dataset
-    if fmt == "lmdb":
-        dataset.load(input_path=dataset_path, format="lmdb")
-        return dataset
-    dataset.load(input_path=dataset_path, format="json")
-    return dataset
+    return ProteinDataset.load_from_path(dataset_path, format=fmt)
 
 
 def _count_annotations(dataset: ProteinDataset) -> int:
@@ -168,6 +158,93 @@ def _apply_uniprot_dataset_filters(
             len(unique_ids),
         )
 
+    return dataset
+
+
+def _apply_best_pdb_structure_strategy(dataset: ProteinDataset) -> ProteinDataset:
+    before_records = len(dataset.records)
+    dataset.filter_by_structure_source("pdb", inplace=True)
+    if not dataset.records:
+        logger.info("best_pdb strategy removed all records because no PDB structures were available")
+        return dataset
+
+    dataset.filter_best_structures(inplace=True)
+    logger.info(
+        "Applied best_pdb strategy: kept %d/%d proteins with a single preferred PDB structure",
+        len(dataset.records),
+        before_records,
+    )
+    return dataset
+
+
+def _apply_dataset_structure_preferences(
+    dataset: ProteinDataset,
+    *,
+    structure_source: Optional[str],
+    structure_strategy: Optional[str],
+) -> ProteinDataset:
+    if structure_strategy == "best_pdb":
+        if structure_source == "afdb":
+            logger.warning(
+                "Ignoring structure_strategy=best_pdb because structure_source=afdb has no PDB candidates."
+            )
+            dataset.filter_by_structure_source("afdb", inplace=True)
+            return dataset
+        return _apply_best_pdb_structure_strategy(dataset)
+
+    if structure_source in {"pdb", "afdb"}:
+        before_records = len(dataset.records)
+        dataset.filter_by_structure_source(structure_source, inplace=True)
+        logger.info(
+            "Applied structure source filter %s: kept %d/%d proteins",
+            structure_source,
+            len(dataset.records),
+            before_records,
+        )
+    return dataset
+
+
+def _apply_pdb_go_mapping(
+    dataset: ProteinDataset,
+    *,
+    pdb_go_mapping: Optional[Dict[str, List[Tuple[str, str]]]],
+) -> ProteinDataset:
+    if not pdb_go_mapping:
+        return dataset
+
+    added_annotations = 0
+    for record in dataset.records.values():
+        existing_go: Dict[str, set[str]] = {}
+        for ann in record.go_annotations:
+            existing_go.setdefault(ann.term_id, set()).update(str(code) for code in ann.evidence_code or [])
+
+        new_go: Dict[str, set[str]] = {}
+        for structure_key, structure in record.structures.items():
+            if structure.source != "pdb":
+                continue
+            for go_id, evidence_code in pdb_go_mapping.get(structure_key, []):
+                if evidence_code in existing_go.get(go_id, set()):
+                    continue
+                new_go.setdefault(go_id, set()).add(evidence_code)
+                added_annotations += 1
+
+        for go_id, evidence_codes in new_go.items():
+            if go_id in existing_go:
+                for ann in record.go_annotations:
+                    if ann.term_id == go_id:
+                        merged = sorted(set(ann.evidence_code or []) | evidence_codes)
+                        ann.evidence_code = merged
+                        break
+            else:
+                record.go_annotations.append(
+                    GOAnnotation(term_id=go_id, aspect=None, evidence_code=sorted(evidence_codes))
+                )
+
+    logger.info(
+        "Applied PDB-GO mapping to current structures: added %d annotations to %d records",
+        added_annotations,
+        len(dataset.records),
+    )
     return dataset
 
 
@@ -306,6 +383,7 @@ def create_dataset_from_request(
     seq_sources_list = [src.strip().lower() for src in request.seq_sources if str(src).strip()]
     go_obo_path: Optional[Path] = None
     benchmark_go_obo_path: Optional[Path] = None
+    pdb_go_mapping: Optional[Dict[str, List[Tuple[str, str]]]] = None
 
     if request.uniprot_version or request.protein_ids_file:
         logger.info("Downloading and processing UniProt data")
@@ -316,22 +394,10 @@ def create_dataset_from_request(
         if request.protein_ids_file:
             ids_from_file = _read_ids_file(request.protein_ids_file)
 
-        if request.sifts:
-            logger.info("Downloading SIFTS mappings for UniProt to PDB structures")
-            from profuse.data.downloaders import SIFTSDownloader
-
-            sifts_dir = root_path / "raw" / "sifts"
-            pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
-        else:
-            pdb_go_mapping = None
-
         dataset = uniprot_downloader.download(
             version=request.uniprot_version,
             output_filename=f"uniprot_{request.uniprot_version}",
             extract_pdb_chains=request.extract_pdb_chains,
-            structure_source=request.structure_source,
-            structure_strategy=request.structure_strategy,
-            pdb_go_mapping=pdb_go_mapping,
         )[1]
 
         dataset = _apply_uniprot_dataset_filters(
@@ -478,6 +544,7 @@ def create_dataset_from_request(
         sifts_mappings_path, sifts_dataset = sifts_downloader.download(
             output_filename="sifts_pdb_chain_go",
         )
+        pdb_go_mapping = sifts_downloader.sifts_mappings()
         logger.info("Created dataset with SIFTS mappings at %s", sifts_mappings_path)
         logger.info("SIFTS dataset contains %d PDB chain records", len(sifts_dataset.records))
 
@@ -526,6 +593,16 @@ def create_dataset_from_request(
             logger.info("Found GO OBO file for benchmark at %s", go_obo_path)
 
         logger.info("Loaded %s dataset with %d proteins", benchmark_name, len(dataset.records))
+
+    if dataset.records and any(rec.structures for rec in dataset.records.values()):
+        dataset = _apply_dataset_structure_preferences(
+            dataset,
+            structure_source=request.structure_source,
+            structure_strategy=request.structure_strategy,
+        )
+
+    if pdb_go_mapping and dataset.records and any(rec.structures for rec in dataset.records.values()):
+        dataset = _apply_pdb_go_mapping(dataset, pdb_go_mapping=pdb_go_mapping)
 
     has_go_annotations = any(rec.go_annotations for rec in dataset.records.values())
 
@@ -592,9 +669,6 @@ def create_dataset_from_request(
 
     if not sequence_only and dataset.records:
         logger.info("Applying dataset curation steps")
-        if any(rec.structures for rec in dataset.records.values()):
-            logger.info("Selecting best structures")
-            dataset.filter_best_structures()
         logger.info("Eliminating redundant sequences")
         dataset.filter_redundant_sequences(threshold=0.95)
         if request.extract_pdb_chains:
