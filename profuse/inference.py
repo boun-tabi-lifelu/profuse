@@ -44,8 +44,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-<<<<<<< unify-model-instantiation
-=======
+
 MODEL_IMPORT_PATHS: Dict[str, str] = {
     "deepgoplus": "profuse.models.sequential.deepgoplus",
     "esm_mlp": "profuse.models.sequential.esm_mlp",
@@ -101,8 +100,6 @@ def _ensure_model_registered(model_key: str) -> None:
             f"Model key '{model_key}' was not registered after importing '{module_path}'."
         )
 
-
->>>>>>> main
 def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     inference_cfg = cfg.inference
     repo_id = inference_cfg.get("hf_repo_id", None)
