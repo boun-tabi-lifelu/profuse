@@ -10,7 +10,8 @@ this directory. It assumes you are on the split-enabled branch where:
 
 Related guides:
 
-- [README.md](README.md): pooled ESM1b plus MLP runs
+- [README.md](README.md): experiment-guide index for this directory
+- [esm1b_mlp.md](esm1b_mlp.md): pooled ESM1b plus MLP runs
 - [deepgoplus_family.md](deepgoplus_family.md): sequence models based on
   `deepgoplus`
 - [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed`
