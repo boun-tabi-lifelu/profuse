@@ -39,7 +39,7 @@ class ESMMLPConfig:
     )
     pooling: ReducePoolingConfig = ReducePoolingConfig("mean")  # "mean" | "max"
     head: FunctionHeadConfig = FunctionHeadConfig(
-        output_dim=1, hidden_dims=[512, 256], dropout=0.1
+        output_dim=1, hidden_dims=[512], dropout=0.1
     )
     # if layers is a list, set layer_merge: "concat" | "mean"
     layer_merge: str = "concat"
@@ -72,7 +72,7 @@ class ESMMLPPresetConfig:
     layers: Optional[List[int]] = None  # e.g., [33,34,35] or None for last
     layer_merge: str = "concat"  # "concat" or "mean"
     pooling: str = "mean"
-    head_hidden: List[int] = field(default_factory=lambda: [512, 256])
+    head_hidden: List[int] = field(default_factory=lambda: [512])
     head_dropout: float = 0.1
     finetune: bool = False
     num_classes: int = 1
@@ -153,7 +153,7 @@ class ESMMLP(HubBaseModel):
         head_cfg = normalize_function_head_config(
             head,
             default_output_dim=1,
-            default_hidden_dims=[512, 256],
+            default_hidden_dims=[512],
             default_dropout=0.1,
         )
 
@@ -353,7 +353,7 @@ if __name__ == "__main__":
         layers=None,  # None → last layer only; e.g. [3,4,5] to pick layers
         layer_merge="concat",
         pooling="mean",
-        head_hidden=[512, 256],
+        head_hidden=[512],
         head_dropout=0.1,
         finetune=False,
         num_classes=2,

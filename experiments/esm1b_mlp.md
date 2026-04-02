@@ -34,6 +34,13 @@ In this checkout, `model=esm_mlp_preset` uses `ESM-2-8M`, not ESM1b. For an
 ESM1b-plus-MLP workflow, use `model=esm_precomputed_preset` and point it at
 pooled ESM1b protein embeddings.
 
+By default, `esm_precomputed`, `esm_precomputed_preset`, and
+`esm_mlp_preset` now use the shared `common_mlp` head (`[512]`, dropout
+`0.1`). For larger label spaces, switch to:
+
+- `prediction_head=common_mlp_deep` for full `MFO`, full `CCO`, or `s10`
+- `prediction_head=common_mlp_large` for very large spaces like full `BPO`
+
 ## Shared setup
 
 ```bash

@@ -94,6 +94,9 @@ class TestConfigStructure:
         yaml_files = [f.name for f in dir_path.glob("*.yaml")]
         assert "default.yaml" in yaml_files, "Missing default prediction_head config"
         assert "linear.yaml" in yaml_files, "Missing linear prediction_head config"
+        assert "common_mlp.yaml" in yaml_files, "Missing common_mlp prediction_head config"
+        assert "common_mlp_deep.yaml" in yaml_files, "Missing common_mlp_deep prediction_head config"
+        assert "common_mlp_large.yaml" in yaml_files, "Missing common_mlp_large prediction_head config"
 
     def test_library_fusion_group_has_default(self):
         """Library fusion/ should provide generic fusion defaults."""
@@ -135,6 +138,21 @@ class TestConfigStructure:
 
         yaml_files = [f.name for f in dir_path.glob("*.yaml")]
         assert len(yaml_files) >= 1, "No experiment model configs found"
+
+    def test_esm_family_defaults_use_common_mlp(self):
+        """ESM-family experiment defaults should share the common MLP preset."""
+        expected_refs = {
+            "esm_precomputed.yaml": "/prediction_head@heads: common_mlp",
+            "esm_precomputed_preset.yaml": "/prediction_head@head: common_mlp",
+            "esm_mlp_preset.yaml": "/prediction_head@head_cfg: common_mlp",
+        }
+
+        model_dir = EXPERIMENTS_CONF / "model"
+        for filename, expected_ref in expected_refs.items():
+            contents = (model_dir / filename).read_text()
+            assert expected_ref in contents, (
+                f"{filename} should reference '{expected_ref}' but does not."
+            )
 
     def test_experiments_reusable_groups_exist(self):
         """Experiment configs should include reusable component groups."""

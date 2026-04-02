@@ -36,7 +36,7 @@ class EmbeddingMLPConfig:
     source_name: str = "hf"  # points to your precomputed source
     head: FunctionHeadConfig = FunctionHeadConfig(
         output_dim=1,
-        hidden_dims=[512, 512],
+        hidden_dims=[512],
         dropout=0.1,
     )
     featuriser: Optional[ProteinFeaturizerConfig] = None
@@ -65,7 +65,7 @@ class EmbeddingMLPConfig:
 class EmbeddingMLPPresetConfig:
     encoder_dim: int = 1280
     source_name: str = "hf"
-    head_hidden: List[int] = field(default_factory=lambda: [512, 512])
+    head_hidden: List[int] = field(default_factory=lambda: [512])
     head_dropout: float = 0.1
     num_classes: int = 1
     # featuriser is important here: you usually want a precomputed_cfg set
@@ -135,7 +135,7 @@ class EmbeddingMLP(HubBaseModel):
         head_cfg = normalize_function_head_config(
             head,
             default_output_dim=1,
-            default_hidden_dims=[512, 512],
+            default_hidden_dims=[512],
             default_dropout=0.1,
         )
 

@@ -40,7 +40,7 @@ from profuse.models.sequential.interlabelgo import (
     build_interlabelgo,
 )
 # Force registration of ESMMLP (its module must be imported for @register_model to run)
-from profuse.models.sequential.esm_mlp import ESMMLP  # noqa: F401
+from profuse.models.sequential.esm_mlp import ESMMLP, ESMMLPConfig, ESMMLPPresetConfig  # noqa: F401
 
 # ── Structural models ──────────────────────────────────────────
 from profuse.models.structural.deepfri import (
@@ -426,6 +426,17 @@ class TestDirectInstantiation:
         model = EmbeddingMLP()
         assert isinstance(model, EmbeddingMLP)
         assert isinstance(model, HubBaseModel)
+        head_cfg = model.heads[0].get_config()
+        assert head_cfg["hidden_dims"] == [512]
+        assert head_cfg["dropout"] == 0.1
+
+    def test_esm_mlp_default_head_configs(self):
+        cfg = ESMMLPConfig()
+        preset = ESMMLPPresetConfig()
+        assert cfg.head.hidden_dims == [512]
+        assert cfg.head.dropout == 0.1
+        assert preset.head_hidden == [512]
+        assert preset.head_dropout == 0.1
 
     def test_embedding_mlp_custom(self):
         model = EmbeddingMLP(

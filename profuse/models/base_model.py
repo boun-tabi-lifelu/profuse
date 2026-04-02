@@ -22,6 +22,82 @@ from .schema.inputs import BatchProteinInput, BatchGOInput
 from .schema.outputs import BatchAnnotationOutput, BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput, BatchGOEmbeddingOutput
 
 class BaseModel(nn.Module, abc.ABC):
+    @staticmethod
+    def _infer_function_head_input_dim(
+        protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
+        fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]],
+        *,
+        output_dim: Optional[int] = None,
+    ) -> int:
+        """Infer FunctionPredictionHead.input_dim from the active model stack.
+
+        For standard protein-only classifiers, the head consumes the protein
+        encoder output directly. For crossmodal PO2GO-style models, the head
+        consumes classwise scores after fusion, so its input width should match
+        the class dimension.
+        """
+        if isinstance(fusion, nn.ModuleDict):
+            if "crossmodal" in fusion and output_dim not in (None, 0):
+                return int(output_dim)
+
+            for key in ("late", "default"):
+                if key in fusion:
+                    fusion_dim = getattr(fusion[key], "output_dim", None)
+                    if fusion_dim not in (None, 0):
+                        return int(fusion_dim)
+
+        encoder_dim = getattr(protein_encoder, "output_dim", None)
+        if encoder_dim not in (None, 0):
+            return int(encoder_dim)
+
+        raise ValueError(
+            "Cannot infer FunctionPredictionHead.input_dim automatically. "
+            "Set heads.input_dim explicitly, or use an encoder/fusion that "
+            "exposes output_dim."
+        )
+
+    @classmethod
+    def _resolve_head_config(
+        cls,
+        head_cfg: Union[DictConfig, dict],
+        protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
+        fusion: Optional[Union[Dict[str, BaseFusion], nn.ModuleDict]],
+    ) -> Union[DictConfig, dict]:
+        """Fill auto-resolved FunctionPredictionHead fields before instantiate()."""
+        if not isinstance(head_cfg, (DictConfig, dict)):
+            return head_cfg
+
+        target = head_cfg.get("_target_", None)
+        if target != "profuse.models.prediction_heads.classifier.FunctionPredictionHead":
+            return head_cfg
+
+        input_dim = head_cfg.get("input_dim", None)
+        if input_dim not in (None, "", "auto"):
+            return head_cfg
+
+        output_dim = head_cfg.get("output_dim", None)
+        resolved_input_dim = cls._infer_function_head_input_dim(
+            protein_encoder,
+            fusion,
+            output_dim=output_dim,
+        )
+
+        if isinstance(head_cfg, DictConfig):
+            resolved_cfg = OmegaConf.create(
+                OmegaConf.to_container(head_cfg, resolve=False)
+            )
+            OmegaConf.update(
+                resolved_cfg,
+                "input_dim",
+                int(resolved_input_dim),
+                force_add=True,
+            )
+            return resolved_cfg
+
+        resolved_cfg = dict(head_cfg)
+        resolved_cfg["input_dim"] = int(resolved_input_dim)
+        return resolved_cfg
+
     def __init__(
         self,
         protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
@@ -364,16 +440,6 @@ class BaseModel(nn.Module, abc.ABC):
             protein_encoder = instantiate(config.protein_encoder)
             pooling = instantiate(config.pooling)
 
-            # Support list or single head
-            if isinstance(config.heads, (list, ListConfig)):
-                heads = [instantiate(h) for h in config.heads]
-            else:
-                heads = [instantiate(config.heads)]
-            # if isinstance(config.heads, list):
-            #     heads = [instantiate(h) for h in config.heads]
-            # else:
-            #     heads = [instantiate(config.heads)]
-
             go_encoder = instantiate(config.go_encoder) if "go_encoder" in config and config.go_encoder else None
 
             # Handle either:
@@ -403,8 +469,22 @@ class BaseModel(nn.Module, abc.ABC):
 
             if "task_transform" in config and config.task_transform:
                 task_transform = instantiate(config.task_transform)
-            else: 
+            else:
                 task_transform = None 
+
+            # Support list or single head. Resolve auto input_dim after the
+            # encoder/fusion stack is known, before Hydra instantiation.
+            if isinstance(config.heads, (list, ListConfig)):
+                heads = [
+                    instantiate(cls._resolve_head_config(h, protein_encoder, fusion))
+                    for h in config.heads
+                ]
+            else:
+                heads = [
+                    instantiate(
+                        cls._resolve_head_config(config.heads, protein_encoder, fusion)
+                    )
+                ]
 
             return cls(
                 protein_encoder=protein_encoder,
