@@ -4,8 +4,10 @@ import types
 from pathlib import Path
 
 import pytest
+import torch
 from omegaconf import OmegaConf
 
+import profuse.inference as inference_module
 import profuse.models.hub as hub_module
 from profuse.inference import _extract_id_to_go_from_model, _load_model_from_hf
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig

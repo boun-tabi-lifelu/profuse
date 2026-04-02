@@ -102,12 +102,6 @@ def _instantiate_base_model(config: DictConfig, *, base_model_cls: Optional[Type
 
     protein_encoder = instantiate(cfg.protein_encoder)
     pooling = instantiate(cfg.pooling) if "pooling" in cfg else None
-
-    if isinstance(cfg.heads, (list, ListConfig)):
-        heads = [instantiate(h) for h in cfg.heads]
-    else:
-        heads = [instantiate(cfg.heads)]
-
     go_encoder = instantiate(cfg.go_encoder) if "go_encoder" in cfg and cfg.go_encoder else None
 
     if "fusion" in cfg and cfg.fusion:
@@ -121,6 +115,13 @@ def _instantiate_base_model(config: DictConfig, *, base_model_cls: Optional[Type
             fusion = instantiate(fusion_cfg)
     else:
         fusion = None
+
+    if isinstance(cfg.heads, (list, ListConfig)):
+        head_cfgs = [base_cls._resolve_head_config(h, protein_encoder, fusion) for h in cfg.heads]
+        heads = [instantiate(h) for h in head_cfgs]
+    else:
+        resolved_head_cfg = base_cls._resolve_head_config(cfg.heads, protein_encoder, fusion)
+        heads = [instantiate(resolved_head_cfg)]
 
     featuriser = instantiate(cfg.featuriser) if "featuriser" in cfg and cfg.featuriser else None
     go_featuriser = (
