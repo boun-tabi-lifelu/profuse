@@ -3,7 +3,7 @@ from email.policy import default
 import click
 import logging
 import shutil
-from typing import List, Optional, Tuple, Sequence
+from typing import Dict, List, Optional, Tuple, Sequence
 from pathlib import Path
 
 
@@ -39,6 +39,188 @@ def _configure_profuse_logging(level: int = logging.INFO) -> None:
 def _default_eval_output_root(predictions: str) -> Path:
     pred_path = Path(predictions)
     return pred_path if pred_path.is_dir() else pred_path.parent
+
+
+def _bundled_ia_candidates(root: Path) -> List[Path]:
+    """Return standard bundled IA candidate paths under a dataset root."""
+    return [root / "IA.txt", root / "IA_computed.txt"]
+
+
+def _load_dataset_for_ia(
+    *,
+    dataset_ref: Path | str,
+    go_obo_path: Path,
+    download_if_missing: bool = False,
+):
+    """Load a dataset through ProteinDatasetManager for IA resolution/computation."""
+    from profuse.data.dataset_manager import ProteinDatasetManager
+
+    ref_path = Path(dataset_ref).expanduser()
+    mgr_kwargs = {
+        "transform_labels": False,
+        "go_obo_path": str(go_obo_path),
+        "download_if_missing": download_if_missing,
+    }
+    if ref_path.exists():
+        mgr_kwargs["source"] = str(ref_path)
+    else:
+        mgr_kwargs["dataset_name"] = str(dataset_ref)
+    mgr = ProteinDatasetManager(**mgr_kwargs)
+    mgr.ensure_ready()
+    return mgr
+
+
+def _compute_ia_from_dataset_records(
+    *,
+    records,
+    go_obo_path: Path,
+    valid_rel: Sequence[str],
+    allow_orphans: bool,
+    output_path: Path,
+) -> Path:
+    """Compute IA from already loaded ProteinRecord objects and persist it."""
+    from profuse.data.dataset import ProteinDataset
+    from profuse.data.goontology import GOOntology, IACalculator
+
+    dataset = ProteinDataset(records={record.uid: record for record in records})
+    ontology = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
+        obo_file=go_obo_path
+    )
+    calculator = IACalculator(ontology=ontology)
+    ia_map = calculator.compute_ia(dataset, propagate=True)
+    calculator.save_ia_file(ia_map, output_path)
+    logger.info("Computed IA for %d terms -> %s", len(ia_map), output_path)
+    return output_path
+
+
+def _annotation_dataset_from_file(annotation_file: Path, go_obo_path: Path, valid_rel: Sequence[str], allow_orphans: bool):
+    """Build a minimal ProteinDataset from a GT annotation file for IA fallback."""
+    from profuse.data.dataset import GOAnnotation, ProteinDataset, ProteinRecord
+    from profuse.data.goontology import GOOntology
+
+    ontology = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
+        obo_file=go_obo_path
+    )
+
+    records: Dict[str, ProteinRecord] = {}
+    skipped_rows = 0
+    with annotation_file.open("r", encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            parts = line.split(",") if "," in line else line.split()
+            if len(parts) < 2:
+                skipped_rows += 1
+                continue
+
+            pid, term_in = parts[0], parts[1]
+            if not pid or not term_in.startswith("GO:"):
+                skipped_rows += 1
+                continue
+
+            primary = ontology.primary_id(term_in)
+            aspect = ontology.aspect_of(primary)
+            if aspect is None:
+                skipped_rows += 1
+                continue
+
+            record = records.setdefault(pid, ProteinRecord(uid=pid))
+            record.go_annotations.append(GOAnnotation(term_id=primary, aspect=aspect))
+
+    if skipped_rows:
+        logger.info(
+            "Skipped %d non-annotation rows while building IA fallback dataset from %s",
+            skipped_rows,
+            annotation_file,
+        )
+
+    return ProteinDataset(records=records)
+
+
+def _resolve_evaluation_ia_file(
+    *,
+    ground_truth: str,
+    go_obo_path: Path,
+    ia_file: Optional[str],
+    valid_rel: Sequence[str],
+    allow_orphans: bool,
+    output_root: Path,
+) -> Optional[Path]:
+    """
+    Resolve IA for `profuse evaluate`.
+
+    Preference order:
+    1) explicit `--ia-file`
+    2) bundled `IA.txt` or `IA_computed.txt` beside the GT source
+    3) compute IA and persist `IA_computed.txt` under the evaluation output root
+    """
+    if ia_file:
+        resolved = Path(ia_file).expanduser()
+        logger.info("Using explicit IA file: %s", resolved)
+        return resolved
+
+    gt_path = Path(ground_truth).expanduser()
+    if gt_path.exists():
+        search_root = gt_path if gt_path.is_dir() else gt_path.parent
+        bundled = next((candidate for candidate in _bundled_ia_candidates(search_root) if candidate.exists()), None)
+        if bundled is not None:
+            logger.info("Using bundled IA file discovered beside ground truth: %s", bundled)
+            return bundled
+
+    output_root.mkdir(parents=True, exist_ok=True)
+    computed_ia_path = output_root / "IA_computed.txt"
+
+    try:
+        if gt_path.suffix.lower() in {".tsv", ".csv"}:
+            logger.warning(
+                "No IA file provided for annotation-file evaluation. Computing IA from %s directly; "
+                "for benchmark-style weighted metrics, prefer an IA file computed from training annotations.",
+                gt_path,
+            )
+            dataset = _annotation_dataset_from_file(
+                annotation_file=gt_path,
+                go_obo_path=go_obo_path,
+                valid_rel=valid_rel,
+                allow_orphans=allow_orphans,
+            )
+            if not dataset.records:
+                raise ValueError(f"No valid GO annotations found in {gt_path}")
+            return _compute_ia_from_dataset_records(
+                records=dataset.records.values(),
+                go_obo_path=go_obo_path,
+                valid_rel=valid_rel,
+                allow_orphans=allow_orphans,
+                output_path=computed_ia_path,
+            )
+
+        mgr = _load_dataset_for_ia(dataset_ref=gt_path, go_obo_path=go_obo_path, download_if_missing=False)
+        train_records = mgr.get_split_records("train")
+        if train_records:
+            logger.info(
+                "No IA file provided; computing IA from train split exposed by ground truth dataset (%d records)",
+                len(train_records),
+            )
+            records = train_records
+        else:
+            logger.warning(
+                "Ground truth dataset %s does not expose a train split. Computing IA from all loaded records instead.",
+                gt_path,
+            )
+            records = list(mgr.dataset.records.values())
+        if not records:
+            raise ValueError(f"No records available to compute IA from {gt_path}")
+        return _compute_ia_from_dataset_records(
+            records=records,
+            go_obo_path=go_obo_path,
+            valid_rel=valid_rel,
+            allow_orphans=allow_orphans,
+            output_path=computed_ia_path,
+        )
+    except Exception as exc:
+        logger.warning("IA fallback computation failed for %s: %s", ground_truth, exc)
+        logger.warning("Continuing without IA; weighted metrics will be skipped.")
+        return None
 
 
 @click.group(invoke_without_command=True)
@@ -1737,8 +1919,10 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     """
     Evaluate protein function prediction models using external ground truth files.
 
-    This command runs evaluations against local data. IMPORTANT: `profuse evaluate` requires
-    explicit ontology/IA inputs and will not silently use bundled files.
+    This command runs evaluations against local data. `profuse evaluate` requires
+    explicit ontology input. Weighted metrics will use `--ia-file` when provided;
+    otherwise ProFuSE will first look for bundled `IA.txt` / `IA_computed.txt`
+    beside the ground truth and fall back to computing `IA_computed.txt`.
 
     GROUND_TRUTH: Path to ground truth file or dataset
         Supported formats:
@@ -1753,7 +1937,8 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         --go-obo / --go-obo-version:
             Select ontology source explicitly.
         --ia-file:
-            Optional IA file for weighted metrics.
+            Optional IA file for weighted metrics. If omitted, ProFuSE will try a
+            bundled IA file beside the ground truth and otherwise compute one.
         --threshold-split [val|test]:
             Run an additional pass on that split to determine best taus, then
             save main-split rows at those taus in `metrics_best_tau_<split>.csv`.
@@ -1782,9 +1967,8 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         # Evaluation with GO version (auto-downloads if needed)
         profuse evaluate ground_truth.tsv predictions.tsv --go-obo-version 2024-01-01
 
-        # Note: when running registered benchmarks via `profuse benchmark run`, the command will prefer
-        # the benchmark's bundled `go-basic.obo` and `IA.txt` if present. Use --go-obo or --ia-file here
-        # to explicitly override which ontology or IA values to use for an evaluation.
+        # `profuse evaluate` requires explicit GO input. Weighted metrics will prefer
+        # --ia-file, then bundled IA beside the ground truth, then a computed fallback.
 
         # Evaluation with multiple prediction files in directory
         profuse evaluate ground_truth.tsv prediction_dir/ --save-dir results/
@@ -1844,10 +2028,18 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         go_obo=go_obo,
         go_obo_version=go_obo_version
     )
+    resolved_ia_file = _resolve_evaluation_ia_file(
+        ground_truth=ground_truth,
+        go_obo_path=Path(resolved_go_obo),
+        ia_file=ia_file,
+        valid_rel=valid_rel,
+        allow_orphans=allow_orphans,
+        output_root=output_root,
+    )
     logger.info(
         "Resolved evaluation resources: go_obo=%s ia_file=%s valid_rel=%s",
         resolved_go_obo,
-        ia_file or "none",
+        resolved_ia_file or "none",
         ",".join(valid_rel),
     )
 
@@ -1856,7 +2048,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             obo_file=resolved_go_obo,
             predictions=predictions,
             ground_truth=ground_truth,
-            ia_file=ia_file,
+            ia_file=resolved_ia_file,
             valid_rel=valid_rel,
             allow_orphans=allow_orphans,
             max_terms=max_terms,
@@ -2580,14 +2772,11 @@ def _resolve_benchmark_resources(
     Resolve benchmark dataset + GO + IA inputs.
     - Prefers explicit CLI inputs.
     - Falls back to benchmark-bundled files.
-    - If IA is missing, optionally compute IA from train split (as a local artifact).
+    - If IA is missing, computes IA from train split (as a local artifact).
     """
     from profuse.evaluation.downloader import EvaluationDownloader
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
     from profuse.data.benchmarks.registry import benchmark_registry
-    from profuse.data.dataset_manager import ProteinDatasetManager
-    from profuse.data.dataset import ProteinDataset
-    from profuse.data.goontology import GOOntology, IACalculator
 
     requested = Path(name).expanduser()
     is_local_dir = requested.exists() and requested.is_dir()
@@ -2646,7 +2835,7 @@ def _resolve_benchmark_resources(
                 "Provide --go-obo or --go-obo-version."
             )
         resolved_go_obo = str(bundled)
-        click.echo(f"✓ Using bundled GO OBO: {bundled}")
+        logger.info("Using bundled GO OBO: %s", bundled)
 
     go_obo_path = Path(resolved_go_obo)
 
@@ -2659,41 +2848,35 @@ def _resolve_benchmark_resources(
         
         if bundled_ia.exists():
             ia_path = bundled_ia
-            click.echo(f"✓ Using bundled IA: {ia_path}")
+            logger.info("Using bundled IA file: %s", ia_path)
         elif computed_ia.exists():
             ia_path = computed_ia
-            click.echo(f"✓ Using computed IA: {ia_path}")
+            logger.info("Using cached computed IA file: %s", ia_path)
         else:
             # compute IA from train split
-            click.echo("ℹ️  No IA file found. Computing IA from benchmark train split...")
+            logger.info("No IA file found. Computing IA from benchmark train split.")
             try:
-                ontology = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(obo_file=go_obo_path)
-
-                mgr_kwargs = {
-                    "transform_labels": False,
-                    "go_obo_path": str(go_obo_path),
-                }
-                if is_local_dir:
-                    mgr_kwargs["source"] = str(benchmark_root)
-                else:
-                    mgr_kwargs["dataset_name"] = name
-
-                mgr = ProteinDatasetManager(**mgr_kwargs)
+                mgr = _load_dataset_for_ia(
+                    dataset_ref=benchmark_root if is_local_dir else name,
+                    go_obo_path=go_obo_path,
+                    download_if_missing=not is_local_dir,
+                )
                 train_records = mgr.get_split_records("train")
-                train_ds = ProteinDataset.from_records(train_records)
+                if not train_records:
+                    raise ValueError(
+                        f"Benchmark '{name}' does not expose a train split, so IA fallback could not be computed."
+                    )
 
-                ia_map = IACalculator(ontology=ontology).compute_ia(train_ds, propagate=True)
-
-                ia_path = benchmark_root / "IA_computed.txt"
-                with ia_path.open("w", encoding="utf-8") as f:
-                    for term_id, v in sorted(ia_map.items()):
-                        f.write(f"{term_id}\t{v}\n")
-
-                click.echo(f"✓ Computed IA for {len(ia_map)} terms → {ia_path}")
-
+                ia_path = _compute_ia_from_dataset_records(
+                    records=train_records,
+                    go_obo_path=go_obo_path,
+                    valid_rel=valid_rel,
+                    allow_orphans=allow_orphans,
+                    output_path=benchmark_root / "IA_computed.txt",
+                )
             except Exception as e:
-                click.echo(f"⚠️  IA computation failed: {e}")
-                click.echo("   Continuing without IA (weighted metrics may be unavailable).")
+                logger.warning("IA computation failed for benchmark %s: %s", name, e)
+                logger.warning("Continuing without IA; weighted metrics may be unavailable.")
                 ia_path = None
 
     return benchmark_root, dataset_ref, split, go_obo_path, ia_path

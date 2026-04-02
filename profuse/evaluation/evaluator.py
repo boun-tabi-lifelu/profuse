@@ -734,7 +734,7 @@ class Evaluator:
             return df
 
         out = df.copy()
-        integer_columns = ["n", "n_w", "tp", "fp", "fn", "tp_w", "fp_w", "fn_w", "tn"]
+        integer_columns = ["n", "n_w", "tp", "fp", "fn", "tn", "selected_n", "selected_tn"]
         exclude_columns = {"ns", "best_metric", "term_id"}
 
         for col in integer_columns:
@@ -746,6 +746,44 @@ class Evaluator:
                 continue
             if pd.api.types.is_numeric_dtype(out[col]):
                 out[col] = out[col].apply(lambda x: f"{x:.4f}" if pd.notna(x) else x)
+
+        return out
+
+    @staticmethod
+    def _annotate_best_metric_row(row: pd.DataFrame, metric: str) -> pd.DataFrame:
+        """Add metric-specific selected_* columns so weighted best rows are easy to read."""
+        out = row.copy()
+        out["best_metric"] = metric
+        if metric in out.columns:
+            out["selected_score"] = out[metric]
+
+        weighted = metric.endswith("_w")
+        base_columns = (
+            "n",
+            "tp",
+            "fp",
+            "fn",
+            "pr",
+            "rc",
+            "cov",
+            "mi",
+            "ru",
+            "f",
+            "s",
+            "pr_micro",
+            "rc_micro",
+            "f_micro",
+            "tpr",
+            "fpr",
+            "tn",
+        )
+        for base in base_columns:
+            preferred = f"{base}_w" if weighted else base
+            fallback = base
+            if preferred in out.columns:
+                out[f"selected_{base}"] = out[preferred]
+            elif fallback in out.columns:
+                out[f"selected_{base}"] = out[fallback]
 
         return out
 
@@ -833,9 +871,7 @@ class Evaluator:
                     if by_tau.empty:
                         by_tau = ns_metrics[np.isclose(ns_metrics["tau"], best_tau, atol=1e-12)]
                     if not by_tau.empty:
-                        row = by_tau.iloc[[0]].copy()
-                        row["best_metric"] = metric
-                        rows.append(row)
+                        rows.append(self._annotate_best_metric_row(by_tau.iloc[[0]], metric))
                         continue
 
                 rows.append(pd.DataFrame([{"ns": ns_eval.ns, metric: best_score, "best_metric": metric}]))
@@ -903,9 +939,7 @@ class Evaluator:
                 if by_tau.empty:
                     continue
 
-                row = by_tau.iloc[[0]].copy()
-                row["best_metric"] = metric
-                all_best_rows.append(row)
+                all_best_rows.append(self._annotate_best_metric_row(by_tau.iloc[[0]], metric))
 
         if not all_best_rows:
             return

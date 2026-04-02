@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, mock_open
 from click.testing import CliRunner
-from profuse.cli import cli, _resolve_benchmark_resources
+from profuse.cli import cli, _resolve_benchmark_resources, _resolve_evaluation_ia_file
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 class TestCLIBase:
@@ -1282,6 +1282,53 @@ class TestEvaluateRealCommand(TestCLIBase):
         assert result.exit_code == 0
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
+
+    def test_resolve_evaluation_ia_file_uses_bundled_ia(self, tmp_output_dir):
+        gt_file = tmp_output_dir / "dataset.json"
+        gt_file.write_text("{}")
+        bundled_ia = tmp_output_dir / "IA.txt"
+        bundled_ia.write_text("GO:0003674\t1.0\n")
+
+        resolved = _resolve_evaluation_ia_file(
+            ground_truth=str(gt_file),
+            go_obo_path=tmp_output_dir / "go.obo",
+            ia_file=None,
+            valid_rel=("is_a",),
+            allow_orphans=True,
+            output_root=tmp_output_dir / "results",
+        )
+
+        assert resolved == bundled_ia
+
+    @patch("profuse.cli._annotation_dataset_from_file")
+    @patch("profuse.cli._compute_ia_from_dataset_records")
+    def test_resolve_evaluation_ia_file_computes_from_annotation_file(
+        self,
+        mock_compute_ia,
+        mock_annotation_dataset,
+        tmp_output_dir,
+    ):
+        gt_file = tmp_output_dir / "ground_truth.tsv"
+        gt_file.write_text("P1\tGO:0003674\n")
+        go_obo = tmp_output_dir / "go.obo"
+        go_obo.write_text("[Term]\nid: GO:0003674\n")
+        computed_ia = tmp_output_dir / "results" / "IA_computed.txt"
+        mock_compute_ia.return_value = computed_ia
+        mock_annotation_dataset.return_value = ProteinDataset(
+            records={"P1": ProteinRecord(uid="P1", go_annotations=[GOAnnotation(term_id="GO:0003674", aspect="MFO")])}
+        )
+
+        resolved = _resolve_evaluation_ia_file(
+            ground_truth=str(gt_file),
+            go_obo_path=go_obo,
+            ia_file=None,
+            valid_rel=("is_a",),
+            allow_orphans=True,
+            output_root=tmp_output_dir / "results",
+        )
+
+        assert resolved == computed_ia
+        mock_compute_ia.assert_called_once()
 
 
 class TestBenchmarkCommand(TestCLIBase):

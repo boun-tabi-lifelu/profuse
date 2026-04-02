@@ -810,11 +810,27 @@ class MetricsCalculator:
             df_unw = self._normalize(df_unw, namespace, ne, n_proteins, n_terms)
             dfs.append(df_unw)
 
-            if ont.ic_arr is not None:
+            if ont.ic_arr is not None and ont.toi_ia is not None and len(ont.toi_ia) > 0:
+                logger.info(
+                    "[%d/%d] Weighted metrics enabled for %s with %d positive-IA terms",
+                    idx_ns,
+                    len(predictions),
+                    namespace,
+                    len(ont.toi_ia),
+                )
                 ne_w = np.full(len(self.tau_arr), n_proteins)
                 df_w = self._compute_metrics_fast(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
                 df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
+            elif ont.ic_arr is None:
+                logger.info("[%d/%d] Weighted metrics disabled for %s (no IA loaded)", idx_ns, len(predictions), namespace)
+            else:
+                logger.warning(
+                    "[%d/%d] Weighted metrics disabled for %s (IA loaded but no positive-IA terms found)",
+                    idx_ns,
+                    len(predictions),
+                    namespace,
+                )
 
         if not dfs:
             logger.warning("No terms found in any aspect after filtering - skipping evaluation")
