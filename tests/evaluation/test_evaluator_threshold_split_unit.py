@@ -236,8 +236,8 @@ def test_init_uses_separate_threshold_prediction_files(monkeypatch, tmp_path):
     for path in (main_pred, threshold_pred, gt_path, obo_path):
         path.write_text("")
 
-    main_gt = {"MFO": object()}
-    threshold_gt = {"MFO": object()}
+    main_gt = {"MFO": SimpleNamespace(ids={"P_test": 0}, matrix=np.zeros((1, 0), dtype=bool))}
+    threshold_gt = {"MFO": SimpleNamespace(ids={"P_val": 0}, matrix=np.zeros((1, 0), dtype=bool))}
     parse_calls: list[tuple[Path, object]] = []
     load_calls: list[tuple[str, set[str] | None]] = []
     prescan_calls: list[list[Path]] = []
