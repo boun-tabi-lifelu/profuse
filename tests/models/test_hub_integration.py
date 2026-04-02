@@ -351,6 +351,8 @@ class TestPresetBuilders:
         head = model.heads[0]
         head_cfg = head.get_config()
         assert head_cfg["output_dim"] == 5
+        assert head_cfg["hidden_dims"] == [5]
+        assert head_cfg["dropout"] == 0.0
 
     def test_build_deepfri(self):
         preset = DeepFRIPresetConfig(
@@ -409,6 +411,9 @@ class TestDirectInstantiation:
         assert isinstance(model, HubBaseModel)
         assert hasattr(model, "to_config_dict")
         assert hasattr(model, "from_config_dict")
+        head_cfg = model.heads[0].get_config()
+        assert head_cfg["hidden_dims"] == [1]
+        assert head_cfg["dropout"] == 0.0
 
     def test_deepgoplus_custom_head(self):
         model = DeepGOPlus(
