@@ -40,7 +40,7 @@ from profuse.models.sequential.interlabelgo import (
     build_interlabelgo,
 )
 # Force registration of ESMMLP (its module must be imported for @register_model to run)
-from profuse.models.sequential.esm_mlp import ESMMLP  # noqa: F401
+from profuse.models.sequential.esm_mlp import ESMMLP, ESMMLPConfig, ESMMLPPresetConfig  # noqa: F401
 
 # ── Structural models ──────────────────────────────────────────
 from profuse.models.structural.deepfri import (
@@ -351,6 +351,8 @@ class TestPresetBuilders:
         head = model.heads[0]
         head_cfg = head.get_config()
         assert head_cfg["output_dim"] == 5
+        assert head_cfg["hidden_dims"] == [5]
+        assert head_cfg["dropout"] == 0.0
 
     def test_build_deepfri(self):
         preset = DeepFRIPresetConfig(
@@ -395,6 +397,17 @@ class TestPresetBuilders:
         assert preset.esm_model == "ESM-2-8M"
         assert preset.num_classes == 3
 
+    def test_interlabelgo_preset_defaults_match_paper_release(self):
+        preset = InterLabelGOPresetConfig()
+        assert preset.esm_model == "ESM-2-3B"
+        assert preset.esm_layers == [34, 35, 36]
+        assert preset.branch_hidden == [2048]
+        assert preset.branch_dropout == 0.3
+        assert preset.branch_activation == "gelu"
+        assert preset.post_concat_dim == 2048
+        assert preset.head_hidden == []
+        assert preset.dropout == 0.0
+
 
 # ============================================================
 # 5. Direct Python instantiation (DI-style)
@@ -409,6 +422,9 @@ class TestDirectInstantiation:
         assert isinstance(model, HubBaseModel)
         assert hasattr(model, "to_config_dict")
         assert hasattr(model, "from_config_dict")
+        head_cfg = model.heads[0].get_config()
+        assert head_cfg["hidden_dims"] == [1]
+        assert head_cfg["dropout"] == 0.0
 
     def test_deepgoplus_custom_head(self):
         model = DeepGOPlus(
@@ -421,6 +437,17 @@ class TestDirectInstantiation:
         model = EmbeddingMLP()
         assert isinstance(model, EmbeddingMLP)
         assert isinstance(model, HubBaseModel)
+        head_cfg = model.heads[0].get_config()
+        assert head_cfg["hidden_dims"] == [512]
+        assert head_cfg["dropout"] == 0.1
+
+    def test_esm_mlp_default_head_configs(self):
+        cfg = ESMMLPConfig()
+        preset = ESMMLPPresetConfig()
+        assert cfg.head.hidden_dims == [512]
+        assert cfg.head.dropout == 0.1
+        assert preset.head_hidden == [512]
+        assert preset.head_dropout == 0.1
 
     def test_embedding_mlp_custom(self):
         model = EmbeddingMLP(

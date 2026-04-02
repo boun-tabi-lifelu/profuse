@@ -1,0 +1,33 @@
+# Experiment Guides
+
+This directory contains runnable command guides for the main experiment
+families in the repo.
+
+Start with:
+
+- [experiments_overview.md](experiments_overview.md): shared setup, dataset
+  preparation, split creation, common evaluation patterns, ownership, and QA
+  checklist
+
+Then use the family-specific guide you need:
+
+- [esm1b_mlp.md](esm1b_mlp.md): pooled ESM1b embeddings plus an MLP head via
+  `esm_precomputed_preset`
+- [interlabelgo.md](interlabelgo.md): `interlabelgo_preset`, paper-style
+  fusion defaults, and InterLabelGO loss variants
+- [function_prediction_heads.md](function_prediction_heads.md): summary of the
+  default function-prediction heads in the models and experiment configs, plus
+  the shared `common_mlp` head
+- [deepgoplus_family.md](deepgoplus_family.md): `deepgoplus` and
+  `deepgoplus_w_esm1b`
+- [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed`
+- [deepfri_family.md](deepfri_family.md): `deepfri` and `deepfri_esm`
+- [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):
+  `mmseqs2`, `diamond`, `blast`, `naive`, temporal robustness, and GO semantic
+  drift
+
+The family guides assume:
+
+- you run commands from the repo root
+- you set `export ASPECT=MFO` or `BPO` or `CCO`
+- you use the split-enabled branch that writes threshold-based test subsets

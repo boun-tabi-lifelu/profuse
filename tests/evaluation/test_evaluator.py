@@ -247,6 +247,25 @@ P67890	GO:0003674	0.78
         finally:
             simple_pred_file.unlink(missing_ok=True)
 
+    def test_parse_prediction_file_recovers_aspect_from_label_space(self, evaluator_with_real_obo, monkeypatch):
+        """Test prediction parsing fallback when ontology aspect lookup returns None."""
+        evaluator = evaluator_with_real_obo
+        monkeypatch.setattr(evaluator.go, "aspect_of", lambda go_id: None)
+
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.tsv', delete=False) as f:
+            f.write("P12345\tGO:0003674\t0.95\n")
+            f.write("P67890\tGO:0003824\t0.78\n")
+            pred_file = Path(f.name)
+
+        try:
+            result = evaluator._parse_prediction_file(pred_file, evaluator.ground_truth)
+
+            assert "MFO" in result
+            assert np.count_nonzero(result["MFO"].matrix) > 0
+            assert result["MFO"].matrix.shape == evaluator.ground_truth["MFO"].matrix.shape
+        finally:
+            pred_file.unlink(missing_ok=True)
+
     def test_parse_prediction_file_invalid_entries(self, evaluator_with_real_obo):
         """Test that invalid prediction entries are handled gracefully."""
         evaluator = evaluator_with_real_obo
@@ -342,6 +361,26 @@ P77777	GO:0005575	0.75
             
         finally:
             nomatch_pred_file.unlink(missing_ok=True)
+
+    def test_parse_ground_truth_file_recovers_aspect_from_label_space(self, evaluator_with_real_obo, monkeypatch):
+        """Test GT parsing fallback when ontology aspect lookup returns None."""
+        evaluator = evaluator_with_real_obo
+        monkeypatch.setattr(evaluator.go, "aspect_of", lambda go_id: None)
+
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            f.write("P12345 GO:0003674\n")
+            f.write("P67890 GO:0003824\n")
+            gt_file = Path(f.name)
+
+        try:
+            result = evaluator._parse_ground_truth_file(gt_file, filter_protein_ids=None)
+
+            assert "MFO" in result
+            assert len(result["MFO"].ids) == 2
+            assert result["MFO"].matrix.shape[0] == 2
+            assert np.count_nonzero(result["MFO"].matrix) > 0
+        finally:
+            gt_file.unlink(missing_ok=True)
                 
     def test_parse_ground_truth_empty_file(self, evaluator_with_real_obo):
         """Test parsing empty ground truth file."""

@@ -246,9 +246,9 @@ class ProteinDataset:
             List[str]: List of GO terms.
         """
         if aspect:
-            return list(set([a.term_id for a in self.records.values() for a in a.go_annotations if a.aspect == aspect]))
+            return sorted({ann.term_id for record in self.records.values() for ann in record.go_annotations if ann.aspect == aspect})
         else:
-            return list(set([a.term_id for a in self.records.values() for a in a.go_annotations]))
+            return sorted({ann.term_id for record in self.records.values() for ann in record.go_annotations})
     
     def get_annotations(self, aspect: Optional[OntologyAspect] = None) -> Dict[str, List[str]]:
         """

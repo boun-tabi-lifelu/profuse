@@ -15,12 +15,24 @@ from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderCo
 from profuse.models.encoders.go.sbert import SBertGOEncoder
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 
+PO2GO_REFINEMENT_HIDDEN_DIMS = [512]
+PO2GO_REFINEMENT_DROPOUT = 0.1
+PO2GO_REFINEMENT_ACTIVATION = "relu"
+
 
 def _load_json_if_path(value: Optional[Union[str, Dict[str, Any]]]) -> Optional[Union[str, Dict[str, Any]]]:
     if isinstance(value, str) and value.endswith(".json"):
         with open(value, "r") as f:
             return json.load(f)
     return value
+
+
+def _default_po2go_head_config() -> Dict[str, Any]:
+    return {
+        "hidden_dims": list(PO2GO_REFINEMENT_HIDDEN_DIMS),
+        "dropout": PO2GO_REFINEMENT_DROPOUT,
+        "activation": PO2GO_REFINEMENT_ACTIVATION,
+    }
 
 
 def _infer_label_dim(go_encoder: BaseGOEncoder) -> Optional[int]:
@@ -50,7 +62,7 @@ class PO2GOConfig:
     pooling: ReducePoolingConfig = field(default_factory=lambda: ReducePoolingConfig("mean"))
     go_encoder: Dict[str, Any] = field(default_factory=dict)
     fusion: Dict[str, Any] = field(default_factory=dict)
-    head: Dict[str, Any] = field(default_factory=dict)
+    head: Dict[str, Any] = field(default_factory=_default_po2go_head_config)
     label2id: Optional[Dict[str, int]] = None
     id2label: Optional[Dict[int, str]] = None
     candidate_go_terms: Optional[List[str]] = None
@@ -177,7 +189,7 @@ class PO2GO(HubBaseModel):
         # --------------------------
         head_cfg: Dict[str, Any]
         if head is None:
-            head_cfg = {}
+            head_cfg = _default_po2go_head_config()
         elif is_dataclass(head):
             head_cfg = asdict(head)
             head = head_cfg
@@ -207,7 +219,9 @@ class PO2GO(HubBaseModel):
                 )
             head_cfg.setdefault("input_dim", num_classes)
             head_cfg.setdefault("output_dim", num_classes)
-            head_cfg.setdefault("hidden_dims", [512])
+            head_cfg.setdefault("hidden_dims", list(PO2GO_REFINEMENT_HIDDEN_DIMS))
+            head_cfg.setdefault("dropout", PO2GO_REFINEMENT_DROPOUT)
+            head_cfg.setdefault("activation", PO2GO_REFINEMENT_ACTIVATION)
             head = FunctionPredictionHead(**head_cfg)
 
         super().__init__(

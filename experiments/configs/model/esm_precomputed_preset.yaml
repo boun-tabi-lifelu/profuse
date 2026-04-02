@@ -1,5 +1,5 @@
 defaults:
-  - /prediction_head@head: esm_precomputed_mlp
+  - /prediction_head@head: common_mlp
   - _self_
 
 _target_: profuse.models.sequential.emb_mlp.EmbeddingMLP

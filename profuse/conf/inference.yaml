@@ -59,6 +59,11 @@ inference:
   # Dataset split used when source="dataset".
   split: "test"
 
+  # If true, fail when the inference dataset label map does not match the
+  # loaded checkpoint label map. Disable only when you intentionally want to
+  # run a checkpoint on a different label space and accept incomparable outputs.
+  enforce_label_space_match: true
+
   # Example override (UNCOMMENT to use a different dataset at inference):
   #
   # dataset:

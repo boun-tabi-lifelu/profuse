@@ -11,3 +11,6 @@ dataset_type: sequence
 batch_size: 16
 num_workers: 4
 device: null
+label_map_path: null
+go_obo_path: null
+support_threshold: null
