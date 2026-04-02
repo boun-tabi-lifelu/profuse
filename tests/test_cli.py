@@ -1079,7 +1079,7 @@ class TestCreateSplitCommand(TestCLIBase):
 
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
             with patch('profuse.cli._ensure_split_backend_available'):
-                with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
+                with patch('profuse.create_split.FoldseekBaseline', autospec=True):
                     with patch('profuse.data.split.run_split_from_paths') as mock_run:
                         result = runner.invoke(cli, [
                             'create-split',
