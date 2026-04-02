@@ -69,6 +69,30 @@ def _ensure_split_backend_available(split_type: str) -> None:
         )
 
 
+def _warn_deprecated_download_dataset_name(
+    ctx: click.Context, param: click.Parameter, value: Optional[str]
+) -> Optional[str]:
+    if value:
+        click.echo(
+            "Warning: download-dataset --dataset-name is deprecated and ignored. "
+            "Use create-dataset --name for curated datasets.",
+            err=True,
+        )
+    return value
+
+
+def _warn_deprecated_download_evidence_codes(
+    ctx: click.Context, param: click.Parameter, value: Optional[str]
+) -> Optional[str]:
+    if value:
+        click.echo(
+            "Warning: download-dataset --evidence-codes is deprecated and ignored. "
+            "Use create-dataset --evidence-codes for curated datasets.",
+            err=True,
+        )
+    return value
+
+
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
 @click.option('--go-version', help='GO release version (e.g., 2024-11-03)')
@@ -86,17 +110,29 @@ def _ensure_split_backend_available(split_type: str) -> None:
 )
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
-@click.option('--evidence-codes', help='GO evidence codes to filter (comma-separated, e.g., EXP,IDA,IPI)')
+@click.option(
+    '--evidence-codes',
+    hidden=True,
+    expose_value=False,
+    callback=_warn_deprecated_download_evidence_codes,
+    help='Deprecated no-op for backward compatibility. Ignored by download-dataset.',
+)
 @click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
-@click.option('--dataset-name',help='Name for the dataset (used to store filtered annotations for profuse create_dataset)')
+@click.option(
+    '--dataset-name',
+    hidden=True,
+    expose_value=False,
+    callback=_warn_deprecated_download_dataset_name,
+    help='Deprecated no-op for backward compatibility. Ignored by download-dataset.',
+)
 @click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,help='If set, keep only structures from this source; omit for sequence-only.')
 @click.option('--structure-strategy', type=click.Choice(['best_pdb']), default=None,
               help='Strategy for selecting structures (default: best_pdb).')  
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
                      dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
-                     structure_format: str, max_workers: int, afdb_version: int, evidence_codes: Optional[str], 
-                     dataset_name: Optional[str], structure_source: Optional[str], structure_strategy: Optional[str]):
+                     structure_format: str, max_workers: int, afdb_version: int,
+                     structure_source: Optional[str], structure_strategy: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the ProteinDataset schema for interoperability.
@@ -137,9 +173,6 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --output-dir PATH
             Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
 
-        --dataset-name TEXT
-            Name for the dataset (used to store filtered annotations for profuse create_dataset).
-
         --structure-format [pdb|mmcif|cif|bcif]
             Format to use when downloading PDB structures. Defaults to 'pdb'.
 
@@ -156,10 +189,6 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --structure-strategy [best_pdb]
             Strategy for selecting structures when multiple are available (default: best_pdb).
             Currently only 'best_pdb' is supported, which selects the best quality PDB structure.
-
-        --evidence-codes TEXT
-            GO evidence codes to filter (comma-separated, e.g., 'EXP,IDA,IPI').
-            Only annotations with these evidence codes will be retained.
 
     Examples:
         - Download UniProt data
@@ -186,9 +215,6 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download structures from existing dataset
         profuse download-dataset --dataset-file data/benchmarks/datasets/dataset.json
 
-        - Download UniProt data, filter by evidence codes, store the filtered annotations in the dataset for future use
-        profuse download-dataset --uniprot-version 2024_04 --evidence-codes "EXP,IDA" --dataset-name my_dataset
-
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
@@ -210,7 +236,6 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    evidence_codes_list = None
     # Step 1: - Download required data
     if uniprot_version:
         logger.info("Downloading UniProt data (version %s)", uniprot_version)
@@ -220,16 +245,10 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         uniprot_dir = output_path / "uniprot" / f"release_{uniprot_version}"
         uniprot_downloader = UniProtDownloader(uniprot_dir)
 
-        
-        if evidence_codes:
-            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(",")]
-
         if structure_source is None or structure_strategy is None:
             uniprot_json_path = uniprot_downloader.download(
-                dataset_name=dataset_name,
                 version=uniprot_version,
                 output_filename=f"uniprot_{uniprot_version}",
-                evidence_codes=evidence_codes_list
             )[0]
             click.echo(f"Downloaded UniProt data to {uniprot_json_path}")
         elif sifts:
@@ -237,10 +256,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             sifts_dir = output_path / "sifts"
             pdb_go_mapping = SIFTSDownloader(sifts_dir).sifts_mappings()
             uniprot_json_path = uniprot_downloader.download(
-                dataset_name=dataset_name,
                 version=uniprot_version,
                 output_filename=f"uniprot_{uniprot_version}",
-                evidence_codes=evidence_codes_list,
                 structure_source=structure_source,
                 structure_strategy=structure_strategy,
                 pdb_go_mapping=pdb_go_mapping
@@ -254,7 +271,6 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         sifts_downloader = SIFTSDownloader(sifts_dir)
         
         sifts_mappings_path, sifts_dataset = sifts_downloader.download(
-            evidence_codes=evidence_codes_list,
             output_filename="sifts_pdb_chain_go"
         )
         click.echo(f"Created dataset with SIFTS mappings at {sifts_mappings_path}")
@@ -268,12 +284,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         goa_dir = output_path / "goa" / f"release_{goa_version}"
         goa_downloader = GOADownloader(goa_dir)
 
-        evidence_codes_list = None
-        if evidence_codes:
-            evidence_codes_list = [code.strip().upper() for code in evidence_codes.split(",")]
-
         goa_csv_path = goa_downloader.download(
-            version=goa_version, evidence_codes=evidence_codes_list
+            version=goa_version
         )
         click.echo(f"Downloaded GOA data to {goa_csv_path}")
 

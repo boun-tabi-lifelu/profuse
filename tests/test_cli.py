@@ -64,6 +64,43 @@ class TestDownloadDatasetCommand(TestCLIBase):
         assert result.exit_code == 0
         assert "Downloaded UniProt data" in result.output
         mock_uniprot_downloader.assert_called_once()
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_download_dataset_uniprot_ignores_evidence_codes(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """download-dataset should leave UniProt downloads raw even when evidence codes are provided."""
+        mock_downloader_instance = Mock()
+        mock_downloader_instance.download.return_value = (Path("/fake/uniprot.tab"), ProteinDataset())
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        result = runner.invoke(cli, [
+            'download-dataset',
+            '--uniprot-version', '2024_04',
+            '--evidence-codes', 'EXP,IDA',
+            '--output-dir', str(tmp_output_dir)
+        ])
+
+        assert result.exit_code == 0
+        call_args = mock_downloader_instance.download.call_args
+        assert 'evidence_codes' not in call_args.kwargs
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_download_dataset_accepts_deprecated_dataset_name(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """Legacy download-dataset commands with --dataset-name should still run."""
+        mock_downloader_instance = Mock()
+        mock_downloader_instance.download.return_value = (Path("/fake/uniprot.tab"), ProteinDataset())
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        result = runner.invoke(cli, [
+            'download-dataset',
+            '--uniprot-version', '2024_04',
+            '--dataset-name', 'legacy_name',
+            '--output-dir', str(tmp_output_dir)
+        ])
+
+        assert result.exit_code == 0
+        assert "deprecated and ignored" in result.output
+        call_args = mock_downloader_instance.download.call_args
+        assert 'dataset_name' not in call_args.kwargs
     
     @patch('profuse.data.downloaders.GODownloader')
     def test_download_dataset_go_only(self, mock_go_downloader, runner, tmp_output_dir):
@@ -210,8 +247,23 @@ class TestCreateDatasetCommand(TestCLIBase):
         # Mock the downloader
         mock_downloader_instance = Mock()
         mock_dataset = ProteinDataset()
-        mock_protein_record = ProteinRecord(uid='P00533', sequence='MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG', go_annotations=[])
-        mock_dataset.records = {"P00533": mock_protein_record}
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid='P00533',
+                sequence='MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG',
+                go_annotations=[
+                    GOAnnotation(term_id='GO:EXP', aspect='MFO', evidence_code='EXP'),
+                    GOAnnotation(term_id='GO:IEA', aspect='MFO', evidence_code='IEA'),
+                ],
+            ),
+            "Q99999": ProteinRecord(
+                uid='Q99999',
+                sequence='MPEPTIDE',
+                go_annotations=[
+                    GOAnnotation(term_id='GO:IEA_ONLY', aspect='BPO', evidence_code='IEA'),
+                ],
+            ),
+        }
         mock_downloader_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
@@ -226,10 +278,14 @@ class TestCreateDatasetCommand(TestCLIBase):
         
         assert result.exit_code == 0
         assert "Dataset created successfully!" in result.output
-        
-        # Check that evidence codes were passed correctly
+
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(tmp_output_dir / "benchmarks" / "test-dataset" / "dataset.json", format="json")
+        assert set(saved_dataset.records) == {"P00533"}
+        assert [ann.term_id for ann in saved_dataset.records["P00533"].go_annotations] == ["GO:EXP"]
+
         call_args = mock_downloader_instance.download.call_args
-        assert call_args[1]['evidence_codes'] == ['EXP', 'IDA', 'IPI']
+        assert 'evidence_codes' not in call_args.kwargs
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_sequence_only(self, mock_uniprot_downloader, runner, tmp_output_dir):

@@ -63,11 +63,11 @@ class UniProtDownloader(BaseDownloader):
         self.base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
 
 
-    def download(self, protein_ids: Optional[List[str]] = None, 
+    def download(self, protein_ids: Optional[List[str]] = None,
                  version: Optional[str] = None,
                  evidence_codes: Optional[List[str]] = None,
                  output_filename: str = "uniprot_annotations",
-                 dataset_name : Optional[str] = None, 
+                 dataset_name: Optional[str] = None,
                  extract_pdb_chains: bool = False,
                  structure_source: Optional[StructureSourcePref] = None,
                  structure_strategy: Optional[StructureStrategy] = None,
@@ -78,20 +78,28 @@ class UniProtDownloader(BaseDownloader):
         Download and process UniProt SwissProt data.
         
         Args:
-            protein_ids: List of specific protein IDs to filter
+            protein_ids: Deprecated and ignored. Filter in create-dataset instead.
             version: UniProt release version (e.g., '2024_04')
-            evidence_codes: GO evidence codes to filter
+            evidence_codes: Deprecated and ignored. Filter in create-dataset instead.
             output_filename: Base name for output files
-            dataset_name: Name for dataset-specific output directory
+            dataset_name: Deprecated and ignored.
             extract_pdb_chains: Whether to extract PDB chain-level sequences
-            aspect_source: Source for GO aspect mapping ('uniprot' | 'go' | 'none')
-            go_csv_path: Path to GO CSV file for aspect mapping
             
         Returns:
-            Tuple of (output_path, original_dataset)
+            Tuple of (output_path, dataset)
         """
         
         logger.info(f"Starting UniProt download to {self.output_dir}")
+
+        if protein_ids is not None or evidence_codes is not None or dataset_name is not None:
+            logger.warning(
+                "UniProtDownloader.download filters are deprecated and ignored. "
+                "protein_ids=%s evidence_codes=%s dataset_name=%s. "
+                "Use create-dataset for filtered UniProt datasets.",
+                protein_ids,
+                evidence_codes,
+                dataset_name,
+            )
 
         # Determine if SIFTS is being used
         use_sifts = pdb_go_mapping is not None
@@ -108,19 +116,14 @@ class UniProtDownloader(BaseDownloader):
         if pdb_go_mapping:
             dataset = self._apply_pdb_go_mapping(dataset, pdb_go_mapping, structure_source)
 
-        # Apply filters
-        filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
-
-        # Get output path with proper naming
+        # Save the processed raw dataset without create-dataset level filtering.
         output_path = self._get_output_path(
             output_filename=output_filename,
-            version=version,
-            evidence_codes=evidence_codes,
             use_sifts=use_sifts
         )
 
         # Save results
-        self._save_dataset(filtered_dataset, output_path)
+        self._save_dataset(dataset, output_path)
         
         return (output_path, dataset)
     
@@ -221,41 +224,16 @@ class UniProtDownloader(BaseDownloader):
             logger.error(f"Failed to extract SwissProt archive: {e}")
             raise
 
-    def _apply_filters(self, dataset: ProteinDataset, 
-                      evidence_codes: Optional[List[str]], 
-                      protein_ids: Optional[List[str]]) -> ProteinDataset:
-        """Apply evidence code and protein ID filters to the dataset."""
-        filtered_dataset = dataset
-        
-        if evidence_codes:
-            logger.info(f"Filtering by evidence codes: {evidence_codes}")
-            filtered_dataset = filtered_dataset.filter_by_evidence(evidence_codes)
-            
-        if protein_ids:
-            logger.info(f"Filtering by {len(protein_ids)} protein IDs")
-            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
-            
-        return filtered_dataset
-
-    def _get_output_path(self, output_filename: str, version: str, evidence_codes: Optional[List[str]] = None, use_sifts: bool = False) -> Path:
+    def _get_output_path(self, output_filename: str, use_sifts: bool = False) -> Path:
         """
-        Determine the appropriate output path based on filtering and dataset name.
+        Determine the appropriate output path for the downloaded dataset.
         
         Args:
-            output_filename: Base filename (will be modified)
-            version: UniProt version
-            evidence_codes: Evidence codes used for filtering
+            output_filename: Base filename
             use_sifts: Whether SIFTS mappings were used
         """
-        ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
-        
-        # Only add source suffix when SIFTS is used to distinguish from regular UniProt
-        if use_sifts:
-            filename = f"{output_filename}-filtered-by-{ev_suffix}-sifts"
-        else:
-            filename = f"{output_filename}-filtered-by-{ev_suffix}"
-            
-        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / filename
+        filename = f"{output_filename}-sifts" if use_sifts else output_filename
+        return self.output_dir / filename
     
     def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
         """Save dataset in both CSV and JSON formats."""
@@ -1176,7 +1154,7 @@ class GOADownloader(BaseDownloader):
         super().__init__(output_dir)
         self.base_url = "http://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf."
 
-    def download(self, version: str, evidence_codes: Optional[list[str]]) -> Path:
+    def download(self, version: str, evidence_codes: Optional[list[str]] = None) -> Path:
         """
         Download the GOA UniProt file for a specific version.
 
@@ -1185,19 +1163,15 @@ class GOADownloader(BaseDownloader):
         Returns:
             Path to the downloaded GAF file
         """
-        raw_path: Path = self._download_raw(version)
+        if evidence_codes is not None:
+            logger.warning(
+                "GOADownloader.download evidence_codes is deprecated and ignored. "
+                "Use create-dataset for filtered GOA datasets."
+            )
 
-        # If no filtering requested, return raw file
-        if not evidence_codes:
-            logger.info(f"No evidence code filtering requested. Raw GOA file: {raw_path}")
-            return raw_path
-        
-        # Filter by evidence codes using bash streaming
-        filtered_path = self._filter_by_evidence_codes_bash_streaming(
-            raw_path, evidence_codes, version
-        )
-        logger.info(f"GOA file filtered by evidence codes {evidence_codes}: {filtered_path}")
-        return filtered_path
+        raw_path: Path = self._download_raw(version)
+        logger.info(f"Raw GOA file ready: {raw_path}")
+        return raw_path
 
         
     def _download_raw(self, version: str) -> Path:
@@ -1397,16 +1371,27 @@ class GOADownloader(BaseDownloader):
 
         Args:
             goa_version: Version of GOA data to use
-            evidence_codes: Optional evidence codes filter used during download
+            evidence_codes: Deprecated and ignored. Filter in create-dataset instead.
         Returns:
             ProteinDataset containing GOA annotations    
         """
-        # Get filtered GOA data path
-        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
-        if evidence_codes:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
-        else:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        if evidence_codes is not None:
+            logger.warning(
+                "GOADownloader.parse_goa evidence_codes is deprecated and ignored. "
+                "Use create-dataset for filtered GOA datasets."
+            )
+
+        goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        if not goa_csv_path.exists() and evidence_codes:
+            legacy_filtered_path = self.output_dir / (
+                f"goa_uniprot_all-{goa_version}_filtered_by_{'_'.join(evidence_codes)}.gaf"
+            )
+            if legacy_filtered_path.exists():
+                logger.warning(
+                    "Using legacy filtered GOA file %s because the raw GOA file is missing.",
+                    legacy_filtered_path,
+                )
+                goa_csv_path = legacy_filtered_path
         
         if not goa_csv_path.exists():
             logger.error(f"GOA file not found: {goa_csv_path}")
@@ -1494,7 +1479,7 @@ class GOADownloader(BaseDownloader):
             goa_dataset: ProteinDataset containing GOA annotations
             fasta_path: Path to the current SwissProt FASTA file
             goa_version: Version of GOA data to use for filtering
-            evidence_codes: Optional evidence codes filter
+            evidence_codes: Deprecated and ignored.
             
         Returns:
             ProteinDataset containing proteins from FASTA with GOA annotations
@@ -1540,7 +1525,7 @@ class GOADownloader(BaseDownloader):
             goa_dataset: ProteinDataset containing GOA annotations
             cafa5_fasta_path: Path to the CAFA5 FASTA file
             goa_version: Version of GOA data to use for filtering
-            evidence_codes: Optional evidence codes filter
+            evidence_codes: Deprecated and ignored.
             
         Returns:
             ProteinDataset containing proteins from CAFA5 FASTA with GOA annotations
@@ -2045,7 +2030,7 @@ class SIFTSDownloader(BaseDownloader):
         Ultra-optimized with pure vectorization (no multiprocessing).
         
         Args:
-            evidence_codes: Optional list of GO evidence codes to filter
+            evidence_codes: Deprecated and ignored. Filter after dataset creation instead.
             require_sp_primary: If True, only keep records with SP_PRIMARY
         """
         import time
@@ -2055,8 +2040,11 @@ class SIFTSDownloader(BaseDownloader):
         logger.info(f"combined_pdb_chain_go_table: {time.time() - start:.2f}s")
         
         filter_start = time.time()
-        if evidence_codes:
-            df = df[df["EVIDENCE"].isin(set(evidence_codes))]
+        if evidence_codes is not None:
+            logger.warning(
+                "SIFTSDownloader.build_pdb_chain_go_dataset evidence_codes is deprecated and ignored. "
+                "Filter after dataset creation instead."
+            )
         if require_sp_primary:
             df = df[df["SP_PRIMARY"].astype(str).str.len() > 0]
         logger.info(f"filtering: {time.time() - filter_start:.2f}s")
@@ -2162,14 +2150,18 @@ class SIFTSDownloader(BaseDownloader):
         """
         High-level entry: ensure files, build dataset, save {csv,json}. Returns (base_path, dataset).
         """
+        if evidence_codes is not None:
+            logger.warning(
+                "SIFTSDownloader.download evidence_codes is deprecated and ignored. "
+                "Use create-dataset for filtered datasets."
+            )
         self.ensure_downloaded()
         dataset = self.build_pdb_chain_go_dataset(
-            evidence_codes=evidence_codes,
+            evidence_codes=None,
             require_sp_primary=require_sp_primary
         )
-        base_dir = get_data_root() / "raw" / "sifts"
-        base_dir.mkdir(parents=True, exist_ok=True)
-        out_base = base_dir / output_filename
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        out_base = self.output_dir / output_filename
         dataset.save(out_base.with_suffix(".csv"), fmt="csv")
         dataset.save(out_base.with_suffix(".json"), fmt="json")
         logger.info(f"Saved PDB+CHAIN dataset to {out_base.with_suffix('.csv')} and .json")

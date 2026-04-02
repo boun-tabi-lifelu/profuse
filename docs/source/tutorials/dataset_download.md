@@ -1,10 +1,10 @@
 # Dataset Download Tutorial
 
-This tutorial provides a comprehensive guide to downloading datasets for protein function prediction tasks using the `profuse download-dataset` command. The command supports downloading UniProt data, Gene Ontology (GO) annotations, and protein structure files from PDB or AlphaFold DB. Additionally, pre-configured datasets from specific benchmarking studies, such as CAFA5 and BlastKNN, can be downloaded directly for immediate use.
+This tutorial provides a comprehensive guide to downloading datasets for protein function prediction tasks using the `profuse download-dataset` command. The command supports downloading raw UniProt data, Gene Ontology (GO) annotations, and protein structure files from PDB or AlphaFold DB. Additionally, pre-configured datasets from specific benchmarking studies, such as CAFA5 and BlastKNN, can be downloaded directly for immediate use.
 
 ## Overview
 
-The `profuse download-dataset` command simplifies the process of retrieving protein sequence, annotation, and structure data. It supports filtering by evidence codes, downloading specific dataset versions, and storing data in a structured format for downstream analysis. For benchmarking purposes, pre-configured datasets like CAFA5 and BlastKNN are readily available, enabling researchers to quickly access standardized datasets for model evaluation.
+The `profuse download-dataset` command simplifies the process of retrieving raw source files and benchmark assets. Curated filtering, including evidence-code filtering, belongs in `profuse create-dataset`. For benchmarking purposes, pre-configured datasets like CAFA5 and BlastKNN are readily available, enabling researchers to quickly access standardized datasets for model evaluation.
 
 ## Pre-Configured Benchmark Datasets
 
@@ -88,17 +88,14 @@ profuse download-dataset \
   --uniprot-version 2024_04 \
   --sifts \
   --structure-source pdb \
-  --structure-strategy best_pdb \
-  --dataset-name my_pdb_dataset
+  --structure-strategy best_pdb
 ```
 
-### 6. Filter UniProt Data by Evidence Codes
-Retrieve UniProt data and filter annotations by specific evidence codes.
+### 6. Build a Curated Dataset with Evidence Filtering
+Download raw files first, then create a filtered dataset in the dataset-creation step.
 ```bash
-profuse download-dataset \
-  --uniprot-version 2024_04 \
-  --evidence-codes "EXP,IDA" \
-  --dataset-name my_dataset
+profuse download-dataset --goa-version 2023-12-04
+profuse create-dataset --name exp_goa --goa-version 2023-12-04 --evidence-codes "EXP,IDA"
 ```
 
 ## 🔧 Command Parameters
@@ -129,17 +126,11 @@ The `profuse download-dataset` command supports the following parameters:
 - `--output-dir`: (optional, default: `data/raw` or `$PROFUSE_DATA_DIR/raw`)
   Directory to store downloaded data.
 
-- `--dataset-name`: (optional)
-  Name for the dataset (used to store filtered annotations for `profuse create-dataset`).
-
 - `--structure-format`: (optional, default: `pdb`)
   Format to use when downloading PDB structures. Options: `pdb`, `mmcif`, `cif`, `bcif`.
 
 - `--max-workers`: (optional, default: `8`)
   Number of parallel workers for downloading structures.
-
-- `--evidence-codes`: (optional)
-  Comma-separated GO evidence codes to filter (e.g., `EXP,IDA,IPI`). Only annotations with these codes are retained.
 
 - `--afdb-version`: (optional, default: `4`)
   Version of AlphaFold DB to use.
@@ -152,7 +143,7 @@ The `profuse download-dataset` command supports the following parameters:
 
 ## Notes
 
-- The command automatically handles downloading and parsing of UniProt, GO, GOA, and structure data.
+- The command downloads raw source files and benchmark assets. Use `profuse create-dataset` for curated filtering.
 - If `--dataset-file` is provided, structures will be downloaded for the proteins in the dataset.
 - `--uniprot-version`, `--go-version`, and `--goa-version` are optional but provide version control for reproducibility.
 
@@ -162,13 +153,13 @@ The `profuse download-dataset` command supports the following parameters:
 
 1. **FileNotFoundError: dataset.json not found**: Ensure the `--dataset-file` path is correct and the file exists.
 
-2. **Invalid evidence codes**: Verify that the evidence codes provided in `--evidence-codes` are valid (e.g., `EXP,IDA,IPI`).
+2. **Need evidence-code filtering**: Use `profuse create-dataset --evidence-codes ...` after downloading the raw files.
 
 3. **Slow downloads**: Increase the `--max-workers` parameter or ensure a faster network connection.
 
 4. **Output directory already exists**: Delete or rename the directory before re-running:
      ```bash
-     rm -rf data/raw/<dataset_name>/
+     rm -rf data/raw/<subdir>/
      ```
 
 ## Hydra-Based Data Downloads

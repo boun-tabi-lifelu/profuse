@@ -97,6 +97,80 @@ def _load_existing_dataset(dataset_path: Path, fmt: str) -> ProteinDataset:
     return dataset
 
 
+def _count_annotations(dataset: ProteinDataset) -> int:
+    return sum(len(record.go_annotations) for record in dataset.records.values())
+
+
+def _apply_dataset_evidence_filter(
+    dataset: ProteinDataset,
+    *,
+    evidence_codes: List[str],
+    source_name: str,
+) -> ProteinDataset:
+    if not evidence_codes:
+        return dataset
+
+    before_records = len(dataset.records)
+    before_annotations = _count_annotations(dataset)
+    dataset.filter_by_evidence(evidence_codes, inplace=True)
+    logger.info(
+        "Applied %s evidence filter %s: kept %d/%d proteins and %d/%d annotations",
+        source_name,
+        evidence_codes,
+        len(dataset.records),
+        before_records,
+        _count_annotations(dataset),
+        before_annotations,
+    )
+    return dataset
+
+
+def _read_ids_file(path: Path) -> list[str]:
+    ids: list[str] = []
+    if path.suffix.lower() == ".csv":
+        import pandas as pd
+
+        df = pd.read_csv(path)
+        col = "uid" if "uid" in df.columns else None
+        if not col:
+            raise ValueError(f"{path} is CSV but has no 'uid' column.")
+        ids = [str(x).strip() for x in df[col].dropna().tolist()]
+    else:
+        with path.open() as f:
+            for line in f:
+                value = line.strip()
+                if not value or value.startswith("#"):
+                    continue
+                ids.append(value)
+    return ids
+
+
+def _apply_uniprot_dataset_filters(
+    dataset: ProteinDataset,
+    *,
+    evidence_codes: List[str],
+    protein_ids: Optional[List[str]] = None,
+) -> ProteinDataset:
+    dataset = _apply_dataset_evidence_filter(
+        dataset,
+        evidence_codes=evidence_codes,
+        source_name="UniProt",
+    )
+
+    if protein_ids:
+        unique_ids = sorted(set(protein_ids))
+        before_records = len(dataset.records)
+        dataset.filter_by_protein_ids(unique_ids, inplace=True)
+        logger.info(
+            "Applied UniProt protein ID filter: kept %d/%d proteins from %d requested IDs",
+            len(dataset.records),
+            before_records,
+            len(unique_ids),
+        )
+
+    return dataset
+
+
 def _save_dataset_metadata(
     *,
     dataset: ProteinDataset,
@@ -233,25 +307,6 @@ def create_dataset_from_request(
     go_obo_path: Optional[Path] = None
     benchmark_go_obo_path: Optional[Path] = None
 
-    def _read_ids_file(p: Path) -> list[str]:
-        ids: list[str] = []
-        if p.suffix.lower() == ".csv":
-            import pandas as pd
-
-            df = pd.read_csv(p)
-            col = "uid" if "uid" in df.columns else None
-            if not col:
-                raise ValueError(f"{p} is CSV but has no 'uid' column.")
-            ids = [str(x).strip() for x in df[col].dropna().tolist()]
-        else:
-            with p.open() as f:
-                for line in f:
-                    s = line.strip()
-                    if not s or s.startswith("#"):
-                        continue
-                    ids.append(s)
-        return ids
-
     if request.uniprot_version or request.protein_ids_file:
         logger.info("Downloading and processing UniProt data")
         uniprot_dir = root_path / "raw" / "uniprot" / f"release_{request.uniprot_version}"
@@ -272,8 +327,6 @@ def create_dataset_from_request(
 
         dataset = uniprot_downloader.download(
             version=request.uniprot_version,
-            evidence_codes=evidence_codes_list,
-            dataset_name=request.name,
             output_filename=f"uniprot_{request.uniprot_version}",
             extract_pdb_chains=request.extract_pdb_chains,
             structure_source=request.structure_source,
@@ -281,10 +334,11 @@ def create_dataset_from_request(
             pdb_go_mapping=pdb_go_mapping,
         )[1]
 
-        if ids_from_file:
-            before = len(dataset.records)
-            dataset.filter_by_protein_ids(list(set(ids_from_file)), inplace=True)
-            logger.info("Filtered by protein IDs: kept %d/%d records", len(dataset.records), before)
+        dataset = _apply_uniprot_dataset_filters(
+            dataset,
+            evidence_codes=evidence_codes_list,
+            protein_ids=ids_from_file,
+        )
 
         logger.info("Downloaded UniProt data to %s", uniprot_downloader.output_dir)
         logger.info("Loaded %d protein records from UniProt", len(dataset.records))
@@ -293,12 +347,16 @@ def create_dataset_from_request(
         logger.info("Downloading GOA data (version %s)", request.goa_version)
         goa_dir = root_path / "raw" / "goa" / f"release_{request.goa_version}"
         goa_downloader = data_downloaders.GOADownloader(goa_dir)
-        goa_csv_path = goa_downloader.download(version=request.goa_version, evidence_codes=evidence_codes_list)
+        goa_csv_path = goa_downloader.download(version=request.goa_version)
         logger.info("Downloaded GOA data to %s", goa_csv_path)
 
         goa_dataset: ProteinDataset = goa_downloader.parse_goa(
             goa_version=request.goa_version,
+        )
+        goa_dataset = _apply_dataset_evidence_filter(
+            goa_dataset,
             evidence_codes=evidence_codes_list,
+            source_name="GOA",
         )
 
         if "current-swissprot" in seq_sources_list:
@@ -317,7 +375,6 @@ def create_dataset_from_request(
                 goa_dataset=goa_dataset,
                 fasta_path=fasta_path,
                 goa_version=request.goa_version,
-                evidence_codes=evidence_codes_list,
             )
             logger.info(
                 "Created dataset from current-swissprot with %d proteins and %d GO annotations",
@@ -341,7 +398,6 @@ def create_dataset_from_request(
                 goa_dataset=goa_dataset,
                 cafa5_fasta_path=cafa5_fasta_path,
                 goa_version=request.goa_version,
-                evidence_codes=evidence_codes_list,
             )
             if dataset and len(dataset.records) > 0:
                 logger.info(
@@ -420,7 +476,6 @@ def create_dataset_from_request(
         sifts_dir = root_path / "raw" / "sifts"
         sifts_downloader = SIFTSDownloader(sifts_dir)
         sifts_mappings_path, sifts_dataset = sifts_downloader.download(
-            evidence_codes=evidence_codes_list,
             output_filename="sifts_pdb_chain_go",
         )
         logger.info("Created dataset with SIFTS mappings at %s", sifts_mappings_path)
