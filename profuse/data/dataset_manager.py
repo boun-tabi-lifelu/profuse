@@ -1,3 +1,4 @@
+import csv
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,9 +133,115 @@ class ProteinDatasetManager:
         self._load()
         self._loaded = True
 
+    @staticmethod
+    def _base_uid(uid: str) -> str:
+        """Normalize repeated IDs like `P12345_1` back to their source protein ID."""
+        if "_" in uid:
+            stem, suffix = uid.rsplit("_", 1)
+            if suffix.isdigit():
+                return stem
+        return uid
+
+    def _records_from_split_ids(
+        self,
+        split: Literal["train", "val", "test"],
+        split_ids: List[str],
+        source_name: str,
+    ) -> List[ProteinRecord]:
+        """Match split IDs against record IDs, tolerating duplicated UID suffixes."""
+        wanted = {str(uid) for uid in split_ids}
+        records: List[ProteinRecord] = []
+        for uid, record in self.dataset.records.items():
+            base_uid = self._base_uid(uid)
+            if uid in wanted or base_uid in wanted:
+                record.metadata.setdefault("split", split)
+                records.append(record)
+
+        if records:
+            logger.info(
+                "Recovered split '%s' from %s: %d records",
+                split,
+                source_name,
+                len(records),
+            )
+        return records
+
+    def _split_ids_from_dataset_metadata(
+        self,
+        split: Literal["train", "val", "test"],
+    ) -> List[str]:
+        """Return split IDs from dataset-level metadata when available."""
+        splits_meta = self.dataset.metadata.get("splits", {}) or {}
+        raw = splits_meta.get(split)
+        if raw is None:
+            return []
+        if isinstance(raw, dict):
+            if "uids" in raw and isinstance(raw["uids"], (list, tuple, set)):
+                return [str(uid) for uid in raw["uids"]]
+            return [str(uid) for uid, include in raw.items() if include]
+        if isinstance(raw, (list, tuple, set)):
+            return [str(uid) for uid in raw]
+        return []
+
+    def _split_ids_from_file(
+        self,
+        split: Literal["train", "val", "test"],
+    ) -> List[str]:
+        """Read split IDs from `<split>.txt` when present beside the dataset."""
+        if self.root is None:
+            return []
+
+        split_file = (self.root if self.root.is_dir() else self.root.parent) / f"{split}.txt"
+        if not split_file.exists():
+            return []
+
+        split_ids: List[str] = []
+        try:
+            with split_file.open("r", encoding="utf-8") as f:
+                first_line = f.readline().strip()
+                f.seek(0)
+
+                if "," in first_line and first_line.lower().startswith("uid"):
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        uid = row.get("uid")
+                        if uid:
+                            split_ids.append(uid)
+                else:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith("#"):
+                            split_ids.append(line)
+        except Exception as exc:
+            logger.warning("Could not parse split file %s: %s", split_file, exc)
+            return []
+
+        return split_ids
+
     def get_split_records(self, split: Literal["train", "val", "test"]) -> List[ProteinRecord]:
         self.ensure_ready()
-        return [r for r in self.dataset.records.values() if r.metadata.get("split") == split]
+
+        direct = [r for r in self.dataset.records.values() if r.metadata.get("split") == split]
+        if direct:
+            return direct
+
+        from_metadata = self._split_ids_from_dataset_metadata(split)
+        if from_metadata:
+            recovered = self._records_from_split_ids(split, from_metadata, "dataset metadata")
+            if recovered:
+                return recovered
+
+        from_file = self._split_ids_from_file(split)
+        if from_file:
+            recovered = self._records_from_split_ids(split, from_file, f"{split}.txt")
+            if recovered:
+                return recovered
+
+        logger.warning(
+            "No records found for split '%s' via record metadata, dataset metadata, or split files",
+            split,
+        )
+        return []
 
     # TODO: check if this is needed
     def get_ids_and_labels(self, split: Literal["train","val","test"]) -> Tuple[List[str], torch.Tensor]:

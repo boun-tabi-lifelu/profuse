@@ -13,7 +13,6 @@ import pandas as pd
 from profuse.label_space import load_prediction_label_map
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)
 
 _ASPECTS: tuple[OntologyAspect, ...] = ("MFO", "BPO", "CCO")
 
@@ -42,6 +41,20 @@ def _split_pred_line(raw: str) -> Optional[tuple[str, str, float]]:
     except ValueError:
         return None
     return pid, term, score
+
+
+def _sample_skip_counts(items: Mapping[str, int], limit: int = 5) -> str:
+    """Render a stable small sample from a skip counter for logging."""
+    sample = sorted(items.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    return ", ".join(f"{key}({count})" for key, count in sample)
+
+
+def _matrix_summary(items: Mapping[OntologyAspect, Union[GroundTruth, Prediction]]) -> Dict[str, str]:
+    """Summarize per-aspect matrix shapes for concise evaluator logs."""
+    summary: Dict[str, str] = {}
+    for aspect, item in items.items():
+        summary[str(aspect)] = f"proteins={len(item.ids)} labels={item.matrix.shape[1]}"
+    return summary
 
 
 class Evaluator:
@@ -144,6 +157,20 @@ class Evaluator:
         self.split = split
         self.filter_by_predictions = bool(filter_by_predictions)
         self.threshold_split = threshold_split
+        logger.info(
+            "Initializing evaluator: prediction_files=%d split=%s threshold_split=%s "
+            "filter_by_predictions=%s max_terms=%s",
+            len(self.pred_files),
+            self.split,
+            self.threshold_split or "none",
+            self.filter_by_predictions,
+            self.max_terms if self.max_terms is not None else "none",
+        )
+        logger.info(
+            "Evaluator resources: go_obo=%s ia_file=%s",
+            self.obo_file,
+            ia_file if ia_file else "none",
+        )
 
         self.go = GOOntology(valid_rel=tuple(valid_rel), allow_orphans=allow_orphans).load(
             obo_file=self.obo_file,
@@ -158,6 +185,20 @@ class Evaluator:
             ids_topo, idx_topo = self.go.to_label_space(a, order="topo")
             self._terms_full[a] = ids_topo
             self._idx_full[a] = idx_topo
+        self._term_aspect_from_label_space: Dict[str, OntologyAspect] = {}
+        for aspect, idx_topo in self._idx_full.items():
+            for term_id in idx_topo:
+                existing = self._term_aspect_from_label_space.get(term_id)
+                if existing is not None and existing != aspect:
+                    raise ValueError(
+                        f"GO term {term_id} appears in multiple evaluator label spaces: "
+                        f"{existing} and {aspect}."
+                    )
+                self._term_aspect_from_label_space[term_id] = aspect
+        logger.info(
+            "Loaded evaluation label spaces: %s",
+            {aspect: len(terms) for aspect, terms in self._terms_full.items()},
+        )
 
         self._label_space_terms: Dict[OntologyAspect, List[str]] = labelspace_terms or {}
 
@@ -180,10 +221,19 @@ class Evaluator:
             split=self.split,
             filter_protein_ids=predicted_protein_ids,
         )
+        logger.info(
+            "Loaded ground truth for split '%s': %s",
+            self.split,
+            _matrix_summary(self.ground_truth),
+        )
 
         self.predictions: Dict[Path, Dict[OntologyAspect, Prediction]] = {
             p: self._parse_prediction_file(p, self.ground_truth) for p in self.pred_files
         }
+        logger.info(
+            "Parsed prediction files: %s",
+            {pred_file.name: list(preds.keys()) for pred_file, preds in self.predictions.items()},
+        )
 
         self.threshold_ground_truth: Optional[Dict[OntologyAspect, GroundTruth]] = None
         self.threshold_predictions: Optional[Dict[Path, Dict[OntologyAspect, Prediction]]] = None
@@ -207,8 +257,9 @@ class Evaluator:
                         for p in self.pred_files
                     }
                     logger.info(
-                        "Loaded threshold split '%s' for threshold selection",
+                        "Loaded threshold split '%s' for threshold selection: %s",
                         self.threshold_split,
+                        _matrix_summary(self.threshold_ground_truth),
                     )
                 except Exception as e:
                     logger.warning(
@@ -223,6 +274,31 @@ class Evaluator:
         self.metrics_calculator = MetricsCalculator(
             tau_step=self.th_step, normalization=self.norm, n_cpu=self.n_cpu
         )
+
+    def _resolve_primary_and_aspect(
+        self,
+        go_id: str,
+    ) -> tuple[str, Optional[OntologyAspect], bool]:
+        """
+        Resolve a GO term to its primary ID and evaluation aspect.
+
+        When ontology namespace lookup fails, fall back to the evaluator label-space
+        mapping so valid terms in the benchmark head are still assigned correctly.
+        """
+        primary = self.go.primary_id(go_id)
+        aspect = self.go.aspect_of(primary)
+
+        if aspect in self._idx_full and primary in self._idx_full[aspect]:
+            return primary, aspect, False
+
+        fallback = self._term_aspect_from_label_space.get(primary)
+        if fallback is not None:
+            return primary, fallback, aspect != fallback
+
+        if aspect in self._idx_full:
+            return primary, aspect, False
+
+        return primary, None, False
 
     # -----------------------------
     # Masks (the main fix)
@@ -375,9 +451,22 @@ class Evaluator:
         """Load GT records from `ProteinDatasetManager` and build per-aspect matrices."""
         pid2gos: Dict[OntologyAspect, Dict[str, List[str]]] = {a: {} for a in _ASPECTS}
         replaced: Dict[OntologyAspect, int] = {a: 0 for a in _ASPECTS}
+        recovered_aspects = 0
 
         mgr = ProteinDatasetManager(source=source, dataset_name=dataset_name, transform_labels=False, go_obo_path=str(self.obo_file))
         records = mgr.get_split_records(split)
+        if not records:
+            available_split_counts = {
+                candidate_split: len(mgr.get_split_records(candidate_split))
+                for candidate_split in ("train", "val", "test")
+            }
+            del mgr
+            raise ValueError(
+                f"Dataset '{dataset_name}' does not expose split '{split}'. "
+                f"Available split counts: {available_split_counts}. "
+                "If you want validation metrics, use a benchmark with an explicit train/val split "
+                "(for example a '*_tv' variant) or evaluate an existing persisted split."
+            )
         del mgr
 
         if filter_protein_ids is not None:
@@ -387,8 +476,9 @@ class Evaluator:
 
         for rec in records:
             for ann in rec.go_annotations:
-                primary = self.go.primary_id(ann.term_id)
-                a = self.go.aspect_of(primary)
+                primary, a, recovered = self._resolve_primary_and_aspect(ann.term_id)
+                if recovered:
+                    recovered_aspects += 1
                 if a is None or a not in self._idx_full:
                     continue
                 if primary not in self._idx_full[a]:
@@ -398,6 +488,12 @@ class Evaluator:
                 pid2gos[a].setdefault(rec.uid, []).append(primary)
                 if primary != ann.term_id:
                     replaced[a] += 1
+
+        if recovered_aspects:
+            logger.info(
+                "Recovered %d GT annotations via evaluator label-space aspect fallback",
+                recovered_aspects,
+            )
 
         return self._build_ground_truth_from_pid2gos(pid2gos, replaced)
 
@@ -409,6 +505,7 @@ class Evaluator:
         """Parse `<protein> <go_term>` GT lines and return per-aspect GT matrices."""
         pid2gos: Dict[OntologyAspect, Dict[str, List[str]]] = {a: {} for a in _ASPECTS}
         replaced: Dict[OntologyAspect, int] = {a: 0 for a in _ASPECTS}
+        recovered_aspects = 0
 
         total = 0
         filtered = 0
@@ -425,8 +522,9 @@ class Evaluator:
                     filtered += 1
                     continue
 
-                primary = self.go.primary_id(term_in)
-                a = self.go.aspect_of(primary)
+                primary, a, recovered = self._resolve_primary_and_aspect(term_in)
+                if recovered:
+                    recovered_aspects += 1
                 if a is None or a not in self._idx_full:
                     continue
                 if primary not in self._idx_full[a]:
@@ -440,6 +538,11 @@ class Evaluator:
 
         if filter_protein_ids is not None and filtered:
             logger.info("Filtered GT annotations: %d/%d kept", total - filtered, total)
+        if recovered_aspects:
+            logger.info(
+                "Recovered %d GT file annotations via evaluator label-space aspect fallback",
+                recovered_aspects,
+            )
 
         return self._build_ground_truth_from_pid2gos(pid2gos, replaced)
 
@@ -463,14 +566,16 @@ class Evaluator:
         ids_map: Dict[OntologyAspect, Dict[str, int]] = {}
         idx_topo = self._idx_full
         used_terms: Dict[OntologyAspect, set[str]] = {a: set() for a in _ASPECTS}
+        recovered_declared_aspects = 0
 
         declared_label2id = load_prediction_label_map(pred_file)
         declared_terms_by_aspect: Optional[Dict[OntologyAspect, set[str]]] = None
         if declared_label2id:
             declared_terms_by_aspect = {a: set() for a in _ASPECTS}
             for term in declared_label2id:
-                primary = self.go.primary_id(term)
-                aspect = self.go.aspect_of(primary)
+                primary, aspect, recovered = self._resolve_primary_and_aspect(term)
+                if recovered:
+                    recovered_declared_aspects += 1
                 if aspect is None or aspect not in self._idx_full:
                     continue
                 if primary in self._idx_full[aspect]:
@@ -485,6 +590,7 @@ class Evaluator:
         skipped_unknown_proteins: Dict[str, int] = {}
         skipped_unknown_terms: Dict[str, int] = {}
         skipped_unknown_aspects: Dict[str, int] = {}
+        recovered_prediction_aspects = 0
 
         with pred_file.open("r", encoding="utf-8") as f:
             for raw in f:
@@ -493,8 +599,9 @@ class Evaluator:
                     continue
                 pid, term_in, prob = parsed
 
-                primary = self.go.primary_id(term_in)
-                a = self.go.aspect_of(primary)
+                primary, a, recovered = self._resolve_primary_and_aspect(term_in)
+                if recovered:
+                    recovered_prediction_aspects += 1
                 if a is None or a not in gts:
                     skipped_unknown_aspects[term_in] = skipped_unknown_aspects.get(term_in, 0) + 1
                     continue
@@ -535,6 +642,16 @@ class Evaluator:
             logger.warning(
                 "Skipped %d predictions with unknown or unsupported GO aspects",
                 sum(skipped_unknown_aspects.values()),
+            )
+        if recovered_declared_aspects:
+            logger.info(
+                "Recovered %d declared prediction terms via evaluator label-space aspect fallback",
+                recovered_declared_aspects,
+            )
+        if recovered_prediction_aspects:
+            logger.info(
+                "Recovered %d prediction rows via evaluator label-space aspect fallback",
+                recovered_prediction_aspects,
             )
 
         logger.info("Replaced alternative GO IDs in predictions: %s", replaced)
@@ -583,7 +700,32 @@ class Evaluator:
             )
 
         if not preds:
-            logger.warning("No usable predictions for %s (no overlap with GT?)", pred_file)
+            logger.warning(
+                "No usable predictions for %s; skipped_unknown_aspects=%d "
+                "skipped_unknown_proteins=%d skipped_unknown_terms=%d",
+                pred_file,
+                sum(skipped_unknown_aspects.values()),
+                sum(skipped_unknown_proteins.values()),
+                sum(skipped_unknown_terms.values()),
+            )
+            if skipped_unknown_aspects:
+                logger.warning(
+                    "Sample unsupported GO terms in %s: %s",
+                    pred_file.name,
+                    _sample_skip_counts(skipped_unknown_aspects),
+                )
+            if skipped_unknown_proteins:
+                logger.warning(
+                    "Sample proteins missing from GT rows in %s: %s",
+                    pred_file.name,
+                    _sample_skip_counts(skipped_unknown_proteins),
+                )
+            if skipped_unknown_terms:
+                logger.warning(
+                    "Sample GO terms outside evaluation label space in %s: %s",
+                    pred_file.name,
+                    _sample_skip_counts(skipped_unknown_terms),
+                )
         return preds
 
     def _format_metrics_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -816,7 +958,11 @@ class Evaluator:
         if not self.threshold_predictions or not self.threshold_ground_truth:
             return {}
 
-        logger.info("Computing threshold taus from split '%s'", self.threshold_split)
+        logger.info(
+            "Computing threshold taus from split '%s' for %d prediction file(s)",
+            self.threshold_split,
+            len(self.threshold_predictions),
+        )
         threshold_taus: Dict[str, Dict[str, Dict[str, float]]] = {}
 
         for pred_file, threshold_preds in self.threshold_predictions.items():
@@ -861,7 +1007,14 @@ class Evaluator:
         - `dict[str, EvaluationResults]` with `"All"` and per-slice entries otherwise.
         """
         model_name = self._model_name(pred_file)
+        logger.info("Evaluating prediction file %s", pred_file.name)
         preds_view, gts_view = self._masked_views(preds, self.ground_truth)
+        logger.info(
+            "Prepared masked views for %s: prediction_aspects=%s ground_truth_aspects=%s",
+            pred_file.name,
+            list(preds_view.keys()),
+            list(gts_view.keys()),
+        )
 
         paths = self._output_paths(
             save_dir=save_root,
@@ -960,6 +1113,15 @@ class Evaluator:
         """
         save_path = Path(save_dir) if save_dir is not None else None
         is_structured = len(self.predictions) > 1 or plot
+        logger.info(
+            "Starting evaluator run: prediction_files=%d save_dir=%s term_filters=%s "
+            "threshold_split=%s plot=%s",
+            len(self.predictions),
+            save_path if save_path is not None else "prediction directories",
+            term_filters or "none",
+            self.threshold_split or "none",
+            plot,
+        )
 
         threshold_taus: Dict[str, Dict[str, Dict[str, float]]] = {}
         if self.threshold_split and self.threshold_ground_truth and self.threshold_predictions:
@@ -979,6 +1141,8 @@ class Evaluator:
             )
 
         if plot and save_path is not None:
+            logger.info("Generating evaluation plots in %s", save_path)
             generate_all_plots(save_path)
 
+        logger.info("Finished evaluator run for %d prediction file(s)", len(out))
         return out

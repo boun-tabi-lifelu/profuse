@@ -1,9 +1,44 @@
 from __future__ import annotations
 from email.policy import default
 import click
+import logging
 import shutil
 from typing import List, Optional, Tuple, Sequence
 from pathlib import Path
+
+
+logger = logging.getLogger(__name__)
+
+_PROFUSE_LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+_PROFUSE_LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
+
+
+def _configure_profuse_logging(level: int = logging.INFO) -> None:
+    """Configure CLI logging to match the rest of ProFuSE with timestamps."""
+    root_logger = logging.getLogger()
+    formatter = logging.Formatter(
+        _PROFUSE_LOG_FORMAT,
+        datefmt=_PROFUSE_LOG_DATEFMT,
+    )
+
+    if not root_logger.handlers:
+        logging.basicConfig(
+            level=level,
+            format=_PROFUSE_LOG_FORMAT,
+            datefmt=_PROFUSE_LOG_DATEFMT,
+        )
+        return
+
+    for handler in root_logger.handlers:
+        handler.setFormatter(formatter)
+
+    if root_logger.level == logging.NOTSET or root_logger.level > level:
+        root_logger.setLevel(level)
+
+
+def _default_eval_output_root(predictions: str) -> Path:
+    pred_path = Path(predictions)
+    return pred_path if pred_path.is_dir() else pred_path.parent
 
 
 @click.group(invoke_without_command=True)
@@ -1777,14 +1812,17 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     from profuse.evaluation import Evaluator, EvaluationValidator
     from profuse.evaluation.downloader import EvaluationDownloader
 
-    # Log start time immediately when command is invoked
-    from datetime import datetime
-    
-    start_time = datetime.now()
-    click.echo("="*80)
-    click.echo(f"Starting evaluation at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    click.echo(f"Ground truth: {ground_truth} | Predictions: {predictions}")
-    click.echo("="*80)
+    _configure_profuse_logging()
+    output_root = Path(save_dir) if save_dir else _default_eval_output_root(predictions)
+    logger.info("Starting evaluation")
+    logger.info(
+        "Evaluation request: ground_truth=%s predictions=%s output=%s threshold_split=%s plot=%s",
+        ground_truth,
+        predictions,
+        output_root,
+        threshold_split or "none",
+        plot,
+    )
 
     # Validate parameters first
     EvaluationValidator.validate_evaluate_param(
@@ -1806,25 +1844,38 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         go_obo=go_obo,
         go_obo_version=go_obo_version
     )
+    logger.info(
+        "Resolved evaluation resources: go_obo=%s ia_file=%s valid_rel=%s",
+        resolved_go_obo,
+        ia_file or "none",
+        ",".join(valid_rel),
+    )
 
-    eval = Evaluator(
-        obo_file=resolved_go_obo,
-        predictions=predictions,
-        ground_truth=ground_truth,
-        ia_file=ia_file,
-        valid_rel=valid_rel,
-        allow_orphans=allow_orphans,
-        max_terms=max_terms,
-        propagate_mode=propagate_mode,
-        th_step=th_step, norm=norm,
-        n_cpu=n_cpu,
-        exclude_generic=exclude_generic,
-        threshold_split=threshold_split,
-        exclude_terms=exclude_terms.split(",") if exclude_terms else None,
-        filter_by_predictions=filter_by_predictions)
+    try:
+        eval = Evaluator(
+            obo_file=resolved_go_obo,
+            predictions=predictions,
+            ground_truth=ground_truth,
+            ia_file=ia_file,
+            valid_rel=valid_rel,
+            allow_orphans=allow_orphans,
+            max_terms=max_terms,
+            propagate_mode=propagate_mode,
+            th_step=th_step, norm=norm,
+            n_cpu=n_cpu,
+            exclude_generic=exclude_generic,
+            threshold_split=threshold_split,
+            exclude_terms=exclude_terms.split(",") if exclude_terms else None,
+            filter_by_predictions=filter_by_predictions)
 
-    results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
-    print(results)
+        results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    logger.info(
+        "Evaluation complete: prediction_files=%d output=%s",
+        len(results),
+        output_root,
+    )
 
 
 @cli.group()
@@ -1967,14 +2018,18 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     """
     from profuse.evaluation import Evaluator, EvaluationValidator
 
-    # Log start time immediately when command is invoked
-    from datetime import datetime
-    
-    start_time = datetime.now()
-    click.echo("="*80)
-    click.echo(f"Starting benchmark evaluation at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    click.echo(f"Benchmark: {name} | Split: {split} | Predictions: {predictions}")
-    click.echo("="*80)
+    _configure_profuse_logging()
+    output_root = Path(save_dir) if save_dir else _default_eval_output_root(predictions)
+    logger.info("Starting benchmark evaluation")
+    logger.info(
+        "Benchmark request: benchmark=%s split=%s predictions=%s output=%s threshold_split=%s plot=%s",
+        name,
+        split,
+        predictions,
+        output_root,
+        threshold_split or "none",
+        plot,
+    )
 
     EvaluationValidator.validate_benchmark_param(
         ia_file=ia_file,
@@ -1999,36 +2054,46 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
         valid_rel=valid_rel,
         allow_orphans=allow_orphans,
     )
-
-    # Construct evaluator (core can accept Path objects; paths only at CLI boundary)
-    evaluator = Evaluator(
-        obo_file=resolved_go_obo,
-        predictions=predictions,
-        ground_truth=name,
-        ia_file=ia_file,
-        valid_rel=valid_rel,
-        allow_orphans=allow_orphans,
-        max_terms=max_terms,
-        propagate_mode=propagate_mode,
-        th_step=th_step,
-        norm=norm,
-        n_cpu=n_cpu,
-        exclude_generic=exclude_generic,
-        exclude_terms=exclude_terms.split(",") if exclude_terms else None,
-        filter_by_predictions=filter_by_predictions,
-        threshold_split=threshold_split,
-        split=split,
+    logger.info(
+        "Resolved benchmark resources: benchmark=%s root=%s split=%s go_obo=%s ia_file=%s",
+        name,
+        benchmark_root,
+        split,
+        resolved_go_obo,
+        ia_file or "none",
     )
 
-    results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
+    # Construct evaluator (core can accept Path objects; paths only at CLI boundary)
+    try:
+        evaluator = Evaluator(
+            obo_file=resolved_go_obo,
+            predictions=predictions,
+            ground_truth=name,
+            ia_file=ia_file,
+            valid_rel=valid_rel,
+            allow_orphans=allow_orphans,
+            max_terms=max_terms,
+            propagate_mode=propagate_mode,
+            th_step=th_step,
+            norm=norm,
+            n_cpu=n_cpu,
+            exclude_generic=exclude_generic,
+            exclude_terms=exclude_terms.split(",") if exclude_terms else None,
+            filter_by_predictions=filter_by_predictions,
+            threshold_split=threshold_split,
+            split=split,
+        )
 
-    # Print a compact, human-readable summary (don’t dump giant dicts)
-    # (Assumes MetricsCalculator already writes readable CSVs; otherwise tweak there.)
-    click.echo("✓ Evaluation complete.")
-    click.echo(f"  Benchmark: {name}  Split: {split}")
-    click.echo(f"  GO: {resolved_go_obo}")
-    click.echo(f"  IA: {ia_file}")
-    click.echo(f"  Output: {save_dir}")
+        results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    logger.info(
+        "Benchmark evaluation complete: benchmark=%s split=%s prediction_files=%d output=%s",
+        name,
+        split,
+        len(results),
+        output_root,
+    )
 
     # Optional: print top-level metrics if structure has them
 
