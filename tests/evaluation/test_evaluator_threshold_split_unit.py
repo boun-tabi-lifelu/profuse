@@ -177,6 +177,29 @@ def test_pair_threshold_prediction_files_matches_by_name_for_multi_file_inputs(t
     }
 
 
+def test_collect_prediction_files_recurses_into_nested_directories(tmp_path):
+    pred_dir = tmp_path / "predictions"
+    nested = pred_dir / "nested"
+    deeper = nested / "more"
+    deeper.mkdir(parents=True)
+    model_a = pred_dir / "model_a.tsv"
+    model_b = deeper / "model_b.csv"
+    model_a.write_text("")
+    model_b.write_text("")
+
+    files = Evaluator._collect_prediction_files(pred_dir)
+
+    assert files == [model_a, model_b]
+
+
+def test_collect_prediction_files_rejects_empty_directory(tmp_path):
+    pred_dir = tmp_path / "predictions"
+    pred_dir.mkdir()
+
+    with pytest.raises(ValueError, match="does not contain any \\*\\.tsv or \\*\\.csv files"):
+        Evaluator._collect_prediction_files(pred_dir)
+
+
 def test_pair_threshold_prediction_files_rejects_unmatched_multi_file_inputs(tmp_path):
     main_dir = tmp_path / "test_predictions"
     threshold_dir = tmp_path / "val_predictions"
@@ -192,6 +215,17 @@ def test_pair_threshold_prediction_files_rejects_unmatched_multi_file_inputs(tmp
 
     with pytest.raises(ValueError, match="same filenames as the main prediction files"):
         Evaluator._pair_threshold_prediction_files([main_file, other_main_file], threshold_dir)
+
+
+def test_load_ground_truth_rejects_secondary_split_for_flat_file(tmp_path):
+    gt_file = tmp_path / "ground_truth.tsv"
+    gt_file.write_text("P1\tGO:0003674\n")
+
+    evaluator = Evaluator.__new__(Evaluator)
+    evaluator.split = "test"
+
+    with pytest.raises(ValueError, match="cannot provide a separate 'val' split"):
+        evaluator._load_ground_truth(gt_file, split="val", filter_protein_ids=None)
 
 
 def test_init_uses_separate_threshold_prediction_files(monkeypatch, tmp_path):

@@ -80,7 +80,16 @@ class Evaluator:
         if isinstance(predictions, (str, Path)):
             p = Path(predictions)
             if p.is_dir():
-                files = sorted(list(p.glob("*.tsv")) + list(p.glob("*.csv")))
+                files = sorted(
+                    file
+                    for pattern in ("*.tsv", "*.csv")
+                    for file in p.rglob(pattern)
+                    if file.is_file()
+                )
+                if not files:
+                    raise ValueError(
+                        f"prediction directory does not contain any *.tsv or *.csv files: {p}"
+                    )
                 return files
             if p.is_file():
                 return [p]
@@ -654,6 +663,12 @@ class Evaluator:
 
         gt_path = Path(ground_truth) if isinstance(ground_truth, (str, Path)) else None
         if gt_path and gt_path.exists() and gt_path.suffix.lower() in {".tsv", ".csv", ".txt"}:
+            if split != self.split:
+                raise ValueError(
+                    f"Ground truth file {gt_path} is a single flat annotation file and "
+                    f"cannot provide a separate '{split}' split. Use a dataset or benchmark "
+                    "source with explicit train/val/test splits for --threshold-split."
+                )
             return self._parse_ground_truth_file(gt_path, filter_protein_ids=filter_protein_ids)
 
         # if ground_truth is not a file path, treat it as a dataset name and load via manager

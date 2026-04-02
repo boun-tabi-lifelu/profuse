@@ -1211,7 +1211,7 @@ def _parse_multi_value_option(values: Sequence[str]) -> List[str]:
     multiple=True,
     help="Subset column(s) from the test subset manifest to evaluate. May be passed multiple times or as comma-separated values. Defaults to all manifest columns.",
 )
-@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus. Main evaluation stays on the primary split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv.")
+@click.option("--threshold-split", type=click.Choice(["val", "test"]), default=None, help="Optional secondary split used to choose best taus. Main evaluation stays on the primary split; rows at secondary-split taus are saved as metrics_best_tau_<split>.csv. Requires a dataset or benchmark ground-truth source with explicit splits.")
 @click.option(
     "--threshold-predictions",
     type=click.Path(exists=True),
@@ -1250,6 +1250,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             Run an additional pass on that split to determine best taus, then
             save main-split rows at those taus in `metrics_best_tau_<split>.csv`.
             Note: requires PID overlap between the threshold predictions and the threshold split.
+            Flat annotation files cannot provide a distinct validation/test split here.
         --threshold-predictions:
             Optional prediction file or directory used only for threshold selection.
             This is useful when validation and test predictions are stored separately.

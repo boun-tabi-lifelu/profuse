@@ -1286,6 +1286,39 @@ class TestEvaluateRealCommand(TestCLIBase):
         mock_evaluator.assert_called_once()
         mock_eval_instance.evaluate.assert_called_once()
 
+    @patch('profuse.cli.resolve_evaluation_ia_file')
+    @patch('profuse.evaluation.Evaluator')
+    @patch('profuse.evaluation.downloader.EvaluationDownloader')
+    def test_evaluate_allows_dataset_name_ground_truth(
+        self,
+        mock_downloader,
+        mock_evaluator,
+        mock_resolve_ia,
+        runner,
+        tmp_output_dir,
+    ):
+        pred_file = tmp_output_dir / "predictions.tsv"
+        pred_file.write_text("P12345\tGO:0003674\t0.9\n")
+
+        mock_downloader.download_go_obo.return_value = str(tmp_output_dir / "go.obo")
+        mock_resolve_ia.return_value = None
+
+        mock_eval_instance = Mock()
+        mock_eval_instance.evaluate.return_value = {"precision": 0.9, "recall": 0.8}
+        mock_evaluator.return_value = mock_eval_instance
+
+        result = runner.invoke(cli, [
+            'evaluate',
+            'cafa5',
+            str(pred_file),
+            '--go-obo-version', '2023-01-01'
+        ])
+
+        assert result.exit_code == 0
+        kwargs = mock_evaluator.call_args.kwargs
+        assert kwargs["ground_truth"] == "cafa5"
+        mock_eval_instance.evaluate.assert_called_once()
+
     @patch('profuse.evaluation.Evaluator')
     @patch('profuse.evaluation.downloader.EvaluationDownloader')
     def test_evaluate_forwards_test_subset_manifest_options(self, mock_downloader, mock_evaluator, runner, tmp_output_dir):
