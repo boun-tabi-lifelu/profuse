@@ -4,36 +4,131 @@ import types
 from pathlib import Path
 
 import pytest
+import torch
 from omegaconf import OmegaConf
 
-from profuse import inference as inference_module
-from profuse.inference import _load_model_from_hf, _extract_id_to_go_from_model
+import profuse.inference as inference_module
+import profuse.models.hub as hub_module
+from profuse.inference import _extract_id_to_go_from_model, _load_model_from_hf
+from profuse.models.prediction_heads.classifier import FunctionHeadConfig
+from profuse.models.sequential.deepgoplus import DeepGOPlus, DeepGOPlusConfig
+from profuse.models.sequential.emb_mlp import EmbeddingMLP
+from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 
 
-class _DummyModelClass:
+class _CustomHFLoaderModel:
     last_call = None
 
     @classmethod
     def from_pretrained(cls, repo_id, **kwargs):
         cls.last_call = {"repo_id": repo_id, "kwargs": kwargs}
-        return {"loaded": True, "repo_id": repo_id}
+        return {"loaded_from_custom_loader": True, "repo_id": repo_id}
 
 
-def test_load_model_from_hf_uses_registry_and_repo(monkeypatch, tmp_path):
-    cfg_path = tmp_path / "config.json"
-    cfg_path.write_text(json.dumps({"model_key": "dummy_model"}))
+def test_load_model_from_hf_preserves_class_specific_loader(monkeypatch, tmp_path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text('{"model_key": "custom_loader_model"}')
 
-    hf_module = types.ModuleType("huggingface_hub")
+    def fake_hf_hub_download(repo_id, filename, **kwargs):
+        assert repo_id == "my-org/custom-loader-model"
+        if filename == "config.json":
+            return str(config_path)
+        raise AssertionError(f"Unexpected filename requested: {filename}")
 
-    def fake_hf_hub_download(**kwargs):
-        assert kwargs["repo_id"] == "my-org/my-profuse-model"
-        assert kwargs["filename"] == "config.json"
-        return str(cfg_path)
+    monkeypatch.setattr(hub_module, "hf_hub_download", fake_hf_hub_download)
+    monkeypatch.setitem(hub_module.MODEL_REGISTRY, "custom_loader_model", _CustomHFLoaderModel)
 
-    hf_module.hf_hub_download = fake_hf_hub_download
-    monkeypatch.setitem(sys.modules, "huggingface_hub", hf_module)
-    model_registry = {"dummy_model": _DummyModelClass}
-    monkeypatch.setattr(inference_module, "_get_model_registry", lambda: model_registry)
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "hf_repo_id": "my-org/custom-loader-model",
+                "hf_local_files_only": True,
+                "strict": False,
+            }
+        }
+    )
+
+    loaded = _load_model_from_hf(cfg, map_location="cpu")
+
+    assert loaded["loaded_from_custom_loader"] is True
+    assert _CustomHFLoaderModel.last_call["repo_id"] == "my-org/custom-loader-model"
+
+
+def test_load_model_from_hf_preserves_ensemble_loader(monkeypatch, tmp_path):
+    import profuse.models.ensemble.hub as ensemble_hub_module
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text('{"model_key": "ensemble"}')
+
+    calls = {}
+
+    def fake_resolve_pretrained_config_path(repo_id, **kwargs):
+        assert repo_id == "my-org/my-ensemble-model"
+        return str(config_path)
+
+    def fake_from_pretrained(cls, repo_id, **kwargs):
+        calls["repo_id"] = repo_id
+        calls["kwargs"] = kwargs
+        return {"loaded_from_ensemble_loader": True, "repo_id": repo_id}
+
+    def fail_generic_loader(*args, **kwargs):
+        raise AssertionError("generic HF loader must not be used for ensemble repos")
+
+    monkeypatch.setattr(
+        inference_module,
+        "resolve_pretrained_config_path",
+        fake_resolve_pretrained_config_path,
+    )
+    monkeypatch.setattr(
+        ensemble_hub_module.HubEnsembleModel,
+        "from_pretrained",
+        classmethod(fake_from_pretrained),
+    )
+    monkeypatch.setattr(inference_module, "load_pretrained_model", fail_generic_loader)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "hf_repo_id": "my-org/my-ensemble-model",
+                "hf_local_files_only": True,
+                "strict": False,
+            }
+        }
+    )
+
+    loaded = _load_model_from_hf(cfg, map_location="cpu")
+
+    assert loaded["loaded_from_ensemble_loader"] is True
+    assert calls["repo_id"] == "my-org/my-ensemble-model"
+    assert calls["kwargs"]["local_files_only"] is True
+    assert calls["kwargs"]["map_location"] == "cpu"
+
+
+def test_load_model_from_hf_supports_hub_style_repo(monkeypatch, tmp_path):
+    model = DeepGOPlus.from_config(
+        DeepGOPlusConfig(
+            protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
+            head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
+        )
+    )
+
+    saved_dir = tmp_path / "saved_model"
+    model._save_pretrained(str(saved_dir))
+
+    config_path = saved_dir / "config.json"
+    weights_path = saved_dir / "pytorch_model.safetensors"
+
+    def fake_hf_hub_download(repo_id, filename, **kwargs):
+        assert repo_id == "my-org/my-profuse-model"
+        if filename == "config.json":
+            return str(config_path)
+        if filename == "pytorch_model.safetensors":
+            return str(weights_path)
+        if filename == "label_map.json":
+            raise FileNotFoundError("label_map.json does not exist")
+        raise AssertionError(f"Unexpected filename requested: {filename}")
+
+    monkeypatch.setattr(hub_module, "hf_hub_download", fake_hf_hub_download)
 
     cfg = OmegaConf.create(
         {
@@ -48,13 +143,72 @@ def test_load_model_from_hf_uses_registry_and_repo(monkeypatch, tmp_path):
         }
     )
 
-    model = _load_model_from_hf(cfg, map_location="cpu")
-    assert model["loaded"] is True
-    assert _DummyModelClass.last_call["repo_id"] == "my-org/my-profuse-model"
-    assert _DummyModelClass.last_call["kwargs"]["revision"] == "main"
-    assert _DummyModelClass.last_call["kwargs"]["cache_dir"] == "/tmp/hf-cache"
-    assert _DummyModelClass.last_call["kwargs"]["local_files_only"] is True
-    assert _DummyModelClass.last_call["kwargs"]["token"] == "token-xyz"
+    loaded = _load_model_from_hf(cfg, map_location="cpu")
+    assert isinstance(loaded, DeepGOPlus)
+
+    for (n1, p1), (n2, p2) in zip(model.named_parameters(), loaded.named_parameters()):
+        assert n1 == n2
+        assert torch.allclose(p1, p2, atol=1e-6)
+
+
+def test_load_model_from_hf_supports_base_model_style_repo(monkeypatch, tmp_path):
+    model = EmbeddingMLP(
+        encoder_dim=64,
+        source_name="test_src",
+        head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
+    )
+
+    config_path = tmp_path / "config.yaml"
+    weights_path = tmp_path / "model.pt"
+    OmegaConf.save(
+        OmegaConf.create(
+            {
+                "_target_": "profuse.models.sequential.emb_mlp.EmbeddingMLP",
+                "encoder_dim": 64,
+                "source_name": "test_src",
+                "head": {
+                    "output_dim": 3,
+                    "hidden_dims": [8],
+                    "dropout": 0.0,
+                },
+            }
+        ),
+        config_path,
+    )
+    torch.save(model.state_dict(), weights_path)
+
+    def fake_hf_hub_download(repo_id, filename, **kwargs):
+        assert repo_id == "my-org/my-base-model-save"
+        if filename == "config.json":
+            raise FileNotFoundError("config.json does not exist")
+        if filename == "config.yaml":
+            return str(config_path)
+        if filename == "pytorch_model.safetensors":
+            raise FileNotFoundError("pytorch_model.safetensors does not exist")
+        if filename == "model.pt":
+            return str(weights_path)
+        if filename == "label_map.json":
+            raise FileNotFoundError("label_map.json does not exist")
+        raise AssertionError(f"Unexpected filename requested: {filename}")
+
+    monkeypatch.setattr(hub_module, "hf_hub_download", fake_hf_hub_download)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "hf_repo_id": "my-org/my-base-model-save",
+                "hf_local_files_only": True,
+                "strict": True,
+            }
+        }
+    )
+
+    loaded = _load_model_from_hf(cfg, map_location="cpu")
+    assert isinstance(loaded, EmbeddingMLP)
+
+    for (n1, p1), (n2, p2) in zip(model.named_parameters(), loaded.named_parameters()):
+        assert n1 == n2
+        assert torch.allclose(p1, p2, atol=1e-6)
 
 
 def test_extract_id_to_go_from_model_prefers_id2label():
