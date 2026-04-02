@@ -1,14 +1,9 @@
 from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
-<<<<<<< unify-model-instantiation
-from typing import Dict, Any, List, Optional, Union, Mapping
-from dataclasses import dataclass, field, is_dataclass
-=======
 from collections.abc import Mapping
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union, Mapping
 from dataclasses import asdict, dataclass, field, is_dataclass
->>>>>>> main
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
 
 
@@ -53,20 +48,15 @@ class FunctionPredictionHead(BasePredictionHead):
 
 
 def normalize_function_head_config(
-<<<<<<< unify-model-instantiation
     head: Optional[
         Union["FunctionPredictionHead", FunctionHeadConfig, Dict[str, Any], Mapping[str, Any]]
     ],
-=======
-    head: Any,
->>>>>>> main
     *,
     default_output_dim: int,
     default_hidden_dims: List[int],
     default_dropout: float,
     default_activation: str = "relu",
 ) -> Dict[str, Any]:
-<<<<<<< unify-model-instantiation
     if head is None:
         return {
             "output_dim": default_output_dim,
@@ -101,33 +91,7 @@ def normalize_function_head_config(
         }
 
     raise TypeError(f"Unsupported function head type: {type(head)}")
-=======
-    """Normalize supported head inputs into a dict-like config."""
-    if head is None:
-        normalized: Dict[str, Any] = {
-            "output_dim": default_output_dim,
-            "hidden_dims": default_hidden_dims,
-            "dropout": default_dropout,
-            "activation": default_activation,
-        }
-    elif isinstance(head, FunctionPredictionHead):
-        normalized = dict(head.get_config())
-    elif is_dataclass(head):
-        normalized = asdict(head)
-    elif isinstance(head, Mapping):
-        normalized = dict(head)
-    else:
-        raise TypeError(
-            "head must be FunctionHeadConfig, FunctionPredictionHead, a mapping, or None. "
-            f"Got {type(head)}."
-        )
 
-    normalized.setdefault("output_dim", default_output_dim)
-    normalized.setdefault("hidden_dims", default_hidden_dims)
-    normalized.setdefault("dropout", default_dropout)
-    normalized.setdefault("activation", default_activation)
-    return normalized
->>>>>>> main
     
 if __name__ == "__main__":
     from ..schema.inputs import ProteinInput, BatchProteinInput
