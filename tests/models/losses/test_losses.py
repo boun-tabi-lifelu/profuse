@@ -1,5 +1,7 @@
 """Tests for loss / objective functions."""
 
+import json
+
 import pytest
 import torch
 
@@ -8,6 +10,7 @@ from profuse.models.losses.classification import (
     BaseClassificationObjective,
     BinaryCrossEntropyLoss,
 )
+from profuse.models.losses.interlabelgo import InterLabelCompositeLoss
 
 
 class TestBaseObjective:
@@ -67,3 +70,52 @@ class TestBinaryCrossEntropyLoss:
         result = loss(preds, targets)
         result.backward()
         assert preds.grad is not None
+
+
+class TestInterLabelCompositeLoss:
+
+    def test_from_config(self):
+        cfg = {
+            "_target_": "profuse.models.losses.interlabelgo.InterLabelCompositeLoss",
+            "num_classes": 4,
+            "primary": "zlpr",
+            "composite": "mul",
+        }
+        obj = BaseObjective.from_config(cfg)
+        assert isinstance(obj, InterLabelCompositeLoss)
+
+    def test_computes_scalar(self):
+        loss = InterLabelCompositeLoss(num_classes=4, primary="zlpr", composite="mul")
+        preds = torch.randn(3, 4)
+        targets = torch.tensor(
+            [[1.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]]
+        )
+        result = loss(preds, targets)
+        assert result.dim() == 0
+
+    def test_loads_class_weight_from_ia_file(self, tmp_path):
+        label_map_path = tmp_path / "go_terms_to_ids.json"
+        ia_path = tmp_path / "IA.txt"
+
+        label_map_path.write_text(json.dumps({
+            "GO:0000001": 0,
+            "GO:0000002": 1,
+            "GO:0000003": 2,
+        }))
+        ia_path.write_text("GO:0000001\t1.5\nGO:0000003\t0.25\n")
+
+        loss = InterLabelCompositeLoss(
+            num_classes=3,
+            primary="zlpr",
+            composite="mul",
+            label2id=str(label_map_path),
+            ia_file=str(ia_path),
+        )
+
+        assert loss.class_weight_buf is not None
+        torch.testing.assert_close(
+            loss.class_weight_buf,
+            torch.tensor([1.5, 1.0e-16, 0.25], dtype=torch.float32),
+            atol=1e-6,
+            rtol=0.0,
+        )

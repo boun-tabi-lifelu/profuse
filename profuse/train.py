@@ -10,6 +10,7 @@ from profuse.data.runtime_split import run_runtime_split
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
+from profuse.label_space import normalize_label2id
 from pytorch_lightning import Trainer
 from pathlib import Path
 
@@ -85,6 +86,7 @@ def main(cfg: DictConfig):
 
     # Hydra run dir ---
     run_dir = Path(HydraConfig.get().run.dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
     logger.info(f"Hydra run dir: {run_dir}")
 
     # Ensure trainer.default_root_dir points to Hydrating run dir ---
@@ -103,15 +105,30 @@ def main(cfg: DictConfig):
         OmegaConf.update(cfg, "dataset.dataset_name", None, force_add=True)
         OmegaConf.update(cfg, "dataset.download_if_missing", False, force_add=True)
 
-    logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
+    logger.debug("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
 
 
     logger.info("Loading dataset with config: %s", cfg.dataset)
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
-    loader.setup()
-    logger.info("Dataset loaded: %s", loader)
+
+    # Ensure the manager has loaded the dataset before deriving label-space-dependent
+    # config like num_classes/label maps. Trainer.fit() will still call setup() later
+    # to construct torch datasets and dataloaders.
+    loader.mgr.ensure_ready()
+
+    if OmegaConf.select(cfg, "dataset.support_threshold") is None and loader.mgr.support_threshold is not None:
+        OmegaConf.update(
+            cfg,
+            "dataset.support_threshold",
+            int(loader.mgr.support_threshold),
+            force_add=True,
+        )
+
+    label_map_path = run_dir / "go_terms_to_ids.json"
+    loader.mgr.save_go_terms_to_ids(str(label_map_path))
+    OmegaConf.update(cfg, "dataset.label_map_path", str(label_map_path), force_add=True)
 
     # Auto-detect num_classes if not provided
     if cfg.dataset.num_classes is None:
@@ -129,7 +146,7 @@ def main(cfg: DictConfig):
     # Inject label2id/id2label into model config for models that need it at instantiation
     # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
     if hasattr(cfg.model, "id2label") or hasattr(cfg.model, "label2id"):
-        label2id = copy.deepcopy(loader.mgr.go_terms_to_ids)       # {"GO:xxx": 0}
+        label2id = normalize_label2id(copy.deepcopy(loader.mgr.go_terms_to_ids))       # {"GO:xxx": 0}
         id2label = {v: k for k, v in label2id.items()}              # {0: "GO:xxx"}
         OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
         OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)

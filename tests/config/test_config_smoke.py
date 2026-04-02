@@ -55,6 +55,35 @@ def test_train_config_composes_with_models(model: str, dataset: str):
 
 
 @pytest.mark.parametrize(
+    "objective",
+    [
+        "interlabelgo",
+        "interlabelgo_paper",
+        "interlabelgo_zlpr",
+        "interlabelgo_zlpr_ptf1",
+        "interlabelgo_zlpr_gof1",
+        "interlabelgo_bce",
+        "interlabelgo_bce_ptf1_gof1",
+    ],
+)
+def test_train_config_composes_with_interlabelgo_objective_variants(objective: str):
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(
+            config_name="train",
+            overrides=[
+                "model=interlabelgo_preset",
+                "dataset=cafa3",
+                f"objective={objective}",
+                "callbacks=none",
+                "scheduler=none",
+            ],
+        )
+
+    assert cfg.model is not None
+    assert cfg.objective is not None
+
+
+@pytest.mark.parametrize(
     "split_runtime",
     ["none", "cafa3_random", "cafa3_sequence_similarity_s50"],
 )

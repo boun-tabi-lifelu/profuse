@@ -1,6 +1,6 @@
 defaults:
   - /pooling@pooling: none
-  - /prediction_head@heads: deepgoplus_linear
+  - /prediction_head@heads: deepgoplus_paper
   - _self_
 
 _target_: profuse.models.base_model.BaseModel

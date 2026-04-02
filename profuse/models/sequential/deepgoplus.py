@@ -22,7 +22,7 @@ import json
 @dataclass
 class DeepGOPlusConfig:
     protein_encoder: ProteinCNNEncoderConfig = ProteinCNNEncoderConfig()
-    head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1)
+    head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1, hidden_dims=[1], dropout=0.0)
     featuriser: ProteinFeaturizerConfig = ProteinFeaturizerConfig(mode="sequence", seq_cfg=SequenceConfig()) # aa one-hot encoding
     task_transform: Optional[Dict[str, Any]] = None
     aspect: Optional[str] = None  # e.g. "MF", "BP", "CC"
@@ -52,7 +52,7 @@ class DeepGOPlusPresetConfig:
     max_kernel: int = 128
     step: int = 8
     activation: str = "relu"
-    head_hidden: List[int] = field(default_factory=lambda: [100, 100])
+    head_hidden: List[int] = field(default_factory=list)
     dropout: float = 0.0
     num_classes: int = 1
     aspect: Optional[str] = None
@@ -78,6 +78,8 @@ def build_deepgoplus(
             cfg.head_hidden = list(head_cfg["hidden_dims"])
         if "dropout" in head_cfg and head_cfg["dropout"] is not None:
             cfg.dropout = float(head_cfg["dropout"])
+    if not cfg.head_hidden:
+        cfg.head_hidden = [cfg.num_classes]
 
     cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
     full = DeepGOPlusConfig(
@@ -136,7 +138,7 @@ class DeepGOPlus(HubBaseModel):
         head_cfg = normalize_function_head_config(
             head,
             default_output_dim=1,
-            default_hidden_dims=[100, 100],
+            default_hidden_dims=[1],
             default_dropout=0.0,
         )
 
@@ -302,7 +304,7 @@ if __name__ == "__main__":
     # Example usage
     model = DeepGOPlus(
         protein_encoder=ProteinCNNEncoderConfig(),
-        head=FunctionHeadConfig(output_dim=2, hidden_dims=[100, 100], dropout=0.1),
+        head=FunctionHeadConfig(output_dim=2, hidden_dims=[2], dropout=0.0),
         aspect="BP",
         label2id={"GO:0008150": 0, "GO:0003674": 1},
     )

@@ -22,6 +22,12 @@ from profuse.models.base_model import BaseModel
 from profuse.models.schema.inputs import BatchProteinInput
 
 from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
+from profuse.label_space import (
+    ensure_label_space_match,
+    id2label_to_label2id,
+    normalize_label2id,
+    write_prediction_label_map,
+)
 
 
 
@@ -217,6 +223,44 @@ def _load_mapping_config(mapping_value: Any) -> Dict[str, Any] | None:
     return raw_value
 
 
+def _realign_dataset_label_space_to_model(
+    *,
+    model_label2id: Dict[str, int],
+    dataset_manager,
+    dataset_split: str,
+) -> bool:
+    dataset_label2id = getattr(dataset_manager, "go_terms_to_ids", None)
+    if not isinstance(dataset_label2id, dict) or not dataset_label2id:
+        return False
+
+    normalized_model = normalize_label2id(model_label2id)
+    normalized_dataset = normalize_label2id(dataset_label2id)
+
+    if normalized_model == normalized_dataset:
+        return False
+
+    if set(normalized_model) != set(normalized_dataset):
+        return False
+
+    dataset = getattr(dataset_manager, "dataset", None)
+    if dataset is None or not hasattr(dataset, "transform_labels"):
+        raise ValueError(
+            "Inference dataset label space uses the same GO terms as the model checkpoint "
+            "but a different index order, and the dataset cannot be realigned because "
+            "dataset.transform_labels is unavailable."
+        )
+
+    logger.warning(
+        "Inference dataset label space (%s) has the same GO terms as the model checkpoint "
+        "but a different index order; realigning to model.id2label/label2id ordering.",
+        dataset_split,
+    )
+    dataset_manager.go_terms_to_ids = dict(normalized_model)
+    dataset_manager.num_classes = len(normalized_model)
+    dataset.transform_labels(dataset_manager.go_terms_to_ids, multi_hot=True)
+    return True
+
+
 @hydra.main(config_path="conf", config_name="inference", version_base="1.1")
 def main(cfg: DictConfig) -> None:
     """
@@ -265,6 +309,7 @@ def main(cfg: DictConfig) -> None:
     device = cfg.inference.get("device", "cpu")
     threshold = float(cfg.inference.get("threshold", 0.0))
     output_csv = cfg.inference.get("output_csv", "predictions.csv")
+    enforce_label_space_match = bool(cfg.inference.get("enforce_label_space_match", True))
     device, map_location = _resolve_runtime_device(device, map_location)
 
     hydra_run_dir = _resolve_local_path(HydraConfig.get().run.dir)
@@ -283,9 +328,8 @@ def main(cfg: DictConfig) -> None:
     # ------------------------------------------------------------------ #
     if model_source == "local":
         assert run_dir is not None
-        config_path = run_dir / "config.yaml"
-        if not config_path.is_file():
-            raise FileNotFoundError(f"Training config not found at {config_path}")
+        config_path = BaseModel.resolve_config_path(str(run_dir), model_filename)
+        logger.info("Using training config from: %s", config_path)
         train_cfg = OmegaConf.load(config_path)
         resolved_train_model_cfg = (
             _resolve_cfg_paths(train_cfg.model)
@@ -399,6 +443,7 @@ def main(cfg: DictConfig) -> None:
         id_to_go = _extract_id_to_go_from_model(model)
         if id_to_go:
             logger.info("Recovered %d GO terms from loaded model metadata.", len(id_to_go))
+    model_label2id = id2label_to_label2id(id_to_go) if id_to_go is not None else None
     model.to(device)
     model.eval()
     logger.info("Model loaded and moved to %s", device)
@@ -418,6 +463,28 @@ def main(cfg: DictConfig) -> None:
         # dataset_cfg is already a DictConfig with kwargs for ProteinDataModule
         dm = ProteinDataModule(**dataset_cfg)
         dm.setup(stage=dataset_split)
+
+        if model_label2id is not None:
+            _realign_dataset_label_space_to_model(
+                model_label2id=model_label2id,
+                dataset_manager=dm.mgr,
+                dataset_split=dataset_split,
+            )
+            try:
+                ensure_label_space_match(
+                    expected_label2id=model_label2id,
+                    actual_label2id=dm.mgr.go_terms_to_ids,
+                    expected_name="model checkpoint label space",
+                    actual_name=f"inference dataset label space ({dataset_split})",
+                )
+            except ValueError as exc:
+                if enforce_label_space_match:
+                    raise ValueError(
+                        "Inference aborted because the model checkpoint label space does not "
+                        "match the dataset label space. If this is intentional, set "
+                        f"inference.enforce_label_space_match=false. Details: {exc}"
+                    ) from exc
+                logger.warning("Ignoring label-space mismatch: %s", exc)
 
         if dataset_split == "val":
             if hasattr(dm, "val_dataloader"):
@@ -485,6 +552,9 @@ def main(cfg: DictConfig) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(all_rows, columns=["protein_id", "go_term_id", "score"])
     df.to_csv(out_path, index=False)
+    if model_label2id is not None:
+        label_map_path = write_prediction_label_map(out_path, model_label2id)
+        logger.info("Saved prediction label map to %s", label_map_path)
 
     logger.info("Predictions saved to %s", out_path)
 

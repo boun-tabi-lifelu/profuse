@@ -24,6 +24,7 @@ class _StubResidueEncoder(torch.nn.Module):
     def __init__(self, dim=64, seq_len=20):
         super().__init__()
         self.dim = dim
+        self.output_dim = dim
         self.seq_len = seq_len
         self.linear = torch.nn.Linear(dim, dim)  # something trainable
 
@@ -39,6 +40,7 @@ class _StubProteinEncoder(torch.nn.Module):
     def __init__(self, dim=64):
         super().__init__()
         self.dim = dim
+        self.output_dim = dim
         self.linear = torch.nn.Linear(dim, dim)
 
     def forward(self, protein_input):
@@ -243,3 +245,65 @@ class TestBaseModelFromConfig:
         model = BaseModel.from_config(cfg)
         assert "late" in model.fusions
         assert isinstance(model.fusions["late"], _StubFusion)
+
+    def test_from_config_auto_resolves_function_head_input_dim_from_encoder(self):
+        cfg = OmegaConf.create({
+            "_target_": "profuse.models.base_model.BaseModel",
+            "protein_encoder": {
+                "_target_": "tests.models.test_base_model._StubProteinEncoder",
+                "dim": 32,
+            },
+            "pooling": None,
+            "heads": {
+                "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                "input_dim": None,
+                "output_dim": 4,
+                "hidden_dims": [8],
+                "dropout": 0.1,
+                "activation": "relu",
+            },
+            "fusion": None,
+        })
+
+        model = BaseModel.from_config(cfg)
+        head = model.heads[0]
+        assert head.get_config()["input_dim"] == 32
+        assert head.get_config()["output_dim"] == 4
+
+    def test_from_config_auto_resolves_function_head_input_dim_for_crossmodal_refine(self):
+        num_terms = 5
+        cfg = OmegaConf.create({
+            "_target_": "profuse.models.base_model.BaseModel",
+            "protein_encoder": {
+                "_target_": "tests.models.test_base_model._StubProteinEncoder",
+                "dim": 16,
+            },
+            "pooling": None,
+            "heads": {
+                "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                "input_dim": None,
+                "output_dim": num_terms,
+                "hidden_dims": [8],
+                "dropout": 0.1,
+                "activation": "relu",
+            },
+            "go_encoder": {
+                "_target_": "tests.models.test_base_model._StubGOEncoder",
+                "num_embeddings": num_terms,
+                "embedding_dim": 8,
+            },
+            "fusion": {
+                "crossmodal": {
+                    "_target_": "profuse.models.fusion.latent_fusion.LatentFusion",
+                    "protein_dim": 16,
+                    "label_dim": 8,
+                    "latent_dim": 4,
+                    "hidden_dims": [8],
+                }
+            },
+        })
+
+        model = BaseModel.from_config(cfg)
+        head = model.heads[0]
+        assert head.get_config()["input_dim"] == num_terms
+        assert head.get_config()["output_dim"] == num_terms

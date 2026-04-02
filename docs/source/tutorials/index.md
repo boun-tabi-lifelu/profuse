@@ -20,6 +20,7 @@ neural_model_training
 ensemble_training
 new_model
 evaluation
+plotting
 ```
 
 ## Recommended learning order
@@ -30,6 +31,7 @@ evaluation
 4. [Neural Model Training](neural_model_training.md)
 5. [Training Alignment-Based Baselines](baseline_training.md)
 6. [Evaluation](evaluation.md)
+7. [Plotting](plotting.md)
 
 ## Current config layout
 

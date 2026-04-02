@@ -42,8 +42,6 @@ bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh --benchmark-
 ## Canonical runner examples
 
 ```bash
-<<<<<<< HEAD
-=======
 bash experiments/scripts/run/train_predict_eval_precomputed_esm1b.sh \
   --run-tag esm1b_emb_v1 \
   --exp-prefix esm1b_emb_v1
@@ -58,7 +56,6 @@ bash experiments/scripts/run/inference_splits.sh \
 ```
 
 ```bash
->>>>>>> origin/main
 bash experiments/scripts/run/train_and_benchmark_splits.sh \
   --model deepgoplus \
   --dataset cafa3 \

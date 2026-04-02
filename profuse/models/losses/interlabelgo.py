@@ -1,8 +1,47 @@
+import json
+from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, Literal
 import torch
 import torch.nn.functional as F
 
 from profuse.models.losses.classification import BaseClassificationObjective
+
+
+def _load_label2id(label2id: Optional[Dict[str, int] | str]) -> Optional[Dict[str, int]]:
+    if label2id is None:
+        return None
+    if isinstance(label2id, dict):
+        return {str(term): int(idx) for term, idx in label2id.items()}
+    with open(label2id, "r") as f:
+        loaded = json.load(f)
+    return {str(term): int(idx) for term, idx in loaded.items()}
+
+
+def _load_ia_map(ia_file: str | Path) -> Dict[str, float]:
+    ia_map: Dict[str, float] = {}
+    with open(ia_file, "r") as f:
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) < 2:
+                continue
+            ia_map[str(parts[0])] = float(parts[1])
+    return ia_map
+
+
+def _build_class_weight_from_ia(
+    *,
+    num_classes: int,
+    label2id: Dict[str, int],
+    ia_file: str | Path,
+    ia_floor: float,
+) -> torch.Tensor:
+    ia_map = _load_ia_map(ia_file)
+    weights = torch.full((num_classes,), float(ia_floor), dtype=torch.float32)
+    for go_term, idx in label2id.items():
+        if idx < 0 or idx >= num_classes:
+            raise ValueError(f"label2id index out of bounds for {go_term}: {idx}")
+        weights[idx] = float(ia_map.get(go_term, 0.0)) + float(ia_floor)
+    return weights
 
 
 class ZLPRLoss(BaseClassificationObjective):
@@ -291,6 +330,11 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
         # BCE
         bce_label_smoothing: float = 0.0,
         pos_weight: Optional[torch.Tensor] = None,   # [C]
+        # Optional paper-style IA weighting for the soft-Fbeta terms
+        label2id: Optional[Dict[str, int] | str] = None,
+        ia_file: Optional[str] = None,
+        class_weight: Optional[torch.Tensor | list[float]] = None,
+        ia_floor: float = 1e-16,
         # ZLPR
         zlpr_temperature: float = 1.0,
         zlpr_margin: float = 0.0,
@@ -308,6 +352,8 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
         self.lambda_fbeta_go = float(lambda_fbeta_go)
         self.fbeta_beta = float(fbeta_beta)
         self.bce_label_smoothing = float(bce_label_smoothing)
+        self.ia_file = str(ia_file) if ia_file is not None else None
+        self.ia_floor = float(ia_floor)
         self.eps = float(eps)
 
         # submodules
@@ -321,13 +367,34 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
 
         # BCE pos_weight buffer (kept here so users can still pass pos_weight once)
         self.register_buffer("pos_weight_buf", None, persistent=False)
+        self.register_buffer("class_weight_buf", None, persistent=False)
         if pos_weight is not None:
             self.set_pos_weight(pos_weight)
+        if class_weight is not None:
+            if isinstance(class_weight, list):
+                class_weight = torch.tensor(class_weight, dtype=torch.float32)
+            self.set_class_weight(class_weight)
+        elif ia_file is not None and label2id is not None:
+            resolved_label2id = _load_label2id(label2id)
+            if resolved_label2id is None:
+                raise ValueError("label2id could not be resolved for IA-weighted InterLabelGO loss")
+            ia_weight = _build_class_weight_from_ia(
+                num_classes=num_classes,
+                label2id=resolved_label2id,
+                ia_file=ia_file,
+                ia_floor=self.ia_floor,
+            )
+            self.set_class_weight(ia_weight)
 
     def set_pos_weight(self, pos_weight: torch.Tensor) -> None:
         if pos_weight.ndim != 1 or pos_weight.numel() != self.num_classes:
             raise ValueError("pos_weight must be 1D with length=num_classes")
         self.register_buffer("pos_weight_buf", pos_weight.detach().clone())
+
+    def set_class_weight(self, class_weight: torch.Tensor) -> None:
+        if class_weight.ndim != 1 or class_weight.numel() != self.num_classes:
+            raise ValueError("class_weight must be 1D with length=num_classes")
+        self.register_buffer("class_weight_buf", class_weight.detach().clone().float())
 
     # BCE term (logits)
     def _bce(
@@ -383,11 +450,12 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
             raise ValueError("predictions and targets must be [B, C] with equal shapes")
 
         comps: Dict[str, torch.Tensor] = {}
+        effective_class_weight = class_weight if class_weight is not None else self.class_weight_buf
 
         # Primary
         if self.primary == "bce":
             primary_val = self._bce(predictions, targets,
-                                    class_weight=class_weight,
+                                    class_weight=effective_class_weight,
                                     sample_weight=sample_weight,
                                     label_mask=label_mask)
             primary_val = self.lambda_ce * primary_val
@@ -403,13 +471,13 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
         l_f_prot = self.lambda_fbeta_protein * self.fbeta_protein.compute_loss(
             predictions, targets,
             probs_from_logits=True,
-            class_weight=class_weight, sample_weight=sample_weight,
+            class_weight=effective_class_weight, sample_weight=sample_weight,
             label_mask=label_mask
         )
         l_f_go = self.lambda_fbeta_go * self.fbeta_go.compute_loss(
             predictions, targets,
             probs_from_logits=True,
-            class_weight=class_weight, sample_weight=sample_weight,
+            class_weight=effective_class_weight, sample_weight=sample_weight,
             label_mask=label_mask
         )
         comps["loss_fbeta_protein"] = l_f_prot.detach()
@@ -439,6 +507,9 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
             "fbeta_beta": self.fbeta_beta,
             "bce_label_smoothing": self.bce_label_smoothing,
             "has_pos_weight": self.pos_weight_buf is not None,
+            "has_class_weight": self.class_weight_buf is not None,
+            "ia_file": self.ia_file,
+            "ia_floor": self.ia_floor,
             "zlpr_temperature": self.zlpr.temperature,
             "zlpr_margin": self.zlpr.margin,
             "eps": self.eps,

@@ -17,8 +17,12 @@ class FunctionHeadConfig:
     def __post_init__(self):
         if self.output_dim <= 0:
             raise ValueError("FunctionHeadConfig.output_dim must be > 0")
-        if not self.hidden_dims or any(h <= 0 for h in self.hidden_dims):
-            raise ValueError("FunctionHeadConfig.hidden_dims must be a non-empty list of positive ints.")
+        if self.hidden_dims is None:
+            self.hidden_dims = []
+        else:
+            self.hidden_dims = list(self.hidden_dims)
+        if any(h <= 0 for h in self.hidden_dims):
+            raise ValueError("FunctionHeadConfig.hidden_dims must contain only positive ints.")
 
 
 class FunctionPredictionHead(BasePredictionHead):

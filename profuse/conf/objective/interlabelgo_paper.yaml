@@ -1,0 +1,23 @@
+_target_: profuse.models.losses.interlabelgo.InterLabelCompositeLoss
+num_classes: ${dataset.num_classes}
+
+primary: "zlpr"
+composite: "mul"
+
+lambda_ce: 0.0
+lambda_zlpr: 1.0
+lambda_fbeta_protein: 1.0
+lambda_fbeta_go: 1.0
+
+fbeta_beta: 1.0
+bce_label_smoothing: 0.0
+pos_weight: null
+
+ia_file: null
+label2id: ${dataset.label_map_path}
+class_weight: null
+ia_floor: 1.0e-16
+
+zlpr_temperature: 1.0
+zlpr_margin: 0.0
+eps: 1.0e-8

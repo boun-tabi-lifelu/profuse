@@ -81,6 +81,68 @@ def test_build_metrics_best_dataframe_includes_non_threshold_metric():
     assert float(macro_row["aupr_term_macro"]) == 0.42
 
 
+def test_build_metrics_best_dataframe_maps_selected_weighted_columns():
+    evaluator = Evaluator.__new__(Evaluator)
+
+    metrics_full_df = pd.DataFrame(
+        {
+            "ns": ["MFO", "MFO"],
+            "tau": [0.1, 0.2],
+            "f": [0.5, 0.6],
+            "f_w": [0.4, 0.9],
+            "pr": [0.55, 0.60],
+            "rc": [0.45, 0.60],
+            "pr_w": [0.35, 0.82],
+            "rc_w": [0.50, 0.95],
+            "tp": [2.0, 3.0],
+            "fp": [1.0, 2.0],
+            "fn": [2.0, 1.0],
+            "tp_w": [2.25, 5.6789],
+            "fp_w": [1.50, 1.2345],
+            "fn_w": [1.75, 0.9876],
+        }
+    )
+    results_struct = SimpleNamespace(
+        items=[
+            SimpleNamespace(
+                ns="MFO",
+                best_scores={"f_w": 0.9},
+                best_taus={"f_w": 0.2},
+            )
+        ]
+    )
+
+    best_df = evaluator._build_metrics_best_dataframe(metrics_full_df, results_struct)
+
+    row = best_df[best_df["best_metric"] == "f_w"].iloc[0]
+    assert float(row["selected_score"]) == 0.9
+    assert float(row["selected_pr"]) == 0.82
+    assert float(row["selected_rc"]) == 0.95
+    assert float(row["selected_tp"]) == 5.6789
+    assert float(row["selected_fp"]) == 1.2345
+    assert float(row["selected_fn"]) == 0.9876
+
+
+def test_format_metrics_dataframe_keeps_weighted_counts_as_decimals():
+    evaluator = Evaluator.__new__(Evaluator)
+    df = pd.DataFrame(
+        {
+            "ns": ["MFO"],
+            "tp_w": [5.6789],
+            "fp_w": [1.2345],
+            "fn_w": [0.9876],
+            "tp": [3.0],
+            "n": [42.0],
+        }
+    )
+
+    formatted = evaluator._format_metrics_dataframe(df)
+
+    assert formatted.loc[0, "tp_w"] == "5.6789"
+    assert formatted.loc[0, "fp_w"] == "1.2345"
+    assert formatted.loc[0, "fn_w"] == "0.9876"
+
+
 def test_prediction_key_is_stable_across_path_normalization(tmp_path):
     evaluator = Evaluator.__new__(Evaluator)
     pred_file = tmp_path / "predictions" / "model.tsv"
