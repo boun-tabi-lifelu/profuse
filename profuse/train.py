@@ -5,6 +5,7 @@ from typing import Optional
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
 from profuse.models.lightning_module import BaseLightningModule
+from profuse.models.utils import load_torch_checkpoint
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.data.runtime_split import run_runtime_split
 from profuse.logger import BaseLogger
@@ -169,8 +170,6 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer,
         callbacks=callbacks,
         logger=trainer_logger,
-        # PyTorch 2.6+ compatibility: allow loading checkpoints with configs/callbacks
-        # Safe for internally generated checkpoints
         # limit_train_batches=3,    #  only 10 training batches
         # limit_val_batches=3,       # only 10 validation batches
         # limit_test_batches=10,      # only 10 test batches
@@ -190,26 +189,32 @@ def main(cfg: DictConfig):
 
         loader.setup(stage="test")
 
-        dataloader = loader.test_dataloader() if hasattr(loader, "test_dataloader") else loader.get_test_loader()
+        dataloader = (
+            loader.test_dataloader()
+            if hasattr(loader, "test_dataloader")
+            else loader.get_test_loader()
+        )
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        # PyTorch 2.6+ changed weights_only default to True, but our checkpoints
-        # contain OmegaConf/typing objects via save_hyperparameters(). We trust
-        # our own checkpoints, so weights_only=False is safe here.
-        # Patch torch.load directly to force weights_only=False for checkpoint loading.
-        import torch as _torch
-        _orig_torch_load = _torch.load
-        def _patched_torch_load(f, map_location=None, pickle_module=None, **kwargs):
-            kwargs['weights_only'] = False
-            if pickle_module is not None:
-                return _orig_torch_load(f, map_location=map_location, pickle_module=pickle_module, **kwargs)
-            return _orig_torch_load(f, map_location=map_location, **kwargs)
-        _torch.load = _patched_torch_load
-        try:
-            predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
-        finally:
-            _torch.load = _orig_torch_load
+        if ckpt_path is not None:
+            checkpoint = load_torch_checkpoint(ckpt_path, map_location="cpu")
+            state_dict = (
+                checkpoint["state_dict"]
+                if isinstance(checkpoint, dict) and "state_dict" in checkpoint
+                else checkpoint
+            )
+            if not isinstance(state_dict, dict):
+                raise TypeError(
+                    f"Checkpoint at {ckpt_path} did not resolve to a state_dict-compatible mapping."
+                )
+            lightning_module.load_state_dict(state_dict)
+
+        predictions = trainer.predict(
+            model=lightning_module,
+            dataloaders=dataloader,
+            ckpt_path=None,
+        )
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")

@@ -118,6 +118,13 @@ class TestBaseLightningModule:
         assert module.model is not None
         assert module.objective is not None
 
+    def test_hyperparameters_are_saved_as_resolved_plain_data(self):
+        module = BaseLightningModule(_cfg_with_num_classes_interpolation())
+
+        assert module.hparams["dataset"]["num_classes"] == 5
+        assert module.hparams["model"]["heads"][0]["output_dim"] == 5
+        assert module.hparams["objective"]["num_classes"] == 5
+
     def test_forward(self, module, batch):
         out = module(batch)
         assert out.logits.shape == (2, 5)
