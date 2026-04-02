@@ -1564,6 +1564,112 @@ class GOADownloader(BaseDownloader):
 
 class UniProtRestAPIDownloader:
     """Downloads protein sequences from UniProt REST API."""
+
+    STREAM_URL = "https://rest.uniprot.org/uniprotkb/stream"
+    DEFAULT_BATCH_SIZE = 100
+    MAX_BATCH_WORKERS = 3
+
+    @staticmethod
+    def _chunk_protein_ids(protein_ids: List[str], batch_size: int) -> List[List[str]]:
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        return [protein_ids[i:i + batch_size] for i in range(0, len(protein_ids), batch_size)]
+
+    @staticmethod
+    def _extract_accession_from_fasta_header(header: str) -> Optional[str]:
+        if not header.startswith(">"):
+            return None
+
+        token = header[1:].strip().split()[0]
+        if "|" in token:
+            parts = token.split("|")
+            if len(parts) >= 2 and parts[1]:
+                return parts[1]
+        return token or None
+
+    def _parse_fasta_response(self, content: str) -> Dict[str, str]:
+        sequences: Dict[str, str] = {}
+        current_accession: Optional[str] = None
+        current_sequence: List[str] = []
+
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+
+            if line.startswith(">"):
+                if current_accession and current_sequence:
+                    sequences[current_accession] = "".join(current_sequence)
+                current_accession = self._extract_accession_from_fasta_header(line)
+                current_sequence = []
+                continue
+
+            if current_accession is not None:
+                current_sequence.append("".join(line.split()))
+
+        if current_accession and current_sequence:
+            sequences[current_accession] = "".join(current_sequence)
+
+        return sequences
+
+    def get_sequences_batch(self, protein_ids: List[str], timeout: int = 60) -> Dict[str, Optional[str]]:
+        """
+        Retrieve multiple protein sequences from UniProt in a single stream request.
+
+        Args:
+            protein_ids: UniProt protein identifiers to fetch in one batch.
+            timeout: Request timeout in seconds.
+
+        Returns:
+            Mapping from protein_id -> sequence (or None when not returned by UniProt).
+        """
+        if not protein_ids:
+            return {}
+
+        query = " OR ".join(f"accession:{protein_id}" for protein_id in protein_ids)
+
+        try:
+            response = requests.get(
+                self.STREAM_URL,
+                params={"format": "fasta", "query": f"({query})"},
+                timeout=timeout,
+            )
+            response.raise_for_status()
+        except Exception as e:
+            logger.warning(
+                "Failed to download UniProt batch of %d accessions via stream endpoint: %s",
+                len(protein_ids),
+                e,
+            )
+            return {protein_id: None for protein_id in protein_ids}
+
+        sequences = self._parse_fasta_response(response.text)
+        results = {protein_id: sequences.get(protein_id) for protein_id in protein_ids}
+
+        missing_count = sum(1 for sequence in results.values() if sequence is None)
+        if missing_count:
+            logger.info(
+                "UniProt stream batch returned %d/%d sequences; %d will use per-ID fallback",
+                len(protein_ids) - missing_count,
+                len(protein_ids),
+                missing_count,
+            )
+
+        return results
+
+    def _get_sequence_with_retry(self, uniprot_id: str, retries: int = 2) -> Optional[str]:
+        for attempt in range(retries + 1):
+            sequence = self.get_sequence(uniprot_id)
+            if sequence is not None:
+                return sequence
+            if attempt < retries:
+                logger.info(
+                    "Retrying UniProt sequence download for %s (%d/%d)",
+                    uniprot_id,
+                    attempt + 1,
+                    retries,
+                )
+        return None
     
     def get_sequence(self, uniprot_id: str) -> Optional[str]:   
         """
@@ -1599,62 +1705,83 @@ class UniProtRestAPIDownloader:
             logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
             return None
 
-    def get_sequences_parallel(self, protein_ids: List[str], max_workers: int = 8) -> Dict[str, Optional[str]]:
+    def get_sequences_parallel(
+        self,
+        protein_ids: List[str],
+        max_workers: int = 8,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+    ) -> Dict[str, Optional[str]]:
         """
-        Download multiple protein sequences in parallel.
+        Download multiple protein sequences using batched UniProt stream requests.
         
         Args:
             protein_ids: List of UniProt protein identifiers
-            max_workers: Number of parallel workers for downloads
+            max_workers: Requested number of parallel workers. Batch requests are capped.
+            batch_size: Number of accessions to include per UniProt stream request.
             
         Returns:
             Dictionary mapping protein_id -> sequence (or None if failed)
         """
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        import threading
-        
-        results = {}
-        lock = threading.Lock()
-        processed_count = 0
-        total_count = len(protein_ids)
-        
-        def download_single(protein_id: str) -> Tuple[str, Optional[str]]:
-            """Download sequence for a single protein."""
-            nonlocal processed_count
-            
-            sequence = self.get_sequence(protein_id)
-            
-            with lock:
-                processed_count += 1
-                # Show progress every 20 downloads
-                if processed_count % 20 == 0:
-                    logger.info(f"    - Downloaded {processed_count}/{total_count} sequences")
-            
-            return protein_id, sequence
-        
-        logger.info(f"Downloading sequences for {total_count} proteins using {max_workers} workers...")
-        
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            # Submit all download tasks
-            future_to_protein = {
-                executor.submit(download_single, protein_id): protein_id 
-                for protein_id in protein_ids
+
+        unique_ids = list(dict.fromkeys(str(protein_id) for protein_id in protein_ids))
+        total_count = len(unique_ids)
+        if total_count == 0:
+            return {}
+
+        batches = self._chunk_protein_ids(unique_ids, batch_size)
+        batch_workers = min(max(1, max_workers), self.MAX_BATCH_WORKERS, len(batches))
+        results: Dict[str, Optional[str]] = {}
+
+        logger.info(
+            "Downloading sequences for %d proteins using %d stream workers across %d batches (batch_size=%d)",
+            total_count,
+            batch_workers,
+            len(batches),
+            batch_size,
+        )
+
+        with ThreadPoolExecutor(max_workers=batch_workers) as executor:
+            future_to_batch = {
+                executor.submit(self.get_sequences_batch, batch): batch
+                for batch in batches
             }
-            
-            # Collect results as they complete
-            for future in as_completed(future_to_protein):
-                protein_id, sequence = future.result()
-                results[protein_id] = sequence
-        
-        successful_downloads = sum(1 for seq in results.values() if seq is not None)
-        logger.info(f"Successfully downloaded {successful_downloads}/{total_count} sequences")
+
+            completed_batches = 0
+            for future in as_completed(future_to_batch):
+                batch_results = future.result()
+                results.update(batch_results)
+                completed_batches += 1
+                logger.info("    - Completed UniProt stream batch %d/%d", completed_batches, len(batches))
+
+        missing_ids = [protein_id for protein_id in unique_ids if results.get(protein_id) is None]
+        if missing_ids:
+            fallback_workers = min(max(1, max_workers), self.MAX_BATCH_WORKERS, len(missing_ids))
+            logger.info(
+                "Falling back to per-ID UniProt requests for %d proteins using %d workers",
+                len(missing_ids),
+                fallback_workers,
+            )
+
+            with ThreadPoolExecutor(max_workers=fallback_workers) as executor:
+                future_to_protein = {
+                    executor.submit(self._get_sequence_with_retry, protein_id): protein_id
+                    for protein_id in missing_ids
+                }
+                for future in as_completed(future_to_protein):
+                    protein_id = future_to_protein[future]
+                    results[protein_id] = future.result()
+
+        successful_downloads = sum(1 for sequence in results.values() if sequence is not None)
+        logger.info("Successfully downloaded %d/%d sequences", successful_downloads, total_count)
 
         return results
     
     def get_sequences_with_records(self, 
                                  protein_ids: Union[List[str], set[str]], 
                                  goa_dataset: ProteinDataset,
-                                 max_workers: int = 8) -> List[ProteinRecord]:
+                                 max_workers: int = 8,
+                                 batch_size: int = DEFAULT_BATCH_SIZE) -> List[ProteinRecord]:
         """
         Download sequences and return updated ProteinRecord objects.
         
@@ -1662,15 +1789,17 @@ class UniProtRestAPIDownloader:
             protein_ids: List of UniProt protein identifiers
             goa_dataset: Dataset containing the protein records to update
             max_workers: Number of parallel workers for downloads
+            batch_size: Number of accessions per UniProt stream request
             
         Returns:
             List of ProteinRecord objects with sequences added
         """
         protein_ids_list = list(protein_ids)
-        sequences = self.get_sequences_parallel(protein_ids_list, max_workers)
+        sequences = self.get_sequences_parallel(protein_ids_list, max_workers, batch_size=batch_size)
         
         updated_records = []
-        for protein_id, sequence in sequences.items():
+        for protein_id in protein_ids_list:
+            sequence = sequences.get(protein_id)
             if sequence is not None and protein_id in goa_dataset.records:
                 # Update the record with the sequence
                 record = goa_dataset.records[protein_id]

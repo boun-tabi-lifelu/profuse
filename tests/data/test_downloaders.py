@@ -2041,6 +2041,83 @@ class TestUniProtRestAPIDownloader:
         
         assert sequence == "MESAITLWQFLL"
 
+    @patch('requests.get')
+    def test_get_sequences_batch_success(self, mock_get):
+        """Test successful batched sequence retrieval via UniProt stream endpoint."""
+        mock_response = Mock()
+        mock_response.text = (
+            ">sp|P12345|TEST_HUMAN Test protein\nMKTVLGLVLL\n"
+            ">tr|Q67890|TEST_MOUSE Test protein\nMESAITLWQFLL\n"
+        )
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequences = downloader.get_sequences_batch(["P12345", "Q67890"])
+
+        assert sequences == {
+            "P12345": "MKTVLGLVLL",
+            "Q67890": "MESAITLWQFLL",
+        }
+        mock_get.assert_called_once()
+        call_args = mock_get.call_args
+        assert call_args[0][0] == "https://rest.uniprot.org/uniprotkb/stream"
+        assert call_args[1]["params"]["format"] == "fasta"
+        assert "accession:P12345" in call_args[1]["params"]["query"]
+        assert "accession:Q67890" in call_args[1]["params"]["query"]
+        assert call_args[1]["timeout"] == 60
+
+    def test_get_sequences_parallel_batches_requests(self):
+        """Test that parallel retrieval chunks IDs into batch requests."""
+        downloader = UniProtRestAPIDownloader()
+
+        with patch.object(
+            downloader,
+            "get_sequences_batch",
+            side_effect=[
+                {"P12345": "SEQ1", "Q67890": "SEQ2"},
+                {"P00533": "SEQ3"},
+            ],
+        ) as mock_batch:
+            sequences = downloader.get_sequences_parallel(
+                ["P12345", "Q67890", "P00533"],
+                max_workers=8,
+                batch_size=2,
+            )
+
+        assert sequences == {
+            "P12345": "SEQ1",
+            "Q67890": "SEQ2",
+            "P00533": "SEQ3",
+        }
+        assert mock_batch.call_count == 2
+        assert mock_batch.call_args_list[0].args[0] == ["P12345", "Q67890"]
+        assert mock_batch.call_args_list[1].args[0] == ["P00533"]
+
+    def test_get_sequences_parallel_falls_back_for_missing_ids(self):
+        """Test per-ID fallback when a batched stream response is incomplete."""
+        downloader = UniProtRestAPIDownloader()
+
+        with patch.object(
+            downloader,
+            "get_sequences_batch",
+            return_value={"P12345": "SEQ1", "Q67890": None},
+        ) as mock_batch:
+            with patch.object(
+                downloader,
+                "_get_sequence_with_retry",
+                return_value="SEQ2",
+            ) as mock_fallback:
+                sequences = downloader.get_sequences_parallel(
+                    ["P12345", "Q67890"],
+                    max_workers=8,
+                    batch_size=2,
+                )
+
+        assert sequences == {"P12345": "SEQ1", "Q67890": "SEQ2"}
+        mock_batch.assert_called_once_with(["P12345", "Q67890"])
+        mock_fallback.assert_called_once_with("Q67890")
+
 
 class TestUtilityFunctions:
     """Test utility functions used in downloaders."""
