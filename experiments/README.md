@@ -13,6 +13,11 @@ Then use the family-specific guide you need:
 
 - [esm1b_mlp.md](esm1b_mlp.md): pooled ESM1b embeddings plus an MLP head via
   `esm_precomputed_preset`
+- [interlabelgo.md](interlabelgo.md): `interlabelgo_preset`, paper-style
+  fusion defaults, and InterLabelGO loss variants
+- [function_prediction_heads.md](function_prediction_heads.md): summary of the
+  default function-prediction heads in the models and experiment configs, plus
+  the shared `common_mlp` head
 - [deepgoplus_family.md](deepgoplus_family.md): `deepgoplus` and
   `deepgoplus_w_esm1b`
 - [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed`

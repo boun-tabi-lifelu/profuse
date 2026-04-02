@@ -397,6 +397,17 @@ class TestPresetBuilders:
         assert preset.esm_model == "ESM-2-8M"
         assert preset.num_classes == 3
 
+    def test_interlabelgo_preset_defaults_match_paper_release(self):
+        preset = InterLabelGOPresetConfig()
+        assert preset.esm_model == "ESM-2-3B"
+        assert preset.esm_layers == [34, 35, 36]
+        assert preset.branch_hidden == [2048]
+        assert preset.branch_dropout == 0.3
+        assert preset.branch_activation == "gelu"
+        assert preset.post_concat_dim == 2048
+        assert preset.head_hidden == []
+        assert preset.dropout == 0.0
+
 
 # ============================================================
 # 5. Direct Python instantiation (DI-style)

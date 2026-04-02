@@ -94,6 +94,19 @@ The main PO2GO paper motivates this refinement stage structurally, but does not
 spell out the exact hidden width of the final MLP in the main text. In this
 repo, that default is now made explicit as `[512]` with dropout `0.1`.
 
+### `InterLabelGO`
+
+In [interlabelgo.py](/cta/users/guludogan/profuse/profuse/models/sequential/interlabelgo.py),
+the function-prediction head itself is intentionally small:
+
+- hidden dims: `[]`
+- dropout: `0.0`
+- output dim: runtime `num_classes`
+- input dim: `2048` after the multi-branch fusion block
+
+Most of the InterLabelGO capacity lives in the three branch MLPs and the
+post-concat fusion block, not in a deep output head.
+
 ## Experiment-config defaults
 
 These are the head presets currently wired into the main experiment YAMLs.
@@ -135,6 +148,23 @@ It uses
 - dropout: `0.1`
 
 This matches the intended refinement-head behavior of PO2GO.
+
+### `interlabelgo_preset`
+
+It uses
+[interlabelgo_linear.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
+plus
+[interlabelgo_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/fusion/interlabelgo_paper.yaml):
+
+- head hidden dims: `[]`
+- head dropout: `0.0`
+- branch hidden dims: `[2048]`
+- branch activation: `gelu`
+- branch dropout: `0.3`
+- post-concat dim: `2048`
+
+The preset also follows the authors' aspect-specific residual rule:
+`BPO=true`, `MFO=false`, `CCO=false`.
 
 ### `esm_precomputed` and `esm_precomputed_preset`
 
@@ -273,5 +303,7 @@ For preset-builder models:
 - [deepgoplus_linear.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepgoplus_linear.yaml)
 - [deepfri_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepfri_paper.yaml)
 - [po2go_refine.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/po2go_refine.yaml)
+- [interlabelgo_linear.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
+- [interlabelgo_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/fusion/interlabelgo_paper.yaml)
 - [esm_precomputed_mlp.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/esm_precomputed_mlp.yaml)
 - [esm_mlp_head.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/esm_mlp_head.yaml)

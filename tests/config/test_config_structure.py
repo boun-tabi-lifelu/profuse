@@ -98,6 +98,22 @@ class TestConfigStructure:
         assert "common_mlp_deep.yaml" in yaml_files, "Missing common_mlp_deep prediction_head config"
         assert "common_mlp_large.yaml" in yaml_files, "Missing common_mlp_large prediction_head config"
 
+    def test_library_objective_group_has_interlabelgo_variants(self):
+        """Library objective/ should include the InterLabelGO composite variants."""
+        dir_path = LIBRARY_CONF / "objective"
+        assert dir_path.exists(), "profuse/conf/objective/ does not exist"
+
+        yaml_files = [f.name for f in dir_path.glob("*.yaml")]
+        assert "default.yaml" in yaml_files, "Missing default objective config"
+        assert "bce.yaml" in yaml_files, "Missing bce objective config"
+        assert "interlabelgo.yaml" in yaml_files, "Missing interlabelgo objective config"
+        assert "interlabelgo_paper.yaml" in yaml_files, "Missing interlabelgo_paper objective config"
+        assert "interlabelgo_zlpr.yaml" in yaml_files, "Missing interlabelgo_zlpr objective config"
+        assert "interlabelgo_zlpr_ptf1.yaml" in yaml_files, "Missing interlabelgo_zlpr_ptf1 objective config"
+        assert "interlabelgo_zlpr_gof1.yaml" in yaml_files, "Missing interlabelgo_zlpr_gof1 objective config"
+        assert "interlabelgo_bce.yaml" in yaml_files, "Missing interlabelgo_bce objective config"
+        assert "interlabelgo_bce_ptf1_gof1.yaml" in yaml_files, "Missing interlabelgo_bce_ptf1_gof1 objective config"
+
     def test_library_fusion_group_has_default(self):
         """Library fusion/ should provide generic fusion defaults."""
         dir_path = LIBRARY_CONF / "fusion"
@@ -164,6 +180,14 @@ class TestConfigStructure:
 
         assert len(list(pred_head_dir.glob("*.yaml"))) >= 1, "No reusable prediction head configs found"
         assert len(list(fusion_dir.glob("*.yaml"))) >= 1, "No reusable fusion configs found"
+
+    def test_interlabelgo_preset_uses_paper_component_presets(self):
+        """InterLabelGO preset should wire the paper-style fusion and linear head."""
+        model_path = EXPERIMENTS_CONF / "model" / "interlabelgo_preset.yaml"
+        contents = model_path.read_text()
+
+        assert "/fusion@fusion_cfg: interlabelgo_paper" in contents
+        assert "/prediction_head@head_cfg: interlabelgo_linear" in contents
 
     def test_experiments_split_creation_exist(self):
         """Experiment configs should contain split creation configs."""
