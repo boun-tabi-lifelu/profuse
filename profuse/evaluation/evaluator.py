@@ -89,6 +89,70 @@ class Evaluator:
         return [Path(x) for x in predictions]
 
     @staticmethod
+    def _pair_threshold_prediction_files(
+        pred_files: Sequence[Path],
+        threshold_predictions: Optional[Union[str, Path, Sequence[Union[str, Path]]]],
+    ) -> Dict[Path, Path]:
+        """
+        Map each main prediction file to the file used for threshold selection.
+
+        Rules:
+        - no threshold predictions provided: reuse the main prediction files
+        - single main prediction file: require exactly one threshold file
+        - multiple main prediction files: require filename-based matching
+        """
+        if threshold_predictions is None:
+            return {pred_file: pred_file for pred_file in pred_files}
+
+        threshold_files = Evaluator._collect_prediction_files(threshold_predictions)
+        if not threshold_files:
+            raise ValueError("threshold_predictions did not resolve to any prediction files")
+
+        if len(pred_files) == 1:
+            if len(threshold_files) != 1:
+                raise ValueError(
+                    "A single evaluation prediction file requires exactly one "
+                    "threshold prediction file."
+                )
+            return {pred_files[0]: threshold_files[0]}
+
+        pred_by_name: Dict[str, Path] = {}
+        for pred_file in pred_files:
+            if pred_file.name in pred_by_name:
+                raise ValueError(
+                    "Cannot pair multiple prediction files by name because at least two "
+                    f"evaluation files share the same basename: {pred_file.name}"
+                )
+            pred_by_name[pred_file.name] = pred_file
+
+        threshold_by_name: Dict[str, Path] = {}
+        for threshold_file in threshold_files:
+            if threshold_file.name in threshold_by_name:
+                raise ValueError(
+                    "Cannot pair threshold prediction files by name because at least two "
+                    f"threshold files share the same basename: {threshold_file.name}"
+                )
+            threshold_by_name[threshold_file.name] = threshold_file
+
+        missing = sorted(set(pred_by_name) - set(threshold_by_name))
+        extra = sorted(set(threshold_by_name) - set(pred_by_name))
+        if missing or extra:
+            parts: List[str] = [
+                "When evaluating multiple prediction files, threshold prediction files "
+                "must use the same filenames as the main prediction files."
+            ]
+            if missing:
+                parts.append(f"Missing matches for: {', '.join(missing)}.")
+            if extra:
+                parts.append(f"Unmatched threshold files: {', '.join(extra)}.")
+            raise ValueError(" ".join(parts))
+
+        return {
+            pred_file: threshold_by_name[pred_file.name]
+            for pred_file in pred_files
+        }
+
+    @staticmethod
     def _prescan_prediction_files(pred_files: List[Path]) -> set[str]:
         """Read prediction files once to collect unique protein ids."""
         protein_ids: set[str] = set()
@@ -122,6 +186,7 @@ class Evaluator:
         test_subset_manifest: Optional[Union[str, Path]] = None,
         test_subsets: Optional[Sequence[str]] = None,
         threshold_split: Optional[str] = None,
+        threshold_predictions: Optional[Union[str, Path, Sequence[Union[str, Path]]]] = None,
         # optional future: labelspace_terms_by_aspect to enforce evaluation subset
         labelspace_terms: Optional[Dict[OntologyAspect, List[str]]] = None,
     ):
@@ -147,10 +212,15 @@ class Evaluator:
             test_subset_manifest: Optional `test.csv` manifest for protein subset views.
             test_subsets: Optional subset column names to evaluate from the manifest.
             threshold_split: Optional split used to choose best taus.
+            threshold_predictions: Optional prediction file(s) used only for threshold selection.
             labelspace_terms: Optional per-aspect term subset mask.
         """
         self.obo_file = Path(obo_file)
         self.pred_files = self._collect_prediction_files(predictions)
+        self.threshold_prediction_files = self._pair_threshold_prediction_files(
+            self.pred_files,
+            threshold_predictions,
+        )
 
         self.th_step = float(th_step)
         self.norm = str(norm)
@@ -280,15 +350,39 @@ class Evaluator:
                 self.threshold_split = None
             else:
                 try:
+                    threshold_predicted_protein_ids = predicted_protein_ids
+                    threshold_pred_files = list(dict.fromkeys(self.threshold_prediction_files.values()))
+                    if self.filter_by_predictions and threshold_pred_files != self.pred_files:
+                        logger.info(
+                            "Pre-scanning threshold prediction files for split '%s' "
+                            "(filter_by_predictions=True)...",
+                            self.threshold_split,
+                        )
+                        threshold_predicted_protein_ids = self._prescan_prediction_files(threshold_pred_files)
+                        logger.info(
+                            "Found %d unique proteins in threshold predictions",
+                            len(threshold_predicted_protein_ids),
+                        )
+
                     self.threshold_ground_truth = self._load_ground_truth(
                         ground_truth=ground_truth,
                         split=self.threshold_split,
-                        filter_protein_ids=predicted_protein_ids,
+                        filter_protein_ids=threshold_predicted_protein_ids,
                     )
                     self.threshold_predictions = {
-                        p: self._parse_prediction_file(p, self.threshold_ground_truth)
-                        for p in self.pred_files
+                        pred_file: self._parse_prediction_file(threshold_pred_file, self.threshold_ground_truth)
+                        for pred_file, threshold_pred_file in self.threshold_prediction_files.items()
                     }
+                    separate_threshold_files = {
+                        pred_file.name: threshold_pred_file.name
+                        for pred_file, threshold_pred_file in self.threshold_prediction_files.items()
+                        if pred_file != threshold_pred_file
+                    }
+                    if separate_threshold_files:
+                        logger.info(
+                            "Using separate threshold prediction files: %s",
+                            separate_threshold_files,
+                        )
                     logger.info(
                         "Loaded threshold split '%s' for threshold selection: %s",
                         self.threshold_split,
@@ -1185,8 +1279,14 @@ class Evaluator:
         for pred_file, threshold_preds in self.threshold_predictions.items():
             key = self._prediction_key(pred_file)
             model_name = self._model_name(pred_file)
+            threshold_pred_file = self.threshold_prediction_files.get(pred_file, pred_file)
+            logger.info(
+                "Selecting taus for %s using threshold predictions from %s",
+                pred_file.name,
+                threshold_pred_file.name,
+            )
             thresh_results, thresh_metrics_full, _ = self._run_metrics(
-                pred_file=pred_file,
+                pred_file=threshold_pred_file,
                 preds=threshold_preds,
                 gts=self.threshold_ground_truth,
                 compute_term_metrics=False,

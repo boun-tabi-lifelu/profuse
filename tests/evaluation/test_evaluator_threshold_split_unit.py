@@ -3,8 +3,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from profuse.evaluation.evaluator import Evaluator
+import profuse.evaluation.evaluator as evaluator_module
 
 
 def test_output_paths_covers_structured_and_single_modes(tmp_path):
@@ -152,6 +154,114 @@ def test_prediction_key_is_stable_across_path_normalization(tmp_path):
     key_a = evaluator._prediction_key(pred_file)
     key_b = evaluator._prediction_key(pred_file.parent / ".." / "predictions" / "model.tsv")
     assert key_a == key_b
+
+
+def test_pair_threshold_prediction_files_matches_by_name_for_multi_file_inputs(tmp_path):
+    main_dir = tmp_path / "test_predictions"
+    threshold_dir = tmp_path / "val_predictions"
+    main_dir.mkdir()
+    threshold_dir.mkdir()
+
+    main_a = main_dir / "model_a.tsv"
+    main_b = main_dir / "model_b.csv"
+    threshold_a = threshold_dir / "model_a.tsv"
+    threshold_b = threshold_dir / "model_b.csv"
+    for path in (main_a, main_b, threshold_a, threshold_b):
+        path.write_text("")
+
+    mapping = Evaluator._pair_threshold_prediction_files([main_a, main_b], threshold_dir)
+
+    assert mapping == {
+        main_a: threshold_a,
+        main_b: threshold_b,
+    }
+
+
+def test_pair_threshold_prediction_files_rejects_unmatched_multi_file_inputs(tmp_path):
+    main_dir = tmp_path / "test_predictions"
+    threshold_dir = tmp_path / "val_predictions"
+    main_dir.mkdir()
+    threshold_dir.mkdir()
+
+    main_file = main_dir / "model_a.tsv"
+    other_main_file = main_dir / "model_b.tsv"
+    threshold_file = threshold_dir / "different_name.tsv"
+    main_file.write_text("")
+    other_main_file.write_text("")
+    threshold_file.write_text("")
+
+    with pytest.raises(ValueError, match="same filenames as the main prediction files"):
+        Evaluator._pair_threshold_prediction_files([main_file, other_main_file], threshold_dir)
+
+
+def test_init_uses_separate_threshold_prediction_files(monkeypatch, tmp_path):
+    main_pred = tmp_path / "predictions_test.tsv"
+    threshold_pred = tmp_path / "predictions_val.tsv"
+    gt_path = tmp_path / "ground_truth.tsv"
+    obo_path = tmp_path / "go.obo"
+    for path in (main_pred, threshold_pred, gt_path, obo_path):
+        path.write_text("")
+
+    main_gt = {"MFO": object()}
+    threshold_gt = {"MFO": object()}
+    parse_calls: list[tuple[Path, object]] = []
+    load_calls: list[tuple[str, set[str] | None]] = []
+    prescan_calls: list[list[Path]] = []
+
+    class FakeGOOntology:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def load(self, obo_file, ia_file=None):
+            return self
+
+        def has_aspect(self, aspect):
+            return False
+
+    def fake_load_ground_truth(self, ground_truth, split, filter_protein_ids):
+        load_calls.append((split, None if filter_protein_ids is None else set(filter_protein_ids)))
+        return main_gt if split == "test" else threshold_gt
+
+    def fake_parse_prediction_file(self, pred_file, gts):
+        parse_calls.append((pred_file, gts))
+        return {"MFO": object()}
+
+    def fake_prescan_prediction_files(pred_files):
+        files = list(pred_files)
+        prescan_calls.append(files)
+        if files == [main_pred]:
+            return {"P_test"}
+        if files == [threshold_pred]:
+            return {"P_val"}
+        return set()
+
+    monkeypatch.setattr(evaluator_module, "GOOntology", FakeGOOntology)
+    monkeypatch.setattr(Evaluator, "_load_ground_truth", fake_load_ground_truth)
+    monkeypatch.setattr(Evaluator, "_parse_prediction_file", fake_parse_prediction_file)
+    monkeypatch.setattr(
+        Evaluator,
+        "_prescan_prediction_files",
+        staticmethod(fake_prescan_prediction_files),
+    )
+
+    evaluator = Evaluator(
+        obo_file=obo_path,
+        predictions=main_pred,
+        threshold_predictions=threshold_pred,
+        ground_truth=gt_path,
+        split="test",
+        threshold_split="val",
+        filter_by_predictions=True,
+    )
+
+    assert evaluator.threshold_prediction_files == {main_pred: threshold_pred}
+    assert prescan_calls == [[main_pred], [threshold_pred]]
+    assert load_calls == [("test", {"P_test"}), ("val", {"P_val"})]
+    assert parse_calls == [
+        (main_pred, main_gt),
+        (threshold_pred, threshold_gt),
+    ]
+    assert set(evaluator.threshold_predictions) == {main_pred}
 
 
 def test_evaluate_uses_prediction_key_for_threshold_lookup(tmp_path):
