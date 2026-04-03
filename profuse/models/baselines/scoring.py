@@ -150,6 +150,8 @@ def _weighted_sum_scheme(
         for go in num
     ]
     scores.sort(key=lambda t: t.score, reverse=True)
+    if max_predictions is None or max_predictions < 0:
+        return scores
     return scores[:max_predictions]
 
 
@@ -175,6 +177,8 @@ def _max_scheme(
 
     scores = [TermScore(go, score, support[go]) for go, score in best.items()]
     scores.sort(key=lambda t: t.score, reverse=True)
+    if max_predictions is None or max_predictions < 0:
+        return scores
     return scores[:max_predictions]
 
 
@@ -280,6 +284,8 @@ class TemplateFrequency(ScoringScheme):  # S7
             for go in counts
         ]
         scores.sort(key=lambda t: t.score, reverse=True)
+        if max_predictions is None or max_predictions < 0:
+            return scores
         return scores[:max_predictions]
 
 
