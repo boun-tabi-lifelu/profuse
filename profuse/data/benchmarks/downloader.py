@@ -3,6 +3,7 @@ import requests
 from tqdm import tqdm
 import logging
 from profuse.data.downloaders import BaseDownloader
+from profuse.data.io.pdbch import _extract_pdb_zips
 from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
 from profuse.data.utils import extract_zip
 logger = logging.getLogger(__name__)
@@ -81,7 +82,20 @@ class BenchmarkDownloader(BaseDownloader):
         extracted_path = extract_zip(zip_path, extracted_dir.parent)
         logger.info(f"Downloaded and extracted {dataset_name} to {extracted_path}")
         
+        # Post-process for PDBCH: extract PDB chain files from ZIPs
+        self._post_process_extraction(dataset_name, extracted_path)
+
         return extracted_path
+    
+    def _post_process_extraction(self, dataset_name: str, extracted_dir: Path) -> None:
+        """Run dataset-specific post-processing after extraction."""
+        if dataset_name == "pdbch":
+            logger.info(f"Post-processing PDBCH: extracting PDB chain files from ZIPs in {extracted_dir}...")
+            try:
+                _extract_pdb_zips(extracted_dir)
+                logger.info("PDBCH PDB chain extraction completed successfully")
+            except Exception as e:
+                logger.warning(f"PDBCH PDB extraction warning: {e}")
     
     def _download_file(self, url: str, output_path: Path, description: str) -> None:
         """Download a file with progress bar."""
