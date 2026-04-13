@@ -2140,7 +2140,8 @@ class SIFTSDownloader(BaseDownloader):
             logger.info(f"Manual parsing complete:")
             logger.info(f"  Total lines: {total:,}")
             logger.info(f"  Valid records: {len(df):,}")
-            logger.info(f"  Skipped: {skipped:,} ({skipped/total*100:.2f}%)")
+            skipped_pct = (skipped / total * 100) if total else 0.0
+            logger.info(f"  Skipped: {skipped:,} ({skipped_pct:.2f}%)")
             
             if df.empty:
                 raise ValueError(f"No valid data in {path}")

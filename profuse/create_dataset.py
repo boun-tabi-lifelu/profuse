@@ -208,31 +208,54 @@ def _apply_pdb_go_mapping(
     dataset: ProteinDataset,
     *,
     pdb_go_mapping: Optional[Dict[str, List[Tuple[str, str]]]],
+    evidence_codes: Optional[List[str]] = None,
 ) -> ProteinDataset:
     if not pdb_go_mapping:
         return dataset
+
+    def _normalize_codes(raw_codes) -> set[str]:
+        if raw_codes is None:
+            return set()
+        if isinstance(raw_codes, str):
+            values = [raw_codes]
+        else:
+            values = list(raw_codes)
+        return {
+            str(code).strip().upper()
+            for code in values
+            if str(code).strip()
+        }
+
+    allowed_evidence_codes = {
+        str(code).strip().upper()
+        for code in (evidence_codes or [])
+        if str(code).strip()
+    }
 
     added_annotations = 0
     for record in dataset.records.values():
         existing_go: Dict[str, set[str]] = {}
         for ann in record.go_annotations:
-            existing_go.setdefault(ann.term_id, set()).update(str(code) for code in ann.evidence_code or [])
+            existing_go.setdefault(ann.term_id, set()).update(_normalize_codes(ann.evidence_code))
 
         new_go: Dict[str, set[str]] = {}
         for structure_key, structure in record.structures.items():
             if structure.source != "pdb":
                 continue
             for go_id, evidence_code in pdb_go_mapping.get(structure_key, []):
-                if evidence_code in existing_go.get(go_id, set()):
+                normalized_code = str(evidence_code).strip().upper()
+                if allowed_evidence_codes and normalized_code not in allowed_evidence_codes:
                     continue
-                new_go.setdefault(go_id, set()).add(evidence_code)
+                if normalized_code in existing_go.get(go_id, set()):
+                    continue
+                new_go.setdefault(go_id, set()).add(normalized_code)
                 added_annotations += 1
 
         for go_id, evidence_codes in new_go.items():
             if go_id in existing_go:
                 for ann in record.go_annotations:
                     if ann.term_id == go_id:
-                        merged = sorted(set(ann.evidence_code or []) | evidence_codes)
+                        merged = sorted(_normalize_codes(ann.evidence_code) | evidence_codes)
                         ann.evidence_code = merged
                         break
             else:
@@ -594,7 +617,7 @@ def create_dataset_from_request(
 
         logger.info("Loaded %s dataset with %d proteins", benchmark_name, len(dataset.records))
 
-    if dataset.records and any(rec.structures for rec in dataset.records.values()):
+    if dataset.records and (request.structure_source is not None or request.structure_strategy is not None):
         dataset = _apply_dataset_structure_preferences(
             dataset,
             structure_source=request.structure_source,
@@ -602,7 +625,11 @@ def create_dataset_from_request(
         )
 
     if pdb_go_mapping and dataset.records and any(rec.structures for rec in dataset.records.values()):
-        dataset = _apply_pdb_go_mapping(dataset, pdb_go_mapping=pdb_go_mapping)
+        dataset = _apply_pdb_go_mapping(
+            dataset,
+            pdb_go_mapping=pdb_go_mapping,
+            evidence_codes=evidence_codes_list,
+        )
 
     has_go_annotations = any(rec.go_annotations for rec in dataset.records.values())
 

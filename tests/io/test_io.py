@@ -161,7 +161,6 @@ class TestCAFA5IO:
         assert annotated_only.metadata["test_targets"] == "annotated"
         assert superset.metadata["test_targets"] == "superset"
 
-    @pytest.mark.skip(reason="Currently not fixed.")
     def test_load_cafa5_empty_file(self, tmp_path):
         """Test CAFA5 loading with empty file."""
         # Create directory structure
@@ -1165,7 +1164,6 @@ class TestIOIntegration:
     
     def test_format_interoperability(self, tmp_path):
         """Test interoperability between CAFA5 and PDBCH formats."""
-        pytest.skip("Interoperability test is currently skipped, as id formats are not compatible (pdb having chain IDs separated by '-'.")
         # Create CAFA5 directory structure
         cafa5_dir = tmp_path / "test_cafa5"
         train_dir = cafa5_dir / "Train"
@@ -1174,23 +1172,23 @@ class TestIOIntegration:
         # Create train_sequences.fasta
         fasta_file = train_dir / "train_sequences.fasta"
         with open(fasta_file, 'w') as f:
-            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
-            f.write(">A0A009IHW8\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
+            f.write(">1abc_A\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+            f.write(">2xyz_B\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
         
         # Create train_terms.tsv
         terms_file = train_dir / "train_terms.tsv"
         with open(terms_file, 'w', newline='') as f:
             f.write("EntryID\tterm\taspect\n")
-            f.write("P00533\tGO:0003674\tMFO\n")
-            f.write("P00533\tGO:0008150\tBPO\n")
-            f.write("A0A009IHW8\tGO:0005622\tCCO\n")
+            f.write("1abc_A\tGO:0003674\tMFO\n")
+            f.write("1abc_A\tGO:0008150\tBPO\n")
+            f.write("2xyz_B\tGO:0005622\tCCO\n")
         
         # Create train_taxonomy.tsv
         taxonomy_file = train_dir / "train_taxonomy.tsv"
         with open(taxonomy_file, 'w', newline='') as f:
             f.write("EntryID\ttaxonomyID\n")
-            f.write("P00533\t9606\n")
-            f.write("A0A009IHW8\t9606\n")
+            f.write("1abc_A\t9606\n")
+            f.write("2xyz_B\t9606\n")
         
         # Load CAFA5 dataset
         cafa5_dataset = cafa.load_cafa5(str(cafa5_dir))
@@ -1199,8 +1197,8 @@ class TestIOIntegration:
         pdbch_dir = tmp_path / "test_pdbch"
         pdbch_dir.mkdir()
         
-        # Create annotations.tsv
-        annotations_file = pdbch_dir / "annotations.tsv"
+        # Create nrPDB-GO_annot.tsv
+        annotations_file = pdbch_dir / "nrPDB-GO_annot.tsv"
         with open(annotations_file, 'w') as f:
             f.write("### GO-terms (molecular_function)\n")
             f.write("GO:0003674\n")
@@ -1215,14 +1213,14 @@ class TestIOIntegration:
             f.write("### GO-names (cellular_component)\n")
             f.write("cellular_component\n")
             f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
-            f.write("P00533\tGO:0003674\tGO:0008150\t\n")
-            f.write("A0A009IHW8\t\t\tGO:0005622\n")
+            f.write("1ABC-A\tGO:0003674\tGO:0008150\t\n")
+            f.write("2XYZ-B\t\t\tGO:0005622\n")
         
         # Create split files
         train_file = pdbch_dir / "nrPDB-GO_train.txt"
         with open(train_file, 'w') as f:
-            f.write("P00533\n")
-            f.write("A0A009IHW8\n")
+            f.write("1ABC-A\n")
+            f.write("2XYZ-B\n")
 
         val_file = pdbch_dir / "nrPDB-GO_valid.txt"
         with open(val_file, 'w') as f:
@@ -1231,6 +1229,11 @@ class TestIOIntegration:
         test_file = pdbch_dir / "nrPDB-GO_test.txt"
         with open(test_file, 'w') as f:
             pass
+
+        pdb_dir = pdbch_dir / "pdb"
+        pdb_dir.mkdir()
+        (pdb_dir / "1ABC-A_0.pdb").touch()
+        (pdb_dir / "2XYZ-B_1.pdb").touch()
         
         # Load PDBCH dataset
         pdbch_dataset = pdbch.load_pdbch(str(pdbch_dir))
@@ -1239,7 +1242,7 @@ class TestIOIntegration:
         assert len(cafa5_dataset.records) == len(pdbch_dataset.records)
         assert set(cafa5_dataset.records.keys()) == set(pdbch_dataset.records.keys())
         
-        for uid in cafa5_dataset.test_load_pdbch_success :
+        for uid in cafa5_dataset.records:
             cafa5_record = cafa5_dataset.records[uid]
             pdbch_record = pdbch_dataset.records[uid]
             

@@ -2269,17 +2269,15 @@ class TestSIFTSDownloader:
         assert out_base.with_suffix(".json").exists()
     
     @patch('pandas.read_csv')
-    @pytest.mark.skip(reason="Requires pandas for CSV reading.")
     def test_read_go_csv_tolerant(self, mock_read_csv, sifts_downloader, tmp_path):
         """Test tolerant GO CSV reading."""
         import pandas as pd
         
-        # Mock successful read
-        mock_df = pd.DataFrame({'PDB': ['1abc'], 'CHAIN': ['A'], 'GO_ID': ['GO:0008150']})
-        mock_read_csv.return_value = mock_df
-        
         test_file = tmp_path / "test.csv"
-        test_file.touch()
+        test_file.write_text(
+            "PDB,CHAIN,SP_PRIMARY,WITH_STRING,EVIDENCE,GO_ID\n"
+            "1ABC,A,P12345,alpha,beta,EXP,GO:0008150\n"
+        )
         
         result = sifts_downloader._read_go_csv_tolerant(test_file)
         assert len(result) == 1
