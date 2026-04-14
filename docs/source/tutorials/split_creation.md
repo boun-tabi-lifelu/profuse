@@ -30,6 +30,16 @@ Under split output directory, ProFuSE writes files such as:
 - `train.txt`, `val.txt`, `test.txt`
 - `train_annotations.tsv` / `val_annotations.tsv` / `test_annotations.tsv` (format-dependent)
 - `*_sequences.fasta` (if enabled)
+- `test.csv` when test subsets are produced
+- `test_<subset>.txt` and matching annotation / FASTA files for each named test subset
+
+For similarity-based splits, `test.csv` is the easiest way to consume subset membership:
+- legacy cumulative novelty columns remain available:
+  - sequence: `seq_30`, `seq_40`, `seq_50`, ...
+  - structure: `struct_30`, `struct_50`, ...
+- disjoint difficulty buckets are also written:
+  - MMseqs sequence splits: `seq_hard`, `seq_medium`, `seq_easy`
+  - structural similarity splits: `struct_hard`, `struct_medium`, `struct_easy`
 
 ## 1) CLI approach (`profuse create-split`)
 
@@ -41,6 +51,15 @@ profuse create-split sequence_similarity \
   --thresholds 0.4,0.7,0.95
 ```
 
+Notes:
+- MMseqs is the default backend for `sequence_similarity`.
+- CD-HIT is still supported with `--sequence-backend cdhit`.
+- The traditional `lt_*` / `seq_*` cumulative novelty subsets are still written for compatibility.
+- MMseqs sequence splits additionally emit disjoint difficulty subsets:
+  - `seq_hard`: similarity `< 0.30`
+  - `seq_medium`: `0.30 <= similarity < 0.70`
+  - `seq_easy`: `>= 0.70`
+
 ### Structural-similarity split
 
 ```bash
@@ -48,6 +67,33 @@ profuse create-split structural_similarity \
   --dataset pdb_dataset \
   --thresholds 0.6,0.8,0.95
 ```
+
+Structural similarity splits keep the cumulative `lt_*` subsets and also emit:
+- `struct_hard`
+- `struct_medium`
+- `struct_easy`
+
+These structural difficulty buckets are disjoint views derived from each test protein's
+maximum similarity to the train set.
+
+### Temporal similarity stratified split
+
+This split combines temporal novelty with fixed sequence / structure difficulty rules.
+It uses normalized sequence identity plus Foldseek `tm_score`.
+
+```bash
+profuse create-split temporal_similarity_stratified \
+  --dataset blast_knn_t0 \
+  --dataset-2 blast_knn_t1 \
+  --structures-dir path/to/structures
+```
+
+The fixed NK categories are:
+- `NK_easy`: `seq >= 0.7` or `tm_score >= 0.8`
+- `NK_remote`: `seq < 0.3` and `0.5 <= tm_score < 0.8`
+- `NK_hard`: `seq < 0.3` and `tm_score < 0.5`
+- `NK_intermediate`: remaining NK proteins in the mid-range sequence band
+- `LK`: retained as a separate subset
 
 ### Temporal split (2-way)
 
@@ -143,5 +189,6 @@ split.split_and_save(
 ## Practical guidance
 
 1. Use temporal splits for publication-grade benchmark reporting.
-2. Use sequence/structure similarity splits to stress-test generalization.
+2. Use sequence/structure similarity splits to stress-test generalization and consume
+   `test.csv` for explicit difficulty views.
 3. Keep split configs versioned in `experiments/configs/split_creation/` for reproducibility.

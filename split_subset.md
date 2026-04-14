@@ -27,6 +27,7 @@ Behavior:
   Examples:
   - `0.3` -> `30`
   - `30` -> `30`
+- MMseqs is the default backend for `SequenceSimilaritySplit`.
 - Subsets are still monotonic:
   - `lt_30` subset is contained in `lt_40`
   - `lt_40` is contained in `lt_50`
@@ -34,6 +35,10 @@ Behavior:
   - `seq_30`
   - `seq_40`
   - `seq_50`
+- For MMseqs sequence splits, disjoint difficulty buckets are also written:
+  - `seq_hard` for similarity `< 0.30`
+  - `seq_medium` for `0.30 <= similarity < 0.70`
+  - `seq_easy` for `>= 0.70`
 
 ## Structural similarity subsets
 
@@ -44,6 +49,22 @@ Behavior:
   - `struct_30`
   - `struct_50`
   - `struct_90`
+- Structural similarity splits also write disjoint difficulty buckets:
+  - `struct_hard`
+  - `struct_medium`
+  - `struct_easy`
+
+## Temporal similarity stratified subsets
+
+- Temporal similarity stratified splits now use fixed sequence and structural constants in code.
+- Structural novelty is computed with Foldseek `tm_score`.
+- The test subsets are:
+  - `LK`
+  - `NK_easy`: `seq >= 0.7` or `tm_score >= 0.8`
+  - `NK_remote`: `seq < 0.3` and `0.5 <= tm_score < 0.8`
+  - `NK_hard`: `seq < 0.3` and `tm_score < 0.5`
+  - `NK_intermediate`: all remaining NK proteins
+- The old configurable temporal `seq_thr` / `struct_thr` knobs are no longer used for this split mode.
 
 ## Saving behavior
 

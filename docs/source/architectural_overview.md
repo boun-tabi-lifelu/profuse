@@ -87,7 +87,7 @@ splitting_strategies = {
     "random": "Standard random partitioning",
     "temporal": "Time-based splits using release dates",
     "species": "Organism-based splits for cross-species evaluation", 
-    "sequence_similarity": "CD-HIT clustering by sequence similarity",
+    "sequence_similarity": "MMseqs sequence-similarity splits by default (CD-HIT also supported)",
     "structural_similarity": "Foldseek clustering by structural similarity"
 }
 ```

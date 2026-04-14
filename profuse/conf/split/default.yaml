@@ -2,7 +2,7 @@
 # Copy and modify this template for experiment-specific splits
 
 # Split configuration
-type: null  # temporal, random, or sequence_similarity
+type: null  # random, species, temporal, three_way_temporal, sequence_similarity, structural_similarity, temporal_similarity_stratified
 strategy: null  # two_way or three_way
 dataset_names: []  # Names for each dataset in the split
 protein_ids: true  # Include protein IDs

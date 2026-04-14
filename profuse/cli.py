@@ -660,7 +660,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     type=click.Choice(['pident', 'tm_score']),
     default='pident',
     show_default=True,
-    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score).',
+    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified, which always uses tm_score.',
 )
 def create_split(
     split_type: str,
@@ -689,9 +689,10 @@ def create_split(
         split_type (argument)
             One of:
             - random                 : random train/val/test split
-            - sequence_similarity    : split using sequence identity thresholds (e.g., 0.3, 0.4, 0.7, 0.95)
+            - sequence_similarity    : split using sequence identity thresholds (MMseqs by default; CD-HIT also supported)
             - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
             - temporal               : split by time using two dataset releases (needs --dataset-2)
+            - temporal_similarity_stratified : temporal split with fixed NK/LK sequence+tm_score subsets
             - species                : split by species (needs --species, optional --test-species)
 
         --dataset TEXT (required)
@@ -749,6 +750,7 @@ def create_split(
         Notes:
             - structural_similarity: requires Foldseek installed and accessible (and structures present).
             - temporal: requires --dataset-2, which should be another dataset folder with its own dataset.json.
+            - temporal_similarity_stratified: requires --dataset-2 and --structures-dir; it always uses Foldseek tm_score and fixed NK bucket thresholds.
 
     Examples:
         - Random split (uses defaults: 10% test, 10% val)
@@ -773,6 +775,9 @@ def create_split(
 
         - Temporal split between two releases
         profuse create-split temporal --dataset exp_seq_only --dataset-2 exp_seq_only_next
+
+        - Temporal similarity stratified split with fixed NK/LK buckets
+        profuse create-split temporal_similarity_stratified --dataset exp_seq_only --dataset-2 exp_seq_only_next --structures-dir path/to/structures
 
         - Species split (train on one species, test on another)
         profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."

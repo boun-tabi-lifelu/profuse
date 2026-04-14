@@ -126,6 +126,12 @@ profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.4
 profuse create-split temporal --dataset cafa5_t0 --dataset-2 cafa5_t1 --dataset-3 cafa5_t2
 ```
 
+Notes:
+- `sequence_similarity` uses MMseqs by default. CD-HIT is still available via `--sequence-backend cdhit`.
+- Similarity-based splits write legacy cumulative novelty subsets such as `lt_30`, `lt_40`, ... and a `test.csv` manifest.
+- MMseqs sequence splits also write disjoint difficulty buckets: `seq_hard`, `seq_medium`, `seq_easy`.
+- Structural similarity splits also write disjoint difficulty buckets: `struct_hard`, `struct_medium`, `struct_easy`.
+
 Hydra split creation:
 
 ```bash
