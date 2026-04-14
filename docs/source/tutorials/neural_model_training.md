@@ -77,6 +77,34 @@ python -m profuse.train \
   exp_name=deepgoplus_s50_cco
 ```
 
+### Residue-precomputed models
+
+For models that consume saved residue embeddings, ProFuSE now defaults
+`dataset.loader_profile=auto` to a low-RAM loader configuration:
+- `num_workers=0`
+- `persistent_workers=false`
+- `prefetch_factor=null`
+- `pin_memory=false`
+
+The recommended residue runtime backend is `memmap`, with the training cache kept
+in a separate `cache_dir`. Example:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus_w_esm1b \
+  dataset=profuse-cafa5 \
+  dataset.aspect=MFO \
+  model.featuriser.cfg.precomputed_cfg.manifest_path=$RES_EMBED_DIR/manifest.json \
+  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_EMBED_DIR/cache \
+  exp_name=deepgoplus_w_esm1b_mfo
+```
+
+If you want higher dataloader throughput and can afford the RAM, switch back to:
+
+```bash
+dataset.loader_profile=standard
+```
+
 ## 2) Preset config approach (`*_preset.yaml`)
 
 Preset configs simplify model selection with fewer moving parts.
@@ -240,6 +268,15 @@ python -m profuse.inference \
   inference.fasta_path=data/queries.fasta \
   inference.output_csv=predictions_hf.csv
 ```
+
+`inference.hf_repo_id` accepts the usual Hugging Face repo id form, for example `organization-name/model-name`.
+
+The HF loader now supports two artifact layouts:
+
+- Preferred Hub layout: `config.json` + `pytorch_model.safetensors`
+- Compatible BaseModel layout: `config.yaml` + `model.pt`
+
+The preferred layout is what `save_pretrained()` / `push_to_hub()` produce. It should be used for new shared models because it preserves the Hub-oriented config payload, including `model_key` for registry-based reconstruction.
 
 For dataset-based inference with `model_source=hf`, set `inference.dataset=...` explicitly because there is no local training `config.yaml` fallback.
 

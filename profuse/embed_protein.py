@@ -13,6 +13,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from profuse.data.modules.datamodule import ProteinDataModule
+from profuse.data.modules.loader_defaults import resolve_loader_settings
 from profuse.models.schema.inputs import BatchProteinInput
 from profuse.models.schema.outputs import (
     BatchProteinEmbeddingOutput,
@@ -58,6 +59,39 @@ def _create_datamodule(
     if dataset_overrides:
         dataset_kwargs.update(dataset_overrides)
     return ProteinDataModule(**dataset_kwargs)
+
+
+def _resolve_embedding_loader_config(
+    dataset_cfg: DictConfig,
+    *,
+    device: str,
+    level: str,
+) -> Dict[str, Any]:
+    requested_profile = str(dataset_cfg.get("loader_profile", "auto")).lower()
+    resolved_profile = requested_profile
+    if requested_profile == "auto":
+        resolved_profile = "low_ram" if level == "residue" else "standard"
+
+    resolved_loader_cfg = resolve_loader_settings(
+        loader_profile=resolved_profile,
+        num_workers=dataset_cfg.get("num_workers", None),
+        pin_memory=dataset_cfg.get("pin_memory", None),
+        persistent_workers=dataset_cfg.get("persistent_workers", None),
+        prefetch_factor=dataset_cfg.get("prefetch_factor", None),
+        accelerator=device,
+    )
+
+    logger.info(
+        "Resolved embedding loader profile '%s' for level='%s': num_workers=%s, "
+        "pin_memory=%s, persistent_workers=%s, prefetch_factor=%s",
+        resolved_loader_cfg["loader_profile"],
+        level,
+        resolved_loader_cfg["num_workers"],
+        resolved_loader_cfg["pin_memory"],
+        resolved_loader_cfg["persistent_workers"],
+        resolved_loader_cfg["prefetch_factor"],
+    )
+    return resolved_loader_cfg
 
 
 # --------------------------------------------------------------------------- #
@@ -427,6 +461,12 @@ def main(cfg: DictConfig) -> None:
 
     device = cfg.get("device", "cpu")
     embed_cfg = cfg.embedding
+    level: str = embed_cfg.get("level", "protein")
+    loader_overrides = _resolve_embedding_loader_config(
+        cfg.dataset,
+        device=device,
+        level=level,
+    )
 
     # ------------------------ Instantiate model + DM ------------------------ #
     protein_encoder = instantiate(cfg.encoder)
@@ -438,11 +478,14 @@ def main(cfg: DictConfig) -> None:
     else:
         logger.info("No pooling module provided.")
 
-    dm = _create_datamodule(cfg.dataset, device=device)
+    dm = _create_datamodule(
+        cfg.dataset,
+        device=device,
+        **loader_overrides,
+    )
     dm.setup(stage=None)
 
     split_names: List[str] = embed_cfg.get("include_splits", ["train", "val", "test"])
-    level: str = embed_cfg.get("level", "protein")
     model_name: str = embed_cfg.get("model_name", "unknown_encoder")
     shard_size: int = int(embed_cfg.get("shard_size", 10000))
     output_dir = Path(embed_cfg.get("output_dir", "embeddings"))

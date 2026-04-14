@@ -166,8 +166,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                         "sseqid": sseqid,
                         "bitscore": float(bits),
                         "evalue": float(evalue),
-                        "pident": float(pident) * 100,
-                        "qcovs": float(qcov) * 100,
+                        "pident": float(pident),
+                        "qcovs": float(qcov),
                         "qlen": int(qlen),
                         "slen": int(tlen),
                         "length": int(alnlen),
@@ -296,8 +296,8 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                         "sseqid": sseqid,
                         "bitscore": float(bits),
                         "evalue": float(evalue),
-                        "pident": float(pident) * 100,
-                        "qcovs": float(qcov) * 100,
+                        "pident": float(pident),
+                        "qcovs": float(qcov),
                         "qlen": int(qlen),
                         "slen": int(tlen),
                         "length": int(alnlen),
@@ -363,7 +363,10 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
             if self.scoring_scheme_name == "best_hit":
                 if hits:
                     top = hits[0]
-                    for go in self.train_records[top.sseqid].get_go_terms()[:self.max_predictions]:
+                    go_terms = self.train_records[top.sseqid].get_go_terms()
+                    if self.max_predictions is not None and self.max_predictions >= 0:
+                        go_terms = go_terms[:self.max_predictions]
+                    for go in go_terms:
                         results.append((rec.uid, go, 1.0))
             else:
                 term_scores = self._score(hits)

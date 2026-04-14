@@ -1,5 +1,5 @@
 defaults:
-  - /prediction_head@head_cfg: esm_mlp_head
+  - /prediction_head@head_cfg: common_mlp
   - _self_
 
 _target_: profuse.models.sequential.esm_mlp.build_esm_mlp

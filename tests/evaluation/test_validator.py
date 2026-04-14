@@ -31,10 +31,14 @@ class TestValidateGroundTruthFile:
         """Test validation passes for Path object."""
         test_dir = tmp_path / "dataset"
         test_dir.mkdir()
-        
+
         # Should not raise
         EvaluationValidator.validate_ground_truth_file(test_dir)
-    
+
+    def test_dataset_name_string_is_allowed(self):
+        """Registered benchmark or dataset names should pass validation."""
+        EvaluationValidator.validate_ground_truth_file("cafa5")
+
     def test_nonexistent_tsv_file(self):
         """Test validation fails for non-existent TSV file."""
         with pytest.raises(click.BadParameter, match="does not exist"):

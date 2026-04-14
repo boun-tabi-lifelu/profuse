@@ -9,5 +9,12 @@ num_classes: null
 report_stats: True
 dataset_type: sequence
 batch_size: 16
-num_workers: 4
+loader_profile: auto
+num_workers: null
+pin_memory: null
+persistent_workers: null
+prefetch_factor: null
 device: null
+label_map_path: null
+go_obo_path: null
+support_threshold: null

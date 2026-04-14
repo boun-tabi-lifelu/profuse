@@ -1,0 +1,12 @@
+late:
+  _target_: profuse.models.fusion.mlp_fusion.MLPFusion
+  branch_hidden: [2048]
+  branch_dropout: 0.3
+  branch_activation: gelu
+  shared_weights: false
+  pre_input_norm: bn
+  post_concat_dim: 2048
+  add_residual: false
+  residual_dropout: 0.1
+  residual_activation: gelu
+  residual_norm: bn

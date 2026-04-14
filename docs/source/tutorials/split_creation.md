@@ -15,11 +15,14 @@ CLI supports:
 - `temporal` (2-way or 3-way)
 - `species`
 
-Hydra split module currently implements:
-- `temporal`
+Hydra split creation uses the same builder as the CLI and supports:
 - `random`
-
-(Other Hydra split types are scaffolded and can be extended in code.)
+- `species`
+- `sequence_similarity`
+- `structural_similarity`
+- `temporal`
+- `three_way_temporal`
+- `temporal_similarity_stratified`
 
 ## Output files
 
@@ -111,6 +114,16 @@ Hydra uses:
 python -m profuse.create_split split_creation=cafa5_split
 python -m profuse.create_split split_creation=blastknn_split
 python -m profuse.create_split split_creation=cafa6_split
+```
+
+### Species split via Hydra overrides
+
+```bash
+python -m profuse.create_split \
+  'split_creation.datasets.paths=[data/benchmarks/exp_seq_only/dataset.json]' \
+  split_creation.split.type=species \
+  split_creation.split.species=human \
+  split_creation.split.test_species=mouse
 ```
 
 ### Override paths and output

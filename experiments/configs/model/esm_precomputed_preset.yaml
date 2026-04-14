@@ -1,8 +1,12 @@
 defaults:
-  - /prediction_head@head: esm_precomputed_mlp
+  - /prediction_head@head: common_mlp
   - _self_
 
 _target_: profuse.models.sequential.emb_mlp.EmbeddingMLP
+# Keep nested configs raw for EmbeddingMLP.
+# This model infers `head.input_dim` inside its constructor; if Hydra eagerly
+# instantiates `head`, FunctionPredictionHead sees `input_dim: null` too early.
+_recursive_: false
 
 encoder_dim: 1280
 source_name: hf

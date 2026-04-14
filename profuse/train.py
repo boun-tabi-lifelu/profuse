@@ -4,12 +4,15 @@ import copy
 from typing import Optional
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
+from profuse.data.modules.loader_defaults import resolve_loader_settings
 from profuse.models.lightning_module import BaseLightningModule
+from profuse.models.utils import load_torch_checkpoint
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.data.runtime_split import run_runtime_split
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
+from profuse.label_space import normalize_label2id
 from pytorch_lightning import Trainer
 from pathlib import Path
 
@@ -17,6 +20,56 @@ from pathlib import Path
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _iter_precomputed_cfgs(model_cfg: DictConfig):
+    precomputed_cfg = OmegaConf.select(model_cfg, "featuriser.cfg.precomputed_cfg")
+    if precomputed_cfg is None:
+        return []
+    if OmegaConf.is_list(precomputed_cfg):
+        return list(precomputed_cfg)
+    return [precomputed_cfg]
+
+
+def _model_uses_residue_precomputed_embeddings(model_cfg: DictConfig) -> bool:
+    for source_cfg in _iter_precomputed_cfgs(model_cfg):
+        level = source_cfg.get("level", None)
+        if str(level).lower() == "residue":
+            return True
+    return False
+
+
+def _resolve_dataset_loader_config(cfg: DictConfig) -> None:
+    requested_profile = str(cfg.dataset.get("loader_profile", "auto")).lower()
+    resolved_profile = requested_profile
+    if requested_profile == "auto":
+        resolved_profile = (
+            "low_ram"
+            if _model_uses_residue_precomputed_embeddings(cfg.model)
+            else "standard"
+        )
+
+    resolved_loader_cfg = resolve_loader_settings(
+        loader_profile=resolved_profile,
+        num_workers=cfg.dataset.get("num_workers", None),
+        pin_memory=cfg.dataset.get("pin_memory", None),
+        persistent_workers=cfg.dataset.get("persistent_workers", None),
+        prefetch_factor=cfg.dataset.get("prefetch_factor", None),
+        accelerator=cfg.trainer.get("accelerator", None),
+    )
+
+    for key, value in resolved_loader_cfg.items():
+        OmegaConf.update(cfg, f"dataset.{key}", value, force_add=True)
+
+    logger.info(
+        "Resolved dataset loader profile '%s': num_workers=%s, pin_memory=%s, "
+        "persistent_workers=%s, prefetch_factor=%s",
+        cfg.dataset.loader_profile,
+        cfg.dataset.num_workers,
+        cfg.dataset.pin_memory,
+        cfg.dataset.persistent_workers,
+        cfg.dataset.prefetch_factor,
+    )
 
 
 def _resolve_hf_repo_id(save_cfg: DictConfig) -> Optional[str]:
@@ -85,6 +138,7 @@ def main(cfg: DictConfig):
 
     # Hydra run dir ---
     run_dir = Path(HydraConfig.get().run.dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
     logger.info(f"Hydra run dir: {run_dir}")
 
     # Ensure trainer.default_root_dir points to Hydrating run dir ---
@@ -103,15 +157,32 @@ def main(cfg: DictConfig):
         OmegaConf.update(cfg, "dataset.dataset_name", None, force_add=True)
         OmegaConf.update(cfg, "dataset.download_if_missing", False, force_add=True)
 
-    logger.info("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
+    _resolve_dataset_loader_config(cfg)
+
+    logger.debug("Hydra config:\n %s", OmegaConf.to_yaml(cfg))
 
 
     logger.info("Loading dataset with config: %s", cfg.dataset)
     loader = ProteinDataModule(**cfg.dataset)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
-    loader.setup()
-    logger.info("Dataset loaded: %s", loader)
+
+    # Ensure the manager has loaded the dataset before deriving label-space-dependent
+    # config like num_classes/label maps. Trainer.fit() will still call setup() later
+    # to construct torch datasets and dataloaders.
+    loader.mgr.ensure_ready()
+
+    if OmegaConf.select(cfg, "dataset.support_threshold") is None and loader.mgr.support_threshold is not None:
+        OmegaConf.update(
+            cfg,
+            "dataset.support_threshold",
+            int(loader.mgr.support_threshold),
+            force_add=True,
+        )
+
+    label_map_path = run_dir / "go_terms_to_ids.json"
+    loader.mgr.save_go_terms_to_ids(str(label_map_path))
+    OmegaConf.update(cfg, "dataset.label_map_path", str(label_map_path), force_add=True)
 
     # Auto-detect num_classes if not provided
     if cfg.dataset.num_classes is None:
@@ -129,7 +200,7 @@ def main(cfg: DictConfig):
     # Inject label2id/id2label into model config for models that need it at instantiation
     # go_terms_to_ids = {"GO:xxxx": 0, ...}  (term → int)
     if hasattr(cfg.model, "id2label") or hasattr(cfg.model, "label2id"):
-        label2id = copy.deepcopy(loader.mgr.go_terms_to_ids)       # {"GO:xxx": 0}
+        label2id = normalize_label2id(copy.deepcopy(loader.mgr.go_terms_to_ids))       # {"GO:xxx": 0}
         id2label = {v: k for k, v in label2id.items()}              # {0: "GO:xxx"}
         OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
         OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
@@ -152,8 +223,6 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer,
         callbacks=callbacks,
         logger=trainer_logger,
-        # PyTorch 2.6+ compatibility: allow loading checkpoints with configs/callbacks
-        # Safe for internally generated checkpoints
         # limit_train_batches=3,    #  only 10 training batches
         # limit_val_batches=3,       # only 10 validation batches
         # limit_test_batches=10,      # only 10 test batches
@@ -173,26 +242,32 @@ def main(cfg: DictConfig):
 
         loader.setup(stage="test")
 
-        dataloader = loader.test_dataloader() if hasattr(loader, "test_dataloader") else loader.get_test_loader()
+        dataloader = (
+            loader.test_dataloader()
+            if hasattr(loader, "test_dataloader")
+            else loader.get_test_loader()
+        )
         if dataloader is None:
             logger.warning("No test dataloader available; skipping testing.")
             return
-        # PyTorch 2.6+ changed weights_only default to True, but our checkpoints
-        # contain OmegaConf/typing objects via save_hyperparameters(). We trust
-        # our own checkpoints, so weights_only=False is safe here.
-        # Patch torch.load directly to force weights_only=False for checkpoint loading.
-        import torch as _torch
-        _orig_torch_load = _torch.load
-        def _patched_torch_load(f, map_location=None, pickle_module=None, **kwargs):
-            kwargs['weights_only'] = False
-            if pickle_module is not None:
-                return _orig_torch_load(f, map_location=map_location, pickle_module=pickle_module, **kwargs)
-            return _orig_torch_load(f, map_location=map_location, **kwargs)
-        _torch.load = _patched_torch_load
-        try:
-            predictions = trainer.predict(model=lightning_module, dataloaders=dataloader, ckpt_path=ckpt_path)
-        finally:
-            _torch.load = _orig_torch_load
+        if ckpt_path is not None:
+            checkpoint = load_torch_checkpoint(ckpt_path, map_location="cpu")
+            state_dict = (
+                checkpoint["state_dict"]
+                if isinstance(checkpoint, dict) and "state_dict" in checkpoint
+                else checkpoint
+            )
+            if not isinstance(state_dict, dict):
+                raise TypeError(
+                    f"Checkpoint at {ckpt_path} did not resolve to a state_dict-compatible mapping."
+                )
+            lightning_module.load_state_dict(state_dict)
+
+        predictions = trainer.predict(
+            model=lightning_module,
+            dataloaders=dataloader,
+            ckpt_path=None,
+        )
 
         # Handle output directory similar to baseline.py
         output_dir_cfg = cfg.get("output_dir")

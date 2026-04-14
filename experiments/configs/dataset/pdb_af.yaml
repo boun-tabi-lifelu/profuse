@@ -8,8 +8,11 @@ report_stats: true
 num_classes: null
 dataset_type: structure
 batch_size: 16
-num_workers: 4
-pin_memory: true
+loader_profile: auto
+num_workers: null
+pin_memory: null
+persistent_workers: null
+prefetch_factor: null
 shuffle_train: true
 label_map_path: null
 go_obo_path: null

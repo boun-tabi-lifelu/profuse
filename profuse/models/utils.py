@@ -1,7 +1,8 @@
 from __future__ import annotations
 from typing import Literal
+import torch
 import torch.nn as nn
-
+import torch 
 ActivationType = Literal["relu", "gelu", "elu", "leaky_relu", "tanh", "sigmoid", "identity"]
 
 def get_activation(name: ActivationType) -> nn.Module:
@@ -37,3 +38,14 @@ def get_initializer(name):
     if "normal" == name:
         return lambda w: nn.init.normal_(w, mean=0.0, std=0.05)
     return None
+    
+def load_torch_checkpoint(path: str, map_location: str = "cpu"):
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except TypeError:
+        return torch.load(path, map_location=map_location)
+    except Exception as exc:
+        message = str(exc).lower()
+        if "weights_only" not in message and "weights only" not in message:
+            raise
+        return torch.load(path, map_location=map_location, weights_only=False)

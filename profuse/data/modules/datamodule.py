@@ -6,6 +6,7 @@ from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
 from pytorch_lightning import LightningDataModule
 from profuse.data.modules.base_dataset import SequenceDataset
+from profuse.data.modules.loader_defaults import resolve_loader_settings
 from profuse.data.modules.structure_dataset import StructureDataset
 from sklearn.model_selection import train_test_split
 
@@ -46,8 +47,11 @@ class ProteinDataModule(LightningDataModule):
         # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
         batch_size: int = 16,
-        num_workers: int = 4,
-        pin_memory: bool = True,
+        loader_profile: str = "standard",
+        num_workers: Optional[int] = None,
+        pin_memory: Optional[bool] = None,
+        persistent_workers: Optional[bool] = None,
+        prefetch_factor: Optional[int] = None,
         shuffle_train: bool = True,
         device: Optional[str] = None,
 
@@ -73,8 +77,14 @@ class ProteinDataModule(LightningDataModule):
             manager: ProteinDatasetManager instance.
             dataset_type: Type of the dataset.
             batch_size: Batch size.
-            num_workers: Number of workers.
-            pin_memory: If True, pin memory.
+            loader_profile: Loader preset. Use `low_ram` for heavy residue-level
+                precomputed features and `standard` otherwise.
+            num_workers: Number of workers. If None, resolved from loader_profile.
+            pin_memory: If True, pin memory. If None, resolved from loader_profile.
+            persistent_workers: Whether DataLoader workers stay alive across
+                epochs. If None, resolved from loader_profile.
+            prefetch_factor: Number of prefetched batches per worker. If None,
+                resolved from loader_profile.
             shuffle_train: If True, shuffle the training data.
             device: Device to load data onto.
         """
@@ -102,8 +112,19 @@ class ProteinDataModule(LightningDataModule):
        
         self.dataset_type = dataset_type
         self.batch_size = batch_size
-        self.num_workers = num_workers
-        self.pin_memory = pin_memory
+        resolved_loader_cfg = resolve_loader_settings(
+            loader_profile=loader_profile,
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+            persistent_workers=persistent_workers,
+            prefetch_factor=prefetch_factor,
+            accelerator=device,
+        )
+        self.loader_profile = resolved_loader_cfg["loader_profile"]
+        self.num_workers = resolved_loader_cfg["num_workers"]
+        self.pin_memory = resolved_loader_cfg["pin_memory"]
+        self.persistent_workers = resolved_loader_cfg["persistent_workers"]
+        self.prefetch_factor = resolved_loader_cfg["prefetch_factor"]
         self.shuffle_train = shuffle_train
         self.device = device
         self.structure_raw_dir = structure_raw_dir
@@ -169,11 +190,17 @@ class ProteinDataModule(LightningDataModule):
     
     def train_dataloader(self) -> DataLoader:
         logger.info("Creating train DataLoader...")
-        return DataLoader(
-            self._train, batch_size=self.batch_size, num_workers=self.num_workers,
-            pin_memory=self.pin_memory, shuffle=self.shuffle_train, collate_fn=self._train.collate_fn,
-            persistent_workers=self.num_workers > 0, prefetch_factor=2 if self.num_workers > 0 else None, 
+        loader_kwargs = dict(
+            batch_size=self.batch_size,
+            num_workers=self.num_workers,
+            pin_memory=self.pin_memory,
+            shuffle=self.shuffle_train,
+            collate_fn=self._train.collate_fn,
+            persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
         )
+        if self.num_workers > 0 and self.prefetch_factor is not None:
+            loader_kwargs["prefetch_factor"] = self.prefetch_factor
+        return DataLoader(self._train, **loader_kwargs)
 
     def val_dataloader(self) -> DataLoader:
         logger.info("Creating val DataLoader...")
@@ -184,9 +211,14 @@ class ProteinDataModule(LightningDataModule):
             logger.warning("Validation dataset is empty.")
             return None
         return DataLoader(
-            self._val, batch_size=self.batch_size, num_workers=self.num_workers,
-            pin_memory=self.pin_memory, shuffle=False, collate_fn=self._val.collate_fn,
-            persistent_workers=self.num_workers > 0, prefetch_factor=2 if self.num_workers > 0 else None,
+            self._val,
+            batch_size=self.batch_size,
+            num_workers=self.num_workers,
+            pin_memory=self.pin_memory,
+            shuffle=False,
+            collate_fn=self._val.collate_fn,
+            persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
         )
 
     def test_dataloader(self) -> DataLoader:
@@ -200,9 +232,14 @@ class ProteinDataModule(LightningDataModule):
             return None
         
         return DataLoader(
-            self._test, batch_size=self.batch_size, num_workers=self.num_workers,
-            pin_memory=self.pin_memory, shuffle=False, collate_fn=self._test.collate_fn,
-            persistent_workers=self.num_workers > 0, prefetch_factor=2 if self.num_workers > 0 else None,
+            self._test,
+            batch_size=self.batch_size,
+            num_workers=self.num_workers,
+            pin_memory=self.pin_memory,
+            shuffle=False,
+            collate_fn=self._test.collate_fn,
+            persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
         )
 
 if __name__ == "__main__":

@@ -281,7 +281,10 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
             if not hits:
                 return []
             top = hits[0]
-            return self.train_records[top.sseqid].get_go_terms()[: self.max_predictions]
+            go_terms = self.train_records[top.sseqid].get_go_terms()
+            if self.max_predictions is None or self.max_predictions < 0:
+                return go_terms
+            return go_terms[: self.max_predictions]
 
         # S1–S11 strategy scoring
         term_scores = self._score(hits)
@@ -305,10 +308,10 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
             if not hits:
                 return []
             top = hits[0]
-            return [
-                (go, 1.0)
-                for go in self.train_records[top.sseqid].get_go_terms()
-            ][: self.max_predictions]
+            go_terms = self.train_records[top.sseqid].get_go_terms()
+            if self.max_predictions is not None and self.max_predictions >= 0:
+                go_terms = go_terms[: self.max_predictions]
+            return [(go, 1.0) for go in go_terms]
 
         term_scores = self._score(hits)
         return [(ts.term, ts.score) for ts in term_scores]

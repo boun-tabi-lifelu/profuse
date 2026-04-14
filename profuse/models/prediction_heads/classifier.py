@@ -2,7 +2,7 @@ from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
 from collections.abc import Mapping
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union, Mapping
 from dataclasses import asdict, dataclass, field, is_dataclass
 from ..schema.outputs import BatchEmbeddingOutput, BatchAnnotationOutput
 
@@ -17,8 +17,12 @@ class FunctionHeadConfig:
     def __post_init__(self):
         if self.output_dim <= 0:
             raise ValueError("FunctionHeadConfig.output_dim must be > 0")
-        if not self.hidden_dims or any(h <= 0 for h in self.hidden_dims):
-            raise ValueError("FunctionHeadConfig.hidden_dims must be a non-empty list of positive ints.")
+        if self.hidden_dims is None:
+            self.hidden_dims = []
+        else:
+            self.hidden_dims = list(self.hidden_dims)
+        if any(h <= 0 for h in self.hidden_dims):
+            raise ValueError("FunctionHeadConfig.hidden_dims must contain only positive ints.")
 
 
 class FunctionPredictionHead(BasePredictionHead):
@@ -28,6 +32,17 @@ class FunctionPredictionHead(BasePredictionHead):
                  hidden_dims: List[int], dropout: float = 0.1,
                  activation: str = "relu", **kwargs):
         super().__init__()
+        if input_dim is None or int(input_dim) <= 0:
+            raise ValueError(
+                f"FunctionPredictionHead.input_dim must be positive, got {input_dim}. "
+                "If this head is supposed to infer input_dim from the model, do not let "
+                "Hydra eagerly instantiate it; keep the head as raw config and let the "
+                "owning model or BaseModel resolve it first."
+            )
+        if output_dim is None or int(output_dim) <= 0:
+            raise ValueError(
+                f"FunctionPredictionHead.output_dim must be positive, got {output_dim}."
+            )
         self.architecture = MLPArchitecture(input_dim, output_dim, hidden_dims, dropout, activation, **kwargs)
         self.config = self.architecture.get_config()
     
@@ -44,38 +59,56 @@ class FunctionPredictionHead(BasePredictionHead):
 
 
 def normalize_function_head_config(
-    head: Any,
+    head: Optional[
+        Union["FunctionPredictionHead", FunctionHeadConfig, Dict[str, Any], Mapping[str, Any]]
+    ],
     *,
     default_output_dim: int,
     default_hidden_dims: List[int],
     default_dropout: float,
     default_activation: str = "relu",
 ) -> Dict[str, Any]:
-    """Normalize supported head inputs into a dict-like config."""
     if head is None:
-        normalized: Dict[str, Any] = {
+        return {
             "output_dim": default_output_dim,
-            "hidden_dims": default_hidden_dims,
+            "hidden_dims": list(default_hidden_dims),
             "dropout": default_dropout,
             "activation": default_activation,
         }
-    elif isinstance(head, FunctionPredictionHead):
-        normalized = dict(head.get_config())
-    elif is_dataclass(head):
-        normalized = asdict(head)
-    elif isinstance(head, Mapping):
-        normalized = dict(head)
-    else:
-        raise TypeError(
-            "head must be FunctionHeadConfig, FunctionPredictionHead, a mapping, or None. "
-            f"Got {type(head)}."
-        )
 
-    normalized.setdefault("output_dim", default_output_dim)
-    normalized.setdefault("hidden_dims", default_hidden_dims)
-    normalized.setdefault("dropout", default_dropout)
-    normalized.setdefault("activation", default_activation)
-    return normalized
+    if isinstance(head, FunctionPredictionHead):
+        cfg = dict(head.get_config())
+        return {
+            "output_dim": cfg["output_dim"],
+            "hidden_dims": list(cfg.get("hidden_dims", default_hidden_dims)),
+            "dropout": cfg.get("dropout", default_dropout),
+            "activation": cfg.get("activation", default_activation),
+        }
+
+    if isinstance(head, Mapping):
+        output_dim = head.get("output_dim", default_output_dim)
+        if output_dim is None:
+            output_dim = default_output_dim
+        return {
+            "output_dim": output_dim,
+            "hidden_dims": list(head.get("hidden_dims", default_hidden_dims)),
+            "dropout": head.get("dropout", default_dropout),
+            "activation": head.get("activation", default_activation),
+        }
+
+    if is_dataclass(head):
+        output_dim = head.output_dim
+        if output_dim is None:
+            output_dim = default_output_dim
+        return {
+            "output_dim": output_dim,
+            "hidden_dims": list(head.hidden_dims),
+            "dropout": head.dropout,
+            "activation": getattr(head, "activation", default_activation),
+        }
+
+    raise TypeError(f"Unsupported function head type: {type(head)}")
+
     
 if __name__ == "__main__":
     from ..schema.inputs import ProteinInput, BatchProteinInput

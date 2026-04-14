@@ -1,5 +1,6 @@
 defaults:
-  - /prediction_head@head_cfg: esm_mlp_head
+  - /fusion@fusion_cfg: interlabelgo_paper
+  - /prediction_head@head_cfg: interlabelgo_linear
   - _self_
 
 _target_: profuse.models.sequential.interlabelgo.build_interlabelgo
@@ -9,6 +10,17 @@ cfg:
   esm_model: ESM-2-3B
   esm_layers: [34, 35, 36]
   pooling: mean
+  branch_hidden: ${fusion_cfg.late.branch_hidden}
+  branch_dropout: ${fusion_cfg.late.branch_dropout}
+  branch_activation: ${fusion_cfg.late.branch_activation}
+  shared_weights: ${fusion_cfg.late.shared_weights}
+  pre_input_norm: ${fusion_cfg.late.pre_input_norm}
+  post_concat_dim: ${fusion_cfg.late.post_concat_dim}
+  add_residual: null
+  infer_add_residual_from_aspect: true
+  residual_dropout: ${fusion_cfg.late.residual_dropout}
+  residual_activation: ${fusion_cfg.late.residual_activation}
+  residual_norm: ${fusion_cfg.late.residual_norm}
   head_hidden: ${head_cfg.hidden_dims}
   dropout: ${head_cfg.dropout}
   num_classes: ${dataset.num_classes}

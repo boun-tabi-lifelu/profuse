@@ -1,6 +1,6 @@
 defaults:
   - /pooling@pooling: none
-  - /prediction_head@heads: esm_precomputed_mlp
+  - /prediction_head@heads: common_mlp
   - _self_
 
 _target_: profuse.models.base_model.BaseModel

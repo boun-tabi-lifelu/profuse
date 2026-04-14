@@ -9,6 +9,8 @@ import click
 class EvaluationValidator:
     """Validator for benchmark command parameters."""
 
+    GroundTruthFileSuffixes = {".tsv", ".csv", ".txt", ".json"}
+
     ValidRelationChoices = [
         "is_a",
         "part_of"
@@ -109,16 +111,19 @@ class EvaluationValidator:
             click.BadParameter: If the ground truth file does not exist or is invalid.
         """
         if isinstance(ground_truth, str):
-            # Check if it's a file path (TSV/CSV)
-            if ground_truth.endswith(".tsv") or ground_truth.endswith(".csv"):
-                if not Path(ground_truth).exists():
-                    raise click.BadParameter(f"Ground truth file {ground_truth} does not exist.")
-            else:
-                # Assume it's a dataset path/name - validate it exists
-                #todo might add possible dataset format check (json, cafa5, pdbch etc)
-                dataset_path = Path(ground_truth)
-                if not dataset_path.exists():
-                    raise click.BadParameter(f"Ground truth path {ground_truth} does not exist.")
+            candidate = Path(ground_truth).expanduser()
+            if candidate.exists():
+                return
+
+            looks_like_path = (
+                candidate.is_absolute()
+                or len(candidate.parts) > 1
+                or ground_truth.startswith((".", "~"))
+                or candidate.suffix.lower() in cls.GroundTruthFileSuffixes
+            )
+            if looks_like_path:
+                raise click.BadParameter(f"Ground truth path {ground_truth} does not exist.")
+            return
 
         elif isinstance(ground_truth, Path):
             if not ground_truth.exists():

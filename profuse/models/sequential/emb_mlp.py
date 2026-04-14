@@ -2,8 +2,11 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Union
 from dataclasses import dataclass, field, asdict, is_dataclass
 import json
+import logging
+from collections.abc import Mapping
 
 import torch.nn as nn
+from hydra.utils import instantiate
 
 from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.prediction_heads.classifier import (
@@ -21,6 +24,9 @@ from profuse.features.featurizer import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 # ==============================
 # DI-style detailed config
 # ==============================
@@ -36,7 +42,7 @@ class EmbeddingMLPConfig:
     source_name: str = "hf"  # points to your precomputed source
     head: FunctionHeadConfig = FunctionHeadConfig(
         output_dim=1,
-        hidden_dims=[512, 512],
+        hidden_dims=[512],
         dropout=0.1,
     )
     featuriser: Optional[ProteinFeaturizerConfig] = None
@@ -65,7 +71,7 @@ class EmbeddingMLPConfig:
 class EmbeddingMLPPresetConfig:
     encoder_dim: int = 1280
     source_name: str = "hf"
-    head_hidden: List[int] = field(default_factory=lambda: [512, 512])
+    head_hidden: List[int] = field(default_factory=lambda: [512])
     head_dropout: float = 0.1
     num_classes: int = 1
     # featuriser is important here: you usually want a precomputed_cfg set
@@ -132,12 +138,46 @@ class EmbeddingMLP(HubBaseModel):
         label2id: Optional[Dict[str, int]] = None,
         id2label: Optional[Dict[int, str]] = None,
         ):
+        if label2id is not None and isinstance(label2id, str) and label2id.endswith(".json"):
+            label2id = json.load(open(label2id, "r"))
+        elif isinstance(label2id, Mapping):
+            label2id = dict(label2id)
+
+        if id2label is not None and isinstance(id2label, str) and id2label.endswith(".json"):
+            id2label = json.load(open(id2label, "r"))
+        elif isinstance(id2label, Mapping):
+            id2label = dict(id2label)
+
+        inferred_output_dim = None
+        if label2id:
+            inferred_output_dim = len(label2id)
+        elif id2label:
+            inferred_output_dim = len(id2label)
+
+        if isinstance(head, Mapping):
+            if (
+                head.get("_target_")
+                == "profuse.models.prediction_heads.classifier.FunctionPredictionHead"
+                and head.get("input_dim", None) in (None, "", "auto")
+            ):
+                logger.warning(
+                    "EmbeddingMLP received a raw FunctionPredictionHead config with "
+                    "input_dim=%r. EmbeddingMLP will infer the head input dimension at "
+                    "construction time; keep recursive Hydra instantiation disabled for "
+                    "this model config.",
+                    head.get("input_dim", None),
+                )
+
         head_cfg = normalize_function_head_config(
             head,
-            default_output_dim=1,
-            default_hidden_dims=[512, 512],
+            default_output_dim=inferred_output_dim or 1,
+            default_hidden_dims=[512],
             default_dropout=0.1,
         )
+        if head_cfg["output_dim"] is None:
+            raise ValueError(
+                "EmbeddingMLP requires head.output_dim or a non-empty label2id/id2label mapping."
+            )
 
         # Build featuriser (optional but usually provided with precomputed_cfg)
         if featuriser is None:
@@ -148,9 +188,20 @@ class EmbeddingMLP(HubBaseModel):
                 feat_module = featuriser
             elif is_dataclass(featuriser):
                 feat_module = ProteinFeaturizer(cfg=featuriser)  # type: ignore[arg-type]
-            elif isinstance(featuriser, dict):
-                feat_cfg = ProteinFeaturizerConfig(**featuriser)
-                feat_module = ProteinFeaturizer(cfg=feat_cfg)
+            elif isinstance(featuriser, Mapping):
+                if "_target_" in featuriser:
+                    instantiated = instantiate(featuriser)
+                    if isinstance(instantiated, ProteinFeaturizer):
+                        feat_module = instantiated
+                    elif is_dataclass(instantiated):
+                        feat_module = ProteinFeaturizer(cfg=instantiated)  # type: ignore[arg-type]
+                    else:
+                        raise TypeError(
+                            f"Unsupported instantiated featuriser type: {type(instantiated)}"
+                        )
+                else:
+                    feat_cfg = ProteinFeaturizerConfig(**dict(featuriser))
+                    feat_module = ProteinFeaturizer(cfg=feat_cfg)
             else:
                 raise TypeError(f"Unsupported featuriser type: {type(featuriser)}")
 
@@ -185,18 +236,6 @@ class EmbeddingMLP(HubBaseModel):
         self.aspect = aspect
         self.label2id = label2id
         self.id2label = id2label
-
-        # label2id can be a path or dict
-        if label2id is not None and isinstance(label2id, str) and label2id.endswith(".json"):
-            self.label2id = json.load(open(label2id, "r"   ))
-        else:
-            self.label2id = label2id
-
-        # id2label can be a path or dict
-        if id2label is not None and isinstance(id2label, str) and id2label.endswith(".json"):
-            self.id2label = json.load(open(id2label, "r"))
-        else:
-            self.id2label = id2label
 
         # caches for serialization
         self._config_cache: Optional[EmbeddingMLPConfig] = None
