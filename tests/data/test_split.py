@@ -227,7 +227,7 @@ class TestSequenceSimilaritySplit:
                 {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
             )
 
-        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs, backend="cdhit"):
             test_ids = sorted(test_seqs.keys())
             if threshold <= 0.5:
                 return test_ids
@@ -239,7 +239,14 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.cdhit_wrapper", mock_cdhit)
         monkeypatch.setattr("profuse.data.split.filter_by_similarity", mock_filter)
 
-        split = SequenceSimilaritySplit(thresholds=[0.8, 0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1)
+        split = SequenceSimilaritySplit(
+            thresholds=[0.8, 0.5],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
+        )
         result = split.split(ds)
 
         assert split.thresholds == [0.5, 0.8]
@@ -264,7 +271,7 @@ class TestSequenceSimilaritySplit:
         train_ds.save(train_path)
         test_ds.save(test_path)
 
-        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs, backend="cdhit"):
             test_ids = sorted(test_seqs.keys())
             if threshold <= 0.3:
                 return test_ids[:1]
@@ -276,7 +283,7 @@ class TestSequenceSimilaritySplit:
 
         out_dir = tmp_path / "subset_out"
         result = run_split_from_paths(
-            SequenceSimilaritySplit(thresholds=[30, 40, 50], n_jobs=1),
+            SequenceSimilaritySplit(thresholds=[30, 40, 50], n_jobs=1, sequence_backend="cdhit"),
             RunnerConfig(
                 dataset=str(test_path),
                 dataset_similarity=str(train_path),
@@ -309,7 +316,12 @@ class TestSequenceSimilaritySplit:
             ),
         )
 
-        split = SequenceSimilaritySplit(thresholds=[0.5], test_ratio=0.2, val_ratio=0.2)
+        split = SequenceSimilaritySplit(
+            thresholds=[0.5],
+            test_ratio=0.2,
+            val_ratio=0.2,
+            sequence_backend="cdhit",
+        )
         with pytest.raises(ValueError, match="Not enough clusters"):
             split.split(ds)
 
@@ -326,11 +338,16 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
         monkeypatch.setattr(
             "profuse.data.split.filter_by_similarity",
-            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+            lambda train_seqs, test_seqs, threshold, n_jobs, backend="cdhit": list(test_seqs.keys()),
         )
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         train_ids = set(result.train.get_protein_ids())
@@ -354,11 +371,16 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
         monkeypatch.setattr(
             "profuse.data.split.filter_by_similarity",
-            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+            lambda train_seqs, test_seqs, threshold, n_jobs, backend="cdhit": list(test_seqs.keys()),
         )
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         all_assigned = (
@@ -379,7 +401,7 @@ class TestSequenceSimilaritySplit:
                 {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
             )
 
-        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs, backend="cdhit"):
             test_sorted = sorted(test_seqs.keys())
             return test_sorted[:1] if threshold <= 0.5 else test_sorted  # stricter → fewer
 
@@ -387,7 +409,12 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter)
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5, 0.8],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         lt_50    = set(result.test_subsets["lt_50"].get_protein_ids())
@@ -410,7 +437,7 @@ class TestSequenceSimilaritySplit:
 
         # Deliberately inverted: lower threshold (stricter) returns more, higher returns fewer.
         # The split must still produce lt_50 ⊆ lt_80 via its cumulative union enforcement.
-        def fake_filter_inverted(train_seqs, test_seqs, threshold, n_jobs):
+        def fake_filter_inverted(train_seqs, test_seqs, threshold, n_jobs, backend="cdhit"):
             test_sorted = sorted(test_seqs.keys())
             return test_sorted if threshold <= 0.5 else test_sorted[:1]
 
@@ -418,7 +445,12 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter_inverted)
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5, 0.8],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         lt_50 = set(result.test_subsets["lt_50"].get_protein_ids())
@@ -439,11 +471,16 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
         monkeypatch.setattr(
             "profuse.data.split.filter_by_similarity",
-            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+            lambda train_seqs, test_seqs, threshold, n_jobs, backend="cdhit": list(test_seqs.keys()),
         )
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5, 0.8],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         train_ids = set(result.train.get_protein_ids())
@@ -467,7 +504,7 @@ class TestSequenceSimilaritySplit:
                 {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
             )
 
-        def fake_filter(train_seqs, test_seqs, threshold, n_jobs):
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs, backend="cdhit"):
             filter_calls.append((frozenset(train_seqs), frozenset(test_seqs), threshold))
             return list(test_seqs.keys())
 
@@ -475,7 +512,12 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter)
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5, 0.8], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5, 0.8],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         assert len(filter_calls) == 2  # called once per threshold
@@ -514,11 +556,16 @@ class TestSequenceSimilaritySplit:
         monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
         monkeypatch.setattr(
             "profuse.data.split.filter_by_similarity",
-            lambda train_seqs, test_seqs, threshold, n_jobs: list(test_seqs.keys()),
+            lambda train_seqs, test_seqs, threshold, n_jobs, backend="cdhit": list(test_seqs.keys()),
         )
 
         result = SequenceSimilaritySplit(
-            thresholds=[0.5], test_ratio=1 / 3, val_ratio=1 / 3, seed=1, n_jobs=1
+            thresholds=[0.5],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
         ).split(ds)
 
         no_seq_ids = {"NOSEQ1", "NOSEQ2"}

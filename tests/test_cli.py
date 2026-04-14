@@ -959,7 +959,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.cli._ensure_split_backend_available'):
+            with patch('profuse.cli._ensure_split_backend_available') as mock_backend_check:
                 with patch('profuse.data.split.run_split_from_paths') as mock_run:
                     result = runner.invoke(cli, [
                         'create-split',
@@ -969,7 +969,45 @@ class TestCreateSplitCommand(TestCLIBase):
                     ])
                     
                     assert result.exit_code == 0
+                    mock_backend_check.assert_called_once_with('sequence_similarity', sequence_backend='mmseqs')
                     mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    assert strategy.sequence_backend == "mmseqs"
+
+    def test_create_split_sequence_similarity_mmseqs_backend(self, runner, tmp_output_dir):
+        """Test create-split with MMseqs backend wiring."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump(
+                {
+                    "P00533": {
+                        "uid": "P00533",
+                        "sequence": "MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG",
+                    }
+                },
+                f,
+            )
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.cli._ensure_split_backend_available') as mock_backend_check:
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'sequence_similarity',
+                        '--dataset', dataset_name,
+                        '--sequence-backend', 'mmseqs',
+                        '--output', str(tmp_output_dir / "split")
+                    ])
+
+                    assert result.exit_code == 0
+                    mock_backend_check.assert_called_once_with('sequence_similarity', sequence_backend='mmseqs')
+                    mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    assert strategy.sequence_backend == "mmseqs"
 
     def test_create_split_sequence_similarity_preserve_test(self, runner, tmp_output_dir):
         """Test create-split sequence similarity preserve-test wiring."""
@@ -1045,11 +1083,31 @@ class TestCreateSplitCommand(TestCLIBase):
                     'create-split',
                     'sequence_similarity',
                     '--dataset', dataset_name,
+                    '--sequence-backend', 'cdhit',
                     '--output', str(output_dir)
                 ])
 
         assert result.exit_code != 0
         assert "sequence_similarity requires external tool(s) on PATH: cd-hit, cd-hit-2d" in result.output
+        assert not output_dir.exists()
+
+    def test_create_split_sequence_similarity_mmseqs_missing_backend_fails_before_creating_output(self, runner, tmp_output_dir):
+        """Test create-split sequence similarity fails early when MMseqs is unavailable."""
+        dataset_name = "cafa3"
+        output_dir = tmp_output_dir / "split"
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.cli.shutil.which', return_value=None):
+                result = runner.invoke(cli, [
+                    'create-split',
+                    'sequence_similarity',
+                    '--dataset', dataset_name,
+                    '--sequence-backend', 'mmseqs',
+                    '--output', str(output_dir)
+                ])
+
+        assert result.exit_code != 0
+        assert "sequence_similarity requires external tool(s) on PATH: mmseqs" in result.output
         assert not output_dir.exists()
     
     def test_create_split_structural_similarity(self, runner, tmp_output_dir):
