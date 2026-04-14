@@ -12,7 +12,49 @@ from collections import defaultdict
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
+def normalize_pdbch_uid(raw_uid: str) -> str:
+    """
+    Convert PDBCH-style IDs to dataset UID format:
+    1ABC-A -> 1abc_A
+    """
+    token = str(raw_uid).strip().split()[0]
+    token = token[1:] if token.startswith(">") else token
+    if "-" not in token:
+        return token.strip().lower()
+    pdb, chain = token.split("-", 1)
+    return f"{pdb.lower()}_{chain}"
 
+
+def _load_pdbch_sequence_map(data_dir: Path) -> Dict[str, str]:
+    """
+    Load sequences from available PDBCH FASTA files and map them to dataset UIDs.
+    """
+    fasta_candidates = [
+        data_dir / "nrPDB-GO_sequences.fasta",
+        data_dir / "nrPDB-GO_train_sequences.fasta",
+        data_dir / "nrPDB-GO_valid_sequences.fasta",
+        data_dir / "nrPDB-GO_test_sequences.fasta",
+        data_dir / "train" / "train_sequences.fasta",
+        data_dir / "valid" / "valid_sequences.fasta",
+        data_dir / "test" / "test_sequences.fasta",
+    ]
+
+    seq_by_uid: Dict[str, str] = {}
+    for fasta_path in fasta_candidates:
+        if not fasta_path.exists():
+            continue
+
+        loaded = 0
+        for seq_record in SeqIO.parse(str(fasta_path), "fasta"):
+            uid = normalize_pdbch_uid(seq_record.id)
+            seq = str(seq_record.seq).strip()
+            if uid and seq:
+                seq_by_uid[uid] = seq
+                loaded += 1
+
+        logger.info("Loaded %d sequences from %s", loaded, fasta_path)
+
+    return seq_by_uid
 
 def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
     """
@@ -29,17 +71,17 @@ def load_pdbch_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
         ProteinDataset: ProteinDataset object containing sequences with extracted metadata.
     """
     fasta_path = Path(fasta_path)
-    
+
     if not fasta_path.exists():
         raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
-    
-    records = {}
-    
-    for seq_record in tqdm(SeqIO.parse(fasta_path, "fasta"), desc="Loading FASTA sequences"):
-        header = seq_record.description
-        pdb_id = header.split(" ")[0][1:]
-        records[pdb_id] = str(seq_record.seq)
-    return ProteinDataset.from_records(records)
+
+    records: Dict[str, str] = {}
+    for seq_record in tqdm(SeqIO.parse(str(fasta_path), "fasta"), desc="Loading FASTA sequences"):
+        uid = normalize_pdbch_uid(seq_record.id)
+        seq = str(seq_record.seq).strip()
+        if uid and seq:
+            records[uid] = seq
+    return records
 
 
 
@@ -128,15 +170,15 @@ def load_pdbch(path: str) -> ProteinDataset:
 
     # Read split membership
     uid_to_split = {}
-    for split, path in split_files.items():
-        with open(path) as f:
+    for split, split_path in split_files.items():
+        with open(split_path) as f:
             for line in f:
-                uid = line.strip()
-                pdb, chain = uid.split('-')
-                uid = f'{pdb.lower()}_{chain}'
+                uid = normalize_pdbch_uid(line.strip())
                 uid_to_split[uid] = split
 
     logger.info(f"Loaded split info for {len(uid_to_split)} proteins")
+
+    seq_by_uid = _load_pdbch_sequence_map(data_dir)
 
     with open(data_dir / "nrPDB-GO_annot.tsv", "r") as f:
         lines = f.readlines()
@@ -188,8 +230,8 @@ def load_pdbch(path: str) -> ProteinDataset:
         reader = csv.DictReader(lines[data_start_line:], delimiter='\t')
         for row_idx, row in enumerate(reader):
             raw_uid = row["### PDB-chain"].strip()
-            pdb, chain = raw_uid.split('-')
-            uid = f'{pdb.lower()}_{chain}'
+            pdb, chain = raw_uid.split("-", 1)
+            uid = normalize_pdbch_uid(raw_uid)
 
 
             # Files are extracted as {PDB}-{CHAIN}_{row_idx}.pdb (flat in pdb/)
@@ -232,7 +274,16 @@ def load_pdbch(path: str) -> ProteinDataset:
                     for term in term_list:
                         annotations.append(GOAnnotation(term_id=term, aspect=aspect))
             if split:
-                dataset.add_record(ProteinRecord(uid=uid, go_annotations=annotations, structures={uid: st}, preferred_structure_id=uid, metadata={"split": split}))
+                dataset.add_record(
+                    ProteinRecord(
+                        uid=uid,
+                        sequence=seq_by_uid.get(uid),
+                        go_annotations=annotations,
+                        structures={uid: st},
+                        preferred_structure_id=uid,
+                        metadata={"split": split},
+                    )
+                )
             else:
                 logger.warning(f"UID {uid} not found in split information; skipping.")
 

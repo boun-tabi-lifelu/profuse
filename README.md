@@ -126,6 +126,13 @@ profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.4
 profuse create-split temporal --dataset cafa5_t0 --dataset-2 cafa5_t1 --dataset-3 cafa5_t2
 ```
 
+For structural similarity splits, `--num-workers` controls parallel similarity
+search/filtering. Foldseek GPU search is enabled automatically when a CUDA
+device is visible; use `CUDA_VISIBLE_DEVICES=0` for one GPU or
+`CUDA_VISIBLE_DEVICES=0,1` for multiple GPUs. On GPU, start with
+`--num-workers 4` or `8`; on CPU-only runs, higher worker counts are often
+more effective.
+
 Hydra split creation:
 
 ```bash

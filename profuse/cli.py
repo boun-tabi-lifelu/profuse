@@ -668,6 +668,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
+@click.option(
+    '--num-workers',
+    default=8,
+    type=click.IntRange(min=1),
+    show_default=True,
+    help='Number of parallel workers for similarity search/filtering.',
+)
 @click.option('--thresholds', default="0.4,0.5,0.7,0.95", type=str,
                help='Similarity thresholds for sequence/structure splits')
 @click.option(
@@ -695,6 +702,7 @@ def create_split(
     test_ratio: float,
     val_ratio: float,
     seed: int,
+    num_workers: int,
     sequence_backend: str,
     species: Optional[str],
     test_species: Optional[str],
@@ -753,6 +761,11 @@ def create_split(
 
         --seed INTEGER
             Random seed. Default: 42.
+
+        --num-workers INTEGER
+            Number of parallel workers used by similarity filtering/search.
+            Applies to sequence_similarity, structural_similarity, and
+            temporal_similarity_stratified. Default: 8.
 
         --thresholds COMMA_SEPARATED_STRING
             Similarity thresholds for the sequence or structure similarity splits.
@@ -918,6 +931,7 @@ def create_split(
                 "annotations": True,
                 "annotation_format": "cafa5",
                 "sequences": True,
+                "num_workers": num_workers
             },
         }
     )
