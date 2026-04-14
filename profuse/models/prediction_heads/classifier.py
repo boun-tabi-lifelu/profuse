@@ -34,13 +34,15 @@ class FunctionPredictionHead(BasePredictionHead):
         super().__init__()
         if input_dim is None or int(input_dim) <= 0:
             raise ValueError(
-                "FunctionPredictionHead.input_dim must be > 0. "
+                f"FunctionPredictionHead.input_dim must be positive, got {input_dim}. "
                 "If this head is supposed to infer input_dim from the model, do not let "
                 "Hydra eagerly instantiate it; keep the head as raw config and let the "
                 "owning model or BaseModel resolve it first."
             )
         if output_dim is None or int(output_dim) <= 0:
-            raise ValueError("FunctionPredictionHead.output_dim must be > 0.")
+            raise ValueError(
+                f"FunctionPredictionHead.output_dim must be positive, got {output_dim}."
+            )
         self.architecture = MLPArchitecture(input_dim, output_dim, hidden_dims, dropout, activation, **kwargs)
         self.config = self.architecture.get_config()
     
