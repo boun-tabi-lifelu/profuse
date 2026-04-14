@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from omegaconf import OmegaConf
 import pytest
 
 from profuse.create_split import build_split_strategy_and_runner
-from profuse.data.split import SpeciesSplit
+from profuse.data.dataset import ProteinDataset, ProteinRecord
+from profuse.data.split import SequenceSimilaritySplit, SpeciesSplit
 
 
 class TestBuildSplitStrategyAndRunner:
@@ -56,3 +59,91 @@ class TestBuildSplitStrategyAndRunner:
 
         with pytest.raises(ValueError, match="split_creation.split.species is required"):
             build_split_strategy_and_runner(cfg, tmp_path / "species_split")
+
+    def test_sequence_similarity_split_supports_mmseqs_backend(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/sequence_dataset.json"],
+                    },
+                    "split": {
+                        "type": "sequence_similarity",
+                        "thresholds": [0.4, 0.7, 0.95],
+                        "sequence_backend": "mmseqs",
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "sequence_split")
+
+        assert isinstance(strategy, SequenceSimilaritySplit)
+        assert strategy.sequence_backend == "mmseqs"
+
+    def test_sequence_similarity_split_rejects_unknown_backend(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/sequence_dataset.json"],
+                    },
+                    "split": {
+                        "type": "sequence_similarity",
+                        "thresholds": [0.4],
+                        "sequence_backend": "unknown",
+                    },
+                }
+            }
+        )
+
+        with pytest.raises(ValueError, match="Unsupported sequence similarity backend"):
+            build_split_strategy_and_runner(cfg, tmp_path / "sequence_split")
+
+
+def test_sequence_similarity_mmseqs_subsets_use_single_similarity_pass():
+    strategy = SequenceSimilaritySplit(
+        thresholds=[0.4, 0.7, 0.95],
+        sequence_backend="mmseqs",
+    )
+    train_dataset = ProteinDataset(
+        records={
+            "train_a": ProteinRecord(uid="train_a", sequence="AAAA"),
+        }
+    )
+    test_dataset = ProteinDataset(
+        records={
+            "test_low": ProteinRecord(uid="test_low", sequence="BBBB"),
+            "test_mid": ProteinRecord(uid="test_mid", sequence="CCCC"),
+            "test_high": ProteinRecord(uid="test_high", sequence="DDDD"),
+        }
+    )
+
+    with patch(
+        "profuse.data.split.compute_mmseqs_max_similarity_to_train",
+        return_value={
+            "test_low": 0.35,
+            "test_mid": 0.65,
+            "test_high": 0.92,
+        },
+    ) as mock_max_similarity, patch(
+        "profuse.data.split.filter_by_similarity"
+    ) as mock_filter_by_similarity:
+        subsets, enforced_subsets, uid_to_min_threshold = strategy._build_test_subsets(
+            train_dataset,
+            test_dataset,
+        )
+
+    mock_max_similarity.assert_called_once()
+    mock_filter_by_similarity.assert_not_called()
+    assert set(subsets["lt_40"].records) == {"test_low"}
+    assert set(subsets["lt_70"].records) == {"test_low", "test_mid"}
+    assert set(subsets["lt_95"].records) == {"test_low", "test_mid", "test_high"}
+    assert enforced_subsets[0.4] == {"test_low"}
+    assert enforced_subsets[0.7] == {"test_low", "test_mid"}
+    assert enforced_subsets[0.95] == {"test_low", "test_mid", "test_high"}
+    assert uid_to_min_threshold == {
+        "test_low": 0.4,
+        "test_mid": 0.7,
+        "test_high": 0.95,
+    }

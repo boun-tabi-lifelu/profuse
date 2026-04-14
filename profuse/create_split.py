@@ -133,6 +133,7 @@ def build_split_strategy_and_runner(
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
+            sequence_backend=str(split_cfg.get("sequence_backend", "cdhit")),
         )
     elif split_type == "structural_similarity":
         if structures_dir is None:

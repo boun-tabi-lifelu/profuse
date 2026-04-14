@@ -28,7 +28,12 @@ from sklearn.model_selection import train_test_split
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.io.cafa import write_cafa5
 from profuse.data.io.pdbch import write_pdbch
-from profuse.data.sequence_utils import cdhit_wrapper, filter_by_similarity, compute_max_identity_to_train
+from profuse.data.sequence_utils import (
+    cdhit_wrapper,
+    filter_by_similarity,
+    compute_mmseqs_max_similarity_to_train,
+    mmseqs_cluster_wrapper,
+)
 from profuse.data.structural_utils import build_uid_structure_symlink_dir, cluster_union_find
 from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
@@ -132,6 +137,17 @@ def _format_test_subset_sizes(
         subset_ds = test_subsets.get(subset_name)
         size = len(subset_ds.records) if subset_ds is not None else 0
         parts.append(f"{subset_name}={size}")
+    return " ".join(parts)
+
+
+def _format_threshold_set_sizes(
+    thresholds: Iterable[float | int],
+    subsets_by_threshold: Dict[float, Set[str]],
+) -> str:
+    parts: List[str] = []
+    for threshold in thresholds:
+        size = len(subsets_by_threshold.get(float(threshold), set()))
+        parts.append(f"lt_{_threshold_percent_label(float(threshold))}={size}")
     return " ".join(parts)
 
 
@@ -791,10 +807,11 @@ class ThreeWayTemporalSplit(TemporalSplit):
 
 
 # -----------------------------
-# Sequence similarity split (CD-HIT clustering + test subsets)
+# Sequence similarity split (CD-HIT/MMseqs clustering + test subsets)
 # -----------------------------
 class SequenceSimilaritySplit(BaseSplitStrategy):
     split_type = SplitType.SEQUENCE_SIMILARITY
+    SUPPORTED_BACKENDS: ClassVar[Set[str]] = {"cdhit", "mmseqs"}
 
     def __init__(
         self,
@@ -803,12 +820,20 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         val_ratio: float = 0.1,
         seed: int = 42,
         n_jobs: int = 8,
+        sequence_backend: str = "cdhit",
     ):
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
         self.thresholds = _normalize_similarity_thresholds(thresholds)
         self.max_threshold = max(self.thresholds)
         self.min_threshold = min(self.thresholds)
         self.n_jobs = int(n_jobs)
+        backend = str(sequence_backend).strip().lower()
+        if backend not in self.SUPPORTED_BACKENDS:
+            raise ValueError(
+                f"Unsupported sequence similarity backend '{sequence_backend}'. "
+                f"Expected one of: {', '.join(sorted(self.SUPPORTED_BACKENDS))}."
+            )
+        self.sequence_backend = backend
 
     def _build_test_subsets(
         self,
@@ -850,28 +875,44 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             )
 
         raw_subsets: Dict[float, Set[str]] = {}
-        for threshold in self.thresholds:
+        if self.sequence_backend == "mmseqs":
             logger.info(
-                "[SequenceSimilaritySplit] Filtering test proteins by similarity to train at threshold < %.2f ...",
-                threshold,
+                "[SequenceSimilaritySplit] Computing MMseqs max identity to train once at threshold >= %.2f ...",
+                self.min_threshold,
             )
-            filtered = filter_by_similarity(
+            max_identity = compute_mmseqs_max_similarity_to_train(
                 train_seqs=train_seqs,
                 test_seqs=test_seqs,
-                threshold=threshold,
+                threshold=self.min_threshold,
                 n_jobs=self.n_jobs,
             )
-            raw_subsets[threshold] = set(filtered)
+            for threshold in self.thresholds:
+                raw_subsets[threshold] = {
+                    uid for uid, sim in max_identity.items() if sim < threshold
+                }
+        else:
+            for threshold in self.thresholds:
+                logger.info(
+                    "[SequenceSimilaritySplit] Filtering test proteins by similarity to train at threshold < %.2f ...",
+                    threshold,
+                )
+                filtered = filter_by_similarity(
+                    train_seqs=train_seqs,
+                    test_seqs=test_seqs,
+                    threshold=threshold,
+                    n_jobs=self.n_jobs,
+                    backend=self.sequence_backend,
+                )
+                raw_subsets[threshold] = set(filtered)
 
         logger.info(
             "[SequenceSimilaritySplit] Raw subset sizes before enforcing monotonicity: %s",
-            _format_test_subset_sizes(self.thresholds, {t: test_seqs.keys() &
-                raw_subsets[t] for t in self.thresholds}),
+            _format_threshold_set_sizes(self.thresholds, raw_subsets),
         )
         enforced_subsets = _enforce_monotonic_threshold_subsets(raw_subsets)
         logger.info(
             "[SequenceSimilaritySplit] Raw subset sizes after enforcing monotonicity: %s",
-            _format_test_subset_sizes(self.thresholds, enforced_subsets),
+            _format_threshold_set_sizes(self.thresholds, enforced_subsets),
         )
 
         subsets: Dict[str, ProteinDataset] = {}
@@ -911,8 +952,9 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
 
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
         logger.info(
-            "[SequenceSimilaritySplit] Starting thresholds=%s min_threshold=%.2f "
+            "[SequenceSimilaritySplit] Starting backend=%s thresholds=%s min_threshold=%.2f "
             "max_threshold=%.2f test_ratio=%.2f val_ratio=%.2f subset_only=%s",
+            self.sequence_backend,
             _format_similarity_thresholds(self.thresholds),
             self.min_threshold,
             self.max_threshold,
@@ -971,12 +1013,20 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         seq_map: Dict[str, str] = {uid: sequences[uid] for uid in ids}
 
         # --- Step 1: cluster at MAX threshold for train/val/test split ---
-        pdb2cluster, cluster2pdb = cdhit_wrapper(
-            ids,
-            [seq_map[i] for i in ids],
-            threshold=self.max_threshold,
-            n_jobs=self.n_jobs,
-        )
+        if self.sequence_backend == "mmseqs":
+            pdb2cluster, cluster2pdb = mmseqs_cluster_wrapper(
+                ids,
+                [seq_map[i] for i in ids],
+                threshold=self.max_threshold,
+                n_jobs=self.n_jobs,
+            )
+        else:
+            pdb2cluster, cluster2pdb = cdhit_wrapper(
+                ids,
+                [seq_map[i] for i in ids],
+                threshold=self.max_threshold,
+                n_jobs=self.n_jobs,
+            )
 
         # ── FIX TEST-1: proteins CD-HIT silently dropped (too short etc.) ──────
         # Any uid that did not appear in pdb2cluster was not written to .clstr.
@@ -985,9 +1035,11 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         dropped_ids   = [uid for uid in ids if uid not in clustered_ids]
         if dropped_ids:
             logger.warning(
-                "[SequenceSimilaritySplit] %d proteins were dropped by CD-HIT "
-                "(too short / invalid). Assigning to train: %s",
-                len(dropped_ids), dropped_ids[:10],
+                "[SequenceSimilaritySplit] %d proteins were not assigned by %s "
+                "(for example invalid FASTA parsing or backend omissions). Assigning to train: %s",
+                len(dropped_ids),
+                self.sequence_backend,
+                dropped_ids[:10],
             )
 
         clusters: List[List[str]] = list(cluster2pdb.values())

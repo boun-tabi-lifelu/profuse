@@ -54,12 +54,14 @@ def cli(ctx):
         ctx.exit()
 
 
-def _ensure_split_backend_available(split_type: str) -> None:
-    required_tools = {
-        "sequence_similarity": ("cd-hit", "cd-hit-2d"),
-        "structural_similarity": ("foldseek",),
-        "temporal_similarity_stratified": ("mmseqs", "foldseek"),
-    }.get(split_type, ())
+def _ensure_split_backend_available(split_type: str, sequence_backend: str = "cdhit") -> None:
+    if split_type == "sequence_similarity":
+        required_tools = ("mmseqs",) if sequence_backend == "mmseqs" else ("cd-hit", "cd-hit-2d")
+    else:
+        required_tools = {
+            "structural_similarity": ("foldseek",),
+            "temporal_similarity_stratified": ("mmseqs", "foldseek"),
+        }.get(split_type, ())
 
     missing = [tool for tool in required_tools if shutil.which(tool) is None]
     if missing:
@@ -641,7 +643,14 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
 @click.option('--thresholds', default="0.4,0.5,0.7,0.95", type=str,
-               help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
+               help='Similarity thresholds for sequence/structure splits')
+@click.option(
+    '--sequence-backend',
+    type=click.Choice(['cdhit', 'mmseqs']),
+    default='cdhit',
+    show_default=True,
+    help='Backend for sequence_similarity splits. MMseqs is typically faster on large datasets.',
+)
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 @click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
@@ -660,6 +669,7 @@ def create_split(
     test_ratio: float,
     val_ratio: float,
     seed: int,
+    sequence_backend: str,
     species: Optional[str],
     test_species: Optional[str],
     thresholds: str,
@@ -723,7 +733,12 @@ def create_split(
             You can pass multiple comma-separated values, e.g.:
             --thresholds 0.4,0.5,0.6
             Default: 0.4,0.5,0.7,0.95
-            0.4 is the minimum for protein CD-HIT, and 1.0 is the maximum.
+            For --sequence-backend cdhit, the supported range is 0.4 to 1.0.
+            For --sequence-backend mmseqs, the supported range is 0 to 1.0.
+
+        --sequence-backend [cdhit|mmseqs]
+            Backend for sequence_similarity splits.
+            Use mmseqs for a faster alternative on larger datasets.
 
         --species TEXT
             Species name (or taxon) for the species split (train/val source).
@@ -745,6 +760,9 @@ def create_split(
 
         - Sequence-similarity split with custom thresholds
         profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.6,0.5,0.9
+
+        - Sequence-similarity split using MMseqs
+        profuse create-split sequence_similarity --dataset exp_seq_only --sequence-backend mmseqs
 
         - Sequence subsets for an existing benchmark test split against train
         profuse create-split sequence_similarity --dataset cafa3 --dataset-partition test --dataset-similarity-partition train
@@ -768,13 +786,15 @@ def create_split(
 
     _configure_profuse_logging()
     logger.info(
-        "Starting create-split: split_type=%s dataset=%s output=%s preserve_test=%s dataset_partition=%s dataset_similarity_partition=%s",
+        "Starting create-split: split_type=%s dataset=%s output=%s preserve_test=%s "
+        "dataset_partition=%s dataset_similarity_partition=%s sequence_backend=%s",
         split_type,
         dataset,
         output_path or "auto",
         preserve_test,
         dataset_partition or "none",
         dataset_similarity_partition or "none",
+        sequence_backend,
     )
 
     def _resolve_cli_dataset_ref(ref: Optional[str]) -> Optional[str]:
@@ -802,9 +822,15 @@ def create_split(
     if split_type in ("sequence_similarity",):
         for t in processed_thresholds:
             normalized = t / 100.0 if t > 1.0 else t
-            if normalized < 0.4 or normalized > 1.0:
+            if sequence_backend == "cdhit":
+                if normalized < 0.4 or normalized > 1.0:
+                    raise click.BadParameter(
+                        "For --sequence-backend cdhit, thresholds must be in [0.4, 1.0] or [40, 100].",
+                        param_hint="--thresholds",
+                    )
+            elif normalized <= 0.0 or normalized > 1.0:
                 raise click.BadParameter(
-                    "For proteins, thresholds must be in [0.4, 1.0] or [40, 100].",
+                    "For --sequence-backend mmseqs, thresholds must be in (0, 1.0] or (0, 100].",
                     param_hint="--thresholds",
                 )
 
@@ -857,6 +883,7 @@ def create_split(
                 "val_ratio": val_ratio,
                 "seed": seed,
                 "thresholds": processed_thresholds,
+                "sequence_backend": sequence_backend,
                 "species": species,
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,
@@ -869,7 +896,7 @@ def create_split(
         }
     )
 
-    _ensure_split_backend_available(split_type)
+    _ensure_split_backend_available(split_type, sequence_backend=sequence_backend)
     try:
         strategy, runner_cfg = build_split_strategy_and_runner(shared_cfg, output_dir)
     except ValueError as exc:
