@@ -121,7 +121,7 @@ def _warn_deprecated_download_evidence_codes(
     callback=_warn_deprecated_download_evidence_codes,
     help='Deprecated no-op for backward compatibility. Ignored by download-dataset.',
 )
-@click.option('--afdb-version', default=4, type=int, help='AlphaFold DB version')
+@click.option('--afdb-version', default=6, type=int, help='AlphaFold DB version')
 @click.option(
     '--dataset-name',
     hidden=True,
@@ -195,7 +195,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
             Number of parallel workers for downloading structures. Default: 8.
 
         --afdb-version INTEGER
-            AlphaFold DB model version to download (default: 4).
+            AlphaFold DB model version to download (default: 6).
 
         --structure-source [pdb|afdb]
             Structure source to download.  Use 'afdb' to fetch AlphaFold DB
@@ -235,7 +235,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         profuse download-dataset --dataset-file data/benchmarks/datasets/
 
         - Download AFDB CIF structures for a sequence-only benchmark (e.g. profuse-cafa5)
-        profuse download-dataset --dataset-file data/benchmarks/profuse-cafa5 --download-structures --structure-source afdb --structure-format cif --afdb-version 4 --max-workers 16 --output-dir data/benchmarks/profuse-cafa5-structures
+        profuse download-dataset --dataset-file data/benchmarks/profuse-cafa5 --download-structures --structure-source afdb --structure-format cif --afdb-version 6 --max-workers 16 --output-dir data/benchmarks/profuse-cafa5-structures
 
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
@@ -425,7 +425,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
 @click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']),
             help='Structure format for PDB downloads')
 @click.option('--max-workers', default=8, help='Number of parallel workers for structure downloads')
-@click.option('--afdb-version', default=4, help='AlphaFold DB version')
+@click.option('--afdb-version', default=6, help='AlphaFold DB version')
 @click.option('--output-format', 
               type=click.Choice(['json', 'parquet', 'hdf5', 'lmdb']), 
               default='json',
