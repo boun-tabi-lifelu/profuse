@@ -2045,7 +2045,7 @@ class ProteinDataset:
 
             def _fetch_afdb(uniprot_id: str) -> Optional[str]:
                 try:
-                    download_alphafold_structure(
+                    result = download_alphafold_structure(
                         uniprot_id=uniprot_id,
                         out_dir=str(output_path),
                         version=afdb_version,
@@ -2054,7 +2054,29 @@ class ProteinDataset:
                         mmcif=is_mmcif,
                         aligned_score=False,
                     )
+                                
+                    # The downloader returns None when the file is not found on AFDB.
+                    if result is None:
+                        return f"no AFDB structure returned for {uniprot_id}"
+
+                    # With aligned_score=False, result should be a single path string.
+                    # Still handle tuples defensively in case the helper changes later.
+                    if isinstance(result, tuple):
+                        structure_path = Path(result[0])
+                    else:
+                        structure_path = Path(result)
+
+                    if not structure_path.exists():
+                        return (
+                            f"download returned path but file not found: {structure_path}"
+                        )
+
+                    # Optional sanity check: ensure the file is non-empty.
+                    if structure_path.stat().st_size == 0:
+                        return f"downloaded file is empty: {structure_path}"
+
                     return None
+                                
                 except Exception as exc:
                     return str(exc)
 
@@ -2065,7 +2087,7 @@ class ProteinDataset:
                     uid = future_to_uid[future]
                     err = future.result()
                     if err:
-                        logger.warning("AFDB download failed for %s: %s", uid, err)
+                        # logger.warning("AFDB download failed for %s: %s", uid, err)
                         failed.append(uid)
                     if i % 500 == 0 or i == len(pending):
                         logger.info(
