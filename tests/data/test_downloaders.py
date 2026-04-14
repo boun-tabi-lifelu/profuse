@@ -2276,7 +2276,7 @@ class TestSIFTSDownloader:
         test_file = tmp_path / "test.csv"
         test_file.write_text(
             "PDB,CHAIN,SP_PRIMARY,WITH_STRING,EVIDENCE,GO_ID\n"
-            "1ABC,A,P12345,alpha,beta,EXP,GO:0008150\n"
+            "1abc,A,P12345,alpha,beta,EXP,GO:0008150\n"
         )
         
         result = sifts_downloader._read_go_csv_tolerant(test_file)
