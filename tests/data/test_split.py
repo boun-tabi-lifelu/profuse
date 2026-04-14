@@ -530,6 +530,52 @@ class TestSequenceSimilaritySplit:
         )
 
 
+class TestFoldseekAllVsAll:
+    def test_uses_padded_target_db_when_gpu_enabled(self, monkeypatch, tmp_path):
+        from profuse.data.split import _foldseek_all_vs_all
+
+        all_dir = tmp_path / "all_structs"
+        all_dir.mkdir()
+        work = tmp_path / "work"
+        work.mkdir()
+
+        foldseek = MagicMock()
+        foldseek.foldseek_exe = "foldseek"
+        foldseek.similarity_metric = "pident"
+        foldseek.outfmt = "query,target,pident"
+        foldseek._field_idx = {"query": 0, "target": 1, "pident": 2}
+        foldseek._outfmt_fields = ["query", "target", "pident"]
+        foldseek.build_search_command.return_value = [
+            "foldseek", "search", "all_db", "all_db_pad", "aln_db", "tmp_dir", "--gpu", "1"
+        ]
+        foldseek.prepare_search_target_db.return_value = "all_db_pad"
+
+        def fake_run(cmd, operation_name, success_message=None):
+            if operation_name == "Foldseek all-vs-all convertalis":
+                Path(cmd[5]).write_text("")
+            return None
+
+        monkeypatch.setattr(
+            "profuse.models.baselines.utils.run_command_with_error_handling",
+            fake_run,
+        )
+
+        pairs = _foldseek_all_vs_all(foldseek, all_dir, work, n_prots=3)
+
+        assert pairs == []
+        foldseek.prepare_search_target_db.assert_called_once_with(
+            str(work / "all_vs_all_db"),
+            operation_name="create padded all-vs-all Foldseek database",
+        )
+        foldseek.build_search_command.assert_called_once_with(
+            str(work / "all_vs_all_db"),
+            "all_db_pad",
+            str(work / "all_vs_all_aln"),
+            str(work / "all_vs_all_tmp"),
+            max_seqs=13,
+        )
+
+
 class TestStructuralSplitValidation:
     def test_requires_structures_dir(self):
         split = StructuralSimilaritySplit(thresholds=[0.5], foldseek=MagicMock())

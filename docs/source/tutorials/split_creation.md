@@ -46,6 +46,32 @@ profuse create-split structural_similarity \
   --thresholds 0.6,0.8,0.95
 ```
 
+For the subset-only structural path used to score an existing `test` partition
+against `train`, increase CLI parallelism with `--num-workers`:
+
+```bash
+profuse create-split structural_similarity \
+  --dataset pdbch \
+  --dataset-partition test \
+  --dataset-similarity-partition train \
+  --structures-dir "$PROFUSE_DATA_DIR/benchmarks/pdbch/pdb" \
+  --num-workers 8 \
+  --output "$OUTPUT_TMP"
+```
+
+Foldseek GPU search is enabled automatically when a CUDA device is visible.
+To choose one or more GPUs, set `CUDA_VISIBLE_DEVICES` before the command:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 profuse create-split structural_similarity ...
+CUDA_VISIBLE_DEVICES=0,1 profuse create-split structural_similarity ...
+```
+
+Practical tuning guidance:
+- On GPU, start with `--num-workers 4` or `8`.
+- Avoid very large worker counts on GPU, because this path launches multiple Foldseek searches and can saturate the same device.
+- On CPU-only runs, increasing `--num-workers` further is often more beneficial.
+
 ### Temporal split (2-way)
 
 ```bash

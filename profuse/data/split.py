@@ -1065,21 +1065,24 @@ def _foldseek_all_vs_all(
         [foldseek.foldseek_exe, "createdb", str(all_dir), all_db],
         "create all-vs-all Foldseek DB",
     )
+    target_db = foldseek.prepare_search_target_db(
+        all_db,
+        operation_name="create padded all-vs-all Foldseek database",
+    )
     run_command_with_error_handling(
-        [
-            foldseek.foldseek_exe, "search",
-            all_db, all_db, aln_db, str(tmp_dir),
-            "-e", str(foldseek.evalue_threshold),
-            "-s", str(foldseek.sensitivity),
-            "--max-seqs", str(n_prots + 10),
-            "-a",
-        ],
+        foldseek.build_search_command(
+            all_db,
+            target_db,
+            aln_db,
+            str(tmp_dir),
+            max_seqs=n_prots + 10,
+        ),
         "Foldseek all-vs-all search",
     )
     run_command_with_error_handling(
         [
             foldseek.foldseek_exe, "convertalis",
-            all_db, all_db, aln_db, str(result_tsv),
+            all_db, target_db, aln_db, str(result_tsv),
             "--format-output", foldseek.outfmt,
         ],
         "Foldseek all-vs-all convertalis",

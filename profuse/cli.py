@@ -1033,6 +1033,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--test-ratio', default=0.1, type=float, help='Test ratio')
 @click.option('--val-ratio', default=0.1, type=float, help='Validation ratio')
 @click.option('--seed', default=42, type=int, help='Random seed')
+@click.option(
+    '--num-workers',
+    default=8,
+    type=click.IntRange(min=1),
+    show_default=True,
+    help='Number of parallel workers for similarity search/filtering.',
+)
 @click.option('--thresholds', default="0.4,0.5,0.7,0.95", type=str,
                help='Similarity thresholds for sequence/structure splits (protein CD-HIT supports 0.4–1.0)')
 @click.option('--species', help='Species for species split')
@@ -1053,6 +1060,7 @@ def create_split(
     test_ratio: float,
     val_ratio: float,
     seed: int,
+    num_workers: int,
     species: Optional[str],
     test_species: Optional[str],
     thresholds: str,
@@ -1110,6 +1118,11 @@ def create_split(
 
         --seed INTEGER
             Random seed. Default: 42.
+
+        --num-workers INTEGER
+            Number of parallel workers used by similarity filtering/search.
+            Applies to sequence_similarity, structural_similarity, and
+            temporal_similarity_stratified. Default: 8.
 
         --thresholds COMMA_SEPARATED_STRING
             Similarity thresholds for the sequence or structure similarity splits.
@@ -1265,6 +1278,7 @@ def create_split(
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
+            n_jobs=num_workers,
         )
 
     elif split_type == "structural_similarity":
@@ -1301,6 +1315,7 @@ def create_split(
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
+            num_workers=num_workers,
         )
 
     elif split_type == "temporal":
@@ -1324,7 +1339,7 @@ def create_split(
             struct_thr=0.5,
             val_ratio=val_ratio,
             seed=seed,
-            num_workers=8,
+            num_workers=num_workers,
             query_suffix=".cif",
             work_dir=str(output_dir / "split_work"),
             foldseek_kwargs={"similarity_metric": foldseek_metric},

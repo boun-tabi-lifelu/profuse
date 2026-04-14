@@ -1,5 +1,7 @@
+import logging
 import os
 import shutil
+import subprocess
 import tempfile
 from typing import List, Dict, Any, Optional, Literal
 
@@ -11,6 +13,9 @@ from profuse.models.baselines.utils import (
 )
 
 _VALID_SIMILARITY_METRICS = ("pident", "tm_score")
+_CUDA_DISABLED_VALUES = {"", "-1", "none", "void", "novisibledevices"}
+
+logger = logging.getLogger(__name__)
 
 
 class FoldseekBaseline(AlignmentBasedBaseline):
@@ -47,6 +52,7 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         query_input_dir: str | None = None,
         structure_suffix: str = ".pdb",
         similarity_metric: str = "pident",
+        use_gpu: Optional[bool] = None,
     ):
         """
         Args:
@@ -74,6 +80,8 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                                must be present in *outfmt* and the scoring
                                scheme should be ``"tm_score"`` or
                                ``"max_tm_score"``.
+            use_gpu: ``True`` forces ``--gpu 1``, ``False`` disables GPU,
+                     and ``None`` auto-enables GPU when a CUDA device is visible.
         """
         if similarity_metric not in _VALID_SIMILARITY_METRICS:
             raise ValueError(
@@ -95,6 +103,8 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         self.foldseek_exe = check_executable(foldseek_exe)
         self.outfmt = outfmt
         self.similarity_metric = similarity_metric
+        self.use_gpu = self._resolve_use_gpu(use_gpu)
+        self.search_db_path = self.db_path
 
         # Validate that alntmscore is in outfmt when tm_score is selected
         if similarity_metric == "tm_score" and "alntmscore" not in outfmt.split(","):
@@ -110,6 +120,99 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         # Pre-compute field index map for TSV parsing
         self._outfmt_fields: List[str] = outfmt.split(",")
         self._field_idx: Dict[str, int] = {f: i for i, f in enumerate(self._outfmt_fields)}
+
+    @staticmethod
+    def _cuda_visible() -> bool:
+        visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+        if visible is not None:
+            return visible.strip().lower() not in _CUDA_DISABLED_VALUES
+
+        if os.path.exists("/dev/nvidia0") or os.path.exists("/dev/dxg"):
+            return True
+
+        nvidia_smi = shutil.which("nvidia-smi")
+        if nvidia_smi is None:
+            return False
+
+        try:
+            result = subprocess.run(
+                [nvidia_smi, "-L"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            return False
+
+        return result.returncode == 0 and bool(result.stdout.strip())
+
+    def _resolve_use_gpu(self, requested: Optional[bool]) -> bool:
+        if requested is not None:
+            return bool(requested)
+
+        enabled = self._cuda_visible()
+        if enabled:
+            logger.info("Foldseek GPU auto-enabled for %s", self.foldseek_exe)
+        return enabled
+
+    def build_search_command(
+        self,
+        query_db: str,
+        target_db: str,
+        aln_db: str,
+        tmp_dir: str,
+        *,
+        max_seqs: int,
+    ) -> List[str]:
+        cmd = [
+            self.foldseek_exe,
+            "search",
+            query_db,
+            target_db,
+            aln_db,
+            tmp_dir,
+            "-e",
+            str(self.evalue_threshold),
+            "-s",
+            str(self.sensitivity),
+            "--max-seqs",
+            str(max_seqs),
+            "-a",
+        ]
+        if self.use_gpu:
+            cmd.extend(["--gpu", "1"])
+        return cmd
+
+    def padded_db_path_for(self, db_path: str) -> str:
+        return f"{db_path}_pad"
+
+    def prepare_search_target_db(self, db_path: str, *, operation_name: str) -> str:
+        if not self.use_gpu:
+            return db_path
+
+        padded_db_path = self.padded_db_path_for(db_path)
+        run_command_with_error_handling(
+            [self.foldseek_exe, "makepaddedseqdb", db_path, padded_db_path],
+            operation_name,
+        )
+        return padded_db_path
+
+    def _extra_config(self) -> Dict[str, Any]:
+        return {
+            "sensitivity": self.sensitivity,
+            "foldseek_exe": self.foldseek_exe,
+            "outfmt": self.outfmt,
+            "db_input_dir": self.db_input_dir,
+            "query_input_dir": self.query_input_dir,
+            "structure_suffix": self.structure_suffix,
+            "similarity_metric": self.similarity_metric,
+            "use_gpu": self.use_gpu,
+        }
+
+    def _resolve_similarity_field(self, metric: str) -> Optional[str]:
+        if metric == "tm_score":
+            return "alntmscore" if "alntmscore" in self._field_idx else None
+        return metric if metric in self._field_idx else None
 
     # ------------------------------------------------------------------ #
     # Database creation
@@ -142,6 +245,10 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                 self.db_path,
             ],
             "create Foldseek database",
+        )
+        self.search_db_path = self.prepare_search_target_db(
+            self.db_path,
+            operation_name="create padded Foldseek database",
         )
 
     # ------------------------------------------------------------------ #
@@ -236,18 +343,13 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             os.makedirs(tmp_search_dir, exist_ok=True)
 
             run_command_with_error_handling(
-                [
-                    self.foldseek_exe,
-                    "search",
+                self.build_search_command(
                     query_db,
-                    self.db_path,
+                    self.search_db_path,
                     aln_db,
                     tmp_search_dir,
-                    "-e", str(self.evalue_threshold),
-                    "-s", str(self.sensitivity),
-                    "--max-seqs", str(self.k + 10),
-                    "-a",   # required for backtrace (needed by alntmscore, qcov, pident etc.)
-                ],
+                    max_seqs=self.k + 10,
+                ),
                 "Foldseek search",
             )
 
@@ -257,7 +359,7 @@ class FoldseekBaseline(AlignmentBasedBaseline):
                     self.foldseek_exe,
                     "convertalis",
                     query_db,
-                    self.db_path,
+                    self.search_db_path,
                     aln_db,
                     result_tsv,
                     "--format-output", self.outfmt,
@@ -279,5 +381,103 @@ class FoldseekBaseline(AlignmentBasedBaseline):
 
             return hits
 
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def max_similarity_to_train(
+        self,
+        test_data: ProteinDataset,
+        metric: str = "pident",
+        *,
+        num_workers: int = 1,
+        default: float = 0.0,
+    ) -> Dict[str, float]:
+        similarity_field = self._resolve_similarity_field(metric)
+        if similarity_field is None or self.query_input_dir is None:
+            return super().max_similarity_to_train(
+                test_data,
+                metric=metric,
+                num_workers=num_workers,
+                default=default,
+            )
+
+        if self.train_records is None or len(self.train_records) == 0:
+            raise ValueError("Model not trained yet. Call train().")
+
+        items = list(test_data.records.items())
+        if not items:
+            return {}
+
+        out: Dict[str, float] = {pid: float(default) for pid, _ in items}
+        tmp = tempfile.mkdtemp(prefix="foldseek_batch_", dir=self.work_dir)
+
+        query_db = os.path.join(tmp, "query_db")
+        aln_db = os.path.join(tmp, "aln_db")
+        result_tsv = os.path.join(tmp, "result.tsv")
+        tmp_search_dir = os.path.join(tmp, "tmp")
+
+        try:
+            run_command_with_error_handling(
+                [self.foldseek_exe, "createdb", self.query_input_dir, query_db],
+                "create Foldseek batch query DB",
+            )
+
+            os.makedirs(tmp_search_dir, exist_ok=True)
+            run_command_with_error_handling(
+                self.build_search_command(
+                    query_db,
+                    self.search_db_path,
+                    aln_db,
+                    tmp_search_dir,
+                    max_seqs=self.k + 10,
+                ),
+                "Foldseek batch search",
+            )
+
+            run_command_with_error_handling(
+                [
+                    self.foldseek_exe,
+                    "convertalis",
+                    query_db,
+                    self.search_db_path,
+                    aln_db,
+                    result_tsv,
+                    "--format-output",
+                    self.outfmt,
+                ],
+                "Foldseek batch convertalis",
+            )
+
+            if not os.path.exists(result_tsv):
+                return out
+
+            similarity_idx = self._field_idx[similarity_field]
+            query_idx = self._field_idx["query"]
+            target_idx = self._field_idx["target"]
+            n_fields = len(self._outfmt_fields)
+
+            with open(result_tsv) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parts = line.split("\t")
+                    if len(parts) < n_fields:
+                        continue
+
+                    qid = parts[query_idx]
+                    tid = parts[target_idx]
+                    if qid not in out or qid == tid or tid not in self.train_records:
+                        continue
+
+                    try:
+                        score = float(parts[similarity_idx])
+                    except ValueError:
+                        continue
+
+                    if score > out[qid]:
+                        out[qid] = score
+
+            return out
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

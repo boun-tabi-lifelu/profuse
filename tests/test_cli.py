@@ -896,11 +896,14 @@ class TestCreateSplitCommand(TestCLIBase):
                         'structural_similarity',
                         '--dataset', dataset_name,
                         '--output', str(tmp_output_dir / "split"),
-                        '--structures-dir', str(structures_dir)
+                        '--structures-dir', str(structures_dir),
+                        '--num-workers', '16',
                     ])
 
                     assert result.exit_code == 0
                     mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    assert strategy.num_workers == 16
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
