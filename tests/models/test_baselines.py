@@ -340,6 +340,68 @@ class TestMMSeqs2Baseline:
         # Check that mmseqs createdb was called
         assert any("createdb" in str(call) for call in mock_run.call_args_list)
 
+    @patch("profuse.models.baselines.mmseqs2.run_command_with_error_handling")
+    @patch("profuse.models.baselines.mmseqs2.check_executable")
+    def test_run_alignment_search_preserves_percent_scale(
+        self, mock_check_exec, mock_run_command, temp_work_dir
+    ):
+        """MMSeqs pident/qcov outputs are already percentages and should not be rescaled."""
+        mock_check_exec.return_value = "/usr/bin/mmseqs"
+
+        def side_effect(cmd, *_args, **_kwargs):
+            if len(cmd) >= 2 and cmd[1] == "convertalis":
+                Path(cmd[5]).write_text(
+                    "QUERY1\tT1\t1e-20\t120\t85.5\t67.2\t100\t90\t80\n"
+                )
+            return MagicMock(stdout="")
+
+        mock_run_command.side_effect = side_effect
+
+        baseline = MMSeqs2Baseline(work_dir=str(temp_work_dir))
+        hits = baseline._run_alignment_search("M" * 100, "QUERY1")
+
+        assert len(hits) == 1
+        assert hits[0]["pident"] == pytest.approx(67.2)
+        assert hits[0]["qcovs"] == pytest.approx(85.5)
+
+    @patch("profuse.models.baselines.mmseqs2.run_command_with_error_handling")
+    @patch("profuse.models.baselines.mmseqs2.check_executable")
+    def test_predict_batch_with_scores_max_identity_stays_in_unit_interval(
+        self, mock_check_exec, mock_run_command, temp_work_dir
+    ):
+        """Identity-derived MMSeqs scores should remain in [0, 1] after batch parsing."""
+        from profuse.data.dataset import GOAnnotation, ProteinRecord
+
+        mock_check_exec.return_value = "/usr/bin/mmseqs"
+
+        def side_effect(cmd, *_args, **_kwargs):
+            if len(cmd) >= 2 and cmd[1] == "convertalis":
+                Path(cmd[5]).write_text(
+                    "QUERY1\tT1\t1e-20\t120\t85.5\t67.2\t100\t90\t80\n"
+                )
+            return MagicMock(stdout="")
+
+        mock_run_command.side_effect = side_effect
+
+        baseline = MMSeqs2Baseline(
+            scoring_scheme="max_identity",
+            work_dir=str(temp_work_dir),
+        )
+        baseline.train_records = {
+            "T1": ProteinRecord(
+                uid="T1",
+                sequence="M" * 90,
+                go_annotations=[GOAnnotation("GO:0000001", "MFO")],
+            )
+        }
+
+        results = baseline.predict_batch_with_scores(
+            [("QUERY1", ProteinRecord(uid="QUERY1", sequence="M" * 100))],
+            num_threads=1,
+        )
+
+        assert results == [("QUERY1", "GO:0000001", pytest.approx(0.672))]
+
 
 class TestBaselineIntegration:
     """Integration tests for baseline models."""

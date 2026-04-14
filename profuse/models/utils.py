@@ -1,5 +1,6 @@
 from __future__ import annotations
 from typing import Literal
+import torch
 import torch.nn as nn
 import torch 
 ActivationType = Literal["relu", "gelu", "elu", "leaky_relu", "tanh", "sigmoid", "identity"]
