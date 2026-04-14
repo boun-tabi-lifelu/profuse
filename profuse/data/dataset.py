@@ -52,6 +52,37 @@ def _evidence_codes_to_list(evidence_code) -> List[str]:
     # fallback
     return [str(evidence_code)]
 
+
+def _effective_structure_coverage(structure: "StructureInfo") -> float:
+    """Estimate coverage, preferring explicit coverage and falling back to residue spans."""
+    if structure.coverage is not None:
+        try:
+            return float(structure.coverage)
+        except (TypeError, ValueError):
+            pass
+
+    try:
+        length = int(structure.length or 0)
+        start = int((structure.metadata or {}).get("start", 0) or 0)
+        end = int((structure.metadata or {}).get("end", 0) or 0)
+        if length > 0 and end >= start >= 1:
+            covered = min(length, end) - max(1, start) + 1
+            return max(0.0, min(1.0, covered / float(length)))
+    except (TypeError, ValueError, AttributeError):
+        pass
+
+    return 0.0
+
+
+def _effective_structure_resolution(structure: "StructureInfo") -> float:
+    """Estimate resolution, penalizing missing values so resolved structures win ties."""
+    if structure.resolution is not None:
+        try:
+            return float(structure.resolution)
+        except (TypeError, ValueError):
+            pass
+    return float("inf")
+
 @dataclass
 class StructureInfo:
     """
@@ -106,16 +137,32 @@ class ProteinRecord:
 
     def get_best_structure(self) -> Optional[StructureInfo]:
         """
-        Get the best structure for a protein. 
-        UniProt has multiple structures for a protein, and we need to choose the best one.
-        We use the following criteria:
-        - Resolution: higher is better
-        - Coverage: higher is better
-        - UniProt %70 coverage is need to be satisfied for choosing the best structure.
-        - UniProt 90% identity is need to be satisfied for transfering the annotions
-        If there are multiple structures with the same resolution, coverage, and length, we choose the first one.
+        Get the best available structure for a protein.
+
+        Preference order:
+        - Use `preferred_structure_id` if it is already set.
+        - Otherwise rank PDB structures by highest coverage, then lowest resolution.
+        - If no PDB structure is available, fall back to the best remaining structure.
         """
-        pass # TODO: implement this # see issue #31  
+        if not self.structures:
+            return None
+
+        if self.preferred_structure_id and self.preferred_structure_id in self.structures:
+            return self.structures[self.preferred_structure_id]
+
+        def _rank(item: tuple[str, StructureInfo]) -> tuple[float, float, str, str]:
+            _, structure = item
+            coverage = _effective_structure_coverage(structure)
+            resolution = _effective_structure_resolution(structure)
+            return (-coverage, resolution, structure.structure_id or "", structure.chain or "")
+
+        pdb_candidates = [
+            (key, structure)
+            for key, structure in self.structures.items()
+            if (structure.source or "").lower() == "pdb"
+        ]
+        candidates = pdb_candidates if pdb_candidates else list(self.structures.items())
+        return min(candidates, key=_rank)[1]
 
 def dataclass_to_dict(obj):
     if isinstance(obj, list):
@@ -128,31 +175,61 @@ def dataclass_to_dict(obj):
         return obj
 
 def dict_to_protein_record(d):
-    # Handle structures - only support dict format (from JSON)
-    structures_raw = d.get("structures", {})
-    
-    if isinstance(structures_raw, dict):
-        # Proper dict format from JSON
-        structures = {
-            k: StructureInfo(**v) if isinstance(v, dict) else v 
-            for k, v in structures_raw.items()
-        }
-    else:
-        # CSV/Parquet format - structures not preserved
-        structures = {}
-        logger.debug(f"Structures field is not in dict format, skipping reconstruction")
-    
+    structures = _deserialize_structures(d.get("structures", {}))
+
     return ProteinRecord(
         uid=d["uid"],
         sequence=d.get("sequence"),
         labels=d.get("labels"),
         go_annotations=[GOAnnotation(**a) for a in d.get("go_annotations", [])],
-        structures={k: StructureInfo(**s) for k, s in d.get("structures", {}).items()},
+        structures=structures,
         preferred_structure_id=d.get("preferred_structure_id"),
         taxon_id=d.get("taxon_id"),
         taxon_name=d.get("taxon_name"),
         metadata=d.get("metadata", {}),
     )
+
+
+def _deserialize_structures(structures_raw: Any) -> Dict[str, StructureInfo]:
+    """Reconstruct structure metadata from JSON-style dicts or flat table strings."""
+    if isinstance(structures_raw, dict):
+        return {
+            key: StructureInfo(**value) if isinstance(value, dict) else value
+            for key, value in structures_raw.items()
+        }
+
+    if structures_raw is None:
+        return {}
+
+    if isinstance(structures_raw, float) and pd.isna(structures_raw):
+        return {}
+
+    if isinstance(structures_raw, str):
+        entries = [entry.strip() for entry in structures_raw.split(";") if entry.strip()]
+    elif isinstance(structures_raw, (list, tuple, set)):
+        entries = [str(entry).strip() for entry in structures_raw if str(entry).strip()]
+    else:
+        logger.debug("Skipping unsupported structures field type: %s", type(structures_raw))
+        return {}
+
+    structures: Dict[str, StructureInfo] = {}
+    for entry in entries:
+        source, separator, structure_id = entry.partition(":")
+        if not separator:
+            logger.debug("Skipping malformed structure entry without source prefix: %s", entry)
+            continue
+
+        source = source.strip().lower()
+        structure_id = structure_id.strip()
+        if not source or not structure_id:
+            continue
+
+        structures[f"{source}:{structure_id}"] = StructureInfo(
+            source=source,
+            structure_id=structure_id,
+        )
+
+    return structures
 
 @dataclass
 class ProteinDataset:
@@ -387,11 +464,12 @@ class ProteinDataset:
         Returns:
             Dict[str, StructureInfo]: Dictionary mapping UniProt IDs to their preferred structures.
         """
-        return {
-            uid: rec.get_best_structure()
-            for uid, rec in self.records.items()
-            if rec.get_best_structure() is not None
-        }
+        preferred: Dict[str, StructureInfo | None] = {}
+        for uid, record in self.records.items():
+            best_structure = record.get_best_structure()
+            if best_structure is not None:
+                preferred[uid] = best_structure
+        return preferred
 
     def add_record(self, record: ProteinRecord):
         """
@@ -415,7 +493,12 @@ class ProteinDataset:
             self.records = {id: record for id, record in self.records.items() if filter_func(record)}
             return self
         else:
-            return ProteinDataset({id: record for id, record in self.records.items() if filter_func(record)})
+            filtered_records: Dict[str, ProteinRecord] = {}
+            for uid, record in self.records.items():
+                record_copy = copy.deepcopy(record)
+                if filter_func(record_copy):
+                    filtered_records[uid] = record_copy
+            return ProteinDataset(filtered_records)
         
     def filter_by_aspect(self, aspect: OntologyAspect, inplace: bool = True) -> "ProteinDataset":
         """
@@ -537,7 +620,15 @@ class ProteinDataset:
             ProteinDataset: Filtered dataset.
         """
         def filter_func(record: ProteinRecord) -> bool:
-            return any(s.source == structure_source for s in record.structures.values())
+            selected_structures = {
+                key: structure
+                for key, structure in record.structures.items()
+                if structure.source == structure_source
+            }
+            record.structures = selected_structures
+            if record.preferred_structure_id not in selected_structures:
+                record.preferred_structure_id = None
+            return bool(selected_structures)
         return self._filter_by_func(filter_func, inplace)
        
     def filter_by_taxon_id(self, taxon_id: str, inplace: bool = True) -> "ProteinDataset":
@@ -581,11 +672,35 @@ class ProteinDataset:
         """
         return self._filter_by_func(lambda r: r.metadata.get("split") == split, inplace=False)
 
-    def filter_best_structures(self) -> "ProteinDataset":
+    def filter_best_structures(self, inplace: bool = True) -> "ProteinDataset":
         """
         Filter the dataset by best structures.
         """
-        pass # TODO: implement this # see issue #31
+        target = self if inplace else copy.deepcopy(self)
+
+        for record in target.records.values():
+            if not record.structures:
+                continue
+
+            selected_key: Optional[str] = None
+            if record.preferred_structure_id in record.structures:
+                selected_key = record.preferred_structure_id
+            else:
+                best_structure = record.get_best_structure()
+                if best_structure is None:
+                    continue
+                for key, structure in record.structures.items():
+                    if structure == best_structure:
+                        selected_key = key
+                        break
+
+            if selected_key is None:
+                continue
+
+            record.structures = {selected_key: record.structures[selected_key]}
+            record.preferred_structure_id = selected_key
+
+        return target
     
 
     def filter_annotations_from_uniprot(self) -> "ProteinDataset":
@@ -1010,6 +1125,65 @@ class ProteinDataset:
         return input_path / f"dataset.{format}"
 
     @staticmethod
+    def infer_load_format(input_path: Union[str, Path]) -> DatasetLoadFormat:
+        """Infer dataset storage format from a file path or benchmark dataset directory."""
+        input_path = Path(input_path)
+
+        if input_path.is_dir():
+            candidates: List[Tuple[Path, DatasetLoadFormat]] = [
+                (input_path / "dataset.json", "json"),
+                (input_path / "dataset.h5", "hdf5"),
+                (input_path / "dataset.hdf5", "hdf5"),
+                (input_path / "dataset.lmdb", "lmdb"),
+                (input_path / "dataset.parquet", "parquet"),
+            ]
+            for candidate, load_format in candidates:
+                if candidate.exists():
+                    return load_format
+            if (input_path / "data.mdb").exists():
+                return "lmdb"
+            raise ValueError(
+                f"Unsupported dataset format in directory: {input_path}. "
+                "Expected dataset.json, dataset.parquet, dataset.h5, dataset.hdf5, or dataset.lmdb."
+            )
+
+        suffix = input_path.suffix.lower()
+        suffix_to_format: Dict[str, DatasetLoadFormat] = {
+            ".json": "json",
+            ".parquet": "parquet",
+            ".pq": "parquet",
+            ".h5": "hdf5",
+            ".hdf5": "hdf5",
+            ".lmdb": "lmdb",
+        }
+        try:
+            return suffix_to_format[suffix]
+        except KeyError as exc:
+            raise ValueError(
+                f"Unsupported dataset format: {suffix or '<none>'}. "
+                "Use .json, .parquet, .h5, .hdf5, or .lmdb."
+            ) from exc
+
+    @classmethod
+    def load_from_path(
+        cls,
+        input_path: Union[str, Path],
+        *,
+        format: Optional[DatasetLoadFormat] = None,
+    ) -> "ProteinDataset":
+        """Load a dataset from a supported file path or dataset directory."""
+        input_path = Path(input_path)
+        load_format = format or cls.infer_load_format(input_path)
+        resolved_path = cls._resolve_load_path(input_path, load_format)
+
+        if load_format == "parquet":
+            return cls.load_parquet(resolved_path)
+
+        dataset = cls()
+        dataset.load(input_path=resolved_path, format=load_format)
+        return dataset
+
+    @staticmethod
     def _serialize_record_to_json(record: ProteinRecord) -> str:
         return json.dumps(dataclass_to_dict(record), separators=(",", ":"))
 
@@ -1271,11 +1445,9 @@ class ProteinDataset:
         logger.info("Loading dataset from %s with format %s", input_path, format)
 
         if format == "parquet":
-            df = pd.read_parquet(input_path)
-            for _, row in df.iterrows():
-                uid = row["uid"]
-                record_dict = row.to_dict()
-                self.records[uid] = dict_to_protein_record(record_dict)
+            loaded = self.load_parquet(input_path)
+            self.records = loaded.records
+            self.metadata = loaded.metadata
             return
 
         if format == "json":
@@ -1739,7 +1911,7 @@ class ProteinDataset:
                 sequence=sequence,
                 labels=None,
                 go_annotations=go_annotations,
-                structures={},          # structures not encoded in flat table
+                structures=_deserialize_structures(row.get("structures", "")),
                 preferred_structure_id=None,
                 taxon_id=taxon_id,
                 taxon_name=None,
@@ -1787,37 +1959,65 @@ class ProteinDataset:
                 record.labels = label_ids
     
     
-    def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False,
-                            max_workers: int = 8, chunksize: int = 16) -> Path:
+    def download_structures(
+        self,
+        output_path: Optional[Path] = None,
+        format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb",
+        overwrite: bool = False,
+        max_workers: int = 8,
+        chunksize: int = 16,
+        structure_source: Optional[Literal["pdb", "afdb"]] = None,
+        afdb_version: int = 4,
+    ) -> Path:
         """
         Download structures for the dataset.
+
         Args:
-            output_path (Path): Path to the output directory.
-            format (Literal["pdb", "mmcif", "cif", "bcif"]): Format to download.
-            overwrite (bool): Overwrite existing files.
-            max_workers (int): Number of workers to use.
-            chunksize (int): Chunk size.
+            output_path: Output directory for structure files.
+            format: File format for downloads ('pdb', 'mmcif', 'cif', 'bcif').
+            overwrite: Re-download files that already exist on disk.
+            max_workers: Parallel workers for both PDB and AFDB downloads.
+            chunksize: Chunk size for PDB batch downloads.
+            structure_source: When 'afdb', treat every record key as a UniProt
+                accession and download the corresponding AlphaFold model, even
+                when records carry no pre-populated structure entries (e.g.
+                sequence-only benchmarks such as profuse-cafa5).  When 'pdb',
+                only PDB entries already recorded in each record's structures
+                field are downloaded.  When None (default), download whatever
+                sources are present in the records.
+            afdb_version: AlphaFold DB model version (default: 4).
         """
+        import concurrent.futures
+
         if not output_path:
             output_path = Path("data/structures")
         else:
-             output_path = Path(output_path) / "structures"
+            output_path = Path(output_path) / "structures"
 
-        pdb_codes = []
-        afdb_codes = []
+        output_path.mkdir(parents=True, exist_ok=True)
 
-        for record in self.records.values():
+        pdb_codes: List[str] = []
+        afdb_codes: List[str] = []
+
+        for uid, record in self.records.items():
             for s_id, structure in record.structures.items():
-                if structure.source == "pdb":
+                if structure.source == "pdb" and structure_source in (None, "pdb"):
                     pdb_codes.append(structure.structure_id.split("_")[0])
-                elif structure.source == "afdb":
-                    # TODO: decide if we want to store the uniprot id this way or not.
+                elif structure.source == "afdb" and structure_source in (None, "afdb"):
                     afdb_codes.append(structure.structure_id)
 
-        if not output_path.exists():
-            output_path.mkdir(parents=True, exist_ok=True)
+        # For sequence-only datasets (e.g. profuse-cafa5) the records carry no
+        # pre-populated structure entries.  When the caller explicitly requests
+        # AFDB, fall back to using each record's UniProt accession directly.
+        if structure_source == "afdb" and not afdb_codes:
+            afdb_codes = list(self.records.keys())
+            logger.info(
+                "No pre-populated AFDB structure entries found; treating all "
+                "%d record keys as UniProt accessions for AFDB download.",
+                len(afdb_codes),
+            )
 
-        if pdb_codes:
+        if pdb_codes and structure_source != "afdb":
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
                 out_dir=output_path,
@@ -1826,21 +2026,81 @@ class ProteinDataset:
                 max_workers=max_workers,
                 chunksize=chunksize,
             )
+
         if afdb_codes:
-            # TODO: implement multiprocessing for this.
-            # TODO: take version as an argument.
-            for uniprot_id in afdb_codes:
-                # Foldseek-based split generation only needs the structure file itself.
-                # Skip aligned-score sidecars to keep AFDB storage requirements manageable.
-                download_alphafold_structure(
-                    uniprot_id=uniprot_id,
-                    out_dir=str(output_path),
-                    version=2,
-                    rename=True,
-                    pdb=format == "pdb",
-                    mmcif=format == "mmcif",
-                    aligned_score=False,
+            is_mmcif = format in ("mmcif", "cif", "bcif")
+            ext = ".cif" if is_mmcif else ".pdb"
+            pending = (
+                afdb_codes
+                if overwrite
+                else [uid for uid in afdb_codes if not (output_path / f"{uid}{ext}").exists()]
+            )
+            logger.info(
+                "Downloading %d AFDB structures (v%d) to %s with %d workers",
+                len(pending),
+                afdb_version,
+                output_path,
+                max_workers,
+            )
+
+            def _fetch_afdb(uniprot_id: str) -> Optional[str]:
+                try:
+                    result = download_alphafold_structure(
+                        uniprot_id=uniprot_id,
+                        out_dir=str(output_path),
+                        version=afdb_version,
+                        rename=True,
+                        pdb=not is_mmcif,
+                        mmcif=is_mmcif,
+                        aligned_score=False,
+                    )
+                                
+                    # The downloader returns None when the file is not found on AFDB.
+                    if result is None:
+                        return f"no AFDB structure returned for {uniprot_id}"
+
+                    # With aligned_score=False, result should be a single path string.
+                    # Still handle tuples defensively in case the helper changes later.
+                    if isinstance(result, tuple):
+                        structure_path = Path(result[0])
+                    else:
+                        structure_path = Path(result)
+
+                    if not structure_path.exists():
+                        return (
+                            f"download returned path but file not found: {structure_path}"
+                        )
+
+                    # Optional sanity check: ensure the file is non-empty.
+                    if structure_path.stat().st_size == 0:
+                        return f"downloaded file is empty: {structure_path}"
+
+                    return None
+                                
+                except Exception as exc:
+                    return str(exc)
+
+            failed: List[str] = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                future_to_uid = {pool.submit(_fetch_afdb, uid): uid for uid in pending}
+                for i, future in enumerate(concurrent.futures.as_completed(future_to_uid), 1):
+                    uid = future_to_uid[future]
+                    err = future.result()
+                    if err:
+                        # logger.warning("AFDB download failed for %s: %s", uid, err)
+                        failed.append(uid)
+                    if i % 500 == 0 or i == len(pending):
+                        logger.info(
+                            "  AFDB progress: %d/%d done, %d failed", i, len(pending), len(failed)
+                        )
+
+            if failed:
+                fail_path = output_path / "afdb_failed.txt"
+                fail_path.write_text("\n".join(failed))
+                logger.warning(
+                    "%d AFDB downloads failed; accessions written to %s", len(failed), fail_path
                 )
+
         return output_path
 
     def _log_statistics(self):

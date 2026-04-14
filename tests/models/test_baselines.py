@@ -10,6 +10,7 @@ from typing import List
 from profuse.models.baselines.naive import NaiveBaseline
 from profuse.models.baselines.blast import BlastBaseline
 from profuse.models.baselines.diamond import DiamondBaseline
+from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 from profuse.models.baselines.base import Baseline
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
@@ -150,6 +151,77 @@ class TestAlignmentBasedBaseline:
         assert all(isinstance(item, tuple) and len(item) == 2 for item in result)
         assert all(isinstance(item[0], str) and item[0].startswith("GO:") for item in result)
         assert all(isinstance(item[1], float) for item in result)
+
+
+class TestFoldseekBaseline:
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_build_search_command_uses_gpu_when_cuda_visible(self, _mock_check, temp_work_dir, monkeypatch):
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir))
+        cmd = baseline.build_search_command("query_db", "target_db", "aln_db", "tmp_dir", max_seqs=32)
+
+        assert "--gpu" in cmd
+        assert cmd[cmd.index("--gpu") + 1] == "1"
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_prepare_search_target_db_returns_padded_db_when_gpu_enabled(self, _mock_check, temp_work_dir, monkeypatch):
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir))
+
+        with patch("profuse.models.baselines.foldseek.run_command_with_error_handling") as mock_run:
+            padded = baseline.prepare_search_target_db("/tmp/db", operation_name="pad db")
+
+        assert padded == "/tmp/db_pad"
+        mock_run.assert_called_once_with(
+            ["foldseek", "makepaddedseqdb", "/tmp/db", "/tmp/db_pad"],
+            "pad db",
+        )
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_max_similarity_to_train_batches_queries(self, _mock_check, temp_work_dir):
+        from profuse.data.dataset import ProteinRecord
+
+        query_dir = temp_work_dir / "queries"
+        query_dir.mkdir()
+
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=False)
+        baseline.query_input_dir = str(query_dir)
+        baseline.search_db_path = str(temp_work_dir / "train_db")
+        baseline.train_records = {
+            "TR1": ProteinRecord(uid="TR1", sequence="AAA"),
+            "TR2": ProteinRecord(uid="TR2", sequence="BBB"),
+        }
+
+        test_dataset = ProteinDataset()
+        for uid in ("Q1", "Q2", "Q3"):
+            test_dataset.records[uid] = ProteinRecord(uid=uid, sequence="SEQ")
+
+        calls = []
+
+        def fake_run(cmd, operation_name, success_message=None):
+            calls.append((cmd, operation_name))
+            if operation_name == "Foldseek batch convertalis":
+                Path(cmd[5]).write_text(
+                    "\n".join([
+                        "Q1\tTR1\t1e-10\t100\t90\t42\t100\t110\t95\t0.30",
+                        "Q1\tTR2\t1e-20\t120\t95\t55\t100\t120\t98\t0.50",
+                        "Q2\tTR1\t1e-5\t80\t70\t10\t90\t110\t70\t0.20",
+                    ])
+                    + "\n"
+                )
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        with patch("profuse.models.baselines.foldseek.run_command_with_error_handling", side_effect=fake_run):
+            out = baseline.max_similarity_to_train(test_dataset, metric="pident", num_workers=16, default=0.0)
+
+        assert out == {"Q1": 55.0, "Q2": 10.0, "Q3": 0.0}
+        assert [name for _, name in calls] == [
+            "create Foldseek batch query DB",
+            "Foldseek batch search",
+            "Foldseek batch convertalis",
+        ]
 
 
 class TestNaiveBaseline:

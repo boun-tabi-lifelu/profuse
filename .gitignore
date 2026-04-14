@@ -179,4 +179,4 @@ predictions/
 profuse_data/
 result*/
 *.sh
-data/
+/data/

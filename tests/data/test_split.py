@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -844,6 +842,52 @@ class TestSequenceSimilaritySplit:
         )
 
 
+class TestFoldseekAllVsAll:
+    def test_uses_padded_target_db_when_gpu_enabled(self, monkeypatch, tmp_path):
+        from profuse.data.split import _foldseek_all_vs_all
+
+        all_dir = tmp_path / "all_structs"
+        all_dir.mkdir()
+        work = tmp_path / "work"
+        work.mkdir()
+
+        foldseek = MagicMock()
+        foldseek.foldseek_exe = "foldseek"
+        foldseek.similarity_metric = "pident"
+        foldseek.outfmt = "query,target,pident"
+        foldseek._field_idx = {"query": 0, "target": 1, "pident": 2}
+        foldseek._outfmt_fields = ["query", "target", "pident"]
+        foldseek.build_search_command.return_value = [
+            "foldseek", "search", "all_db", "all_db_pad", "aln_db", "tmp_dir", "--gpu", "1"
+        ]
+        foldseek.prepare_search_target_db.return_value = "all_db_pad"
+
+        def fake_run(cmd, operation_name, success_message=None):
+            if operation_name == "Foldseek all-vs-all convertalis":
+                Path(cmd[5]).write_text("")
+            return None
+
+        monkeypatch.setattr(
+            "profuse.models.baselines.utils.run_command_with_error_handling",
+            fake_run,
+        )
+
+        pairs = _foldseek_all_vs_all(foldseek, all_dir, work, n_prots=3)
+
+        assert pairs == []
+        foldseek.prepare_search_target_db.assert_called_once_with(
+            str(work / "all_vs_all_db"),
+            operation_name="create padded all-vs-all Foldseek database",
+        )
+        foldseek.build_search_command.assert_called_once_with(
+            str(work / "all_vs_all_db"),
+            "all_db_pad",
+            str(work / "all_vs_all_aln"),
+            str(work / "all_vs_all_tmp"),
+            max_seqs=13,
+        )
+
+
 class TestStructuralSplitValidation:
     def test_requires_structures_dir(self):
         split = StructuralSimilaritySplit(thresholds=[0.5], foldseek=MagicMock())
@@ -998,6 +1042,82 @@ class TestStructuralSplitValidation:
             set(result.train.get_protein_ids()) | set(result.val.get_protein_ids())
         )
         assert captured_reference_ids == expected_reference_ids
+    def test_subset_only_mode_resolves_pdbch_style_structure_files(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        train_ds = ProteinDataset()
+        test_ds = ProteinDataset()
+
+        train_file = structs_dir / "11AS-A_0.pdb"
+        test_file = structs_dir / "22BB-B_1.pdb"
+        train_file.touch()
+        test_file.touch()
+
+        train_ds.add_record(
+            ProteinRecord(
+                uid="11as_A",
+                sequence="SEQ_TRAIN",
+                structures={
+                    "11as_A": StructureInfo(
+                        source="pdb",
+                        structure_id="11as",
+                        chain="A",
+                        file_key="11AS-A_0",
+                        path=str(train_file),
+                    )
+                },
+            )
+        )
+        test_ds.add_record(
+            ProteinRecord(
+                uid="22bb_B",
+                sequence="SEQ_TEST",
+                structures={
+                    "22bb_B": StructureInfo(
+                        source="pdb",
+                        structure_id="22bb",
+                        chain="B",
+                        file_key="22BB-B_1",
+                        path=str(test_file),
+                    )
+                },
+            )
+        )
+
+        foldseek = self._make_foldseek(tmp_path / "work")
+        foldseek.max_similarity_to_train.return_value = {"22bb_B": 20.0}
+
+        monkeypatch.setattr(
+            "profuse.data.split._foldseek_all_vs_all",
+            lambda *a, **kw: pytest.fail("subset-only mode should not run all-vs-all clustering"),
+        )
+        monkeypatch.setattr(
+            "profuse.data.split.cluster_union_find",
+            lambda *a, **kw: pytest.fail("subset-only mode should not cluster existing partitions"),
+        )
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            lambda *a, **kw: {},
+        )
+
+        result = StructuralSimilaritySplit(
+            thresholds=[0.3, 0.5],
+            foldseek=foldseek,
+            query_suffix=".pdb",
+        ).split(
+            test_ds,
+            SplitContext(
+                similarity_dataset=train_ds,
+                structures_dir=structs_dir,
+            ),
+        )
+
+        assert set(result.train.get_protein_ids()) == {"11as_A"}
+        assert set(result.test.get_protein_ids()) == {"22bb_B"}
+        assert set(result.test_subsets["lt_30"].get_protein_ids()) == {"22bb_B"}
+        assert set(result.test_subsets["lt_50"].get_protein_ids()) == {"22bb_B"}
+        foldseek.max_similarity_to_train.assert_called_once()
 
     # ── TEST 1: coverage ──────────────────────────────────────────────────
 

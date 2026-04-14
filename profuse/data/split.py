@@ -1,6 +1,5 @@
 # profuse/data/splitting/splits.py
 import copy
-import json
 import logging
 from dataclasses import dataclass
 from enum import Enum
@@ -34,7 +33,11 @@ from profuse.data.sequence_utils import (
     compute_mmseqs_max_similarity_to_train,
     mmseqs_cluster_wrapper,
 )
-from profuse.data.structural_utils import build_uid_structure_symlink_dir, cluster_union_find
+from profuse.data.structural_utils import (
+    build_uid_structure_symlink_dir,
+    cluster_union_find,
+    resolve_structure_file_path,
+)
 from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
@@ -1418,21 +1421,24 @@ def _foldseek_all_vs_all(
         [foldseek.foldseek_exe, "createdb", str(all_dir), all_db],
         "create all-vs-all Foldseek DB",
     )
+    target_db = foldseek.prepare_search_target_db(
+        all_db,
+        operation_name="create padded all-vs-all Foldseek database",
+    )
     run_command_with_error_handling(
-        [
-            foldseek.foldseek_exe, "search",
-            all_db, all_db, aln_db, str(tmp_dir),
-            "-e", str(foldseek.evalue_threshold),
-            "-s", str(foldseek.sensitivity),
-            "--max-seqs", str(n_prots + 10),
-            "-a",
-        ],
+        foldseek.build_search_command(
+            all_db,
+            target_db,
+            aln_db,
+            str(tmp_dir),
+            max_seqs=n_prots + 10,
+        ),
         "Foldseek all-vs-all search",
     )
     run_command_with_error_handling(
         [
             foldseek.foldseek_exe, "convertalis",
-            all_db, all_db, aln_db, str(result_tsv),
+            all_db, target_db, aln_db, str(result_tsv),
             "--format-output", foldseek.outfmt,
         ],
         "Foldseek all-vs-all convertalis",
@@ -1505,19 +1511,35 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             self.test_subset_reference_partitions,
         )
 
+    def _preferred_structure_exts(self) -> Tuple[str, ...]:
+        exts = [self.query_suffix, ".cif", ".mmcif", ".pdb", ".bcif"]
+        ordered: List[str] = []
+        seen: Set[str] = set()
+        for ext in exts:
+            value = str(ext).strip()
+            if not value or value in seen:
+                continue
+            ordered.append(value)
+            seen.add(value)
+        return tuple(ordered)
+
     def _structurable_ids(
         self,
         dataset: ProteinDataset,
-        available_struct_stems: Set[str],
+        structures_dir: Path,
     ) -> List[str]:
         structurable_ids: List[str] = []
+        prefer_exts = self._preferred_structure_exts()
         for uid in dataset.get_protein_ids():
             rec = dataset.records[uid]
             if not getattr(rec, "structures", None):
                 continue
             for struct_info in rec.structures.values():
-                struct_id_stem = struct_info.structure_id.split("_")[0].lower()
-                if struct_id_stem in available_struct_stems:
+                if resolve_structure_file_path(
+                    struct_info,
+                    structures_dir,
+                    prefer_exts=prefer_exts,
+                ) is not None:
                     structurable_ids.append(uid)
                     break
         return structurable_ids
@@ -1601,12 +1623,14 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 structures_dir,
                 db_dir,
                 suffix=self.query_suffix,
+                prefer_exts=self._preferred_structure_exts(),
             )
             build_uid_structure_symlink_dir(
                 test_structurable,
                 structures_dir,
                 q_dir,
                 suffix=self.query_suffix,
+                prefer_exts=self._preferred_structure_exts(),
             )
 
             self.foldseek.db_input_dir = str(db_dir)
@@ -1784,48 +1808,18 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             )
             return self._finalize_and_label()
 
-        # --- Normalize filenames ---
-        try:
-            pattern = re.compile(r"^(?P<base>.+)_(?P<num>\d+)$")
-            for p in structures_dir.glob(f"*{self.query_suffix}"):
-                stem = p.stem
-                m = pattern.match(stem)
-                if m:
-                    new_name = f"{m.group('base')}{p.suffix}"
-                    new_path = p.with_name(new_name)
-                    if new_path.exists():
-                        logger.warning("Rename target already exists, skipping: %s -> %s", p.name, new_name)
-                        continue
-                    try:
-                        p.rename(new_path)
-                        logger.info("Renamed structure file: %s -> %s", p.name, new_name)
-                    except Exception as e:
-                        logger.warning("Failed to rename %s -> %s: %s", p.name, new_name, e)
-        except Exception as e:
-            logger.warning("Error normalizing structure filenames in %s: %s", structures_dir, e)
-
         # --- Step 1: Pre-filter proteins with available structure files ---
-        available_struct_stems = {
-            p.stem.lower()
-            for p in structures_dir.glob(f"*{self.query_suffix}")
-        }
+        available_structure_files: Set[Path] = set()
+        for ext in self._preferred_structure_exts():
+            available_structure_files.update(structures_dir.glob(f"*{ext}"))
         logger.info(
             "[StructuralSimilaritySplit] Found %d structure files in %s",
-            len(available_struct_stems),
+            len(available_structure_files),
             structures_dir,
         )
 
         all_ids = dataset.get_protein_ids()
-        structurable_ids: List[str] = []
-        for uid in all_ids:
-            rec = dataset.records[uid]
-            if not getattr(rec, "structures", None):
-                continue
-            for struct_info in rec.structures.values():
-                struct_id_stem = struct_info.structure_id.split("_")[0].lower()
-                if struct_id_stem in available_struct_stems:
-                    structurable_ids.append(uid)
-                    break
+        structurable_ids = self._structurable_ids(dataset, structures_dir)
 
         if not structurable_ids:
             raise RuntimeError(
@@ -1850,7 +1844,11 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
 
         structurable_ds = dataset.filter_by_protein_ids(structurable_ids, inplace=False)
         build_uid_structure_symlink_dir(
-            structurable_ds, structures_dir, all_dir, suffix=self.query_suffix
+            structurable_ds,
+            structures_dir,
+            all_dir,
+            suffix=self.query_suffix,
+            prefer_exts=self._preferred_structure_exts(),
         )
 
         # --- Step 3: Foldseek all-vs-all → similarity pairs ---

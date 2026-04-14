@@ -63,11 +63,11 @@ class UniProtDownloader(BaseDownloader):
         self.base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
 
 
-    def download(self, protein_ids: Optional[List[str]] = None, 
+    def download(self, protein_ids: Optional[List[str]] = None,
                  version: Optional[str] = None,
                  evidence_codes: Optional[List[str]] = None,
                  output_filename: str = "uniprot_annotations",
-                 dataset_name : Optional[str] = None, 
+                 dataset_name: Optional[str] = None,
                  extract_pdb_chains: bool = False,
                  structure_source: Optional[StructureSourcePref] = None,
                  structure_strategy: Optional[StructureStrategy] = None,
@@ -78,49 +78,55 @@ class UniProtDownloader(BaseDownloader):
         Download and process UniProt SwissProt data.
         
         Args:
-            protein_ids: List of specific protein IDs to filter
+            protein_ids: Deprecated and ignored. Filter in create-dataset instead.
             version: UniProt release version (e.g., '2024_04')
-            evidence_codes: GO evidence codes to filter
+            evidence_codes: Deprecated and ignored. Filter in create-dataset instead.
             output_filename: Base name for output files
-            dataset_name: Name for dataset-specific output directory
-            extract_pdb_chains: Whether to extract PDB chain-level sequences
-            aspect_source: Source for GO aspect mapping ('uniprot' | 'go' | 'none')
-            go_csv_path: Path to GO CSV file for aspect mapping
+            dataset_name: Deprecated and ignored.
+            extract_pdb_chains: Whether to extract PDB chain-level sequences.
+            structure_source: Deprecated and ignored. Filter at dataset-creation time.
+            structure_strategy: Deprecated and ignored. Select best structures at dataset-creation time.
+            pdb_go_mapping: Deprecated and ignored. Apply SIFTS mapping at dataset-creation time.
             
         Returns:
-            Tuple of (output_path, original_dataset)
+            Tuple of (output_path, dataset)
         """
         
         logger.info(f"Starting UniProt download to {self.output_dir}")
 
-        # Determine if SIFTS is being used
-        use_sifts = pdb_go_mapping is not None
-        
+        if (
+            protein_ids is not None
+            or evidence_codes is not None
+            or dataset_name is not None
+            or structure_source is not None
+            or structure_strategy is not None
+            or pdb_go_mapping is not None
+        ):
+            logger.warning(
+                "UniProtDownloader.download dataset-curation arguments are deprecated and ignored. "
+                "protein_ids=%s evidence_codes=%s dataset_name=%s structure_source=%s "
+                "structure_strategy=%s pdb_go_mapping=%s. "
+                "Use create-dataset for filtered or structure-curated UniProt datasets.",
+                protein_ids,
+                evidence_codes,
+                dataset_name,
+                structure_source,
+                structure_strategy,
+                "provided" if pdb_go_mapping is not None else None,
+            )
+
         # Download and parse SwissProt data
         swissprot_path = self._download_swissprot(version)
         dataset = self._parse_swissprot(swissprot_path, extract_pdb_chains=extract_pdb_chains)
 
-        # Apply structure filtering
-        if structure_source or structure_strategy:
-            dataset = self._filter_by_structure(dataset, structure_source, structure_strategy)
-
-        # Apply PDB-GO mapping
-        if pdb_go_mapping:
-            dataset = self._apply_pdb_go_mapping(dataset, pdb_go_mapping, structure_source)
-
-        # Apply filters
-        filtered_dataset = self._apply_filters(dataset, evidence_codes, protein_ids)
-
-        # Get output path with proper naming
+        # Save the processed raw dataset without create-dataset level filtering.
         output_path = self._get_output_path(
             output_filename=output_filename,
-            version=version,
-            evidence_codes=evidence_codes,
-            use_sifts=use_sifts
+            use_sifts=False
         )
 
         # Save results
-        self._save_dataset(filtered_dataset, output_path)
+        self._save_dataset(dataset, output_path)
         
         return (output_path, dataset)
     
@@ -221,41 +227,16 @@ class UniProtDownloader(BaseDownloader):
             logger.error(f"Failed to extract SwissProt archive: {e}")
             raise
 
-    def _apply_filters(self, dataset: ProteinDataset, 
-                      evidence_codes: Optional[List[str]], 
-                      protein_ids: Optional[List[str]]) -> ProteinDataset:
-        """Apply evidence code and protein ID filters to the dataset."""
-        filtered_dataset = dataset
-        
-        if evidence_codes:
-            logger.info(f"Filtering by evidence codes: {evidence_codes}")
-            filtered_dataset = filtered_dataset.filter_by_evidence(evidence_codes)
-            
-        if protein_ids:
-            logger.info(f"Filtering by {len(protein_ids)} protein IDs")
-            filtered_dataset = filtered_dataset.filter_by_protein_ids(protein_ids)
-            
-        return filtered_dataset
-
-    def _get_output_path(self, output_filename: str, version: str, evidence_codes: Optional[List[str]] = None, use_sifts: bool = False) -> Path:
+    def _get_output_path(self, output_filename: str, use_sifts: bool = False) -> Path:
         """
-        Determine the appropriate output path based on filtering and dataset name.
+        Determine the appropriate output path for the downloaded dataset.
         
         Args:
-            output_filename: Base filename (will be modified)
-            version: UniProt version
-            evidence_codes: Evidence codes used for filtering
+            output_filename: Base filename
             use_sifts: Whether SIFTS mappings were used
         """
-        ev_suffix = ','.join(sorted(evidence_codes)) if evidence_codes else 'NONE'
-        
-        # Only add source suffix when SIFTS is used to distinguish from regular UniProt
-        if use_sifts:
-            filename = f"{output_filename}-filtered-by-{ev_suffix}-sifts"
-        else:
-            filename = f"{output_filename}-filtered-by-{ev_suffix}"
-            
-        return get_data_root() / "raw" / "uniprot" / f"release_{version}" / filename
+        filename = f"{output_filename}-sifts" if use_sifts else output_filename
+        return self.output_dir / filename
     
     def _save_dataset(self, dataset: ProteinDataset, output_path: Path) -> None:
         """Save dataset in both CSV and JSON formats."""
@@ -1176,7 +1157,7 @@ class GOADownloader(BaseDownloader):
         super().__init__(output_dir)
         self.base_url = "http://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf."
 
-    def download(self, version: str, evidence_codes: Optional[list[str]]) -> Path:
+    def download(self, version: str, evidence_codes: Optional[list[str]] = None) -> Path:
         """
         Download the GOA UniProt file for a specific version.
 
@@ -1185,19 +1166,15 @@ class GOADownloader(BaseDownloader):
         Returns:
             Path to the downloaded GAF file
         """
-        raw_path: Path = self._download_raw(version)
+        if evidence_codes is not None:
+            logger.warning(
+                "GOADownloader.download evidence_codes is deprecated and ignored. "
+                "Use create-dataset for filtered GOA datasets."
+            )
 
-        # If no filtering requested, return raw file
-        if not evidence_codes:
-            logger.info(f"No evidence code filtering requested. Raw GOA file: {raw_path}")
-            return raw_path
-        
-        # Filter by evidence codes using bash streaming
-        filtered_path = self._filter_by_evidence_codes_bash_streaming(
-            raw_path, evidence_codes, version
-        )
-        logger.info(f"GOA file filtered by evidence codes {evidence_codes}: {filtered_path}")
-        return filtered_path
+        raw_path: Path = self._download_raw(version)
+        logger.info(f"Raw GOA file ready: {raw_path}")
+        return raw_path
 
         
     def _download_raw(self, version: str) -> Path:
@@ -1397,16 +1374,27 @@ class GOADownloader(BaseDownloader):
 
         Args:
             goa_version: Version of GOA data to use
-            evidence_codes: Optional evidence codes filter used during download
+            evidence_codes: Deprecated and ignored. Filter in create-dataset instead.
         Returns:
             ProteinDataset containing GOA annotations    
         """
-        # Get filtered GOA data path
-        evidence_filter = '_'.join(evidence_codes) if evidence_codes else None
-        if evidence_codes:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}_filtered_by_{evidence_filter}.gaf"
-        else:
-            goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        if evidence_codes is not None:
+            logger.warning(
+                "GOADownloader.parse_goa evidence_codes is deprecated and ignored. "
+                "Use create-dataset for filtered GOA datasets."
+            )
+
+        goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        if not goa_csv_path.exists() and evidence_codes:
+            legacy_filtered_path = self.output_dir / (
+                f"goa_uniprot_all-{goa_version}_filtered_by_{'_'.join(evidence_codes)}.gaf"
+            )
+            if legacy_filtered_path.exists():
+                logger.warning(
+                    "Using legacy filtered GOA file %s because the raw GOA file is missing.",
+                    legacy_filtered_path,
+                )
+                goa_csv_path = legacy_filtered_path
         
         if not goa_csv_path.exists():
             logger.error(f"GOA file not found: {goa_csv_path}")
@@ -1494,7 +1482,7 @@ class GOADownloader(BaseDownloader):
             goa_dataset: ProteinDataset containing GOA annotations
             fasta_path: Path to the current SwissProt FASTA file
             goa_version: Version of GOA data to use for filtering
-            evidence_codes: Optional evidence codes filter
+            evidence_codes: Deprecated and ignored.
             
         Returns:
             ProteinDataset containing proteins from FASTA with GOA annotations
@@ -1540,7 +1528,7 @@ class GOADownloader(BaseDownloader):
             goa_dataset: ProteinDataset containing GOA annotations
             cafa5_fasta_path: Path to the CAFA5 FASTA file
             goa_version: Version of GOA data to use for filtering
-            evidence_codes: Optional evidence codes filter
+            evidence_codes: Deprecated and ignored.
             
         Returns:
             ProteinDataset containing proteins from CAFA5 FASTA with GOA annotations
@@ -1579,6 +1567,112 @@ class GOADownloader(BaseDownloader):
 
 class UniProtRestAPIDownloader:
     """Downloads protein sequences from UniProt REST API."""
+
+    STREAM_URL = "https://rest.uniprot.org/uniprotkb/stream"
+    DEFAULT_BATCH_SIZE = 100
+    MAX_BATCH_WORKERS = 3
+
+    @staticmethod
+    def _chunk_protein_ids(protein_ids: List[str], batch_size: int) -> List[List[str]]:
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        return [protein_ids[i:i + batch_size] for i in range(0, len(protein_ids), batch_size)]
+
+    @staticmethod
+    def _extract_accession_from_fasta_header(header: str) -> Optional[str]:
+        if not header.startswith(">"):
+            return None
+
+        token = header[1:].strip().split()[0]
+        if "|" in token:
+            parts = token.split("|")
+            if len(parts) >= 2 and parts[1]:
+                return parts[1]
+        return token or None
+
+    def _parse_fasta_response(self, content: str) -> Dict[str, str]:
+        sequences: Dict[str, str] = {}
+        current_accession: Optional[str] = None
+        current_sequence: List[str] = []
+
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+
+            if line.startswith(">"):
+                if current_accession and current_sequence:
+                    sequences[current_accession] = "".join(current_sequence)
+                current_accession = self._extract_accession_from_fasta_header(line)
+                current_sequence = []
+                continue
+
+            if current_accession is not None:
+                current_sequence.append("".join(line.split()))
+
+        if current_accession and current_sequence:
+            sequences[current_accession] = "".join(current_sequence)
+
+        return sequences
+
+    def get_sequences_batch(self, protein_ids: List[str], timeout: int = 60) -> Dict[str, Optional[str]]:
+        """
+        Retrieve multiple protein sequences from UniProt in a single stream request.
+
+        Args:
+            protein_ids: UniProt protein identifiers to fetch in one batch.
+            timeout: Request timeout in seconds.
+
+        Returns:
+            Mapping from protein_id -> sequence (or None when not returned by UniProt).
+        """
+        if not protein_ids:
+            return {}
+
+        query = " OR ".join(f"accession:{protein_id}" for protein_id in protein_ids)
+
+        try:
+            response = requests.get(
+                self.STREAM_URL,
+                params={"format": "fasta", "query": f"({query})"},
+                timeout=timeout,
+            )
+            response.raise_for_status()
+        except Exception as e:
+            logger.warning(
+                "Failed to download UniProt batch of %d accessions via stream endpoint: %s",
+                len(protein_ids),
+                e,
+            )
+            return {protein_id: None for protein_id in protein_ids}
+
+        sequences = self._parse_fasta_response(response.text)
+        results = {protein_id: sequences.get(protein_id) for protein_id in protein_ids}
+
+        missing_count = sum(1 for sequence in results.values() if sequence is None)
+        if missing_count:
+            logger.info(
+                "UniProt stream batch returned %d/%d sequences; %d will use per-ID fallback",
+                len(protein_ids) - missing_count,
+                len(protein_ids),
+                missing_count,
+            )
+
+        return results
+
+    def _get_sequence_with_retry(self, uniprot_id: str, retries: int = 2) -> Optional[str]:
+        for attempt in range(retries + 1):
+            sequence = self.get_sequence(uniprot_id)
+            if sequence is not None:
+                return sequence
+            if attempt < retries:
+                logger.info(
+                    "Retrying UniProt sequence download for %s (%d/%d)",
+                    uniprot_id,
+                    attempt + 1,
+                    retries,
+                )
+        return None
     
     def get_sequence(self, uniprot_id: str) -> Optional[str]:   
         """
@@ -1614,62 +1708,83 @@ class UniProtRestAPIDownloader:
             logger.warning(f"Failed to download sequence for {uniprot_id}: {e}")
             return None
 
-    def get_sequences_parallel(self, protein_ids: List[str], max_workers: int = 8) -> Dict[str, Optional[str]]:
+    def get_sequences_parallel(
+        self,
+        protein_ids: List[str],
+        max_workers: int = 8,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+    ) -> Dict[str, Optional[str]]:
         """
-        Download multiple protein sequences in parallel.
+        Download multiple protein sequences using batched UniProt stream requests.
         
         Args:
             protein_ids: List of UniProt protein identifiers
-            max_workers: Number of parallel workers for downloads
+            max_workers: Requested number of parallel workers. Batch requests are capped.
+            batch_size: Number of accessions to include per UniProt stream request.
             
         Returns:
             Dictionary mapping protein_id -> sequence (or None if failed)
         """
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        import threading
-        
-        results = {}
-        lock = threading.Lock()
-        processed_count = 0
-        total_count = len(protein_ids)
-        
-        def download_single(protein_id: str) -> Tuple[str, Optional[str]]:
-            """Download sequence for a single protein."""
-            nonlocal processed_count
-            
-            sequence = self.get_sequence(protein_id)
-            
-            with lock:
-                processed_count += 1
-                # Show progress every 20 downloads
-                if processed_count % 20 == 0:
-                    logger.info(f"    - Downloaded {processed_count}/{total_count} sequences")
-            
-            return protein_id, sequence
-        
-        logger.info(f"Downloading sequences for {total_count} proteins using {max_workers} workers...")
-        
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            # Submit all download tasks
-            future_to_protein = {
-                executor.submit(download_single, protein_id): protein_id 
-                for protein_id in protein_ids
+
+        unique_ids = list(dict.fromkeys(str(protein_id) for protein_id in protein_ids))
+        total_count = len(unique_ids)
+        if total_count == 0:
+            return {}
+
+        batches = self._chunk_protein_ids(unique_ids, batch_size)
+        batch_workers = min(max(1, max_workers), self.MAX_BATCH_WORKERS, len(batches))
+        results: Dict[str, Optional[str]] = {}
+
+        logger.info(
+            "Downloading sequences for %d proteins using %d stream workers across %d batches (batch_size=%d)",
+            total_count,
+            batch_workers,
+            len(batches),
+            batch_size,
+        )
+
+        with ThreadPoolExecutor(max_workers=batch_workers) as executor:
+            future_to_batch = {
+                executor.submit(self.get_sequences_batch, batch): batch
+                for batch in batches
             }
-            
-            # Collect results as they complete
-            for future in as_completed(future_to_protein):
-                protein_id, sequence = future.result()
-                results[protein_id] = sequence
-        
-        successful_downloads = sum(1 for seq in results.values() if seq is not None)
-        logger.info(f"Successfully downloaded {successful_downloads}/{total_count} sequences")
+
+            completed_batches = 0
+            for future in as_completed(future_to_batch):
+                batch_results = future.result()
+                results.update(batch_results)
+                completed_batches += 1
+                logger.info("    - Completed UniProt stream batch %d/%d", completed_batches, len(batches))
+
+        missing_ids = [protein_id for protein_id in unique_ids if results.get(protein_id) is None]
+        if missing_ids:
+            fallback_workers = min(max(1, max_workers), self.MAX_BATCH_WORKERS, len(missing_ids))
+            logger.info(
+                "Falling back to per-ID UniProt requests for %d proteins using %d workers",
+                len(missing_ids),
+                fallback_workers,
+            )
+
+            with ThreadPoolExecutor(max_workers=fallback_workers) as executor:
+                future_to_protein = {
+                    executor.submit(self._get_sequence_with_retry, protein_id): protein_id
+                    for protein_id in missing_ids
+                }
+                for future in as_completed(future_to_protein):
+                    protein_id = future_to_protein[future]
+                    results[protein_id] = future.result()
+
+        successful_downloads = sum(1 for sequence in results.values() if sequence is not None)
+        logger.info("Successfully downloaded %d/%d sequences", successful_downloads, total_count)
 
         return results
     
     def get_sequences_with_records(self, 
                                  protein_ids: Union[List[str], set[str]], 
                                  goa_dataset: ProteinDataset,
-                                 max_workers: int = 8) -> List[ProteinRecord]:
+                                 max_workers: int = 8,
+                                 batch_size: int = DEFAULT_BATCH_SIZE) -> List[ProteinRecord]:
         """
         Download sequences and return updated ProteinRecord objects.
         
@@ -1677,15 +1792,17 @@ class UniProtRestAPIDownloader:
             protein_ids: List of UniProt protein identifiers
             goa_dataset: Dataset containing the protein records to update
             max_workers: Number of parallel workers for downloads
+            batch_size: Number of accessions per UniProt stream request
             
         Returns:
             List of ProteinRecord objects with sequences added
         """
         protein_ids_list = list(protein_ids)
-        sequences = self.get_sequences_parallel(protein_ids_list, max_workers)
+        sequences = self.get_sequences_parallel(protein_ids_list, max_workers, batch_size=batch_size)
         
         updated_records = []
-        for protein_id, sequence in sequences.items():
+        for protein_id in protein_ids_list:
+            sequence = sequences.get(protein_id)
             if sequence is not None and protein_id in goa_dataset.records:
                 # Update the record with the sequence
                 record = goa_dataset.records[protein_id]
@@ -2023,7 +2140,8 @@ class SIFTSDownloader(BaseDownloader):
             logger.info(f"Manual parsing complete:")
             logger.info(f"  Total lines: {total:,}")
             logger.info(f"  Valid records: {len(df):,}")
-            logger.info(f"  Skipped: {skipped:,} ({skipped/total*100:.2f}%)")
+            skipped_pct = (skipped / total * 100) if total else 0.0
+            logger.info(f"  Skipped: {skipped:,} ({skipped_pct:.2f}%)")
             
             if df.empty:
                 raise ValueError(f"No valid data in {path}")
@@ -2045,7 +2163,7 @@ class SIFTSDownloader(BaseDownloader):
         Ultra-optimized with pure vectorization (no multiprocessing).
         
         Args:
-            evidence_codes: Optional list of GO evidence codes to filter
+            evidence_codes: Deprecated and ignored. Filter after dataset creation instead.
             require_sp_primary: If True, only keep records with SP_PRIMARY
         """
         import time
@@ -2055,8 +2173,11 @@ class SIFTSDownloader(BaseDownloader):
         logger.info(f"combined_pdb_chain_go_table: {time.time() - start:.2f}s")
         
         filter_start = time.time()
-        if evidence_codes:
-            df = df[df["EVIDENCE"].isin(set(evidence_codes))]
+        if evidence_codes is not None:
+            logger.warning(
+                "SIFTSDownloader.build_pdb_chain_go_dataset evidence_codes is deprecated and ignored. "
+                "Filter after dataset creation instead."
+            )
         if require_sp_primary:
             df = df[df["SP_PRIMARY"].astype(str).str.len() > 0]
         logger.info(f"filtering: {time.time() - filter_start:.2f}s")
@@ -2162,14 +2283,18 @@ class SIFTSDownloader(BaseDownloader):
         """
         High-level entry: ensure files, build dataset, save {csv,json}. Returns (base_path, dataset).
         """
+        if evidence_codes is not None:
+            logger.warning(
+                "SIFTSDownloader.download evidence_codes is deprecated and ignored. "
+                "Use create-dataset for filtered datasets."
+            )
         self.ensure_downloaded()
         dataset = self.build_pdb_chain_go_dataset(
-            evidence_codes=evidence_codes,
+            evidence_codes=None,
             require_sp_primary=require_sp_primary
         )
-        base_dir = get_data_root() / "raw" / "sifts"
-        base_dir.mkdir(parents=True, exist_ok=True)
-        out_base = base_dir / output_filename
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        out_base = self.output_dir / output_filename
         dataset.save(out_base.with_suffix(".csv"), fmt="csv")
         dataset.save(out_base.with_suffix(".json"), fmt="json")
         logger.info(f"Saved PDB+CHAIN dataset to {out_base.with_suffix('.csv')} and .json")

@@ -133,6 +133,12 @@ Notes:
 - Structural similarity splits also write disjoint difficulty buckets: `struct_hard`, `struct_medium`, `struct_easy`.
 - For subset-only runs on existing splits, choose the reference scope with `--dataset-similarity-partition train` or `--dataset-similarity-partition train,val`.
 - For newly generated sequence/structural splits, keep the default `--test-subset-reference train` or use `--test-subset-reference train,val` to score test subsets against both generated train and val.
+For structural similarity splits, `--num-workers` controls parallel similarity
+search/filtering. Foldseek GPU search is enabled automatically when a CUDA
+device is visible; use `CUDA_VISIBLE_DEVICES=0` for one GPU or
+`CUDA_VISIBLE_DEVICES=0,1` for multiple GPUs. On GPU, start with
+`--num-workers 4` or `8`; on CPU-only runs, higher worker counts are often
+more effective.
 
 Hydra split creation:
 

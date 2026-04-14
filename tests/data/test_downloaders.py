@@ -194,15 +194,11 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert isinstance(dataset, ProteinDataset)
         assert len(dataset.records) == 0
     
-    @patch('profuse.data.downloaders.get_data_root')
     @patch('profuse.data.downloaders.extract_and_decompress_tar_file')
     @patch('profuse.data.downloaders.requests.get')
     @patch('profuse.data.downloaders.decompress_gz_file')
-    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, mock_get_data_root, uniprot_downloader, sample_uniprot_dat, tmp_path):
-        """Test complete UniProt download workflow."""
-        # Mock get_data_root to return tmp_path
-        mock_get_data_root.return_value = tmp_path
-        
+    def test_download_full_workflow(self, mock_decompress, mock_get, mock_extract, uniprot_downloader, sample_uniprot_dat, tmp_path):
+        """Test complete UniProt download workflow with legacy filter args ignored."""
         # Mock download
         mock_response = Mock()
         mock_response.headers = {'Content-Length': '1000'}
@@ -384,6 +380,16 @@ class TestGOADownloader:
             result = goa_downloader.download("2024-02-09", evidence_codes=None)
             
             assert mock_download_raw.called
+            assert result == Path("/mock/path.gaf.gz")
+
+    def test_download_with_evidence_codes_returns_raw_file(self, goa_downloader):
+        """GOA download should remain raw even when legacy evidence codes are provided."""
+        with patch.object(goa_downloader, '_download_raw') as mock_download_raw:
+            mock_download_raw.return_value = Path("/mock/path.gaf.gz")
+
+            result = goa_downloader.download("2024-02-09", evidence_codes=["EXP", "IDA"])
+
+            mock_download_raw.assert_called_once_with("2024-02-09")
             assert result == Path("/mock/path.gaf.gz")
 
     def test_goa_bash_command_construction(self, goa_downloader, tmp_path):
@@ -967,20 +973,17 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         assert csv_path.exists()
         
         content = csv_path.read_text()
+        assert "A0A009IHW8" in content
         assert "P00533" in content
 
-        expected_file = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-EXP,IDA.csv"
+        expected_file = tmp_path / "uniprot" / "uniprot_annotations.csv"
         # Use resolve() to handle symlinks and relative/absolute path differences
         assert csv_path.resolve() == expected_file.resolve()
 
-    @patch('profuse.data.downloaders.get_data_root')
     @patch.object(UniProtDownloader, '_download_swissprot')
     @patch.object(UniProtDownloader, '_parse_swissprot')
-    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, mock_get_data_root, tmp_path):
+    def test_uniprot_downloader_with_empty_evidence_codes(self, mock_parse_swissprot, mock_download_swissprot, tmp_path):
         """Test UniProtDownloader with an empty evidence codes list."""
-        # Mock get_data_root to return tmp_path
-        mock_get_data_root.return_value = tmp_path
-
         # Mock the downloaded file path
         mock_download_swissprot.return_value = tmp_path / "mock_swissprot.dat"
 
@@ -999,7 +1002,7 @@ SQ   SEQUENCE   214 AA;  23456 MW;  ABC123DEF456789 CRC64;
         mock_parse_swissprot.assert_called_once()
 
         # 2. The returned value should be the output path and dataset
-        expected_path = tmp_path / "raw" / "uniprot" / "release_2024_04" / "uniprot_annotations-filtered-by-NONE"
+        expected_path = tmp_path / "uniprot" / "uniprot_annotations"
         # Use resolve() to handle symlinks and relative/absolute path differences
         assert returned_path.resolve() == expected_path.resolve()
         assert isinstance(returned_dataset, ProteinDataset)
@@ -2038,6 +2041,83 @@ class TestUniProtRestAPIDownloader:
         
         assert sequence == "MESAITLWQFLL"
 
+    @patch('requests.get')
+    def test_get_sequences_batch_success(self, mock_get):
+        """Test successful batched sequence retrieval via UniProt stream endpoint."""
+        mock_response = Mock()
+        mock_response.text = (
+            ">sp|P12345|TEST_HUMAN Test protein\nMKTVLGLVLL\n"
+            ">tr|Q67890|TEST_MOUSE Test protein\nMESAITLWQFLL\n"
+        )
+        mock_response.raise_for_status.return_value = None
+        mock_get.return_value = mock_response
+
+        downloader = UniProtRestAPIDownloader()
+        sequences = downloader.get_sequences_batch(["P12345", "Q67890"])
+
+        assert sequences == {
+            "P12345": "MKTVLGLVLL",
+            "Q67890": "MESAITLWQFLL",
+        }
+        mock_get.assert_called_once()
+        call_args = mock_get.call_args
+        assert call_args[0][0] == "https://rest.uniprot.org/uniprotkb/stream"
+        assert call_args[1]["params"]["format"] == "fasta"
+        assert "accession:P12345" in call_args[1]["params"]["query"]
+        assert "accession:Q67890" in call_args[1]["params"]["query"]
+        assert call_args[1]["timeout"] == 60
+
+    def test_get_sequences_parallel_batches_requests(self):
+        """Test that parallel retrieval chunks IDs into batch requests."""
+        downloader = UniProtRestAPIDownloader()
+
+        with patch.object(
+            downloader,
+            "get_sequences_batch",
+            side_effect=[
+                {"P12345": "SEQ1", "Q67890": "SEQ2"},
+                {"P00533": "SEQ3"},
+            ],
+        ) as mock_batch:
+            sequences = downloader.get_sequences_parallel(
+                ["P12345", "Q67890", "P00533"],
+                max_workers=8,
+                batch_size=2,
+            )
+
+        assert sequences == {
+            "P12345": "SEQ1",
+            "Q67890": "SEQ2",
+            "P00533": "SEQ3",
+        }
+        assert mock_batch.call_count == 2
+        assert mock_batch.call_args_list[0].args[0] == ["P12345", "Q67890"]
+        assert mock_batch.call_args_list[1].args[0] == ["P00533"]
+
+    def test_get_sequences_parallel_falls_back_for_missing_ids(self):
+        """Test per-ID fallback when a batched stream response is incomplete."""
+        downloader = UniProtRestAPIDownloader()
+
+        with patch.object(
+            downloader,
+            "get_sequences_batch",
+            return_value={"P12345": "SEQ1", "Q67890": None},
+        ) as mock_batch:
+            with patch.object(
+                downloader,
+                "_get_sequence_with_retry",
+                return_value="SEQ2",
+            ) as mock_fallback:
+                sequences = downloader.get_sequences_parallel(
+                    ["P12345", "Q67890"],
+                    max_workers=8,
+                    batch_size=2,
+                )
+
+        assert sequences == {"P12345": "SEQ1", "Q67890": "SEQ2"}
+        mock_batch.assert_called_once_with(["P12345", "Q67890"])
+        mock_fallback.assert_called_once_with("Q67890")
+
 
 class TestUtilityFunctions:
     """Test utility functions used in downloaders."""
@@ -2160,19 +2240,44 @@ class TestSIFTSDownloader:
         assert mock_download.call_count == 0  # Files are complete and not outdated
         assert result.pdb_chain_go_csv == go_file
         assert result.pdb_chain_uniprot_csv == uniprot_file
+
+    @patch.object(SIFTSDownloader, 'ensure_downloaded')
+    @patch.object(SIFTSDownloader, 'build_pdb_chain_go_dataset')
+    def test_download_with_evidence_codes_returns_raw_dataset(self, mock_build_dataset, mock_ensure_downloaded, sifts_downloader):
+        """SIFTS download should remain raw even when legacy evidence codes are provided."""
+        dataset = ProteinDataset()
+        dataset.add_record(
+            ProteinRecord(
+                uid="1abc_a",
+                sequence=None,
+                go_annotations=[GOAnnotation(term_id="GO:0008150", evidence_code=["EXP", "IDA"])],
+                structures={"pdb:1abc:A": StructureInfo(source="pdb", structure_id="1abc", chain="A")},
+            )
+        )
+        mock_build_dataset.return_value = dataset
+
+        out_base, returned_dataset = sifts_downloader.download(
+            evidence_codes=["EXP"],
+            output_filename="sifts_pdb_chain_go",
+        )
+
+        assert out_base == sifts_downloader.output_dir / "sifts_pdb_chain_go"
+        assert returned_dataset is dataset
+        mock_ensure_downloaded.assert_called_once()
+        mock_build_dataset.assert_called_once_with(evidence_codes=None, require_sp_primary=False)
+        assert out_base.with_suffix(".csv").exists()
+        assert out_base.with_suffix(".json").exists()
     
     @patch('pandas.read_csv')
-    @pytest.mark.skip(reason="Requires pandas for CSV reading.")
     def test_read_go_csv_tolerant(self, mock_read_csv, sifts_downloader, tmp_path):
         """Test tolerant GO CSV reading."""
         import pandas as pd
         
-        # Mock successful read
-        mock_df = pd.DataFrame({'PDB': ['1abc'], 'CHAIN': ['A'], 'GO_ID': ['GO:0008150']})
-        mock_read_csv.return_value = mock_df
-        
         test_file = tmp_path / "test.csv"
-        test_file.touch()
+        test_file.write_text(
+            "PDB,CHAIN,SP_PRIMARY,WITH_STRING,EVIDENCE,GO_ID\n"
+            "1abc,A,P12345,alpha,beta,EXP,GO:0008150\n"
+        )
         
         result = sifts_downloader._read_go_csv_tolerant(test_file)
         assert len(result) == 1

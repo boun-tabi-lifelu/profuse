@@ -664,7 +664,9 @@ def load_cafa_fasta(fasta_path: Union[str, Path], version: Optional[Literal["5",
     current_version = version
     if current_version is None:
         # Read just the first sequence to detect version
-        first_record = next(SeqIO.parse(fasta_path, "fasta"))
+        first_record = next(SeqIO.parse(fasta_path, "fasta"), None)
+        if first_record is None:
+            return ProteinDataset()
         current_version = "5" if re.match(r'^[A-Z0-9]+\s+(?:sp|tr)\|', first_record.description) else "6"
         print(f"Auto-detected CAFA FASTA version: {current_version}")
     

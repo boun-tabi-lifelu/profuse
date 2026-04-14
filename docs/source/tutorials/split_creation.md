@@ -93,6 +93,50 @@ maximum similarity to the selected non-test reference set. As with sequence
 splits, `--test-subset-reference train,val` switches generated structural test
 subsets from train-only scoring to train+val scoring.
 
+
+For the subset-only structural path used to score an existing `test` partition
+against `train`, increase CLI parallelism with `--num-workers`:
+
+```bash
+profuse create-split structural_similarity \
+  --dataset pdbch \
+  --dataset-partition test \
+  --dataset-similarity-partition train \
+  --structures-dir "$PROFUSE_DATA_DIR/benchmarks/pdbch/pdb" \
+  --num-workers 8 \
+  --output "$OUTPUT_TMP"
+```
+
+Foldseek GPU search is enabled automatically when a CUDA device is visible.
+To choose one or more GPUs, set `CUDA_VISIBLE_DEVICES` before the command:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 profuse create-split structural_similarity ...
+CUDA_VISIBLE_DEVICES=0,1 profuse create-split structural_similarity ...
+```
+
+Practical tuning guidance:
+- On GPU, start with `--num-workers 4` or `8`.
+- Avoid very large worker counts on GPU, because this path launches multiple Foldseek searches and can saturate the same device.
+- On CPU-only runs, increasing `--num-workers` further is often more beneficial.
+
+### Temporal split (2-way)
+
+```bash
+profuse create-split temporal \
+  --dataset blast_knn_t0 \
+  --dataset-2 blast_knn_t1
+```
+
+### Temporal split (3-way)
+
+```bash
+profuse create-split temporal \
+  --dataset cafa5_t0 \
+  --dataset-2 cafa5_t1 \
+  --dataset-3 cafa5_t2
+```
+
 ### Temporal similarity stratified split
 
 This split combines temporal novelty with fixed sequence / structure difficulty rules.
@@ -111,23 +155,6 @@ The fixed NK categories are:
 - `NK_hard`: `seq < 0.3` and `tm_score < 0.5`
 - `NK_intermediate`: remaining NK proteins in the mid-range sequence band
 - `LK`: retained as a separate subset
-
-### Temporal split (2-way)
-
-```bash
-profuse create-split temporal \
-  --dataset blast_knn_t0 \
-  --dataset-2 blast_knn_t1
-```
-
-### Temporal split (3-way)
-
-```bash
-profuse create-split temporal \
-  --dataset cafa5_t0 \
-  --dataset-2 cafa5_t1 \
-  --dataset-3 cafa5_t2
-```
 
 ### Random split with custom ratios
 

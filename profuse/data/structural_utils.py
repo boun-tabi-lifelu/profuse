@@ -200,6 +200,96 @@ def _parse_xyz_occup_bfac(line: str) -> tuple[float, float, float, float, float]
     return x, y, z, occ, bfac
 
 
+def _unique_preserve_order(values: List[str]) -> List[str]:
+    seen: set[str] = set()
+    ordered: List[str] = []
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        ordered.append(value)
+    return ordered
+
+
+def _structure_name_candidates(struct_info) -> List[str]:
+    structure_id = str(getattr(struct_info, "structure_id", "") or "").strip()
+    chain = str(getattr(struct_info, "chain", "") or "").strip()
+    file_key = str(getattr(struct_info, "file_key", "") or "").strip()
+
+    candidates: List[str] = []
+    if file_key:
+        candidates.append(file_key)
+
+    if structure_id:
+        head = structure_id.split("_")[0]
+        candidates.extend([structure_id, head])
+        if chain:
+            candidates.extend(
+                [
+                    f"{structure_id}_{chain}",
+                    f"{structure_id}-{chain}",
+                    f"{head}_{chain}",
+                    f"{head}-{chain}",
+                ]
+            )
+
+    expanded: List[str] = []
+    for candidate in candidates:
+        expanded.append(candidate)
+        lowered = candidate.lower()
+        uppered = candidate.upper()
+        if lowered != candidate:
+            expanded.append(lowered)
+        if uppered != candidate and uppered != lowered:
+            expanded.append(uppered)
+    return _unique_preserve_order([c for c in expanded if c])
+
+
+def resolve_structure_file_path(
+    struct_info,
+    structures_dir: Path,
+    prefer_exts: tuple[str, ...] = (".cif", ".mmcif", ".pdb", ".bcif"),
+) -> Optional[Path]:
+    """
+    Resolve a structure file path for one StructureInfo.
+
+    Resolution order:
+    1) explicit `path`
+    2) `file_key`
+    3) `structure_id` / chain-derived filenames
+    """
+    candidates: List[Path] = []
+    seen: set[Path] = set()
+
+    def _add(path: Path) -> None:
+        if path in seen:
+            return
+        seen.add(path)
+        candidates.append(path)
+
+    raw_path = getattr(struct_info, "path", None)
+    if raw_path:
+        path_obj = Path(os.fspath(raw_path)).expanduser()
+        _add(path_obj)
+        if not path_obj.is_absolute():
+            _add(structures_dir / path_obj)
+        _add(structures_dir / path_obj.name)
+
+    for candidate_name in _structure_name_candidates(struct_info):
+        candidate_path = Path(candidate_name)
+        if candidate_path.suffix:
+            _add(structures_dir / candidate_path.name)
+            continue
+        for ext in prefer_exts:
+            _add(structures_dir / f"{candidate_name}{ext}")
+
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+
+    return None
+
+
 def read_pdb_to_dataframe_robust(
     path: Union[str, os.PathLike],
     model_index: int = 1,
@@ -514,11 +604,11 @@ def build_uid_structure_symlink_dir(
     structures_dir: Path,
     out_dir: Path,
     suffix: str = ".cif",
-    prefer_exts: tuple[str, ...] = (".cif", ".mmcif", ".pdb"),
+    prefer_exts: tuple[str, ...] = (".cif", ".mmcif", ".pdb", ".bcif"),
 ) -> Dict[str, Path]:
     """
     Create symlinks like:
-      out_dir/<uid><suffix> -> structures_dir/<structure_id>.<ext>
+      out_dir/<uid><suffix> -> resolved structure file path
 
     Returns: uid -> symlink path (only for uids where mapping exists)
     """
@@ -532,12 +622,11 @@ def build_uid_structure_symlink_dir(
         # pick first available structure file
         chosen: Optional[Path] = None
         for struct_info in rec.structures.values():
-            struct_id = struct_info.structure_id.split("_")[0]
-            for ext in prefer_exts:
-                p = structures_dir / f"{struct_id}{ext}"
-                if p.exists():
-                    chosen = p
-                    break
+            chosen = resolve_structure_file_path(
+                struct_info,
+                structures_dir,
+                prefer_exts=prefer_exts,
+            )
             if chosen is not None:
                 break
 

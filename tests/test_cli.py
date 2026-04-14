@@ -64,6 +64,43 @@ class TestDownloadDatasetCommand(TestCLIBase):
         assert result.exit_code == 0
         assert "Downloaded UniProt data" in result.output
         mock_uniprot_downloader.assert_called_once()
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_download_dataset_uniprot_ignores_evidence_codes(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """download-dataset should leave UniProt downloads raw even when evidence codes are provided."""
+        mock_downloader_instance = Mock()
+        mock_downloader_instance.download.return_value = (Path("/fake/uniprot.tab"), ProteinDataset())
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        result = runner.invoke(cli, [
+            'download-dataset',
+            '--uniprot-version', '2024_04',
+            '--evidence-codes', 'EXP,IDA',
+            '--output-dir', str(tmp_output_dir)
+        ])
+
+        assert result.exit_code == 0
+        call_args = mock_downloader_instance.download.call_args
+        assert 'evidence_codes' not in call_args.kwargs
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_download_dataset_accepts_deprecated_dataset_name(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """Legacy download-dataset commands with --dataset-name should still run."""
+        mock_downloader_instance = Mock()
+        mock_downloader_instance.download.return_value = (Path("/fake/uniprot.tab"), ProteinDataset())
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        result = runner.invoke(cli, [
+            'download-dataset',
+            '--uniprot-version', '2024_04',
+            '--dataset-name', 'legacy_name',
+            '--output-dir', str(tmp_output_dir)
+        ])
+
+        assert result.exit_code == 0
+        assert "deprecated and ignored" in result.output
+        call_args = mock_downloader_instance.download.call_args
+        assert 'dataset_name' not in call_args.kwargs
     
     @patch('profuse.data.downloaders.GODownloader')
     def test_download_dataset_go_only(self, mock_go_downloader, runner, tmp_output_dir):
@@ -84,17 +121,15 @@ class TestDownloadDatasetCommand(TestCLIBase):
         mock_go_downloader.assert_called_once()
     
     def test_download_dataset_from_file(self, runner, tmp_output_dir):
-        """Test download-dataset with existing dataset file."""
-        # This test expects the command to fail with missing required parameters
-        # since --dataset-file alone might not be sufficient
+        """--dataset-file without --download-structures is a no-op and exits cleanly."""
         result = runner.invoke(cli, [
             'download-dataset',
             '--dataset-file', '/nonexistent/file.json',
             '--output-dir', str(tmp_output_dir)
         ])
 
-        # Expect error code 2 for validation/parameter issues
-        assert result.exit_code == 2
+        # No structure download requested; command should succeed without touching the path
+        assert result.exit_code == 0
     
     def test_download_dataset_no_options(self, runner):
         """Test download-dataset with no options (should show help)."""
@@ -103,31 +138,104 @@ class TestDownloadDatasetCommand(TestCLIBase):
         assert "This command downloads data from UniProt, GO, and structures" in result.output
     
     def test_download_dataset_invalid_dataset_file(self, runner, tmp_output_dir):
-        """Test download-dataset with non-existent dataset file."""
+        """--download-structures with a non-existent path should fail."""
         result = runner.invoke(cli, [
             'download-dataset',
             '--dataset-file', '/non/existent/file.json',
+            '--download-structures',
             '--output-dir', str(tmp_output_dir)
         ])
-        
+
         assert result.exit_code != 0
-        assert "Dataset file not found" in result.output
-    
+
     def test_download_dataset_unsupported_format(self, runner, tmp_output_dir):
-        """Test download-dataset with unsupported dataset format."""
-        # Create a file with unsupported extension
+        """--download-structures with an unrecognised file extension should fail."""
         unsupported_file = tmp_output_dir / "test_dataset.txt"
         unsupported_file.parent.mkdir(parents=True, exist_ok=True)
         unsupported_file.write_text("test data")
-        
+
         result = runner.invoke(cli, [
             'download-dataset',
             '--dataset-file', str(unsupported_file),
+            '--download-structures',
             '--output-dir', str(tmp_output_dir)
         ])
-        
+
         assert result.exit_code != 0
-        assert "Unsupported dataset format" in result.output
+
+    def test_download_dataset_from_dataset_directory(self, runner, tmp_output_dir):
+        """download-dataset should resolve a dataset directory via the shared loader."""
+        dataset_dir = tmp_output_dir / "benchmark_dataset"
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset = ProteinDataset()
+        dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEP",
+                structures={
+                    "pdb:1ABC_A": StructureInfo(source="pdb", structure_id="1ABC_A"),
+                    "afdb:AF-P00533-F1": StructureInfo(source="afdb", structure_id="AF-P00533-F1"),
+                },
+            )
+        }
+        dataset.save(dataset_dir / "dataset.json", fmt="json")
+
+        with patch.object(
+            ProteinDataset,
+            "download_structures",
+            autospec=True,
+            return_value=tmp_output_dir / "structures",
+        ) as mock_download_structures:
+            result = runner.invoke(cli, [
+                'download-dataset',
+                '--dataset-file', str(dataset_dir),
+                '--download-structures',
+                '--output-dir', str(tmp_output_dir)
+            ])
+
+        assert result.exit_code == 0
+        loaded_dataset = mock_download_structures.call_args.args[0]
+        loaded_record = loaded_dataset.records["P00533"]
+        assert {structure.source for structure in loaded_record.structures.values()} == {"pdb", "afdb"}
+        assert {structure.structure_id for structure in loaded_record.structures.values()} == {
+            "1ABC_A",
+            "AF-P00533-F1",
+        }
+
+    def test_download_dataset_supports_hdf5_dataset_file(self, runner, tmp_output_dir):
+        """download-dataset should accept non-JSON dataset artifacts through the shared loader."""
+        dataset_file = tmp_output_dir / "dataset.h5"
+        dataset_file.write_text("")
+
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEP",
+                structures={
+                    "pdb:1ABC_A": StructureInfo(source="pdb", structure_id="1ABC_A"),
+                },
+            )
+        }
+
+        with patch("profuse.data.split._load_dataset_with_manager", return_value=mock_dataset) as mock_load:
+            with patch.object(
+                ProteinDataset,
+                "download_structures",
+                autospec=True,
+                return_value=tmp_output_dir / "structures",
+            ) as mock_download_structures:
+                result = runner.invoke(cli, [
+                    'download-dataset',
+                    '--dataset-file', str(dataset_file),
+                    '--download-structures',
+                    '--output-dir', str(tmp_output_dir)
+                ])
+
+        assert result.exit_code == 0
+        mock_load.assert_called_once()
+        assert mock_download_structures.call_args.args[0] is mock_dataset
 
 
 class TestCreateDatasetCommand(TestCLIBase):
@@ -210,8 +318,23 @@ class TestCreateDatasetCommand(TestCLIBase):
         # Mock the downloader
         mock_downloader_instance = Mock()
         mock_dataset = ProteinDataset()
-        mock_protein_record = ProteinRecord(uid='P00533', sequence='MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG', go_annotations=[])
-        mock_dataset.records = {"P00533": mock_protein_record}
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid='P00533',
+                sequence='MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG',
+                go_annotations=[
+                    GOAnnotation(term_id='GO:EXP', aspect='MFO', evidence_code='EXP'),
+                    GOAnnotation(term_id='GO:IEA', aspect='MFO', evidence_code='IEA'),
+                ],
+            ),
+            "Q99999": ProteinRecord(
+                uid='Q99999',
+                sequence='MPEPTIDE',
+                go_annotations=[
+                    GOAnnotation(term_id='GO:IEA_ONLY', aspect='BPO', evidence_code='IEA'),
+                ],
+            ),
+        }
         mock_downloader_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
         mock_uniprot_downloader.return_value = mock_downloader_instance
         
@@ -226,10 +349,14 @@ class TestCreateDatasetCommand(TestCLIBase):
         
         assert result.exit_code == 0
         assert "Dataset created successfully!" in result.output
-        
-        # Check that evidence codes were passed correctly
+
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(tmp_output_dir / "benchmarks" / "test-dataset" / "dataset.json", format="json")
+        assert set(saved_dataset.records) == {"P00533"}
+        assert [ann.term_id for ann in saved_dataset.records["P00533"].go_annotations] == ["GO:EXP"]
+
         call_args = mock_downloader_instance.download.call_args
-        assert call_args[1]['evidence_codes'] == ['EXP', 'IDA', 'IPI']
+        assert 'evidence_codes' not in call_args.kwargs
     
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_sequence_only(self, mock_uniprot_downloader, runner, tmp_output_dir):
@@ -289,7 +416,172 @@ class TestCreateDatasetCommand(TestCLIBase):
         
         assert result.exit_code == 0
         assert "Dataset created successfully!" in result.output
-    
+
+    @patch('profuse.data.downloaders.SIFTSDownloader')
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_create_dataset_sifts_mapping_respects_evidence_codes(
+        self,
+        mock_uniprot_downloader,
+        mock_sifts_downloader,
+        runner,
+        tmp_output_dir,
+    ):
+        """SIFTS-added annotations should honor create-dataset evidence filters."""
+        mock_uniprot_instance = Mock()
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQ",
+                go_annotations=[
+                    GOAnnotation(term_id="GO:BASE", aspect="MFO", evidence_code="EXP"),
+                ],
+                structures={
+                    "pdb:1ABC:A": StructureInfo(source="pdb", structure_id="1ABC", chain="A"),
+                },
+            )
+        }
+        mock_uniprot_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
+        mock_uniprot_downloader.return_value = mock_uniprot_instance
+
+        mock_sifts_instance = Mock()
+        mock_sifts_instance.download.return_value = (Path("/fake/sifts.json"), ProteinDataset())
+        mock_sifts_instance.sifts_mappings.return_value = {
+            "pdb:1ABC:A": [("GO:0000001", "IEA"), ("GO:0000002", "EXP")]
+        }
+        mock_sifts_downloader.return_value = mock_sifts_instance
+
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            result = runner.invoke(cli, [
+                'create-dataset',
+                '--uniprot-version', '2024_04',
+                '--sifts',
+                '--evidence-codes', 'EXP',
+                '--name', 'test-dataset',
+                '--output-dir', str(tmp_output_dir)
+            ])
+
+        assert result.exit_code == 0
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(tmp_output_dir / "benchmarks" / "test-dataset" / "dataset.json", format="json")
+
+        saved_record = saved_dataset.records["P00533"]
+        all_codes = {
+            str(code).upper()
+            for ann in saved_record.go_annotations
+            for code in (ann.evidence_code if isinstance(ann.evidence_code, list) else [ann.evidence_code])
+            if code is not None
+        }
+        assert "IEA" not in all_codes
+        assert all_codes == {"EXP"}
+        assert any(ann.term_id == "GO:0000002" for ann in saved_record.go_annotations)
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_create_dataset_structure_source_filters_out_records_without_structures(
+        self,
+        mock_uniprot_downloader,
+        runner,
+        tmp_output_dir,
+    ):
+        """Structure-source filtering should not be skipped when records have no structures."""
+        mock_uniprot_instance = Mock()
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQ",
+                go_annotations=[],
+                structures={},
+            )
+        }
+        mock_uniprot_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
+        mock_uniprot_downloader.return_value = mock_uniprot_instance
+
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            result = runner.invoke(cli, [
+                'create-dataset',
+                '--uniprot-version', '2024_04',
+                '--structure-source', 'pdb',
+                '--name', 'test-dataset',
+                '--output-dir', str(tmp_output_dir)
+            ])
+
+        assert result.exit_code == 0
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(tmp_output_dir / "benchmarks" / "test-dataset" / "dataset.json", format="json")
+        assert len(saved_dataset.records) == 0
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_create_dataset_best_pdb_not_forwarded_to_uniprot_downloader(self, mock_uniprot_downloader, runner, tmp_output_dir):
+        """best_pdb selection should be applied in dataset creation, not inside UniProtDownloader."""
+        mock_downloader_instance = Mock()
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P07477": ProteinRecord(
+                uid="P07477",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQ",
+                go_annotations=[],
+                structures={
+                    "pdb:8ziy:C": StructureInfo(source="pdb", structure_id="8ziy", chain="C", coverage=1.0, resolution=2.64),
+                    "afdb:AF-P07477-F1": StructureInfo(source="afdb", structure_id="AF-P07477-F1"),
+                },
+            )
+        }
+        mock_downloader_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
+        mock_uniprot_downloader.return_value = mock_downloader_instance
+
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            with patch.object(ProteinDataset, 'filter_redundant_sequences', return_value=mock_dataset):
+                with patch.object(ProteinDataset, 'save'):
+                    result = runner.invoke(cli, [
+                        'create-dataset',
+                        '--uniprot-version', '2024_04',
+                        '--structure-source', 'pdb',
+                        '--structure-strategy', 'best_pdb',
+                        '--name', 'test-dataset',
+                        '--output-dir', str(tmp_output_dir)
+                    ])
+
+        assert result.exit_code == 0
+        call_args = mock_downloader_instance.download.call_args
+        assert 'structure_source' not in call_args.kwargs
+        assert 'structure_strategy' not in call_args.kwargs
+
+    @patch('profuse.data.downloaders.UniProtDownloader')
+    def test_create_dataset_structure_strategy_filters_without_structures(
+        self,
+        mock_uniprot_downloader,
+        runner,
+        tmp_output_dir,
+    ):
+        """Structure strategy should still be applied when records have no structures."""
+        mock_uniprot_instance = Mock()
+        mock_dataset = ProteinDataset()
+        mock_dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQ",
+                go_annotations=[],
+                structures={},
+            )
+        }
+        mock_uniprot_instance.download.return_value = (Path("/fake/path.csv"), mock_dataset)
+        mock_uniprot_downloader.return_value = mock_uniprot_instance
+
+        with patch('profuse.data.utils._check_existing_filtered_dataset', return_value=None):
+            result = runner.invoke(cli, [
+                'create-dataset',
+                '--uniprot-version', '2024_04',
+                '--structure-strategy', 'best_pdb',
+                '--name', 'test-dataset',
+                '--output-dir', str(tmp_output_dir)
+            ])
+
+        assert result.exit_code == 0
+        saved_dataset = ProteinDataset()
+        saved_dataset.load(tmp_output_dir / "benchmarks" / "test-dataset" / "dataset.json", format="json")
+        assert len(saved_dataset.records) == 0
+
     @patch('profuse.data.downloaders.UniProtDownloader')
     def test_create_dataset_with_download_structures(self, mock_uniprot_downloader, runner, tmp_output_dir):
         """Test create-dataset with structure download."""
@@ -1168,18 +1460,22 @@ class TestCreateSplitCommand(TestCLIBase):
 
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
             with patch('profuse.cli._ensure_split_backend_available'):
-                with patch('profuse.create_split.FoldseekBaseline', autospec=True):
-                    with patch('profuse.data.split.run_split_from_paths') as mock_run:
-                        result = runner.invoke(cli, [
-                            'create-split',
-                            'structural_similarity',
-                            '--dataset', dataset_name,
-                            '--output', str(tmp_output_dir / "split"),
-                            '--structures-dir', str(structures_dir)
-                        ])
+                with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
+                    with patch('profuse.create_split.FoldseekBaseline', autospec=True):
+                        with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                            result = runner.invoke(cli, [
+                                'create-split',
+                                'structural_similarity',
+                                '--dataset', dataset_name,
+                                '--output', str(tmp_output_dir / "split"),
+                                '--structures-dir', str(structures_dir),
+                                '--num-workers', '16',
+                            ])
 
-                        assert result.exit_code == 0
-                        mock_run.assert_called_once()
+                            assert result.exit_code == 0
+                            mock_run.assert_called_once()
+                            strategy = mock_run.call_args.args[0]
+                            assert strategy.num_workers == 16
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
@@ -1219,30 +1515,25 @@ class TestCreateSplitCommand(TestCLIBase):
 class TestEvaluateCommand(TestCLIBase):
     """Test evaluate command functionality."""
     
-    @pytest.mark.skip(reason="evaluate command is not implemented yet")
     def test_evaluate_help(self, runner):
         """Test evaluate help output."""
         result = runner.invoke(cli, ['evaluate', '--help'])
         assert result.exit_code == 0
         assert "Evaluate protein function prediction models" in result.output
     
-    @pytest.mark.skip(reason="evaluate command is not implemented yet")
     def test_evaluate_benchmark_help(self, runner):
         """Test evaluate benchmark help output."""
         result = runner.invoke(cli, ['evaluate', 'benchmark', '--help'])
-        assert result.exit_code == 2  # SystemExit because benchmark subcommand doesn't exist
-        assert "No such command" in result.output or "not found" in result.output.lower()
+        assert result.exit_code == 0
+        assert "Usage: cli evaluate" in result.output
+        assert "GROUND_TRUTH PREDICTIONS" in result.output
     
-    @pytest.mark.skip(reason="evaluate command is not implemented yet")
     def test_evaluate_benchmark_success(self, runner, tmp_output_dir):
         """Test that evaluate command shows usage when no subcommand is provided."""
         result = runner.invoke(cli, ['evaluate'])
-        # Since no subcommands are defined, this should show usage and exit with code 2
         assert result.exit_code == 2
-        assert "Usage: cli evaluate" in result.output
-        assert "Evaluate protein function prediction models" in result.output
+        assert "Missing argument 'GROUND_TRUTH'" in result.output
     
-    @pytest.mark.skip(reason="evaluate command is not implemented yet")
     def test_evaluate_benchmark_invalid_dataset(self, runner, tmp_output_dir):
         """Test evaluate benchmark with invalid dataset name."""
         result = runner.invoke(cli, [
@@ -1553,7 +1844,6 @@ class TestBenchmarkCommand(TestCLIBase):
             assert result.exit_code == 0
             assert "No benchmark datasets are currently registered" in result.output
     
-    @pytest.mark.skip(reason="benchmark list command has complex CLI interaction issue")
     def test_benchmark_list_with_datasets(self, runner):
         """Test benchmark list with datasets.""" 
         # Mock the registry with datasets - same pattern as empty test
