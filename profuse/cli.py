@@ -93,13 +93,6 @@ def _warn_deprecated_download_evidence_codes(
     return value
 
 
-def _load_dataset_for_structure_download(dataset_path: Path):
-    from profuse.data.split import _load_dataset_with_manager
-    try:
-        return _load_dataset_with_manager(dataset_path, download_if_missing=False)
-    except Exception as exc:
-        raise click.UsageError(f"Failed to load dataset from {dataset_path}: {exc}") from exc
-
 
 @cli.command()
 @click.option('--uniprot-version', help='UniProt release version (e.g., 2023_01)')
@@ -369,11 +362,11 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
     if dataset_file and download_structures:
         logger.info("Loading dataset from %s", dataset_file)
 
-        dataset_path = Path(dataset_file)
-        if not dataset_path.exists():
-            raise click.UsageError(f"Dataset file not found: {dataset_file}")
-
-        dataset = _load_dataset_for_structure_download(dataset_path)
+        from profuse.data.split import _load_dataset_with_manager
+        try:
+            dataset = _load_dataset_with_manager(dataset_file, download_if_missing=True)
+        except Exception as exc:
+            raise click.UsageError(f"Failed to load dataset from {dataset_file}: {exc}") from exc
         logger.info("Loaded dataset with %d proteins", len(dataset.records))
 
         structures_path = dataset.download_structures(
