@@ -1819,6 +1819,28 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         self._seq_aligner: Optional[AlignmentBasedBaseline] = None
         self._foldseek: Optional[FoldseekBaseline] = None
 
+    @staticmethod
+    def _build_similarity_reference_dataset(
+        train_dataset: ProteinDataset,
+        val_dataset: ProteinDataset,
+    ) -> ProteinDataset:
+        """
+        Build the non-test reference set used to score temporal novelty subsets.
+
+        Temporal NK difficulty should consider everything known before the test
+        release, which means both train and validation partitions.
+        """
+        reference = ProteinDataset()
+        reference.records = {
+            **train_dataset.records,
+            **val_dataset.records,
+        }
+        reference.metadata = {
+            **train_dataset.metadata,
+            **val_dataset.metadata,
+        }
+        return reference
+
     def _resolve_work_dir(self, context: Optional[SplitContext]) -> Path:
         """
         Choose a stable working directory without hard-coding paths inside strategies.
@@ -1884,11 +1906,15 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         self.train_dataset = temporal_res.train
         self.val_dataset = temporal_res.val
         self.test_dataset = temporal_res.test
+        reference_dataset = self._build_similarity_reference_dataset(
+            self.train_dataset,
+            self.val_dataset,
+        )
 
-        # 2) train sequence aligner on train
-        seq_aligner.train(self.train_dataset)
+        # 2) train sequence aligner on the full non-test reference set
+        seq_aligner.train(reference_dataset)
 
-        # 3) prep foldseek dirs and train on train
+        # 3) prep foldseek dirs and train on the full non-test reference set
         structures_dir = Path(context.structures_dir)
 
         work = Path(foldseek.work_dir)
@@ -1904,15 +1930,23 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
                 except Exception:
                     pass
 
-        build_uid_structure_symlink_dir(self.train_dataset, structures_dir, db_dir, suffix=self.query_suffix)
+        build_uid_structure_symlink_dir(reference_dataset, structures_dir, db_dir, suffix=self.query_suffix)
         build_uid_structure_symlink_dir(self.test_dataset, structures_dir, q_dir, suffix=self.query_suffix)
 
         foldseek.db_input_dir = str(db_dir)
         foldseek.query_input_dir = str(q_dir)
         foldseek.structure_suffix = self.query_suffix
-        foldseek.train(self.train_dataset)
+        foldseek.train(reference_dataset)
 
-        # 4) compute max-to-train similarities
+        logger.info(
+            "[TemporalSimilarityStratifiedSplit] Using reference=%d (train=%d + val=%d) test=%d",
+            len(reference_dataset.records),
+            len(self.train_dataset.records),
+            len(self.val_dataset.records),
+            len(self.test_dataset.records),
+        )
+
+        # 4) compute max-to-reference similarities
         seq_max_raw = seq_aligner.max_similarity_to_train(
             self.test_dataset, metric="pident", num_workers=self.num_workers, default=0.0
         )
@@ -1944,8 +1978,9 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
 
             # store under THIS split type namespace
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            smeta["seq_max_to_train"] = seq
-            smeta["struct_max_to_train"] = st
+            smeta["seq_max_to_reference"] = seq
+            smeta["struct_max_to_reference"] = st
+            smeta["reference_partitions"] = ["train", "val"]
             smeta["struct_metric"] = "tm_score"
             smeta["seq_remote_max"] = TEMPORAL_NK_SEQ_REMOTE_MAX
             smeta["seq_easy_min"] = TEMPORAL_NK_SEQ_EASY_MIN

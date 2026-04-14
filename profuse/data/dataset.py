@@ -1830,6 +1830,8 @@ class ProteinDataset:
             # TODO: implement multiprocessing for this.
             # TODO: take version as an argument.
             for uniprot_id in afdb_codes:
+                # Foldseek-based split generation only needs the structure file itself.
+                # Skip aligned-score sidecars to keep AFDB storage requirements manageable.
                 download_alphafold_structure(
                     uniprot_id=uniprot_id,
                     out_dir=str(output_path),
@@ -1837,7 +1839,7 @@ class ProteinDataset:
                     rename=True,
                     pdb=format == "pdb",
                     mmcif=format == "mmcif",
-                    aligned_score=True,
+                    aligned_score=False,
                 )
         return output_path
 

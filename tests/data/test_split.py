@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pandas as pd
@@ -13,6 +14,7 @@ from profuse.data.split import (
     SequenceSimilaritySplit,
     SpeciesSplit,
     SplitContext,
+    TemporalSimilarityStratifiedSplit,
     SplitType,
     StructuralSimilaritySplit,
     TemporalSplit,
@@ -266,6 +268,100 @@ class TestTemporalSimilarityBucketRules:
             seq_similarity=0.45,
             tm_score=0.60,
         ) == "NK_intermediate"
+
+
+class TestTemporalSimilarityStratifiedSplit:
+    def test_uses_train_and_val_as_similarity_reference(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        train_ds = ProteinDataset(
+            records={
+                "TRN1": ProteinRecord(
+                    uid="TRN1",
+                    sequence="AAAA",
+                    structures={"TRN1": StructureInfo(source="pdb", structure_id="TRN1")},
+                )
+            }
+        )
+        val_ds = ProteinDataset(
+            records={
+                "VAL1": ProteinRecord(
+                    uid="VAL1",
+                    sequence="CCCC",
+                    structures={"VAL1": StructureInfo(source="pdb", structure_id="VAL1")},
+                )
+            }
+        )
+        test_ds = ProteinDataset(
+            records={
+                "TST1": ProteinRecord(
+                    uid="TST1",
+                    sequence="GGGG",
+                    structures={"TST1": StructureInfo(source="pdb", structure_id="TST1")},
+                    metadata={
+                        "splits": {
+                            "temporal": {
+                                "is_nk": True,
+                                "is_lk": False,
+                            }
+                        }
+                    },
+                )
+            }
+        )
+
+        for stem in ("trn1", "val1", "tst1"):
+            (structs_dir / f"{stem}.cif").touch()
+
+        seq_aligner = MagicMock()
+        seq_aligner.max_similarity_to_train.return_value = {"TST1": 20.0}
+
+        foldseek = MagicMock()
+        foldseek.work_dir = str(tmp_path / "foldseek_work")
+        foldseek.max_similarity_to_train.return_value = {"TST1": 0.6}
+
+        split = TemporalSimilarityStratifiedSplit(num_workers=1)
+        monkeypatch.setattr(
+            split.temporal_split,
+            "split",
+            lambda dataset, context: SimpleNamespace(train=train_ds, val=val_ds, test=test_ds),
+        )
+        monkeypatch.setattr(
+            split,
+            "_ensure_baselines",
+            lambda context: (seq_aligner, foldseek),
+        )
+
+        symlink_calls: list[set[str]] = []
+
+        def fake_build_uid_structure_symlink_dir(dataset, structures_dir, out_dir, suffix=".cif"):
+            symlink_calls.append(set(dataset.get_protein_ids()))
+            return {}
+
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            fake_build_uid_structure_symlink_dir,
+        )
+
+        result = split.split(
+            _dataset(["IGNORED"]),
+            SplitContext(dataset_t1=_dataset(["IGNORED_T1"]), structures_dir=structs_dir),
+        )
+
+        reference_ids = set(seq_aligner.train.call_args.args[0].get_protein_ids())
+        assert reference_ids == {"TRN1", "VAL1"}
+        foldseek_reference_ids = set(foldseek.train.call_args.args[0].get_protein_ids())
+        assert foldseek_reference_ids == {"TRN1", "VAL1"}
+        assert symlink_calls[0] == {"TRN1", "VAL1"}
+        assert symlink_calls[1] == {"TST1"}
+
+        meta = result.test.records["TST1"].metadata["splits"]["temporal_similarity_stratified"]
+        assert meta["seq_max_to_reference"] == pytest.approx(0.2)
+        assert meta["struct_max_to_reference"] == pytest.approx(0.6)
+        assert meta["reference_partitions"] == ["train", "val"]
+        assert meta["category"] == "NK_remote"
+        assert set(result.test_subsets["NK_remote"].get_protein_ids()) == {"TST1"}
 
 
 class TestSequenceSimilaritySplit:
