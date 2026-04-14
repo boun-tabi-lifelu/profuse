@@ -820,7 +820,7 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         val_ratio: float = 0.1,
         seed: int = 42,
         n_jobs: int = 8,
-        sequence_backend: str = "cdhit",
+        sequence_backend: str = "mmseqs",
     ):
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
         self.thresholds = _normalize_similarity_thresholds(thresholds)

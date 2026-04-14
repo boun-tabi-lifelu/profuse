@@ -959,7 +959,7 @@ class TestCreateSplitCommand(TestCLIBase):
             json.dump(mock_data, f)
         
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.cli._ensure_split_backend_available'):
+            with patch('profuse.cli._ensure_split_backend_available') as mock_backend_check:
                 with patch('profuse.data.split.run_split_from_paths') as mock_run:
                     result = runner.invoke(cli, [
                         'create-split',
@@ -969,7 +969,10 @@ class TestCreateSplitCommand(TestCLIBase):
                     ])
                     
                     assert result.exit_code == 0
+                    mock_backend_check.assert_called_once_with('sequence_similarity', sequence_backend='mmseqs')
                     mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    assert strategy.sequence_backend == "mmseqs"
 
     def test_create_split_sequence_similarity_mmseqs_backend(self, runner, tmp_output_dir):
         """Test create-split with MMseqs backend wiring."""
@@ -1080,6 +1083,7 @@ class TestCreateSplitCommand(TestCLIBase):
                     'create-split',
                     'sequence_similarity',
                     '--dataset', dataset_name,
+                    '--sequence-backend', 'cdhit',
                     '--output', str(output_dir)
                 ])
 

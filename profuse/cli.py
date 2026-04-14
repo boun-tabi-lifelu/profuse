@@ -54,7 +54,7 @@ def cli(ctx):
         ctx.exit()
 
 
-def _ensure_split_backend_available(split_type: str, sequence_backend: str = "cdhit") -> None:
+def _ensure_split_backend_available(split_type: str, sequence_backend: str = "mmseqs") -> None:
     if split_type == "sequence_similarity":
         required_tools = ("mmseqs",) if sequence_backend == "mmseqs" else ("cd-hit", "cd-hit-2d")
     else:
@@ -647,9 +647,9 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option(
     '--sequence-backend',
     type=click.Choice(['cdhit', 'mmseqs']),
-    default='cdhit',
+    default='mmseqs',
     show_default=True,
-    help='Backend for sequence_similarity splits. MMseqs is typically faster on large datasets.',
+    help='Backend for sequence_similarity splits. MMseqs is the default and is typically faster on large datasets.',
 )
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
