@@ -32,6 +32,15 @@ class FunctionPredictionHead(BasePredictionHead):
                  hidden_dims: List[int], dropout: float = 0.1,
                  activation: str = "relu", **kwargs):
         super().__init__()
+        if input_dim is None or int(input_dim) <= 0:
+            raise ValueError(
+                "FunctionPredictionHead.input_dim must be > 0. "
+                "If this head is supposed to infer input_dim from the model, do not let "
+                "Hydra eagerly instantiate it; keep the head as raw config and let the "
+                "owning model or BaseModel resolve it first."
+            )
+        if output_dim is None or int(output_dim) <= 0:
+            raise ValueError("FunctionPredictionHead.output_dim must be > 0.")
         self.architecture = MLPArchitecture(input_dim, output_dim, hidden_dims, dropout, activation, **kwargs)
         self.config = self.architecture.get_config()
     
@@ -75,16 +84,22 @@ def normalize_function_head_config(
         }
 
     if isinstance(head, Mapping):
+        output_dim = head.get("output_dim", default_output_dim)
+        if output_dim is None:
+            output_dim = default_output_dim
         return {
-            "output_dim": head["output_dim"],
+            "output_dim": output_dim,
             "hidden_dims": list(head.get("hidden_dims", default_hidden_dims)),
             "dropout": head.get("dropout", default_dropout),
             "activation": head.get("activation", default_activation),
         }
 
     if is_dataclass(head):
+        output_dim = head.output_dim
+        if output_dim is None:
+            output_dim = default_output_dim
         return {
-            "output_dim": head.output_dim,
+            "output_dim": output_dim,
             "hidden_dims": list(head.hidden_dims),
             "dropout": head.dropout,
             "activation": getattr(head, "activation", default_activation),

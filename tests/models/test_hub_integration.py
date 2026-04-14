@@ -458,6 +458,21 @@ class TestDirectInstantiation:
         head_cfg = model.heads[0].get_config()
         assert head_cfg["output_dim"] == 7
 
+    def test_embedding_mlp_infers_head_output_dim_from_label2id(self):
+        model = EmbeddingMLP(
+            encoder_dim=128,
+            source_name="custom_src",
+            head={
+                "output_dim": None,
+                "hidden_dims": [32],
+                "dropout": 0.0,
+                "activation": "relu",
+            },
+            label2id={"GO:0001": 0, "GO:0002": 1, "GO:0003": 2},
+        )
+        head_cfg = model.heads[0].get_config()
+        assert head_cfg["output_dim"] == 3
+
     def test_deepfri_defaults(self):
         model = DeepFRI()
         assert isinstance(model, DeepFRI)
