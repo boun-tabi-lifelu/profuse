@@ -50,6 +50,9 @@ profuse create-split structural_similarity \
 
 ## Residue-level ESM1b embeddings for `deepfri_esm`
 
+Keep the exported shards for storage/distribution and let training build a local
+memmap cache in `$RES_EMBED_DIR/cache`.
+
 ```bash
 export RES_EMBED_DIR=$ROOT/data/embeddings/pdbch-esm1b-residue-all
 
@@ -117,8 +120,7 @@ CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
   dataset.num_classes=null \
   model.aspect=$ASPECT \
   model.featuriser.cfg.precomputed_cfg.manifest_path=$RES_EMBED_DIR/manifest.json \
-  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_EMBED_DIR \
-  model.featuriser.cfg.precomputed_cfg.local_dir=$RES_EMBED_DIR \
+  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_EMBED_DIR/cache \
   trainer.max_epochs=100 \
   exp_name=$RUN \
   save_model.enabled=true \
@@ -129,6 +131,12 @@ CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
   save_model.token=$HF_TOKEN \
   test=false
 ```
+
+Notes:
+- residue training now defaults to `dataset.loader_profile=low_ram` through `auto`
+- `backend=memmap` is the recommended residue runtime backend
+- use `dataset.loader_profile=standard` only when RAM is plentiful and you want
+  more loader concurrency
 
 ## Inference
 

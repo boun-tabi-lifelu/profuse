@@ -167,8 +167,6 @@ class PrecomputedEmbeddingConfig:
             #     max_cached_shards=self.max_cached_shards,
             # )
         
-        cache_dir = Path(self.cache_dir)
-
         # --------------------------- memmap -------------------------- #
         if backend == "memmap":
             if self.cache_dir is None:
@@ -176,6 +174,7 @@ class PrecomputedEmbeddingConfig:
                     "PrecomputedEmbeddingConfig: cache_dir must be set for "
                     "backend='memmap' and level='residue'."
                 )
+            cache_dir = Path(self.cache_dir)
             
 
             try:
@@ -203,6 +202,12 @@ class PrecomputedEmbeddingConfig:
 
           # --------------------------- hdf5 ---------------------------- #
         if backend == "hdf5":
+            if self.cache_dir is None:
+                raise ValueError(
+                    "PrecomputedEmbeddingConfig: cache_dir must be set for "
+                    "backend='hdf5' and level='residue'."
+                )
+            cache_dir = Path(self.cache_dir)
             out_path = cache_dir / f"{self.base_name}.h5"
             if out_path.exists():
                 return ResidueHDF5Store(out_path)
@@ -229,6 +234,12 @@ class PrecomputedEmbeddingConfig:
 
         # --------------------------- lmdb ---------------------------- #
         if backend == "lmdb":
+            if self.cache_dir is None:
+                raise ValueError(
+                    "PrecomputedEmbeddingConfig: cache_dir must be set for "
+                    "backend='lmdb' and level='residue'."
+                )
+            cache_dir = Path(self.cache_dir)
             out_path = cache_dir / f"{self.base_name}.lmdb"
             if out_path.exists():
                 return ResidueLMDBStore(out_path, readonly=True, lock=False)

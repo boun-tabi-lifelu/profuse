@@ -77,6 +77,34 @@ python -m profuse.train \
   exp_name=deepgoplus_s50_cco
 ```
 
+### Residue-precomputed models
+
+For models that consume saved residue embeddings, ProFuSE now defaults
+`dataset.loader_profile=auto` to a low-RAM loader configuration:
+- `num_workers=0`
+- `persistent_workers=false`
+- `prefetch_factor=null`
+- `pin_memory=false`
+
+The recommended residue runtime backend is `memmap`, with the training cache kept
+in a separate `cache_dir`. Example:
+
+```bash
+python -m profuse.train \
+  model=deepgoplus_w_esm1b \
+  dataset=profuse-cafa5 \
+  dataset.aspect=MFO \
+  model.featuriser.cfg.precomputed_cfg.manifest_path=$RES_EMBED_DIR/manifest.json \
+  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_EMBED_DIR/cache \
+  exp_name=deepgoplus_w_esm1b_mfo
+```
+
+If you want higher dataloader throughput and can afford the RAM, switch back to:
+
+```bash
+dataset.loader_profile=standard
+```
+
 ## 2) Preset config approach (`*_preset.yaml`)
 
 Preset configs simplify model selection with fewer moving parts.

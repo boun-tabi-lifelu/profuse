@@ -4,6 +4,7 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from profuse import train as train_module
+from profuse.data.modules.loader_defaults import resolve_loader_settings
 
 
 def test_main_ensures_dataset_manager_ready_before_autodetecting_num_classes(monkeypatch, tmp_path):
@@ -292,6 +293,8 @@ def test_main_loads_prediction_checkpoint_without_patching_torch(monkeypatch, tm
         "BaseLogger",
         types.SimpleNamespace(from_config=lambda cfg: _DummyLogger()),
     )
+
+    
     monkeypatch.setattr(
         train_module,
         "BaseCallback",
@@ -308,15 +311,15 @@ def test_main_loads_prediction_checkpoint_without_patching_torch(monkeypatch, tm
         "save_predictions_to_csv",
         lambda predictions, output_dir, label_map, filename: output_dir / filename,
     )
-
+ 
     cfg = OmegaConf.create(
         {
-            "trainer": {"accelerator": "cpu"},
+          
             "dataset": {
-                "source": "data/benchmarks/cafa3_random_tv",
+                "source": "data/benchmarks/cafa3",
                 "format": None,
                 "aspect": "MFO",
-                "dataset_name": "cafa3_random_tv",
+                "dataset_name": "cafa3",
                 "download_if_missing": False,
                 "transform_labels": True,
                 "report_stats": False,
@@ -329,6 +332,9 @@ def test_main_loads_prediction_checkpoint_without_patching_torch(monkeypatch, tm
             },
             "callbacks": {},
             "logger": {},
+            "trainer": {
+                "accelerator": None,
+            },
             "split_runtime": None,
             "test": True,
             "exp_name": "compat_predict",
@@ -343,3 +349,127 @@ def test_main_loads_prediction_checkpoint_without_patching_torch(monkeypatch, tm
     assert calls["loaded_state_dict"] == {"model.weight": 1}
     assert calls["predict_ckpt_path"] is None
     assert calls["setup_stage"] == "test"
+
+
+def test_resolve_loader_settings_low_ram_profile_disables_worker_prefetch():
+    resolved = resolve_loader_settings(
+        loader_profile="low_ram",
+        accelerator="cuda",
+    )
+
+    assert resolved["loader_profile"] == "low_ram"
+    assert resolved["num_workers"] == 0
+    assert resolved["pin_memory"] is False
+    assert resolved["persistent_workers"] is False
+    assert resolved["prefetch_factor"] is None
+
+
+def test_main_resolves_low_ram_loader_profile_for_residue_precomputed(monkeypatch, tmp_path):
+    calls = {}
+
+    class _DummyMgr:
+        def __init__(self):
+            self.go_terms_to_ids = {"GO:0000001": 0}
+            self.support_threshold = None
+
+        def ensure_ready(self):
+            calls["ensure_ready_called"] = True
+
+        def save_go_terms_to_ids(self, path):
+            Path(path).write_text('{"GO:0000001": 0}')
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            calls["dataset_kwargs"] = kwargs
+            self.mgr = _DummyMgr()
+            self.device = kwargs.get("device")
+
+        def setup(self, stage=None):
+            calls["setup_stage"] = stage
+
+    class _DummyModel:
+        def bind_dataset(self, mgr):
+            calls["bound_label_map"] = dict(mgr.go_terms_to_ids)
+
+    class _DummyLightningModule:
+        def __init__(self, cfg):
+            self.model = _DummyModel()
+
+    class _DummyTrainer:
+        def __init__(self, **kwargs):
+            calls["trainer_kwargs"] = kwargs
+
+        def fit(self, lightning_module, loader):
+            calls["fit_called"] = True
+
+    class _DummyLogger:
+        def log_hyperparams(self, cfg):
+            calls["logged_hparams"] = True
+
+    monkeypatch.setattr(
+        train_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "run")))
+        ),
+    )
+    monkeypatch.setattr(train_module, "ProteinDataModule", _DummyDataModule)
+    monkeypatch.setattr(train_module, "BaseLightningModule", _DummyLightningModule)
+    monkeypatch.setattr(train_module, "Trainer", _DummyTrainer)
+    monkeypatch.setattr(
+        train_module,
+        "BaseLogger",
+        types.SimpleNamespace(from_config=lambda cfg: _DummyLogger()),
+    )
+    monkeypatch.setattr(
+        train_module,
+        "BaseCallback",
+        types.SimpleNamespace(from_config=lambda cfg: None),
+    )
+    monkeypatch.setattr(train_module, "run_runtime_split", lambda *args, **kwargs: None)
+
+    cfg = OmegaConf.create(
+        {
+            "trainer": {"accelerator": "cuda"},
+            "dataset": {
+                "source": "data/benchmarks/profuse-cafa5",
+                "format": None,
+                "aspect": "MFO",
+                "dataset_name": "profuse-cafa5",
+                "download_if_missing": False,
+                "transform_labels": True,
+                "report_stats": False,
+                "num_classes": 1,
+                "dataset_type": "sequence",
+                "loader_profile": "auto",
+                "num_workers": None,
+                "pin_memory": None,
+                "persistent_workers": None,
+                "prefetch_factor": None,
+            },
+            "model": {
+                "featuriser": {
+                    "cfg": {
+                        "precomputed_cfg": {
+                            "feature_key": "hf",
+                            "level": "residue",
+                        }
+                    }
+                }
+            },
+            "callbacks": {},
+            "logger": {},
+            "split_runtime": None,
+            "test": False,
+        }
+    )
+
+    train_module.main.__wrapped__(cfg)
+
+    assert calls["ensure_ready_called"] is True
+    assert calls["fit_called"] is True
+    assert calls["dataset_kwargs"]["loader_profile"] == "low_ram"
+    assert calls["dataset_kwargs"]["num_workers"] == 0
+    assert calls["dataset_kwargs"]["pin_memory"] is False
+    assert calls["dataset_kwargs"]["persistent_workers"] is False
+    assert calls["dataset_kwargs"]["prefetch_factor"] is None
