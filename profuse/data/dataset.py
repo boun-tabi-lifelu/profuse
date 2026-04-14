@@ -1959,37 +1959,65 @@ class ProteinDataset:
                 record.labels = label_ids
     
     
-    def download_structures(self, output_path: Optional[Path] = None, format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb", overwrite: bool = False,
-                            max_workers: int = 8, chunksize: int = 16) -> Path:
+    def download_structures(
+        self,
+        output_path: Optional[Path] = None,
+        format: Literal["pdb", "mmcif", "cif", "bcif"] = "pdb",
+        overwrite: bool = False,
+        max_workers: int = 8,
+        chunksize: int = 16,
+        structure_source: Optional[Literal["pdb", "afdb"]] = None,
+        afdb_version: int = 4,
+    ) -> Path:
         """
         Download structures for the dataset.
+
         Args:
-            output_path (Path): Path to the output directory.
-            format (Literal["pdb", "mmcif", "cif", "bcif"]): Format to download.
-            overwrite (bool): Overwrite existing files.
-            max_workers (int): Number of workers to use.
-            chunksize (int): Chunk size.
+            output_path: Output directory for structure files.
+            format: File format for downloads ('pdb', 'mmcif', 'cif', 'bcif').
+            overwrite: Re-download files that already exist on disk.
+            max_workers: Parallel workers for both PDB and AFDB downloads.
+            chunksize: Chunk size for PDB batch downloads.
+            structure_source: When 'afdb', treat every record key as a UniProt
+                accession and download the corresponding AlphaFold model, even
+                when records carry no pre-populated structure entries (e.g.
+                sequence-only benchmarks such as profuse-cafa5).  When 'pdb',
+                only PDB entries already recorded in each record's structures
+                field are downloaded.  When None (default), download whatever
+                sources are present in the records.
+            afdb_version: AlphaFold DB model version (default: 4).
         """
+        import concurrent.futures
+
         if not output_path:
             output_path = Path("data/structures")
         else:
-             output_path = Path(output_path) / "structures"
+            output_path = Path(output_path) / "structures"
 
-        pdb_codes = []
-        afdb_codes = []
+        output_path.mkdir(parents=True, exist_ok=True)
 
-        for record in self.records.values():
+        pdb_codes: List[str] = []
+        afdb_codes: List[str] = []
+
+        for uid, record in self.records.items():
             for s_id, structure in record.structures.items():
-                if structure.source == "pdb":
+                if structure.source == "pdb" and structure_source in (None, "pdb"):
                     pdb_codes.append(structure.structure_id.split("_")[0])
-                elif structure.source == "afdb":
-                    # TODO: decide if we want to store the uniprot id this way or not.
+                elif structure.source == "afdb" and structure_source in (None, "afdb"):
                     afdb_codes.append(structure.structure_id)
 
-        if not output_path.exists():
-            output_path.mkdir(parents=True, exist_ok=True)
+        # For sequence-only datasets (e.g. profuse-cafa5) the records carry no
+        # pre-populated structure entries.  When the caller explicitly requests
+        # AFDB, fall back to using each record's UniProt accession directly.
+        if structure_source == "afdb" and not afdb_codes:
+            afdb_codes = list(self.records.keys())
+            logger.info(
+                "No pre-populated AFDB structure entries found; treating all "
+                "%d record keys as UniProt accessions for AFDB download.",
+                len(afdb_codes),
+            )
 
-        if pdb_codes:
+        if pdb_codes and structure_source != "afdb":
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
                 out_dir=output_path,
@@ -1998,19 +2026,59 @@ class ProteinDataset:
                 max_workers=max_workers,
                 chunksize=chunksize,
             )
+
         if afdb_codes:
-            # TODO: implement multiprocessing for this.
-            # TODO: take version as an argument.
-            for uniprot_id in afdb_codes:
-                download_alphafold_structure(
-                    uniprot_id=uniprot_id,
-                    out_dir=str(output_path),
-                    version=2,
-                    rename=True,
-                    pdb=format == "pdb",
-                    mmcif=format == "mmcif",
-                    aligned_score=True,
+            is_mmcif = format in ("mmcif", "cif", "bcif")
+            ext = ".cif" if is_mmcif else ".pdb"
+            pending = (
+                afdb_codes
+                if overwrite
+                else [uid for uid in afdb_codes if not (output_path / f"{uid}{ext}").exists()]
+            )
+            logger.info(
+                "Downloading %d AFDB structures (v%d) to %s with %d workers",
+                len(pending),
+                afdb_version,
+                output_path,
+                max_workers,
+            )
+
+            def _fetch_afdb(uniprot_id: str) -> Optional[str]:
+                try:
+                    download_alphafold_structure(
+                        uniprot_id=uniprot_id,
+                        out_dir=str(output_path),
+                        version=afdb_version,
+                        rename=True,
+                        pdb=not is_mmcif,
+                        mmcif=is_mmcif,
+                        aligned_score=False,
+                    )
+                    return None
+                except Exception as exc:
+                    return str(exc)
+
+            failed: List[str] = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+                future_to_uid = {pool.submit(_fetch_afdb, uid): uid for uid in pending}
+                for i, future in enumerate(concurrent.futures.as_completed(future_to_uid), 1):
+                    uid = future_to_uid[future]
+                    err = future.result()
+                    if err:
+                        logger.warning("AFDB download failed for %s: %s", uid, err)
+                        failed.append(uid)
+                    if i % 500 == 0 or i == len(pending):
+                        logger.info(
+                            "  AFDB progress: %d/%d done, %d failed", i, len(pending), len(failed)
+                        )
+
+            if failed:
+                fail_path = output_path / "afdb_failed.txt"
+                fail_path.write_text("\n".join(failed))
+                logger.warning(
+                    "%d AFDB downloads failed; accessions written to %s", len(failed), fail_path
                 )
+
         return output_path
 
     def _log_statistics(self):

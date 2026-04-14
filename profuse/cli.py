@@ -130,7 +130,7 @@ def _load_dataset_for_structure_download(dataset_path: Path):
     show_default="data/raw (or $PROFUSE_DATA_DIR/raw if set)",
     help="Where raw downloads will be stored.",
 )
-@click.option('--structure-format', default='pdb', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure format for PDB downloads')
+@click.option('--structure-format', default='cif', type=click.Choice(['pdb', 'mmcif', 'cif', 'bcif']), help='Structure file format for downloads (default: cif, recommended for Foldseek)')
 @click.option('--max-workers', default=8, type=int, help='Number of parallel workers for structure downloads')
 @click.option(
     '--evidence-codes',
@@ -147,14 +147,17 @@ def _load_dataset_for_structure_download(dataset_path: Path):
     callback=_warn_deprecated_download_dataset_name,
     help='Deprecated no-op for backward compatibility. Ignored by download-dataset.',
 )
-@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,help='If set, keep only structures from this source; omit for sequence-only.')
+@click.option('--structure-source', type=click.Choice(['pdb', 'afdb']), default=None,
+              help='Structure source to download: pdb or afdb.  Required with --download-structures.')
+@click.option('--download-structures', is_flag=True, default=False,
+              help='Download structures for the proteins in --dataset-file.  Use --structure-source to choose pdb or afdb (default: afdb when omitted and --structure-source is set).')
 @click.option('--structure-strategy', type=click.Choice(['best_pdb']), default=None,
-              help='Strategy for selecting structures (default: best_pdb).')  
+              help='Strategy for selecting structures (default: best_pdb).')
 @click.pass_context
 def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str], goa_version: Optional[str], sifts: Optional[bool],
                      dataset_file: Optional[str], output_dir: str, current_fasta: bool, benchmark: Optional[str],
                      structure_format: str, max_workers: int, afdb_version: int,
-                     structure_source: Optional[str], structure_strategy: Optional[str]):
+                     structure_source: Optional[str], download_structures: bool, structure_strategy: Optional[str]):
     """
     This command downloads data from UniProt, GO, and structures (PDB/AlphaFold) from existing datasets.
     It uses the ProteinDataset schema for interoperability.
@@ -191,23 +194,31 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         --dataset-file TEXT
             Path to an existing protein dataset file or dataset directory.
             Supported dataset inputs: JSON, Parquet, HDF5, LMDB, or legacy pickle.
-            Structures will be downloaded for the proteins referenced by this dataset if provided.
+            Combine with --download-structures to fetch structure files.
+
+        --download-structures
+            Trigger structure downloads for the proteins in --dataset-file.
+            Requires --dataset-file.  Use --structure-source to select pdb or
+            afdb; use --structure-format and --max-workers to configure the
+            download.
 
         --output-dir PATH
             Directory to store downloaded data. Defaults to `data/raw` or `$PROFUSE_DATA_DIR/raw` if set.
 
         --structure-format [pdb|mmcif|cif|bcif]
-            Format to use when downloading PDB structures. Defaults to 'pdb'.
+            Format for downloaded structure files (default: cif).
+            Use cif or mmcif when preparing structures for Foldseek.
 
         --max-workers INTEGER
             Number of parallel workers for downloading structures. Default: 8.
 
         --afdb-version INTEGER
-            Version of AlphaFold DB to use (currently fixed at v4 for most applications).
+            AlphaFold DB model version to download (default: 4).
 
         --structure-source [pdb|afdb]
-            If set, keep only structures from the chosen source when filtering datasets.
-            Omit for mixed sources or sequence-only mode.
+            Structure source to download.  Use 'afdb' to fetch AlphaFold DB
+            models for every protein in the dataset.  Works even when records
+            carry no pre-populated structure entries (e.g. profuse-cafa5).
 
         --structure-strategy [best_pdb]
             Strategy for selecting structures when multiple are available (default: best_pdb).
@@ -241,10 +252,13 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         - Download structures from a dataset directory
         profuse download-dataset --dataset-file data/benchmarks/datasets/
 
+        - Download AFDB CIF structures for a sequence-only benchmark (e.g. profuse-cafa5)
+        profuse download-dataset --dataset-file data/benchmarks/profuse-cafa5 --download-structures --structure-source afdb --structure-format cif --afdb-version 4 --max-workers 16 --output-dir data/benchmarks/profuse-cafa5-structures
+
         - Download everything
         profuse download-dataset --uniprot-version 2024_04 --go-version 2024-11-03 --dataset-file data/benchmarks/datasets/dataset.json
     """
-    if not any([uniprot_version, go_version, dataset_file, goa_version, current_fasta, benchmark]):
+    if not any([uniprot_version, go_version, dataset_file, goa_version, current_fasta, benchmark, download_structures]):
         click.echo(ctx.get_help())
         ctx.exit()
 
@@ -363,7 +377,7 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         click.echo(f"Downloaded GO data to {go_csv_path}")
 
     # Step 3: Download structures from existing dataset
-    if dataset_file:
+    if dataset_file and download_structures:
         logger.info("Loading dataset from %s", dataset_file)
 
         dataset_path = Path(dataset_file)
@@ -373,10 +387,16 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
         dataset = _load_dataset_for_structure_download(dataset_path)
         logger.info("Loaded dataset with %d proteins", len(dataset.records))
 
-        dataset.download_structures(
-            output_path=output_path, format=structure_format, max_workers=max_workers
+        structures_path = dataset.download_structures(
+            output_path=output_path,
+            format=structure_format,
+            max_workers=max_workers,
+            structure_source=structure_source,
+            afdb_version=afdb_version,
         )
-        click.echo(f"Downloaded structures to {output_path}")
+        click.echo(f"Downloaded structures to {structures_path}")
+    elif dataset_file and not download_structures:
+        logger.debug("--dataset-file provided without --download-structures; skipping structure download.")
 
     logger.info("download-dataset completed successfully")
     click.echo("Download completed successfully!")
