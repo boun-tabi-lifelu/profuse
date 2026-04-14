@@ -18,6 +18,8 @@ Related guides:
 - [deepfri_family.md](deepfri_family.md): structure-based models
 - [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):
   alignment baselines, temporal robustness, and GO semantic drift
+- [foldseek_pdbch.md](foldseek_pdbch.md): Foldseek train/eval and inference on
+  `pdbch`
 
 ## Shared scope
 

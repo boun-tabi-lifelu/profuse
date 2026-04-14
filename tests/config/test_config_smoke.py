@@ -177,3 +177,14 @@ def test_embed_residue_with_experiment_overlay_composes():
 
     assert cfg.embedding.level == "residue"
     assert "profuse-cafa5-esm1b-residue-all" in cfg.embedding.output_dir
+
+
+def test_baseline_config_composes_with_foldseek_and_pdb_dataset():
+    with initialize_config_dir(config_dir=str(LIBRARY_CONF), version_base="1.1"):
+        cfg = compose(
+            config_name="baseline",
+            overrides=["baseline=foldseek", "dataset=pdb"],
+        )
+
+    assert cfg.baseline.baseline_type == "foldseek"
+    assert cfg.dataset.dataset_name == "pdbch"
