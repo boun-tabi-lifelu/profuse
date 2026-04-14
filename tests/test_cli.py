@@ -1136,22 +1136,23 @@ class TestCreateSplitCommand(TestCLIBase):
         (structures_dir / "dummy.cif").write_text("data_dummy\n")
 
         with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
-            with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
-                with patch('profuse.create_split.FoldseekBaseline', autospec=True):
-                    with patch('profuse.data.split.run_split_from_paths') as mock_run:
-                        result = runner.invoke(cli, [
-                            'create-split',
-                            'structural_similarity',
-                            '--dataset', dataset_name,
-                            '--output', str(tmp_output_dir / "split"),
-                            '--structures-dir', str(structures_dir),
-                            '--num-workers', '16',
-                        ])
+            with patch('profuse.cli._ensure_split_backend_available'):
+                with patch('profuse.models.baselines.foldseek.FoldseekBaseline', autospec=True):
+                    with patch('profuse.create_split.FoldseekBaseline', autospec=True):
+                        with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                            result = runner.invoke(cli, [
+                                'create-split',
+                                'structural_similarity',
+                                '--dataset', dataset_name,
+                                '--output', str(tmp_output_dir / "split"),
+                                '--structures-dir', str(structures_dir),
+                                '--num-workers', '16',
+                            ])
 
-                        assert result.exit_code == 0
-                        mock_run.assert_called_once()
-                        strategy = mock_run.call_args.args[0]
-                        assert strategy.num_workers == 16
+                            assert result.exit_code == 0
+                            mock_run.assert_called_once()
+                            strategy = mock_run.call_args.args[0]
+                            assert strategy.num_workers == 16
     
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
