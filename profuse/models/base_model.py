@@ -20,6 +20,7 @@ from .encoders.base import BaseGOEncoder
 from .fusion.base import BaseFusion
 from .schema.inputs import BatchProteinInput, BatchGOInput
 from .schema.outputs import BatchAnnotationOutput, BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput, BatchGOEmbeddingOutput
+from .utils import load_torch_checkpoint
 
 class BaseModel(nn.Module, abc.ABC):
     @staticmethod
@@ -553,7 +554,7 @@ class BaseModel(nn.Module, abc.ABC):
         model.id2label = model_cfg.get("id2label", None)
         model.label2id = model_cfg.get("label2id", None)
 
-        ckpt = torch.load(model_path, map_location=map_location, weights_only=False)
+        ckpt = load_torch_checkpoint(model_path, map_location=map_location)
 
         # Lightning-style checkpoint → weights are under "state_dict"
         if isinstance(ckpt, dict) and "state_dict" in ckpt:

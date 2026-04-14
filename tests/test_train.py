@@ -109,3 +109,237 @@ def test_main_ensures_dataset_manager_ready_before_autodetecting_num_classes(mon
     assert calls["fit_called"] is True
     assert cfg.dataset.support_threshold == 50
     assert Path(cfg.dataset.label_map_path).exists()
+
+
+def test_main_smoke_train_reaches_fit_with_explicit_head_dims(monkeypatch, tmp_path):
+    calls = {}
+
+    class _DummyMgr:
+        def __init__(self):
+            self.go_terms_to_ids = {}
+            self.support_threshold = None
+
+        def ensure_ready(self):
+            calls["ensure_ready_called"] = True
+            self.go_terms_to_ids = {"GO:0000001": 0, "GO:0000002": 1}
+
+        def save_go_terms_to_ids(self, path):
+            Path(path).write_text('{"GO:0000001": 0, "GO:0000002": 1}')
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            calls["dataset_kwargs"] = kwargs
+            self.mgr = _DummyMgr()
+            self.device = None
+
+        def setup(self, stage=None):
+            calls["setup_stage"] = stage
+
+    class _DummyModel:
+        def bind_dataset(self, mgr):
+            calls["bound_label_map"] = dict(mgr.go_terms_to_ids)
+
+    class _DummyLightningModule:
+        def __init__(self, cfg):
+            calls["num_classes_at_model_init"] = cfg.dataset.num_classes
+            calls["head_output_dim"] = cfg.model.heads.output_dim
+            calls["head_hidden_dims"] = list(cfg.model.heads.hidden_dims)
+            self.model = _DummyModel()
+
+    class _DummyTrainer:
+        def __init__(self, **kwargs):
+            calls["trainer_kwargs"] = kwargs
+
+        def fit(self, lightning_module, loader):
+            calls["fit_called"] = True
+
+    class _DummyLogger:
+        def log_hyperparams(self, cfg):
+            calls["logged_num_classes"] = cfg.dataset.num_classes
+
+    monkeypatch.setattr(
+        train_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "run")))
+        ),
+    )
+    monkeypatch.setattr(train_module, "ProteinDataModule", _DummyDataModule)
+    monkeypatch.setattr(train_module, "BaseLightningModule", _DummyLightningModule)
+    monkeypatch.setattr(train_module, "Trainer", _DummyTrainer)
+    monkeypatch.setattr(
+        train_module,
+        "BaseLogger",
+        types.SimpleNamespace(from_config=lambda cfg: _DummyLogger()),
+    )
+    monkeypatch.setattr(
+        train_module,
+        "BaseCallback",
+        types.SimpleNamespace(from_config=lambda cfg: None),
+    )
+    monkeypatch.setattr(train_module, "run_runtime_split", lambda *args, **kwargs: None)
+
+    cfg = OmegaConf.create(
+        {
+            "trainer": {"accelerator": "cpu"},
+            "dataset": {
+                "source": "data/benchmarks/cafa3_random_tv",
+                "format": None,
+                "aspect": "MFO",
+                "dataset_name": "cafa3_random_tv",
+                "download_if_missing": False,
+                "transform_labels": True,
+                "report_stats": False,
+                "num_classes": None,
+                "dataset_type": "sequence",
+            },
+            "model": {
+                "heads": {
+                    "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                    "output_dim": 2,
+                    "hidden_dims": [2],
+                    "dropout": 0.0,
+                    "activation": "relu",
+                },
+                "label2id": None,
+                "id2label": None,
+            },
+            "callbacks": {},
+            "logger": {},
+            "split_runtime": None,
+            "test": False,
+        }
+    )
+
+    train_module.main.__wrapped__(cfg)
+
+    assert calls["ensure_ready_called"] is True
+    assert calls["num_classes_at_model_init"] == 2
+    assert calls["head_output_dim"] == 2
+    assert calls["head_hidden_dims"] == [2]
+    assert calls["bound_label_map"] == {"GO:0000001": 0, "GO:0000002": 1}
+    assert calls["fit_called"] is True
+    assert Path(cfg.dataset.label_map_path).exists()
+
+
+def test_main_loads_prediction_checkpoint_without_patching_torch(monkeypatch, tmp_path):
+    calls = {}
+
+    class _DummyMgr:
+        def __init__(self):
+            self.go_terms_to_ids = {"GO:0000001": 0}
+            self.support_threshold = None
+
+        def ensure_ready(self):
+            calls["ensure_ready_called"] = True
+
+        def save_go_terms_to_ids(self, path):
+            Path(path).write_text('{"GO:0000001": 0}')
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            self.mgr = _DummyMgr()
+            self.device = None
+
+        def setup(self, stage=None):
+            calls["setup_stage"] = stage
+
+        def test_dataloader(self):
+            return ["dummy-batch"]
+
+    class _DummyModel:
+        def bind_dataset(self, mgr):
+            calls["bound_label_map"] = dict(mgr.go_terms_to_ids)
+
+    class _DummyLightningModule:
+        def __init__(self, cfg):
+            self.model = _DummyModel()
+
+        def load_state_dict(self, state_dict):
+            calls["loaded_state_dict"] = state_dict
+
+    class _DummyTrainer:
+        def __init__(self, **kwargs):
+            self.checkpoint_callback = types.SimpleNamespace(
+                best_model_path=str(tmp_path / "best.ckpt"),
+                dirpath=str(tmp_path / "checkpoints"),
+            )
+
+        def fit(self, lightning_module, loader):
+            calls["fit_called"] = True
+
+        def predict(self, model, dataloaders, ckpt_path=None):
+            calls["predict_ckpt_path"] = ckpt_path
+            calls["predict_dataloaders"] = dataloaders
+            return [{"protein_id": "P1"}]
+
+    class _DummyLogger:
+        def log_hyperparams(self, cfg):
+            calls["logged_hparams"] = True
+
+    monkeypatch.setattr(
+        train_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "run")))
+        ),
+    )
+    monkeypatch.setattr(train_module, "ProteinDataModule", _DummyDataModule)
+    monkeypatch.setattr(train_module, "BaseLightningModule", _DummyLightningModule)
+    monkeypatch.setattr(train_module, "Trainer", _DummyTrainer)
+    monkeypatch.setattr(
+        train_module,
+        "BaseLogger",
+        types.SimpleNamespace(from_config=lambda cfg: _DummyLogger()),
+    )
+    monkeypatch.setattr(
+        train_module,
+        "BaseCallback",
+        types.SimpleNamespace(from_config=lambda cfg: None),
+    )
+    monkeypatch.setattr(train_module, "run_runtime_split", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        train_module,
+        "load_torch_checkpoint",
+        lambda path, map_location="cpu": {"state_dict": {"model.weight": 1}},
+    )
+    monkeypatch.setattr(
+        train_module,
+        "save_predictions_to_csv",
+        lambda predictions, output_dir, label_map, filename: output_dir / filename,
+    )
+
+    cfg = OmegaConf.create(
+        {
+            "trainer": {"accelerator": "cpu"},
+            "dataset": {
+                "source": "data/benchmarks/cafa3_random_tv",
+                "format": None,
+                "aspect": "MFO",
+                "dataset_name": "cafa3_random_tv",
+                "download_if_missing": False,
+                "transform_labels": True,
+                "report_stats": False,
+                "num_classes": 1,
+                "dataset_type": "sequence",
+            },
+            "model": {
+                "label2id": None,
+                "id2label": None,
+            },
+            "callbacks": {},
+            "logger": {},
+            "split_runtime": None,
+            "test": True,
+            "exp_name": "compat_predict",
+            "output_dir": str(tmp_path / "predictions"),
+        }
+    )
+
+    train_module.main.__wrapped__(cfg)
+
+    assert calls["ensure_ready_called"] is True
+    assert calls["fit_called"] is True
+    assert calls["loaded_state_dict"] == {"model.weight": 1}
+    assert calls["predict_ckpt_path"] is None
+    assert calls["setup_stage"] == "test"

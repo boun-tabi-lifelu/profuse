@@ -5,6 +5,7 @@ import torch
 import os
 from .base_model import BaseModel
 from .losses.base import BaseObjective
+from .utils import load_torch_checkpoint
 from profuse.models.schema.inputs import BatchProteinInput
 from omegaconf import DictConfig
 from omegaconf import OmegaConf
@@ -29,7 +30,7 @@ class BaseLightningModule(pl.LightningModule):
 
         self.model = BaseModel.from_config(cfg.model)
         self.objective = BaseObjective.from_config(cfg.objective)
-        self.save_hyperparameters(cfg)
+        self.save_hyperparameters(OmegaConf.to_container(cfg, resolve=True))
 
     def transfer_batch_to_device(self, batch, device, dataloader_idx):
         if isinstance(batch, BatchProteinInput):
@@ -188,7 +189,7 @@ class BaseLightningModule(pl.LightningModule):
         logger.info(f"Map location: {map_location}")
 
         module = cls(cfg)
-        checkpoint = torch.load(ckpt_path, map_location=map_location, weights_only=False)
+        checkpoint = load_torch_checkpoint(ckpt_path, map_location=map_location)
         module.load_state_dict(checkpoint["state_dict"])
         module.cfg = cfg
 
