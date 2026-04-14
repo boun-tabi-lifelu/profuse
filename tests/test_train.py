@@ -332,6 +332,9 @@ def test_main_loads_prediction_checkpoint_without_patching_torch(monkeypatch, tm
             },
             "callbacks": {},
             "logger": {},
+            "trainer": {
+                "accelerator": None,
+            },
             "split_runtime": None,
             "test": True,
             "exp_name": "compat_predict",
