@@ -94,22 +94,11 @@ def _warn_deprecated_download_evidence_codes(
 
 
 def _load_dataset_for_structure_download(dataset_path: Path):
-    from profuse.data.dataset import ProteinDataset
-    import pickle
-
-    if dataset_path.suffix.lower() == ".pkl":
-        with open(dataset_path, "rb") as handle:
-            dataset = pickle.load(handle)
-        if not isinstance(dataset, ProteinDataset):
-            raise click.UsageError(
-                f"Unsupported legacy pickle payload in {dataset_path}. Expected ProteinDataset."
-            )
-        return dataset
-
+    from profuse.data.split import _load_dataset_with_manager
     try:
-        return ProteinDataset.load_from_path(dataset_path)
-    except ValueError as exc:
-        raise click.UsageError(str(exc)) from exc
+        return _load_dataset_with_manager(dataset_path, download_if_missing=False)
+    except Exception as exc:
+        raise click.UsageError(f"Failed to load dataset from {dataset_path}: {exc}") from exc
 
 
 @cli.command()
