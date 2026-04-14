@@ -5,7 +5,7 @@ from pathlib import Path
 from io import StringIO
 
 from profuse.data.io import cafa, pdbch, blastknn
-from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 
 class TestCAFA5IO:
@@ -161,7 +161,6 @@ class TestCAFA5IO:
         assert annotated_only.metadata["test_targets"] == "annotated"
         assert superset.metadata["test_targets"] == "superset"
 
-    @pytest.mark.skip(reason="Currently not fixed.")
     def test_load_cafa5_empty_file(self, tmp_path):
         """Test CAFA5 loading with empty file."""
         # Create directory structure
@@ -1165,7 +1164,6 @@ class TestIOIntegration:
     
     def test_format_interoperability(self, tmp_path):
         """Test interoperability between CAFA5 and PDBCH formats."""
-        pytest.skip("Interoperability test is currently skipped, as id formats are not compatible (pdb having chain IDs separated by '-'.")
         # Create CAFA5 directory structure
         cafa5_dir = tmp_path / "test_cafa5"
         train_dir = cafa5_dir / "Train"
@@ -1174,23 +1172,23 @@ class TestIOIntegration:
         # Create train_sequences.fasta
         fasta_file = train_dir / "train_sequences.fasta"
         with open(fasta_file, 'w') as f:
-            f.write(">P00533\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
-            f.write(">A0A009IHW8\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
+            f.write(">1abc_A\nMKLIVTFCLVFAYAGAGEVSGLTHPNFHPESATFVVDITENSTEYKEGKVVLLTFLTQTI\n")
+            f.write(">2xyz_B\nMKTVRQERLKSIVRILERSKEPVSGAQLAEELSVSRQVIVQDIAYLRSLGYNIVATPRGYVLAGG\n")
         
         # Create train_terms.tsv
         terms_file = train_dir / "train_terms.tsv"
         with open(terms_file, 'w', newline='') as f:
             f.write("EntryID\tterm\taspect\n")
-            f.write("P00533\tGO:0003674\tMFO\n")
-            f.write("P00533\tGO:0008150\tBPO\n")
-            f.write("A0A009IHW8\tGO:0005622\tCCO\n")
+            f.write("1abc_A\tGO:0003674\tMFO\n")
+            f.write("1abc_A\tGO:0008150\tBPO\n")
+            f.write("2xyz_B\tGO:0005622\tCCO\n")
         
         # Create train_taxonomy.tsv
         taxonomy_file = train_dir / "train_taxonomy.tsv"
         with open(taxonomy_file, 'w', newline='') as f:
             f.write("EntryID\ttaxonomyID\n")
-            f.write("P00533\t9606\n")
-            f.write("A0A009IHW8\t9606\n")
+            f.write("1abc_A\t9606\n")
+            f.write("2xyz_B\t9606\n")
         
         # Load CAFA5 dataset
         cafa5_dataset = cafa.load_cafa5(str(cafa5_dir))
@@ -1199,8 +1197,8 @@ class TestIOIntegration:
         pdbch_dir = tmp_path / "test_pdbch"
         pdbch_dir.mkdir()
         
-        # Create annotations.tsv
-        annotations_file = pdbch_dir / "annotations.tsv"
+        # Create nrPDB-GO_annot.tsv
+        annotations_file = pdbch_dir / "nrPDB-GO_annot.tsv"
         with open(annotations_file, 'w') as f:
             f.write("### GO-terms (molecular_function)\n")
             f.write("GO:0003674\n")
@@ -1215,14 +1213,14 @@ class TestIOIntegration:
             f.write("### GO-names (cellular_component)\n")
             f.write("cellular_component\n")
             f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
-            f.write("P00533\tGO:0003674\tGO:0008150\t\n")
-            f.write("A0A009IHW8\t\t\tGO:0005622\n")
+            f.write("1ABC-A\tGO:0003674\tGO:0008150\t\n")
+            f.write("2XYZ-B\t\t\tGO:0005622\n")
         
         # Create split files
         train_file = pdbch_dir / "nrPDB-GO_train.txt"
         with open(train_file, 'w') as f:
-            f.write("P00533\n")
-            f.write("A0A009IHW8\n")
+            f.write("1ABC-A\n")
+            f.write("2XYZ-B\n")
 
         val_file = pdbch_dir / "nrPDB-GO_valid.txt"
         with open(val_file, 'w') as f:
@@ -1231,6 +1229,11 @@ class TestIOIntegration:
         test_file = pdbch_dir / "nrPDB-GO_test.txt"
         with open(test_file, 'w') as f:
             pass
+
+        pdb_dir = pdbch_dir / "pdb"
+        pdb_dir.mkdir()
+        (pdb_dir / "1ABC-A_0.pdb").touch()
+        (pdb_dir / "2XYZ-B_1.pdb").touch()
         
         # Load PDBCH dataset
         pdbch_dataset = pdbch.load_pdbch(str(pdbch_dir))
@@ -1239,7 +1242,7 @@ class TestIOIntegration:
         assert len(cafa5_dataset.records) == len(pdbch_dataset.records)
         assert set(cafa5_dataset.records.keys()) == set(pdbch_dataset.records.keys())
         
-        for uid in cafa5_dataset.test_load_pdbch_success :
+        for uid in cafa5_dataset.records:
             cafa5_record = cafa5_dataset.records[uid]
             pdbch_record = pdbch_dataset.records[uid]
             
@@ -1358,3 +1361,58 @@ class TestIOIntegration:
         assert mfo_count == 1
         assert bpo_count == 1
         assert cco_count == 1 
+
+
+class TestProteinDatasetLoading:
+    def test_load_from_path_infers_dataset_directory(self, tmp_path):
+        dataset_dir = tmp_path / "dataset_dir"
+        dataset_dir.mkdir()
+
+        dataset = ProteinDataset()
+        dataset.records = {
+            "P00533": ProteinRecord(
+                uid="P00533",
+                sequence="MKTVRQERLKSIVRILERSKEP",
+                structures={
+                    "pdb:1ABC_A": StructureInfo(source="pdb", structure_id="1ABC_A"),
+                },
+            )
+        }
+        dataset.save(dataset_dir / "dataset.json", fmt="json")
+
+        loaded = ProteinDataset.load_from_path(dataset_dir)
+        record = loaded.records["P00533"]
+
+        assert len(record.structures) == 1
+        assert next(iter(record.structures.values())).structure_id == "1ABC_A"
+
+    def test_load_from_path_reconstructs_parquet_structure_ids(self, monkeypatch, tmp_path):
+        parquet_path = tmp_path / "dataset.parquet"
+        parquet_path.write_text("")
+
+        monkeypatch.setattr(
+            pd,
+            "read_parquet",
+            lambda _: pd.DataFrame(
+                [
+                    {
+                        "uid": "P00533",
+                        "sequence": "MKTVRQERLKSIVRILERSKEP",
+                        "taxon_id": None,
+                        "go_terms": "",
+                        "go_aspects": "",
+                        "go_codes": "",
+                        "structures": "pdb:1ABC_A;afdb:AF-P00533-F1",
+                    }
+                ]
+            ),
+        )
+
+        loaded = ProteinDataset.load_from_path(parquet_path)
+        record = loaded.records["P00533"]
+
+        assert {structure.source for structure in record.structures.values()} == {"pdb", "afdb"}
+        assert {structure.structure_id for structure in record.structures.values()} == {
+            "1ABC_A",
+            "AF-P00533-F1",
+        }
