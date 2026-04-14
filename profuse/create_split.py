@@ -187,15 +187,20 @@ def build_split_strategy_and_runner(
             raise ValueError("split_creation requires datasets.paths[1] for temporal_similarity_stratified.")
         if structures_dir is None:
             raise ValueError("split_creation requires structures_dir for temporal_similarity_stratified.")
+        requested_foldseek_metric = str(split_cfg.get("foldseek_metric", "tm_score"))
+        if requested_foldseek_metric.strip().lower() != "tm_score":
+            logger.warning(
+                "temporal_similarity_stratified uses tm_score for structural novelty. "
+                "Overriding foldseek_metric=%s with tm_score.",
+                requested_foldseek_metric,
+            )
         strategy = TemporalSimilarityStratifiedSplit(
-            seq_thr=float(split_cfg.get("seq_thr", 50.0)),
-            struct_thr=float(split_cfg.get("struct_thr", 0.5)),
             val_ratio=val_ratio,
             seed=seed,
             num_workers=int(split_cfg.get("num_workers", 8)),
             query_suffix=str(split_cfg.get("query_suffix", ".cif")),
             work_dir=str(output_dir / "split_work"),
-            foldseek_kwargs={"similarity_metric": str(split_cfg.get("foldseek_metric", "pident"))},
+            foldseek_kwargs={"similarity_metric": "tm_score"},
         )
     else:
         raise ValueError(

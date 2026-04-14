@@ -17,6 +17,7 @@ from profuse.data.split import (
     StructuralSimilaritySplit,
     TemporalSplit,
     ThreeWayTemporalSplit,
+    _classify_temporal_similarity_bucket,
     load_dataset_any,
     run_split_from_paths,
 )
@@ -217,6 +218,56 @@ class TestThreeWayTemporalSplit:
         assert test_meta["interval"] == "t1_t2"
 
 
+class TestTemporalSimilarityBucketRules:
+    def test_lk_is_kept_separate(self):
+        assert _classify_temporal_similarity_bucket(
+            is_nk=False,
+            is_lk=True,
+            seq_similarity=0.95,
+            tm_score=0.95,
+        ) == "LK"
+
+    def test_easy_when_sequence_is_high(self):
+        assert _classify_temporal_similarity_bucket(
+            is_nk=True,
+            is_lk=False,
+            seq_similarity=0.70,
+            tm_score=0.20,
+        ) == "NK_easy"
+
+    def test_easy_when_tm_score_is_very_high(self):
+        assert _classify_temporal_similarity_bucket(
+            is_nk=True,
+            is_lk=False,
+            seq_similarity=0.20,
+            tm_score=0.80,
+        ) == "NK_easy"
+
+    def test_remote_when_sequence_is_twilight_zone_remote_but_structure_supported(self):
+        assert _classify_temporal_similarity_bucket(
+            is_nk=True,
+            is_lk=False,
+            seq_similarity=0.29,
+            tm_score=0.60,
+        ) == "NK_remote"
+
+    def test_hard_when_sequence_is_twilight_zone_remote_and_structure_is_low(self):
+        assert _classify_temporal_similarity_bucket(
+            is_nk=True,
+            is_lk=False,
+            seq_similarity=0.29,
+            tm_score=0.49,
+        ) == "NK_hard"
+
+    def test_intermediate_for_midrange_sequence_cases(self):
+        assert _classify_temporal_similarity_bucket(
+            is_nk=True,
+            is_lk=False,
+            seq_similarity=0.45,
+            tm_score=0.60,
+        ) == "NK_intermediate"
+
+
 class TestSequenceSimilaritySplit:
     def test_split_with_mocked_similarity_ops(self, monkeypatch):
         ds = _dataset([f"P{i:02d}" for i in range(9)])
@@ -304,6 +355,89 @@ class TestSequenceSimilaritySplit:
         assert manifest["seq_30"].tolist() == [True, False, False]
         assert manifest["seq_40"].tolist() == [True, True, False]
         assert manifest["seq_50"].tolist() == [True, True, True]
+
+    def test_mmseqs_subset_only_mode_writes_legacy_and_difficulty_manifest(self, monkeypatch, tmp_path):
+        train_ds = _dataset([f"TR{i:02d}" for i in range(4)])
+        test_ds = _dataset([f"TE{i:02d}" for i in range(3)])
+
+        train_path = tmp_path / "train.json"
+        test_path = tmp_path / "test.json"
+        train_ds.save(train_path)
+        test_ds.save(test_path)
+
+        mock_max_similarity = Mock(
+            return_value={
+                "TE00": 0.10,
+                "TE01": 0.45,
+                "TE02": 0.85,
+            }
+        )
+        monkeypatch.setattr(
+            "profuse.data.split.compute_mmseqs_max_similarity_to_train",
+            mock_max_similarity,
+        )
+
+        out_dir = tmp_path / "subset_out_mmseqs"
+        result = run_split_from_paths(
+            SequenceSimilaritySplit(
+                thresholds=[30, 40, 50, 70, 95],
+                n_jobs=1,
+                sequence_backend="mmseqs",
+            ),
+            RunnerConfig(
+                dataset=str(test_path),
+                dataset_similarity=str(train_path),
+                output_path=str(out_dir),
+                protein_ids=True,
+                annotations=False,
+                sequences=False,
+            ),
+        )
+
+        assert set(result.train.get_protein_ids()) == set(train_ds.get_protein_ids())
+        assert result.val.get_protein_ids() == []
+        assert set(result.test.get_protein_ids()) == set(test_ds.get_protein_ids())
+        assert set(result.test_subsets["lt_30"].get_protein_ids()) == {"TE00"}
+        assert set(result.test_subsets["lt_40"].get_protein_ids()) == {"TE00"}
+        assert set(result.test_subsets["lt_50"].get_protein_ids()) == {"TE00", "TE01"}
+        assert set(result.test_subsets["lt_70"].get_protein_ids()) == {"TE00", "TE01"}
+        assert set(result.test_subsets["lt_95"].get_protein_ids()) == {"TE00", "TE01", "TE02"}
+        assert set(result.test_subsets["seq_hard"].get_protein_ids()) == {"TE00"}
+        assert set(result.test_subsets["seq_medium"].get_protein_ids()) == {"TE01"}
+        assert set(result.test_subsets["seq_easy"].get_protein_ids()) == {"TE02"}
+
+        manifest = pd.read_csv(out_dir / "test.csv")
+        assert list(manifest.columns) == [
+            "uid",
+            "seq_30",
+            "seq_40",
+            "seq_50",
+            "seq_70",
+            "seq_95",
+            "seq_hard",
+            "seq_medium",
+            "seq_easy",
+        ]
+        assert manifest["uid"].tolist() == test_ds.get_protein_ids()
+        assert manifest["seq_30"].tolist() == [True, False, False]
+        assert manifest["seq_40"].tolist() == [True, False, False]
+        assert manifest["seq_50"].tolist() == [True, True, False]
+        assert manifest["seq_70"].tolist() == [True, True, False]
+        assert manifest["seq_95"].tolist() == [True, True, True]
+        assert manifest["seq_hard"].tolist() == [True, False, False]
+        assert manifest["seq_medium"].tolist() == [False, True, False]
+        assert manifest["seq_easy"].tolist() == [False, False, True]
+
+        te00_meta = result.test.records["TE00"].metadata["splits"]["sequence_similarity"]
+        te01_meta = result.test.records["TE01"].metadata["splits"]["sequence_similarity"]
+        te02_meta = result.test.records["TE02"].metadata["splits"]["sequence_similarity"]
+        assert te00_meta["seq_max_to_train"] == pytest.approx(0.10)
+        assert te01_meta["seq_max_to_train"] == pytest.approx(0.45)
+        assert te02_meta["seq_max_to_train"] == pytest.approx(0.85)
+        assert te00_meta["difficulty_bucket"] == "hard"
+        assert te01_meta["difficulty_bucket"] == "medium"
+        assert te02_meta["difficulty_bucket"] == "easy"
+        mock_max_similarity.assert_called_once()
 
     def test_raises_on_insufficient_clusters(self, monkeypatch):
         ds = _dataset([f"P{i:02d}" for i in range(6)])
@@ -695,6 +829,12 @@ class TestStructuralSplitValidation:
         assert set(result.test_subsets["lt_30"].get_protein_ids()) == {"TE00"}
         assert set(result.test_subsets["lt_50"].get_protein_ids()) == {"TE00", "TE01"}
         assert set(result.test_subsets["lt_90"].get_protein_ids()) == {"TE00", "TE01", "TE02"}
+        assert set(result.test_subsets["struct_hard"].get_protein_ids()) == {"TE00"}
+        assert set(result.test_subsets["struct_medium"].get_protein_ids()) == {"TE01"}
+        assert set(result.test_subsets["struct_easy"].get_protein_ids()) == {"TE02"}
+        assert result.test.records["TE00"].metadata["splits"]["structural_similarity"]["difficulty_bucket"] == "hard"
+        assert result.test.records["TE01"].metadata["splits"]["structural_similarity"]["difficulty_bucket"] == "medium"
+        assert result.test.records["TE02"].metadata["splits"]["structural_similarity"]["difficulty_bucket"] == "easy"
         foldseek.max_similarity_to_train.assert_called_once()
 
     # ── TEST 1: coverage ──────────────────────────────────────────────────

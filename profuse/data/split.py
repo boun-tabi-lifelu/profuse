@@ -127,6 +127,19 @@ def _format_similarity_thresholds(thresholds: Iterable[float | int]) -> str:
     return ",".join(f"lt_{_threshold_percent_label(float(threshold))}" for threshold in thresholds)
 
 
+DIFFICULTY_HARD_MAX = 0.30
+DIFFICULTY_MEDIUM_MAX = 0.70
+DIFFICULTY_LEVELS = ("hard", "medium", "easy")
+DIFFICULTY_BUCKET_ORDER = {"hard": 0, "medium": 1, "easy": 2}
+SEQ_DIFFICULTY_SUBSET_NAMES = tuple(f"seq_{level}" for level in DIFFICULTY_LEVELS)
+STRUCT_DIFFICULTY_SUBSET_NAMES = tuple(f"struct_{level}" for level in DIFFICULTY_LEVELS)
+TEMPORAL_NK_SEQ_REMOTE_MAX = 0.30
+TEMPORAL_NK_SEQ_EASY_MIN = 0.70
+TEMPORAL_NK_STRUCT_REMOTE_MIN = 0.50
+TEMPORAL_NK_STRUCT_EASY_MIN = 0.80
+TEMPORAL_NK_BUCKET_NAMES = ("LK", "NK_easy", "NK_remote", "NK_intermediate", "NK_hard")
+
+
 def _format_test_subset_sizes(
     thresholds: Iterable[float | int],
     test_subsets: Dict[str, ProteinDataset],
@@ -134,6 +147,18 @@ def _format_test_subset_sizes(
     parts: List[str] = []
     for threshold in thresholds:
         subset_name = f"lt_{_threshold_percent_label(float(threshold))}"
+        subset_ds = test_subsets.get(subset_name)
+        size = len(subset_ds.records) if subset_ds is not None else 0
+        parts.append(f"{subset_name}={size}")
+    return " ".join(parts)
+
+
+def _format_named_subset_sizes(
+    subset_names: Iterable[str],
+    test_subsets: Dict[str, ProteinDataset],
+) -> str:
+    parts: List[str] = []
+    for subset_name in subset_names:
         subset_ds = test_subsets.get(subset_name)
         size = len(subset_ds.records) if subset_ds is not None else 0
         parts.append(f"{subset_name}={size}")
@@ -149,6 +174,73 @@ def _format_threshold_set_sizes(
         size = len(subsets_by_threshold.get(float(threshold), set()))
         parts.append(f"lt_{_threshold_percent_label(float(threshold))}={size}")
     return " ".join(parts)
+
+
+def _difficulty_bucket_for_similarity(score: float) -> str:
+    if score < DIFFICULTY_HARD_MAX:
+        return "hard"
+    if score < DIFFICULTY_MEDIUM_MAX:
+        return "medium"
+    return "easy"
+
+
+def _build_difficulty_bucket_members(
+    max_similarity_to_train: Dict[str, float],
+    *,
+    prefix: str,
+) -> Tuple[Dict[str, Set[str]], Dict[str, str]]:
+    bucket_members: Dict[str, Set[str]] = {
+        f"{prefix}_{level}": set()
+        for level in DIFFICULTY_LEVELS
+    }
+    uid_to_bucket: Dict[str, str] = {}
+
+    for uid, raw_score in max_similarity_to_train.items():
+        bucket = _difficulty_bucket_for_similarity(float(raw_score))
+        bucket_members[f"{prefix}_{bucket}"].add(uid)
+        uid_to_bucket[uid] = bucket
+
+    return bucket_members, uid_to_bucket
+
+
+def _normalize_similarity_score(score: float) -> float:
+    """
+    Normalize similarity values onto a 0-1 scale.
+
+    Sequence identity often arrives as percent identity (0-100), while
+    structure-derived scores such as TM-score already live in [0, 1].
+    """
+    value = float(score)
+    if value > 1.0:
+        value /= 100.0
+    return value
+
+
+def _classify_temporal_similarity_bucket(
+    *,
+    is_nk: bool,
+    is_lk: bool,
+    seq_similarity: float,
+    tm_score: float,
+) -> str:
+    if is_lk:
+        return "LK"
+
+    if not is_nk:
+        return "NK_intermediate"
+
+    seq = _normalize_similarity_score(seq_similarity)
+    struct = float(tm_score)
+
+    if seq >= TEMPORAL_NK_SEQ_EASY_MIN or struct >= TEMPORAL_NK_STRUCT_EASY_MIN:
+        return "NK_easy"
+
+    if seq < TEMPORAL_NK_SEQ_REMOTE_MAX:
+        if struct >= TEMPORAL_NK_STRUCT_REMOTE_MIN:
+            return "NK_remote"
+        return "NK_hard"
+
+    return "NK_intermediate"
 
 
 def _dataset_size(dataset: Optional[ProteinDataset]) -> int:
@@ -839,7 +931,13 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         self,
         train_dataset: ProteinDataset,
         test_dataset: ProteinDataset,
-    ) -> Tuple[Dict[str, ProteinDataset], Dict[float, Set[str]], Dict[str, float]]:
+    ) -> Tuple[
+        Dict[str, ProteinDataset],
+        Dict[float, Set[str]],
+        Dict[str, float],
+        Dict[str, float],
+        Dict[str, str],
+    ]:
         train_seqs = {
             uid: seq
             for uid, seq in train_dataset.get_sequences().items()
@@ -875,20 +973,31 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             )
 
         raw_subsets: Dict[float, Set[str]] = {}
+        max_similarity_to_train: Dict[str, float] = {}
+        uid_to_difficulty_bucket: Dict[str, str] = {}
         if self.sequence_backend == "mmseqs":
-            logger.info(
-                "[SequenceSimilaritySplit] Computing MMseqs max identity to train once at threshold >= %.2f ...",
-                self.min_threshold,
-            )
-            max_identity = compute_mmseqs_max_similarity_to_train(
-                train_seqs=train_seqs,
-                test_seqs=test_seqs,
-                threshold=self.min_threshold,
-                n_jobs=self.n_jobs,
-            )
+            if not train_seqs:
+                max_identity = {uid: 0.0 for uid in test_seqs}
+            else:
+                logger.info(
+                    "[SequenceSimilaritySplit] Computing MMseqs max identity to train once at threshold >= %.2f ...",
+                    self.min_threshold,
+                )
+                max_identity = compute_mmseqs_max_similarity_to_train(
+                    train_seqs=train_seqs,
+                    test_seqs=test_seqs,
+                    threshold=self.min_threshold,
+                    n_jobs=self.n_jobs,
+                )
+            max_similarity_to_train = {
+                uid: float(max_identity.get(uid, 0.0))
+                for uid in test_seqs
+            }
             for threshold in self.thresholds:
                 raw_subsets[threshold] = {
-                    uid for uid, sim in max_identity.items() if sim < threshold
+                    uid
+                    for uid, sim in max_similarity_to_train.items()
+                    if sim < threshold
                 }
         else:
             for threshold in self.thresholds:
@@ -927,20 +1036,52 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             for uid in subset_ids:
                 uid_to_min_threshold.setdefault(uid, threshold)
 
+        if self.sequence_backend == "mmseqs":
+            difficulty_members, uid_to_difficulty_bucket = _build_difficulty_bucket_members(
+                max_similarity_to_train,
+                prefix="seq",
+            )
+            for subset_name in SEQ_DIFFICULTY_SUBSET_NAMES:
+                subset_ids = sorted(difficulty_members[subset_name])
+                subsets[subset_name] = (
+                    test_dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                    if subset_ids else ProteinDataset()
+                )
+            logger.info(
+                "[SequenceSimilaritySplit] Difficulty buckets: %s",
+                _format_named_subset_sizes(SEQ_DIFFICULTY_SUBSET_NAMES, subsets),
+            )
+
         logger.info(
             "[SequenceSimilaritySplit] Built %d test subsets covering %d/%d proteins: %s",
             len(subsets),
             len(uid_to_min_threshold),
             len(test_dataset.records),
-            _format_test_subset_sizes(self.thresholds, subsets),
+            " ".join(
+                part for part in [
+                    _format_test_subset_sizes(self.thresholds, subsets),
+                    _format_named_subset_sizes(SEQ_DIFFICULTY_SUBSET_NAMES, subsets)
+                    if self.sequence_backend == "mmseqs" else "",
+                ]
+                if part
+            ),
         )
 
-        return subsets, enforced_subsets, uid_to_min_threshold
+        return (
+            subsets,
+            enforced_subsets,
+            uid_to_min_threshold,
+            max_similarity_to_train,
+            uid_to_difficulty_bucket,
+        )
 
     def _annotate_test_metadata(
         self,
         enforced_subsets: Dict[float, Set[str]],
         uid_to_min_threshold: Dict[str, float],
+        *,
+        max_similarity_to_train: Optional[Dict[str, float]] = None,
+        uid_to_difficulty_bucket: Optional[Dict[str, str]] = None,
     ) -> None:
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
@@ -949,6 +1090,10 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             ]
             smeta["min_threshold"] = uid_to_min_threshold.get(uid)
             smeta["max_threshold"] = self.max_threshold
+            if max_similarity_to_train is not None:
+                smeta["seq_max_to_train"] = max_similarity_to_train.get(uid)
+            if uid_to_difficulty_bucket is not None:
+                smeta["difficulty_bucket"] = uid_to_difficulty_bucket.get(uid)
 
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
         logger.info(
@@ -974,18 +1119,36 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 len(self.test_dataset.records),
                 len(self.train_dataset.records),
             )
-            self.test_subsets, enforced_subsets, uid_to_min_threshold = self._build_test_subsets(
+            (
+                self.test_subsets,
+                enforced_subsets,
+                uid_to_min_threshold,
+                max_similarity_to_train,
+                uid_to_difficulty_bucket,
+            ) = self._build_test_subsets(
                 self.train_dataset,
                 self.test_dataset,
             )
-            
-            self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
+
+            self._annotate_test_metadata(
+                enforced_subsets,
+                uid_to_min_threshold,
+                max_similarity_to_train=max_similarity_to_train or None,
+                uid_to_difficulty_bucket=uid_to_difficulty_bucket or None,
+            )
 
             logger.info(
                 "[SequenceSimilaritySplit] Completed subset-only mode reference=%d test=%d %s",
                 len(self.train_dataset.records),
                 len(self.test_dataset.records),
-                _format_test_subset_sizes(self.thresholds, self.test_subsets),
+                " ".join(
+                    part for part in [
+                        _format_test_subset_sizes(self.thresholds, self.test_subsets),
+                        _format_named_subset_sizes(SEQ_DIFFICULTY_SUBSET_NAMES, self.test_subsets)
+                        if self.sequence_backend == "mmseqs" else "",
+                    ]
+                    if part
+                ),
             )
             return self._finalize_and_label()
 
@@ -1071,18 +1234,36 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         )
 
         self.test_dataset = base_test_ds
-        self.test_subsets, enforced_subsets, uid_to_min_threshold = self._build_test_subsets(
+        (
+            self.test_subsets,
+            enforced_subsets,
+            uid_to_min_threshold,
+            max_similarity_to_train,
+            uid_to_difficulty_bucket,
+        ) = self._build_test_subsets(
             self.train_dataset,
             self.test_dataset,
         )
-        self._annotate_test_metadata(enforced_subsets, uid_to_min_threshold)
+        self._annotate_test_metadata(
+            enforced_subsets,
+            uid_to_min_threshold,
+            max_similarity_to_train=max_similarity_to_train or None,
+            uid_to_difficulty_bucket=uid_to_difficulty_bucket or None,
+        )
 
         logger.info(
             "[SequenceSimilaritySplit] train=%d val=%d test_total=%d %s",
             len(self.train_dataset.records),
             len(self.val_dataset.records),
             len(self.test_dataset.records),
-            _format_test_subset_sizes(self.thresholds, self.test_subsets),
+            " ".join(
+                part for part in [
+                    _format_test_subset_sizes(self.thresholds, self.test_subsets),
+                    _format_named_subset_sizes(SEQ_DIFFICULTY_SUBSET_NAMES, self.test_subsets)
+                    if self.sequence_backend == "mmseqs" else "",
+                ]
+                if part
+            ),
         )
 
         return self._finalize_and_label()
@@ -1208,7 +1389,13 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         structures_dir: Path,
         metric: str,
         threshold_scale: float,
-    ) -> Tuple[Dict[str, ProteinDataset], Dict[float, Set[str]], Dict[str, float], Dict[str, float]]:
+    ) -> Tuple[
+        Dict[str, ProteinDataset],
+        Dict[float, Set[str]],
+        Dict[str, float],
+        Dict[str, float],
+        Dict[str, str],
+    ]:
         available_struct_stems = {
             p.stem.lower()
             for p in structures_dir.glob(f"*{self.query_suffix}")
@@ -1240,7 +1427,11 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 f"lt_{_threshold_percent_label(threshold)}": ProteinDataset()
                 for threshold in self.thresholds
             }
-            return empty_subsets, {threshold: set() for threshold in self.thresholds}, {}, {}
+            empty_subsets.update({
+                subset_name: ProteinDataset()
+                for subset_name in STRUCT_DIFFICULTY_SUBSET_NAMES
+            })
+            return empty_subsets, {threshold: set() for threshold in self.thresholds}, {}, {}, {}
 
         max_sim: Dict[str, float]
         if not train_ids:
@@ -1295,11 +1486,16 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 default=0.0,
             )
 
+        normalized_max_sim = {
+            uid: float(max_sim.get(uid, 0.0)) / threshold_scale
+            for uid in test_ids
+        }
+
         raw_subsets: Dict[float, Set[str]] = {}
         for threshold in self.thresholds:
             raw_subsets[threshold] = {
-                uid for uid in test_ids
-                if float(max_sim.get(uid, 0.0)) < threshold * threshold_scale
+                uid for uid, sim in normalized_max_sim.items()
+                if sim < threshold
             }
 
         enforced_subsets = _enforce_monotonic_threshold_subsets(raw_subsets)
@@ -1315,35 +1511,59 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             for uid in subset_ids:
                 uid_to_min_threshold.setdefault(uid, threshold)
 
+        difficulty_members, uid_to_difficulty_bucket = _build_difficulty_bucket_members(
+            normalized_max_sim,
+            prefix="struct",
+        )
+        for subset_name in STRUCT_DIFFICULTY_SUBSET_NAMES:
+            subset_ids = sorted(difficulty_members[subset_name])
+            subsets[subset_name] = (
+                test_dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                if subset_ids else ProteinDataset()
+            )
+        logger.info(
+            "[StructuralSimilaritySplit] Difficulty buckets: %s",
+            _format_named_subset_sizes(STRUCT_DIFFICULTY_SUBSET_NAMES, subsets),
+        )
+
         logger.info(
             "[StructuralSimilaritySplit] Built %d test subsets covering %d/%d proteins: %s",
             len(subsets),
             len(uid_to_min_threshold),
             len(test_dataset.records),
-            _format_test_subset_sizes(self.thresholds, subsets),
+            " ".join(
+                [
+                    _format_test_subset_sizes(self.thresholds, subsets),
+                    _format_named_subset_sizes(STRUCT_DIFFICULTY_SUBSET_NAMES, subsets),
+                ]
+            ),
         )
 
-        return subsets, enforced_subsets, uid_to_min_threshold, max_sim
+        return (
+            subsets,
+            enforced_subsets,
+            uid_to_min_threshold,
+            normalized_max_sim,
+            uid_to_difficulty_bucket,
+        )
 
     def _annotate_test_metadata(
         self,
         *,
         enforced_subsets: Dict[float, Set[str]],
         uid_to_min_threshold: Dict[str, float],
-        max_sim: Dict[str, float],
-        threshold_scale: float,
+        max_similarity_to_train: Dict[str, float],
+        uid_to_difficulty_bucket: Dict[str, str],
     ) -> None:
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            raw_score = max_sim.get(uid)
-            smeta["struct_max_to_train"] = (
-                float(raw_score) / threshold_scale if raw_score is not None else None
-            )
+            smeta["struct_max_to_train"] = max_similarity_to_train.get(uid)
             smeta["thresholds"] = [
                 threshold for threshold in self.thresholds if uid in enforced_subsets[threshold]
             ]
             smeta["min_threshold"] = uid_to_min_threshold.get(uid)
             smeta["max_threshold"] = self.max_threshold
+            smeta["difficulty_bucket"] = uid_to_difficulty_bucket.get(uid)
 
 
     # ------------------------------------------------------------------
@@ -1383,7 +1603,8 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 self.test_subsets,
                 enforced_subsets,
                 uid_to_min_threshold,
-                max_sim,
+                max_similarity_to_train,
+                uid_to_difficulty_bucket,
             ) = self._build_test_subsets(
                 self.train_dataset,
                 self.test_dataset,
@@ -1394,15 +1615,20 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             self._annotate_test_metadata(
                 enforced_subsets=enforced_subsets,
                 uid_to_min_threshold=uid_to_min_threshold,
-                max_sim=max_sim,
-                threshold_scale=threshold_scale,
+                max_similarity_to_train=max_similarity_to_train,
+                uid_to_difficulty_bucket=uid_to_difficulty_bucket,
             )
 
             logger.info(
                 "[StructuralSimilaritySplit] Completed subset-only mode reference=%d test=%d %s",
                 len(self.train_dataset.records),
                 len(self.test_dataset.records),
-                _format_test_subset_sizes(self.thresholds, self.test_subsets),
+                " ".join(
+                    [
+                        _format_test_subset_sizes(self.thresholds, self.test_subsets),
+                        _format_named_subset_sizes(STRUCT_DIFFICULTY_SUBSET_NAMES, self.test_subsets),
+                    ]
+                ),
             )
             return self._finalize_and_label()
 
@@ -1521,7 +1747,8 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             self.test_subsets,
             enforced_subsets,
             uid_to_min_threshold,
-            max_sim,
+            max_similarity_to_train,
+            uid_to_difficulty_bucket,
         ) = self._build_test_subsets(
             self.train_dataset,
             self.test_dataset,
@@ -1532,8 +1759,8 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         self._annotate_test_metadata(
             enforced_subsets=enforced_subsets,
             uid_to_min_threshold=uid_to_min_threshold,
-            max_sim=max_sim,
-            threshold_scale=threshold_scale,
+            max_similarity_to_train=max_similarity_to_train,
+            uid_to_difficulty_bucket=uid_to_difficulty_bucket,
         )
 
         logger.info(
@@ -1542,7 +1769,12 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             len(self.train_dataset.records),
             len(self.val_dataset.records),
             len(self.test_dataset.records),
-            _format_test_subset_sizes(self.thresholds, self.test_subsets),
+            " ".join(
+                [
+                    _format_test_subset_sizes(self.thresholds, self.test_subsets),
+                    _format_named_subset_sizes(STRUCT_DIFFICULTY_SUBSET_NAMES, self.test_subsets),
+                ]
+            ),
         )
 
         return self._finalize_and_label()
@@ -1557,8 +1789,6 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
 
     def __init__(
         self,
-        seq_thr: float = 50.0,      # pident in percent
-        struct_thr: float = 0.5,    # lddt in [0,1]
         val_ratio: float = 0.1,
         seed: int = 42,
         num_workers: int = 8,
@@ -1578,8 +1808,6 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
             seed=seed,
         )
 
-        self.seq_thr = float(seq_thr)
-        self.struct_thr = float(struct_thr)
         self.num_workers = int(num_workers)
         self.query_suffix = str(query_suffix)
 
@@ -1625,9 +1853,18 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
             )
 
         if self._foldseek is None:
+            foldseek_kwargs = dict(self.foldseek_kwargs)
+            configured_metric = str(foldseek_kwargs.get("similarity_metric", "tm_score")).strip().lower()
+            if configured_metric != "tm_score":
+                logger.warning(
+                    "[TemporalSimilarityStratifiedSplit] Overriding foldseek similarity_metric=%s "
+                    "with tm_score because NK bucket thresholds are defined on TM-score.",
+                    configured_metric,
+                )
+            foldseek_kwargs["similarity_metric"] = "tm_score"
             self._foldseek = FoldseekBaseline(
                 work_dir=str(work_root / "foldseek"),
-                **self.foldseek_kwargs,
+                **foldseek_kwargs,
             )
 
         return self._seq_aligner, self._foldseek
@@ -1676,15 +1913,19 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         foldseek.train(self.train_dataset)
 
         # 4) compute max-to-train similarities
-        seq_max = seq_aligner.max_similarity_to_train(
+        seq_max_raw = seq_aligner.max_similarity_to_train(
             self.test_dataset, metric="pident", num_workers=self.num_workers, default=0.0
         )
+        seq_max = {
+            uid: _normalize_similarity_score(score)
+            for uid, score in seq_max_raw.items()
+        }
         struct_max = foldseek.max_similarity_to_train(
-            self.test_dataset, metric="lddt", num_workers=self.num_workers, default=0.0
+            self.test_dataset, metric="tm_score", num_workers=self.num_workers, default=0.0
         )
 
         # 5) categorize
-        buckets: Dict[str, List[str]] = {"LK": [], "NK_easy": [], "NK_remote": [], "NK_hard": []}
+        buckets: Dict[str, List[str]] = {name: [] for name in TEMPORAL_NK_BUCKET_NAMES}
 
         for uid, rec in self.test_dataset.records.items():
             # NK/LK flags come from *temporal* split metadata (stored by TemporalSplit)
@@ -1694,28 +1935,22 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
 
             seq = float(seq_max.get(uid, 0.0))
             st = float(struct_max.get(uid, 0.0))
-
-            seq_high = seq >= self.seq_thr
-            struct_high = st >= self.struct_thr
-
-            if is_lk:
-                cat = "LK"
-            elif is_nk:
-                if (not seq_high) and struct_high:
-                    cat = "NK_remote"
-                elif seq_high or struct_high:
-                    cat = "NK_easy"
-                else:
-                    cat = "NK_hard"
-            else:
-                cat = "NK_hard"
+            cat = _classify_temporal_similarity_bucket(
+                is_nk=is_nk,
+                is_lk=is_lk,
+                seq_similarity=seq,
+                tm_score=st,
+            )
 
             # store under THIS split type namespace
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
             smeta["seq_max_to_train"] = seq
             smeta["struct_max_to_train"] = st
-            smeta["seq_thr"] = self.seq_thr
-            smeta["struct_thr"] = self.struct_thr
+            smeta["struct_metric"] = "tm_score"
+            smeta["seq_remote_max"] = TEMPORAL_NK_SEQ_REMOTE_MAX
+            smeta["seq_easy_min"] = TEMPORAL_NK_SEQ_EASY_MIN
+            smeta["struct_remote_min"] = TEMPORAL_NK_STRUCT_REMOTE_MIN
+            smeta["struct_easy_min"] = TEMPORAL_NK_STRUCT_EASY_MIN
             smeta["category"] = cat
             smeta["is_nk"] = is_nk
             smeta["is_lk"] = is_lk
@@ -1736,6 +1971,7 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
             f"LK={len(self.test_subsets['LK'].records)} "
             f"NK_easy={len(self.test_subsets['NK_easy'].records)} "
             f"NK_remote={len(self.test_subsets['NK_remote'].records)} "
+            f"NK_intermediate={len(self.test_subsets['NK_intermediate'].records)} "
             f"NK_hard={len(self.test_subsets['NK_hard'].records)}"
         )
 
@@ -1767,7 +2003,14 @@ class SplitArtifactWriter:
         )
         if match:
             return (0, column_name.split("_", 1)[0], int(match.group(1)))
-        return (1, column_name, 0)
+        difficulty_match = re.fullmatch(r"(seq|struct)_(hard|medium|easy)", subset_name) or re.fullmatch(
+            r"(seq|struct)_(hard|medium|easy)",
+            column_name,
+        )
+        if difficulty_match:
+            prefix, bucket = difficulty_match.groups()
+            return (1, prefix, DIFFICULTY_BUCKET_ORDER[bucket])
+        return (2, column_name, 0)
 
     @staticmethod
     def save_part(ds: ProteinDataset, outdir: Path, name: str, opts: SplitSaveOptions) -> None:
