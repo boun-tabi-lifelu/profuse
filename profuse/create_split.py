@@ -70,6 +70,7 @@ def build_split_strategy_and_runner(
     similarity_split_types = {"sequence_similarity", "structural_similarity"}
     temporal_split_types = {"temporal", "three_way_temporal", "temporal_similarity_stratified"}
     preserve_test = bool(split_cfg.get("preserve_test", False))
+    num_workers = int(split_cfg.get("num_workers", 1))
 
     dataset = dataset_paths[0]
     dataset_t1 = dataset_paths[1] if len(dataset_paths) > 1 and split_type in temporal_split_types else None
@@ -133,6 +134,7 @@ def build_split_strategy_and_runner(
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
+            n_jobs=num_workers,
             sequence_backend=str(split_cfg.get("sequence_backend", "mmseqs")),
         )
     elif split_type == "structural_similarity":
@@ -170,6 +172,7 @@ def build_split_strategy_and_runner(
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
+            num_workers=num_workers,
         )
     elif split_type == "temporal":
         if dataset_t1 is None:
@@ -192,7 +195,7 @@ def build_split_strategy_and_runner(
             struct_thr=float(split_cfg.get("struct_thr", 0.5)),
             val_ratio=val_ratio,
             seed=seed,
-            num_workers=int(split_cfg.get("num_workers", 8)),
+            num_workers=num_workers,
             query_suffix=str(split_cfg.get("query_suffix", ".cif")),
             work_dir=str(output_dir / "split_work"),
             foldseek_kwargs={"similarity_metric": str(split_cfg.get("foldseek_metric", "pident"))},

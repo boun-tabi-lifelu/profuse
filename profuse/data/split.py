@@ -33,7 +33,11 @@ from profuse.data.sequence_utils import (
     compute_mmseqs_max_similarity_to_train,
     mmseqs_cluster_wrapper,
 )
-from profuse.data.structural_utils import build_uid_structure_symlink_dir, cluster_union_find
+from profuse.data.structural_utils import (
+    build_uid_structure_symlink_dir,
+    cluster_union_find,
+    resolve_structure_file_path,
+)
 from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline

@@ -1106,8 +1106,8 @@ class TestIOEdgeCases:
         data_dir = tmp_path / "malformed_pdbch"
         data_dir.mkdir()
 
-        # Malformed annotations.tsv (e.g., missing required header line)
-        (data_dir / "annotations.tsv").write_text(
+        # Malformed nrPDB-GO_annot.tsv (e.g., missing required header line)
+        (data_dir / "nrPDB-GO_annot.tsv").write_text(
             "### GO-terms (molecular_function)\n"
             "GO:0003674\tGO:0003824\n"
             "### Invalid header\n"  # Malformed header
