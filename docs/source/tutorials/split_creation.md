@@ -40,6 +40,9 @@ For similarity-based splits, `test.csv` is the easiest way to consume subset mem
 - disjoint difficulty buckets are also written:
   - MMseqs sequence splits: `seq_hard`, `seq_medium`, `seq_easy`
   - structural similarity splits: `struct_hard`, `struct_medium`, `struct_easy`
+- The reference scope used to score those subsets is configurable:
+  - subset-only runs on existing splits: `--dataset-similarity-partition train` or `train,val`
+  - newly generated sequence/structural splits: `--test-subset-reference train` or `train,val`
 
 ## 1) CLI approach (`profuse create-split`)
 
@@ -59,6 +62,18 @@ Notes:
   - `seq_hard`: similarity `< 0.30`
   - `seq_medium`: `0.30 <= similarity < 0.70`
   - `seq_easy`: `>= 0.70`
+- By default, test subset membership is scored against the generated `train` split.
+  Use `--test-subset-reference train,val` if you want novelty measured against
+  the full non-test reference set.
+
+Subset-only example against an existing benchmark split:
+
+```bash
+profuse create-split sequence_similarity \
+  --dataset cafa3 \
+  --dataset-partition test \
+  --dataset-similarity-partition train,val
+```
 
 ### Structural-similarity split
 
@@ -74,7 +89,9 @@ Structural similarity splits keep the cumulative `lt_*` subsets and also emit:
 - `struct_easy`
 
 These structural difficulty buckets are disjoint views derived from each test protein's
-maximum similarity to the train set.
+maximum similarity to the selected non-test reference set. As with sequence
+splits, `--test-subset-reference train,val` switches generated structural test
+subsets from train-only scoring to train+val scoring.
 
 ### Temporal similarity stratified split
 

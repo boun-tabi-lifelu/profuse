@@ -535,6 +535,41 @@ class TestSequenceSimilaritySplit:
         assert te02_meta["difficulty_bucket"] == "easy"
         mock_max_similarity.assert_called_once()
 
+    def test_regular_split_can_score_test_subsets_against_train_and_val(self, monkeypatch):
+        ds = _dataset([f"P{i:02d}" for i in range(9)])
+        captured_reference_ids: set[str] = set()
+
+        def fake_cdhit(ids, seqs, threshold, n_jobs):
+            return (
+                {uid: i // 3 for i, uid in enumerate(ids)},
+                {0: ids[0:3], 1: ids[3:6], 2: ids[6:9]},
+            )
+
+        def fake_build(reference_dataset, test_dataset):
+            nonlocal captured_reference_ids
+            captured_reference_ids = set(reference_dataset.get_protein_ids())
+            return {}, {0.5: set()}, {}, {}, {}
+
+        monkeypatch.setattr("profuse.data.split.cdhit_wrapper", fake_cdhit)
+
+        split = SequenceSimilaritySplit(
+            thresholds=[0.5],
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            n_jobs=1,
+            sequence_backend="cdhit",
+            test_subset_reference_partitions="train,val",
+        )
+        monkeypatch.setattr(split, "_build_test_subsets", fake_build)
+
+        result = split.split(ds)
+
+        expected_reference_ids = (
+            set(result.train.get_protein_ids()) | set(result.val.get_protein_ids())
+        )
+        assert captured_reference_ids == expected_reference_ids
+
     def test_raises_on_insufficient_clusters(self, monkeypatch):
         ds = _dataset([f"P{i:02d}" for i in range(6)])
 
@@ -933,6 +968,37 @@ class TestStructuralSplitValidation:
         assert result.test.records["TE02"].metadata["splits"]["structural_similarity"]["difficulty_bucket"] == "easy"
         foldseek.max_similarity_to_train.assert_called_once()
 
+    def test_regular_split_can_score_test_subsets_against_train_and_val(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+        uids = [f"P{i:02d}" for i in range(9)]
+        ds = self._make_ds_with_structs(uids, structs_dir)
+        foldseek = self._make_foldseek(tmp_path / "work")
+        captured_reference_ids: set[str] = set()
+        self._patch_externals(monkeypatch)
+
+        def fake_build(reference_dataset, test_dataset, *, structures_dir, metric, threshold_scale):
+            nonlocal captured_reference_ids
+            captured_reference_ids = set(reference_dataset.get_protein_ids())
+            return {}, {0.9: set()}, {}, {}, {}
+
+        split = StructuralSimilaritySplit(
+            thresholds=[0.9],
+            foldseek=foldseek,
+            test_ratio=1 / 3,
+            val_ratio=1 / 3,
+            seed=1,
+            test_subset_reference_partitions="train,val",
+        )
+        monkeypatch.setattr(split, "_build_test_subsets", fake_build)
+
+        result = split.split(ds, SplitContext(structures_dir=structs_dir))
+
+        expected_reference_ids = (
+            set(result.train.get_protein_ids()) | set(result.val.get_protein_ids())
+        )
+        assert captured_reference_ids == expected_reference_ids
+
     # ── TEST 1: coverage ──────────────────────────────────────────────────
 
     def test_all_structurable_proteins_assigned(self, monkeypatch, tmp_path):
@@ -1105,6 +1171,51 @@ class TestStructuralSplitValidation:
 
 
 class TestLoadAndRunHelpers:
+    def test_run_split_from_paths_sequence_similarity_can_use_train_and_val_reference(self, monkeypatch, tmp_path: Path):
+        ds = ProteinDataset()
+        train_ids = ["TR00", "TR01", "TR02"]
+        val_ids = ["VA00", "VA01"]
+        test_ids = ["TE00", "TE01"]
+
+        for uid, partition in [
+            *[(uid, "train") for uid in train_ids],
+            *[(uid, "val") for uid in val_ids],
+            *[(uid, "test") for uid in test_ids],
+        ]:
+            rec = _record(uid)
+            rec.metadata["split"] = partition
+            ds.add_record(rec)
+
+        seen_reference_ids: list[set[str]] = []
+
+        def fake_filter(train_seqs, test_seqs, threshold, n_jobs, backend="cdhit"):
+            seen_reference_ids.append(set(train_seqs))
+            return list(test_seqs)
+
+        monkeypatch.setattr("profuse.data.split._load_dataset_with_manager", lambda *args, **kwargs: ds)
+        monkeypatch.setattr("profuse.data.split.filter_by_similarity", fake_filter)
+
+        result = run_split_from_paths(
+            SequenceSimilaritySplit(thresholds=[0.3], n_jobs=1, sequence_backend="cdhit"),
+            RunnerConfig(
+                dataset="cafa3_s50",
+                dataset_partition="test",
+                dataset_similarity_partition="train,val",
+                output_path=str(tmp_path / "split_out"),
+                protein_ids=False,
+                annotations=False,
+                sequences=False,
+            ),
+        )
+
+        assert seen_reference_ids == [set(train_ids) | set(val_ids)]
+        assert set(result.train.get_protein_ids()) == set(train_ids) | set(val_ids)
+        assert set(result.test.get_protein_ids()) == set(test_ids)
+        assert result.test.records["TE00"].metadata["splits"]["sequence_similarity"]["reference_partitions"] == [
+            "train",
+            "val",
+        ]
+
     def test_load_dataset_any_from_json(self, tmp_path: Path):
         ds = _dataset(["P1", "P2", "P3"])
         path = tmp_path / "dataset.json"

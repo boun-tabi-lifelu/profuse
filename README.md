@@ -131,6 +131,8 @@ Notes:
 - Similarity-based splits write legacy cumulative novelty subsets such as `lt_30`, `lt_40`, ... and a `test.csv` manifest.
 - MMseqs sequence splits also write disjoint difficulty buckets: `seq_hard`, `seq_medium`, `seq_easy`.
 - Structural similarity splits also write disjoint difficulty buckets: `struct_hard`, `struct_medium`, `struct_easy`.
+- For subset-only runs on existing splits, choose the reference scope with `--dataset-similarity-partition train` or `--dataset-similarity-partition train,val`.
+- For newly generated sequence/structural splits, keep the default `--test-subset-reference train` or use `--test-subset-reference train,val` to score test subsets against both generated train and val.
 
 Hydra split creation:
 

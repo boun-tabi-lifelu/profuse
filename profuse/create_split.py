@@ -99,6 +99,9 @@ def build_split_strategy_and_runner(
         if datasets_cfg.get("similarity_partition") is not None
         else None
     )
+    test_subset_reference_partitions = str(
+        split_cfg.get("test_subset_reference_partitions", "train")
+    )
 
     test_ratio = float(split_cfg.get("test_ratio", 0.1))
     val_ratio = float(split_cfg.get("val_ratio", 0.1))
@@ -134,6 +137,7 @@ def build_split_strategy_and_runner(
             val_ratio=val_ratio,
             seed=seed,
             sequence_backend=str(split_cfg.get("sequence_backend", "mmseqs")),
+            test_subset_reference_partitions=test_subset_reference_partitions,
         )
     elif split_type == "structural_similarity":
         if structures_dir is None:
@@ -170,6 +174,7 @@ def build_split_strategy_and_runner(
             test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
+            test_subset_reference_partitions=test_subset_reference_partitions,
         )
     elif split_type == "temporal":
         if dataset_t1 is None:

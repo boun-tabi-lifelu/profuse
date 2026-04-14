@@ -20,6 +20,9 @@ Behavior:
 - This is intended for cases like: subset `test` against `train`.
 - Runner-level partition selection is also supported so benchmark datasets with embedded
   split metadata can be addressed directly.
+- The runner now accepts `dataset_similarity_partition=train` or `train,val`
+  when you want subset-only test views against just train or against the
+  combined non-test reference set.
 
 ## Sequence similarity subsets
 
@@ -39,6 +42,9 @@ Behavior:
   - `seq_hard` for similarity `< 0.30`
   - `seq_medium` for `0.30 <= similarity < 0.70`
   - `seq_easy` for `>= 0.70`
+- For freshly generated sequence splits, `test_subset_reference_partitions`
+  controls whether these test subsets are scored against `train` only or
+  `train,val`.
 
 ## Structural similarity subsets
 
@@ -53,6 +59,8 @@ Behavior:
   - `struct_hard`
   - `struct_medium`
   - `struct_easy`
+- Structural test subsets use the same `test_subset_reference_partitions`
+  setting for generated splits.
 
 ## Temporal similarity stratified subsets
 
@@ -90,6 +98,7 @@ The split runner now accepts:
 - `dataset_similarity`
 - `dataset_partition`
 - `dataset_similarity_partition`
+- `test_subset_reference_partitions`
 - `save_test_subset_manifest`
 - `test_subset_manifest_name`
 

@@ -67,11 +67,14 @@ class SplitContext:
     - dataset_t2: third release for ThreeWayTemporalSplit
     - similarity_dataset: reference dataset used to compute similarity against
       while the primary dataset is the one being subsetted
+    - similarity_partitions: optional labels describing the reference dataset
+      partitions, for example ("train", "val")
     - structures_dir: needed for Foldseek-based structural splits
     """
     dataset_t1: Optional[ProteinDataset] = None
     dataset_t2: Optional[ProteinDataset] = None
     similarity_dataset: Optional[ProteinDataset] = None
+    similarity_partitions: Optional[Tuple[str, ...]] = None
     structures_dir: Optional[Path] = None
 
 
@@ -127,6 +130,7 @@ def _format_similarity_thresholds(thresholds: Iterable[float | int]) -> str:
     return ",".join(f"lt_{_threshold_percent_label(float(threshold))}" for threshold in thresholds)
 
 
+VALID_SPLIT_PARTITIONS = ("train", "val", "test")
 DIFFICULTY_HARD_MAX = 0.30
 DIFFICULTY_MEDIUM_MAX = 0.70
 DIFFICULTY_LEVELS = ("hard", "medium", "easy")
@@ -138,6 +142,7 @@ TEMPORAL_NK_SEQ_EASY_MIN = 0.70
 TEMPORAL_NK_STRUCT_REMOTE_MIN = 0.50
 TEMPORAL_NK_STRUCT_EASY_MIN = 0.80
 TEMPORAL_NK_BUCKET_NAMES = ("LK", "NK_easy", "NK_remote", "NK_intermediate", "NK_hard")
+TEST_SUBSET_REFERENCE_CHOICES = ("train", "train,val")
 
 
 def _format_test_subset_sizes(
@@ -214,6 +219,75 @@ def _normalize_similarity_score(score: float) -> float:
     if value > 1.0:
         value /= 100.0
     return value
+
+
+def _parse_partition_spec(
+    partition_spec: Optional[str],
+    *,
+    role: str,
+) -> List[str]:
+    if partition_spec is None:
+        return []
+
+    raw_value = str(partition_spec).strip()
+    if not raw_value:
+        return []
+
+    partitions: List[str] = []
+    seen: Set[str] = set()
+    for raw_part in raw_value.split(","):
+        part = raw_part.strip()
+        if not part:
+            continue
+        if part not in VALID_SPLIT_PARTITIONS:
+            raise ValueError(
+                f"Unknown {role} partition '{part}'. "
+                f"Expected one of: {', '.join(VALID_SPLIT_PARTITIONS)}."
+            )
+        if part not in seen:
+            partitions.append(part)
+            seen.add(part)
+
+    if not partitions:
+        raise ValueError(f"No valid {role} partitions were provided.")
+
+    return partitions
+
+
+def _normalize_test_subset_reference_partitions(
+    partition_spec: Optional[str],
+) -> Tuple[str, ...]:
+    if partition_spec is None:
+        return ("train",)
+
+    partitions = tuple(_parse_partition_spec(partition_spec, role="test subset reference"))
+    if partitions not in {("train",), ("train", "val")}:
+        raise ValueError(
+            "test_subset_reference_partitions must be one of: "
+            f"{', '.join(TEST_SUBSET_REFERENCE_CHOICES)}."
+        )
+    return partitions
+
+
+def _combine_named_datasets(
+    datasets_by_partition: Dict[str, ProteinDataset],
+    partitions: Iterable[str],
+) -> ProteinDataset:
+    ordered_partitions = list(partitions)
+    if not ordered_partitions:
+        return ProteinDataset()
+
+    if len(ordered_partitions) == 1:
+        return datasets_by_partition[ordered_partitions[0]]
+
+    combined = ProteinDataset()
+    combined.records = {}
+    combined.metadata = {}
+    for partition in ordered_partitions:
+        dataset = datasets_by_partition[partition]
+        combined.records.update(dataset.records)
+        combined.metadata.update(getattr(dataset, "metadata", {}) or {})
+    return combined
 
 
 def _classify_temporal_similarity_bucket(
@@ -401,6 +475,22 @@ class BaseSplitStrategy(ABC):
                 f"{self.__class__.__name__} subset-only mode requires context.similarity_dataset."
             )
         return context.similarity_dataset, dataset
+
+    def get_test_subset_reference_partitions(self) -> Tuple[str, ...]:
+        return ("train",)
+
+    def build_test_subset_reference_dataset(
+        self,
+        train_dataset: ProteinDataset,
+        val_dataset: ProteinDataset,
+    ) -> ProteinDataset:
+        return train_dataset
+
+    @staticmethod
+    def _subset_only_reference_partitions(context: Optional[SplitContext]) -> Tuple[str, ...]:
+        if context is not None and context.similarity_partitions:
+            return tuple(context.similarity_partitions)
+        return ("train",)
 
     @abstractmethod
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
@@ -913,6 +1003,7 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         seed: int = 42,
         n_jobs: int = 8,
         sequence_backend: str = "mmseqs",
+        test_subset_reference_partitions: str = "train",
     ):
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
         self.thresholds = _normalize_similarity_thresholds(thresholds)
@@ -926,10 +1017,26 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 f"Expected one of: {', '.join(sorted(self.SUPPORTED_BACKENDS))}."
             )
         self.sequence_backend = backend
+        self.test_subset_reference_partitions = _normalize_test_subset_reference_partitions(
+            test_subset_reference_partitions
+        )
+
+    def get_test_subset_reference_partitions(self) -> Tuple[str, ...]:
+        return self.test_subset_reference_partitions
+
+    def build_test_subset_reference_dataset(
+        self,
+        train_dataset: ProteinDataset,
+        val_dataset: ProteinDataset,
+    ) -> ProteinDataset:
+        return _combine_named_datasets(
+            {"train": train_dataset, "val": val_dataset},
+            self.test_subset_reference_partitions,
+        )
 
     def _build_test_subsets(
         self,
-        train_dataset: ProteinDataset,
+        reference_dataset: ProteinDataset,
         test_dataset: ProteinDataset,
     ) -> Tuple[
         Dict[str, ProteinDataset],
@@ -938,9 +1045,9 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         Dict[str, float],
         Dict[str, str],
     ]:
-        train_seqs = {
+        reference_seqs = {
             uid: seq
-            for uid, seq in train_dataset.get_sequences().items()
+            for uid, seq in reference_dataset.get_sequences().items()
             if seq and seq.strip()
         }
         test_seqs = {
@@ -952,12 +1059,12 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             "[SequenceSimilaritySplit] Building test subsets thresholds=%s "
             "reference_sequences=%d/%d test_sequences=%d/%d",
             _format_similarity_thresholds(self.thresholds),
-            len(train_seqs),
-            len(train_dataset.records),
+            len(reference_seqs),
+            len(reference_dataset.records),
             len(test_seqs),
             len(test_dataset.records),
         )
-        if not train_seqs:
+        if not reference_seqs:
             logger.warning(
                 "[SequenceSimilaritySplit] Reference dataset has no sequences. "
                 "All test proteins with sequences will be treated as novel to the reference set."
@@ -973,40 +1080,40 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             )
 
         raw_subsets: Dict[float, Set[str]] = {}
-        max_similarity_to_train: Dict[str, float] = {}
+        max_similarity_to_reference: Dict[str, float] = {}
         uid_to_difficulty_bucket: Dict[str, str] = {}
         if self.sequence_backend == "mmseqs":
-            if not train_seqs:
+            if not reference_seqs:
                 max_identity = {uid: 0.0 for uid in test_seqs}
             else:
                 logger.info(
-                    "[SequenceSimilaritySplit] Computing MMseqs max identity to train once at threshold >= %.2f ...",
+                    "[SequenceSimilaritySplit] Computing MMseqs max identity to reference once at threshold >= %.2f ...",
                     self.min_threshold,
                 )
                 max_identity = compute_mmseqs_max_similarity_to_train(
-                    train_seqs=train_seqs,
+                    train_seqs=reference_seqs,
                     test_seqs=test_seqs,
                     threshold=self.min_threshold,
                     n_jobs=self.n_jobs,
                 )
-            max_similarity_to_train = {
+            max_similarity_to_reference = {
                 uid: float(max_identity.get(uid, 0.0))
                 for uid in test_seqs
             }
             for threshold in self.thresholds:
                 raw_subsets[threshold] = {
                     uid
-                    for uid, sim in max_similarity_to_train.items()
+                    for uid, sim in max_similarity_to_reference.items()
                     if sim < threshold
                 }
         else:
             for threshold in self.thresholds:
                 logger.info(
-                    "[SequenceSimilaritySplit] Filtering test proteins by similarity to train at threshold < %.2f ...",
+                    "[SequenceSimilaritySplit] Filtering test proteins by similarity to reference at threshold < %.2f ...",
                     threshold,
                 )
                 filtered = filter_by_similarity(
-                    train_seqs=train_seqs,
+                    train_seqs=reference_seqs,
                     test_seqs=test_seqs,
                     threshold=threshold,
                     n_jobs=self.n_jobs,
@@ -1038,7 +1145,7 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
 
         if self.sequence_backend == "mmseqs":
             difficulty_members, uid_to_difficulty_bucket = _build_difficulty_bucket_members(
-                max_similarity_to_train,
+                max_similarity_to_reference,
                 prefix="seq",
             )
             for subset_name in SEQ_DIFFICULTY_SUBSET_NAMES:
@@ -1071,7 +1178,7 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             subsets,
             enforced_subsets,
             uid_to_min_threshold,
-            max_similarity_to_train,
+            max_similarity_to_reference,
             uid_to_difficulty_bucket,
         )
 
@@ -1080,8 +1187,9 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         enforced_subsets: Dict[float, Set[str]],
         uid_to_min_threshold: Dict[str, float],
         *,
-        max_similarity_to_train: Optional[Dict[str, float]] = None,
+        max_similarity_to_reference: Optional[Dict[str, float]] = None,
         uid_to_difficulty_bucket: Optional[Dict[str, str]] = None,
+        reference_partitions: Optional[Tuple[str, ...]] = None,
     ) -> None:
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
@@ -1090,8 +1198,15 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             ]
             smeta["min_threshold"] = uid_to_min_threshold.get(uid)
             smeta["max_threshold"] = self.max_threshold
-            if max_similarity_to_train is not None:
-                smeta["seq_max_to_train"] = max_similarity_to_train.get(uid)
+            if reference_partitions is not None:
+                smeta["reference_partitions"] = list(reference_partitions)
+            if max_similarity_to_reference is not None:
+                max_similarity = max_similarity_to_reference.get(uid)
+                smeta["seq_max_to_reference"] = max_similarity
+                if reference_partitions == ("train",):
+                    smeta["seq_max_to_train"] = max_similarity
+                else:
+                    smeta.pop("seq_max_to_train", None)
             if uid_to_difficulty_bucket is not None:
                 smeta["difficulty_bucket"] = uid_to_difficulty_bucket.get(uid)
 
@@ -1114,16 +1229,18 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
                 dataset, context
             )
             self.val_dataset = ProteinDataset()
+            reference_partitions = self._subset_only_reference_partitions(context)
             logger.info(
-                "[SequenceSimilaritySplit] Subsetting target=%d proteins against reference=%d proteins",
+                "[SequenceSimilaritySplit] Subsetting target=%d proteins against reference=%d proteins partitions=%s",
                 len(self.test_dataset.records),
                 len(self.train_dataset.records),
+                ",".join(reference_partitions),
             )
             (
                 self.test_subsets,
                 enforced_subsets,
                 uid_to_min_threshold,
-                max_similarity_to_train,
+                max_similarity_to_reference,
                 uid_to_difficulty_bucket,
             ) = self._build_test_subsets(
                 self.train_dataset,
@@ -1133,8 +1250,9 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
             self._annotate_test_metadata(
                 enforced_subsets,
                 uid_to_min_threshold,
-                max_similarity_to_train=max_similarity_to_train or None,
+                max_similarity_to_reference=max_similarity_to_reference or None,
                 uid_to_difficulty_bucket=uid_to_difficulty_bucket or None,
+                reference_partitions=reference_partitions,
             )
 
             logger.info(
@@ -1234,28 +1352,34 @@ class SequenceSimilaritySplit(BaseSplitStrategy):
         )
 
         self.test_dataset = base_test_ds
+        reference_dataset = self.build_test_subset_reference_dataset(
+            self.train_dataset,
+            self.val_dataset,
+        )
         (
             self.test_subsets,
             enforced_subsets,
             uid_to_min_threshold,
-            max_similarity_to_train,
+            max_similarity_to_reference,
             uid_to_difficulty_bucket,
         ) = self._build_test_subsets(
-            self.train_dataset,
+            reference_dataset,
             self.test_dataset,
         )
         self._annotate_test_metadata(
             enforced_subsets,
             uid_to_min_threshold,
-            max_similarity_to_train=max_similarity_to_train or None,
+            max_similarity_to_reference=max_similarity_to_reference or None,
             uid_to_difficulty_bucket=uid_to_difficulty_bucket or None,
+            reference_partitions=self.get_test_subset_reference_partitions(),
         )
 
         logger.info(
-            "[SequenceSimilaritySplit] train=%d val=%d test_total=%d %s",
+            "[SequenceSimilaritySplit] train=%d val=%d test_total=%d subset_reference=%s %s",
             len(self.train_dataset.records),
             len(self.val_dataset.records),
             len(self.test_dataset.records),
+            ",".join(self.get_test_subset_reference_partitions()),
             " ".join(
                 part for part in [
                     _format_test_subset_sizes(self.thresholds, self.test_subsets),
@@ -1355,6 +1479,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         seed: int = 42,
         num_workers: int = 8,
         query_suffix: str = ".cif",
+        test_subset_reference_partitions: str = "train",
     ):
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
         self.thresholds = _normalize_similarity_thresholds(thresholds)
@@ -1363,6 +1488,22 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         self.foldseek = foldseek
         self.num_workers = int(num_workers)
         self.query_suffix = str(query_suffix)
+        self.test_subset_reference_partitions = _normalize_test_subset_reference_partitions(
+            test_subset_reference_partitions
+        )
+
+    def get_test_subset_reference_partitions(self) -> Tuple[str, ...]:
+        return self.test_subset_reference_partitions
+
+    def build_test_subset_reference_dataset(
+        self,
+        train_dataset: ProteinDataset,
+        val_dataset: ProteinDataset,
+    ) -> ProteinDataset:
+        return _combine_named_datasets(
+            {"train": train_dataset, "val": val_dataset},
+            self.test_subset_reference_partitions,
+        )
 
     def _structurable_ids(
         self,
@@ -1383,7 +1524,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
 
     def _build_test_subsets(
         self,
-        train_dataset: ProteinDataset,
+        reference_dataset: ProteinDataset,
         test_dataset: ProteinDataset,
         *,
         structures_dir: Path,
@@ -1400,15 +1541,15 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             p.stem.lower()
             for p in structures_dir.glob(f"*{self.query_suffix}")
         }
-        train_ids = self._structurable_ids(train_dataset, available_struct_stems)
+        reference_ids = self._structurable_ids(reference_dataset, available_struct_stems)
         test_ids = self._structurable_ids(test_dataset, available_struct_stems)
         logger.info(
             "[StructuralSimilaritySplit] Building test subsets thresholds=%s metric=%s "
             "reference_structures=%d/%d test_structures=%d/%d",
             _format_similarity_thresholds(self.thresholds),
             metric,
-            len(train_ids),
-            len(train_dataset.records),
+            len(reference_ids),
+            len(reference_dataset.records),
             len(test_ids),
             len(test_dataset.records),
         )
@@ -1434,10 +1575,10 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             return empty_subsets, {threshold: set() for threshold in self.thresholds}, {}, {}, {}
 
         max_sim: Dict[str, float]
-        if not train_ids:
+        if not reference_ids:
             logger.warning(
-                "[StructuralSimilaritySplit] No train proteins have matching structures. "
-                "Treating all structurable test proteins as novel to train."
+                "[StructuralSimilaritySplit] No reference proteins have matching structures. "
+                "Treating all structurable test proteins as novel to the reference set."
             )
             max_sim = {uid: 0.0 for uid in test_ids}
         else:
@@ -1453,7 +1594,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                     except Exception:
                         pass
 
-            train_structurable = train_dataset.filter_by_protein_ids(train_ids, inplace=False)
+            train_structurable = reference_dataset.filter_by_protein_ids(reference_ids, inplace=False)
             test_structurable = test_dataset.filter_by_protein_ids(test_ids, inplace=False)
             build_uid_structure_symlink_dir(
                 train_structurable,
@@ -1473,8 +1614,8 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             self.foldseek.structure_suffix = self.query_suffix
             self.foldseek.train(train_structurable)
             logger.info(
-                "[StructuralSimilaritySplit] Running train-vs-test Foldseek reference=%d test=%d work_dir=%s",
-                len(train_ids),
+                "[StructuralSimilaritySplit] Running reference-vs-test Foldseek reference=%d test=%d work_dir=%s",
+                len(reference_ids),
                 len(test_ids),
                 work,
             )
@@ -1552,12 +1693,20 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         *,
         enforced_subsets: Dict[float, Set[str]],
         uid_to_min_threshold: Dict[str, float],
-        max_similarity_to_train: Dict[str, float],
+        max_similarity_to_reference: Dict[str, float],
         uid_to_difficulty_bucket: Dict[str, str],
+        reference_partitions: Optional[Tuple[str, ...]] = None,
     ) -> None:
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
-            smeta["struct_max_to_train"] = max_similarity_to_train.get(uid)
+            if reference_partitions is not None:
+                smeta["reference_partitions"] = list(reference_partitions)
+            max_similarity = max_similarity_to_reference.get(uid)
+            smeta["struct_max_to_reference"] = max_similarity
+            if reference_partitions == ("train",):
+                smeta["struct_max_to_train"] = max_similarity
+            else:
+                smeta.pop("struct_max_to_train", None)
             smeta["thresholds"] = [
                 threshold for threshold in self.thresholds if uid in enforced_subsets[threshold]
             ]
@@ -1594,16 +1743,18 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 dataset, context
             )
             self.val_dataset = ProteinDataset()
+            reference_partitions = self._subset_only_reference_partitions(context)
             logger.info(
-                "[StructuralSimilaritySplit] Subsetting target=%d proteins against reference=%d proteins",
+                "[StructuralSimilaritySplit] Subsetting target=%d proteins against reference=%d proteins partitions=%s",
                 len(self.test_dataset.records),
                 len(self.train_dataset.records),
+                ",".join(reference_partitions),
             )
             (
                 self.test_subsets,
                 enforced_subsets,
                 uid_to_min_threshold,
-                max_similarity_to_train,
+                max_similarity_to_reference,
                 uid_to_difficulty_bucket,
             ) = self._build_test_subsets(
                 self.train_dataset,
@@ -1615,8 +1766,9 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             self._annotate_test_metadata(
                 enforced_subsets=enforced_subsets,
                 uid_to_min_threshold=uid_to_min_threshold,
-                max_similarity_to_train=max_similarity_to_train,
+                max_similarity_to_reference=max_similarity_to_reference,
                 uid_to_difficulty_bucket=uid_to_difficulty_bucket,
+                reference_partitions=reference_partitions,
             )
 
             logger.info(
@@ -1742,15 +1894,19 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             if val_ids else ProteinDataset()
         )
         self.test_dataset  = dataset.filter_by_protein_ids(test_ids, inplace=False)
+        reference_dataset = self.build_test_subset_reference_dataset(
+            self.train_dataset,
+            self.val_dataset,
+        )
 
         (
             self.test_subsets,
             enforced_subsets,
             uid_to_min_threshold,
-            max_similarity_to_train,
+            max_similarity_to_reference,
             uid_to_difficulty_bucket,
         ) = self._build_test_subsets(
-            self.train_dataset,
+            reference_dataset,
             self.test_dataset,
             structures_dir=structures_dir,
             metric=metric,
@@ -1759,16 +1915,18 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         self._annotate_test_metadata(
             enforced_subsets=enforced_subsets,
             uid_to_min_threshold=uid_to_min_threshold,
-            max_similarity_to_train=max_similarity_to_train,
+            max_similarity_to_reference=max_similarity_to_reference,
             uid_to_difficulty_bucket=uid_to_difficulty_bucket,
+            reference_partitions=self.get_test_subset_reference_partitions(),
         )
 
         logger.info(
             "[StructuralSimilaritySplit] "
-            "train=%d val=%d test=%d %s",
+            "train=%d val=%d test=%d subset_reference=%s %s",
             len(self.train_dataset.records),
             len(self.val_dataset.records),
             len(self.test_dataset.records),
+            ",".join(self.get_test_subset_reference_partitions()),
             " ".join(
                 [
                     _format_test_subset_sizes(self.thresholds, self.test_subsets),
@@ -2343,8 +2501,8 @@ class RunnerConfig:
     dataset_t1: Optional[str] = None
     dataset_t2: Optional[str] = None
     dataset_similarity: Optional[str] = None
-    dataset_partition: Optional[Literal["train", "val", "test"]] = None
-    dataset_similarity_partition: Optional[Literal["train", "val", "test"]] = None
+    dataset_partition: Optional[str] = None
+    dataset_similarity_partition: Optional[str] = None
     preserve_test: bool = False
     structures_dir: Optional[str] = None
 
@@ -2362,29 +2520,46 @@ class RunnerConfig:
 
 def _select_partition(
     dataset: ProteinDataset,
-    partition: Optional[Literal["train", "val", "test"]],
+    partition: Optional[str],
     *,
     role: str,
 ) -> ProteinDataset:
-    if partition is None:
+    partitions = _parse_partition_spec(partition, role=role)
+    if not partitions:
         return dataset
 
     logger.info(
-        "[run_split_from_paths] Selecting %s partition=%s from %d proteins",
+        "[run_split_from_paths] Selecting %s partition(s)=%s from %d proteins",
         role,
-        partition,
+        ",".join(partitions),
         len(dataset.records),
     )
-    selected = dataset.get_split(partition)
-    if not selected.records:
-        raise ValueError(
-            f"Requested {role} partition '{partition}', but the loaded dataset "
-            "does not expose any records for that split."
-        )
+    if len(partitions) == 1:
+        selected = dataset.get_split(partitions[0])
+        if not selected.records:
+            raise ValueError(
+                f"Requested {role} partition '{partitions[0]}', but the loaded dataset "
+                "does not expose any records for that split."
+            )
+    else:
+        selected_ids: List[str] = []
+        seen_ids: Set[str] = set()
+        for part in partitions:
+            partition_dataset = dataset.get_split(part)
+            if not partition_dataset.records:
+                raise ValueError(
+                    f"Requested {role} partition '{part}', but the loaded dataset "
+                    "does not expose any records for that split."
+                )
+            for uid in partition_dataset.get_protein_ids():
+                if uid not in seen_ids:
+                    selected_ids.append(uid)
+                    seen_ids.add(uid)
+        selected = dataset.filter_by_protein_ids(selected_ids, inplace=False)
     logger.info(
-        "[run_split_from_paths] Selected %s partition=%s proteins=%d",
+        "[run_split_from_paths] Selected %s partition(s)=%s proteins=%d",
         role,
-        partition,
+        ",".join(partitions),
         len(selected.records),
     )
     return selected
@@ -2458,6 +2633,11 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             support_threshold=cfg.support_threshold,
             transform_labels=False,
         )
+        ctx.similarity_partitions = (
+            tuple(_parse_partition_spec(cfg.dataset_similarity_partition, role="similarity_dataset"))
+            if cfg.dataset_similarity_partition
+            else ("train",)
+        )
     elif cfg.dataset_similarity_partition:
         logger.info(
             "[run_split_from_paths] Reusing primary dataset source=%s to load similarity partition=%s",
@@ -2469,6 +2649,12 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
             go_obo_path=cfg.go_obo_path,
             support_threshold=cfg.support_threshold,
             transform_labels=False,
+        )
+        ctx.similarity_partitions = tuple(
+            _parse_partition_spec(
+                cfg.dataset_similarity_partition,
+                role="similarity_dataset",
+            )
         )
 
     if ctx.similarity_dataset is not None:
@@ -2501,16 +2687,22 @@ def run_split_from_paths(strategy: BaseSplitStrategy, cfg: RunnerConfig) -> Spli
         preserved_test = _select_partition(preserved_test, "test", role="preserved_test")
         preserved_test_subsets = result.test_subsets
         if isinstance(strategy, (SequenceSimilaritySplit, StructuralSimilaritySplit)):
+            similarity_reference = strategy.build_test_subset_reference_dataset(
+                result.train,
+                result.val,
+            )
             subset_ctx = SplitContext(
-                similarity_dataset=result.train,
+                similarity_dataset=similarity_reference,
+                similarity_partitions=strategy.get_test_subset_reference_partitions(),
                 structures_dir=ctx.structures_dir,
             )
             subset_result = strategy.split(preserved_test, subset_ctx)
             preserved_test = subset_result.test
             preserved_test_subsets = subset_result.test_subsets
             logger.info(
-                "[run_split_from_paths] Rebuilt preserved test subsets against generated train split "
+                "[run_split_from_paths] Rebuilt preserved test subsets against generated reference=%s "
                 "proteins=%d subsets=%d",
+                ",".join(strategy.get_test_subset_reference_partitions()),
                 len(preserved_test.records),
                 len(preserved_test_subsets),
             )

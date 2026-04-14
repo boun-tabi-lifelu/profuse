@@ -630,8 +630,23 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 )
 @click.option(
     "--dataset-similarity-partition",
-    type=click.Choice(["train", "val", "test"]),
-    help="Optional partition to select from --dataset-similarity, or from --dataset when the reference dataset is omitted.",
+    type=str,
+    help=(
+        "Optional partition or comma-separated partitions to select from "
+        "--dataset-similarity, or from --dataset when the reference dataset is omitted. "
+        "Examples: train, train,val."
+    ),
+)
+@click.option(
+    "--test-subset-reference",
+    "test_subset_reference_partitions",
+    type=click.Choice(["train", "train,val"]),
+    default="train",
+    show_default=True,
+    help=(
+        "For generated sequence/structural splits, compute test subsets against the "
+        "generated train partition only, or against train+val together."
+    ),
 )
 @click.option(
     "--preserve-test/--no-preserve-test",
@@ -678,6 +693,7 @@ def create_split(
     dataset_similarity: Optional[str] = None,
     dataset_partition: Optional[str] = None,
     dataset_similarity_partition: Optional[str] = None,
+    test_subset_reference_partitions: str = "train",
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     foldseek_metric: str = 'pident'
@@ -708,9 +724,16 @@ def create_split(
         --dataset-partition [train|val|test]
             Optional partition of --dataset when the source dataset already contains split metadata.
 
-        --dataset-similarity-partition [train|val|test]
+        --dataset-similarity-partition TEXT
             Optional partition of --dataset-similarity, or of --dataset when
-            --dataset-similarity is omitted.
+            --dataset-similarity is omitted. Comma-separated values are allowed
+            for reference selection, for example `train,val`.
+
+        --test-subset-reference [train|train,val]
+            For generated sequence_similarity and structural_similarity splits,
+            compute test subset membership against only the generated train set
+            or against train+val together. This does not affect the primary
+            split itself; it only changes how test subset novelty is scored.
 
         --preserve-test / --no-preserve-test
             For random splits on datasets that already expose split metadata,
@@ -769,6 +792,12 @@ def create_split(
         - Sequence subsets for an existing benchmark test split against train
         profuse create-split sequence_similarity --dataset cafa3 --dataset-partition test --dataset-similarity-partition train
 
+        - Sequence subsets for an existing benchmark test split against train+val
+        profuse create-split sequence_similarity --dataset cafa3 --dataset-partition test --dataset-similarity-partition train,val
+
+        - Build a new structural split but score test subsets against train+val
+        profuse create-split structural_similarity --dataset pdb_only --structures-dir path/to/structures --test-subset-reference train,val
+
         - Structural-similarity split (requires structures + Foldseek)
         profuse create-split structural_similarity --dataset pdb_only --thresholds 0.6,0.5,0.9
         # NOT IMPLEMENTED
@@ -792,13 +821,14 @@ def create_split(
     _configure_profuse_logging()
     logger.info(
         "Starting create-split: split_type=%s dataset=%s output=%s preserve_test=%s "
-        "dataset_partition=%s dataset_similarity_partition=%s sequence_backend=%s",
+        "dataset_partition=%s dataset_similarity_partition=%s test_subset_reference=%s sequence_backend=%s",
         split_type,
         dataset,
         output_path or "auto",
         preserve_test,
         dataset_partition or "none",
         dataset_similarity_partition or "none",
+        test_subset_reference_partitions,
         sequence_backend,
     )
 
@@ -889,6 +919,7 @@ def create_split(
                 "seed": seed,
                 "thresholds": processed_thresholds,
                 "sequence_backend": sequence_backend,
+                "test_subset_reference_partitions": test_subset_reference_partitions,
                 "species": species,
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,

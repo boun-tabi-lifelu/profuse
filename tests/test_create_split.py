@@ -109,6 +109,27 @@ class TestBuildSplitStrategyAndRunner:
         assert isinstance(strategy, SequenceSimilaritySplit)
         assert strategy.sequence_backend == "mmseqs"
 
+    def test_sequence_similarity_split_accepts_train_val_test_subset_reference(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/sequence_dataset.json"],
+                    },
+                    "split": {
+                        "type": "sequence_similarity",
+                        "thresholds": [0.4],
+                        "test_subset_reference_partitions": "train,val",
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "sequence_split")
+
+        assert isinstance(strategy, SequenceSimilaritySplit)
+        assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+
     def test_sequence_similarity_split_rejects_unknown_backend(self, tmp_path):
         cfg = OmegaConf.create(
             {
