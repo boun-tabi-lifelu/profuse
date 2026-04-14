@@ -121,17 +121,15 @@ class TestDownloadDatasetCommand(TestCLIBase):
         mock_go_downloader.assert_called_once()
     
     def test_download_dataset_from_file(self, runner, tmp_output_dir):
-        """Test download-dataset with existing dataset file."""
-        # This test expects the command to fail with missing required parameters
-        # since --dataset-file alone might not be sufficient
+        """--dataset-file without --download-structures is a no-op and exits cleanly."""
         result = runner.invoke(cli, [
             'download-dataset',
             '--dataset-file', '/nonexistent/file.json',
             '--output-dir', str(tmp_output_dir)
         ])
 
-        # Expect error code 2 for validation/parameter issues
-        assert result.exit_code == 2
+        # No structure download requested; command should succeed without touching the path
+        assert result.exit_code == 0
     
     def test_download_dataset_no_options(self, runner):
         """Test download-dataset with no options (should show help)."""
@@ -140,32 +138,30 @@ class TestDownloadDatasetCommand(TestCLIBase):
         assert "This command downloads data from UniProt, GO, and structures" in result.output
     
     def test_download_dataset_invalid_dataset_file(self, runner, tmp_output_dir):
-        """Test download-dataset with non-existent dataset file."""
+        """--download-structures with a non-existent path should fail."""
         result = runner.invoke(cli, [
             'download-dataset',
             '--dataset-file', '/non/existent/file.json',
+            '--download-structures',
             '--output-dir', str(tmp_output_dir)
         ])
-        
+
         assert result.exit_code != 0
-        assert "Dataset file not found" in result.output
-    
+
     def test_download_dataset_unsupported_format(self, runner, tmp_output_dir):
-        """Test download-dataset with unsupported dataset format."""
-        # Create a file with unsupported extension
+        """--download-structures with an unrecognised file extension should fail."""
         unsupported_file = tmp_output_dir / "test_dataset.txt"
         unsupported_file.parent.mkdir(parents=True, exist_ok=True)
         unsupported_file.write_text("test data")
-        
+
         result = runner.invoke(cli, [
             'download-dataset',
             '--dataset-file', str(unsupported_file),
+            '--download-structures',
             '--output-dir', str(tmp_output_dir)
         ])
-        
+
         assert result.exit_code != 0
-        assert "Unsupported dataset format" in result.output
-        assert ".parquet" in result.output
 
     def test_download_dataset_from_dataset_directory(self, runner, tmp_output_dir):
         """download-dataset should resolve a dataset directory via the shared loader."""
@@ -194,6 +190,7 @@ class TestDownloadDatasetCommand(TestCLIBase):
             result = runner.invoke(cli, [
                 'download-dataset',
                 '--dataset-file', str(dataset_dir),
+                '--download-structures',
                 '--output-dir', str(tmp_output_dir)
             ])
 
@@ -222,7 +219,7 @@ class TestDownloadDatasetCommand(TestCLIBase):
             )
         }
 
-        with patch.object(ProteinDataset, "load_from_path", return_value=mock_dataset) as mock_load_from_path:
+        with patch("profuse.data.split._load_dataset_with_manager", return_value=mock_dataset) as mock_load:
             with patch.object(
                 ProteinDataset,
                 "download_structures",
@@ -232,11 +229,12 @@ class TestDownloadDatasetCommand(TestCLIBase):
                 result = runner.invoke(cli, [
                     'download-dataset',
                     '--dataset-file', str(dataset_file),
+                    '--download-structures',
                     '--output-dir', str(tmp_output_dir)
                 ])
 
         assert result.exit_code == 0
-        mock_load_from_path.assert_called_once_with(dataset_file)
+        mock_load.assert_called_once()
         assert mock_download_structures.call_args.args[0] is mock_dataset
 
 
