@@ -87,6 +87,31 @@ def test_instantiate_model_from_hub_config_dict():
     assert roundtrip.protein_encoder.feature_key == "hub_src"
 
 
+def test_instantiate_model_embedding_mlp_with_non_recursive_head_config():
+    cfg = OmegaConf.create(
+        {
+            "_target_": "profuse.models.sequential.emb_mlp.EmbeddingMLP",
+            "_recursive_": False,
+            "encoder_dim": 8,
+            "source_name": "cfg_src",
+            "head": {
+                "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                "output_dim": 3,
+                "hidden_dims": [4],
+                "dropout": 0.0,
+                "activation": "relu",
+            },
+        }
+    )
+
+    model = instantiate_model(config=cfg)
+
+    assert isinstance(model, EmbeddingMLP)
+    head_cfg = model.heads[0].get_config()
+    assert head_cfg["input_dim"] == 8
+    assert head_cfg["output_dim"] == 3
+
+
 def test_load_from_dir_supports_direct_model_target(tmp_path):
     model = EmbeddingMLP(
         encoder_dim=8,
