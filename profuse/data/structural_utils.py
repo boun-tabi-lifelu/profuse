@@ -247,7 +247,7 @@ def _structure_name_candidates(struct_info) -> List[str]:
 
 def resolve_structure_file_path(
     struct_info,
-    structures_dir: Union[Path, os.PathLike, str, set[Path], set[str]],
+    structures_dir: Path,
     prefer_exts: tuple[str, ...] = (".cif", ".mmcif", ".pdb", ".bcif"),
 ) -> Optional[Path]:
     """
@@ -257,26 +257,9 @@ def resolve_structure_file_path(
     1) explicit `path`
     2) `file_key`
     3) `structure_id` / chain-derived filenames
-
-    `structures_dir` may be either:
-    - a directory containing structure files
-    - a precomputed set of available file paths or stems
     """
     candidates: List[Path] = []
     seen: set[Path] = set()
-    available_paths: Optional[set[Path]] = None
-    available_names: Optional[set[str]] = None
-
-    if isinstance(structures_dir, (set, frozenset)):
-        available_paths = set()
-        available_names = set()
-        for item in structures_dir:
-            path_obj = Path(os.fspath(item)).expanduser()
-            available_paths.add(path_obj)
-            available_names.add(path_obj.name)
-            available_names.add(path_obj.stem)
-    else:
-        structures_dir = Path(os.fspath(structures_dir)).expanduser()
 
     def _add(path: Path) -> None:
         if path in seen:
@@ -288,35 +271,20 @@ def resolve_structure_file_path(
     if raw_path:
         path_obj = Path(os.fspath(raw_path)).expanduser()
         _add(path_obj)
-        if available_paths is None and not path_obj.is_absolute():
+        if not path_obj.is_absolute():
             _add(structures_dir / path_obj)
-        if available_paths is None:
-            _add(structures_dir / path_obj.name)
+        _add(structures_dir / path_obj.name)
 
     for candidate_name in _structure_name_candidates(struct_info):
         candidate_path = Path(candidate_name)
         if candidate_path.suffix:
-            if available_paths is None:
-                _add(structures_dir / candidate_path.name)
-            else:
-                _add(candidate_path)
+            _add(structures_dir / candidate_path.name)
             continue
         for ext in prefer_exts:
-            if available_paths is None:
-                _add(structures_dir / f"{candidate_name}{ext}")
-            else:
-                _add(Path(f"{candidate_name}{ext}"))
+            _add(structures_dir / f"{candidate_name}{ext}")
 
     for candidate in candidates:
-        if available_paths is None:
-            if candidate.exists():
-                return candidate
-            continue
-        if (
-            candidate in available_paths
-            or candidate.name in available_names
-            or candidate.stem in available_names
-        ):
+        if candidate.exists():
             return candidate
 
     return None
