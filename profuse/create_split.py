@@ -191,8 +191,6 @@ def build_split_strategy_and_runner(
             raise ValueError("split_creation requires three dataset paths for three_way_temporal split.")
         strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
     elif split_type == "temporal_similarity_stratified":
-        if dataset_t1 is None:
-            raise ValueError("split_creation requires datasets.paths[1] for temporal_similarity_stratified.")
         if structures_dir is None:
             raise ValueError("split_creation requires structures_dir for temporal_similarity_stratified.")
         requested_foldseek_metric = str(split_cfg.get("foldseek_metric", "tm_score"))
@@ -207,6 +205,7 @@ def build_split_strategy_and_runner(
             seed=seed,
             num_workers=num_workers,
             query_suffix=str(split_cfg.get("query_suffix", ".cif")),
+            omit_structurally_unknown=bool(split_cfg.get("omit_structurally_unknown", False)),
             work_dir=str(output_dir / "split_work"),
             foldseek_kwargs={"similarity_metric": "tm_score"},
         )

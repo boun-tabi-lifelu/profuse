@@ -166,6 +166,7 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
             seed=seed,
             num_workers=int(split_cfg.get("num_workers", 8)),
             query_suffix=str(split_cfg.get("query_suffix", ".cif")),
+            omit_structurally_unknown=bool(split_cfg.get("omit_structurally_unknown", False)),
             work_dir=str(work_dir),
             foldseek_kwargs={"similarity_metric": "tm_score"},
         )
@@ -213,7 +214,7 @@ def run_runtime_split(
         dataset_similarity = dataset_t0
 
     split_type = _normalize_split_type(str(split_cfg.get("type", "random")))
-    if split_type in {"temporal", "three_way_temporal", "temporal_similarity_stratified"} and not dataset_t1:
+    if split_type in {"temporal", "three_way_temporal"} and not dataset_t1:
         raise ValueError(f"split_runtime.type={split_type} requires split_runtime.dataset_t1")
     if split_type == "three_way_temporal" and not dataset_t2:
         raise ValueError("split_runtime.type=three_way_temporal requires split_runtime.dataset_t2")

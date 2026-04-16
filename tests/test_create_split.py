@@ -174,6 +174,48 @@ class TestBuildSplitStrategyAndRunner:
         assert TEMPORAL_NK_STRUCT_REMOTE_MIN == 0.5
         assert TEMPORAL_NK_STRUCT_EASY_MIN == 0.8
 
+    def test_temporal_similarity_stratified_accepts_existing_partitioned_dataset(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/profuse-cafa5/dataset.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "temporal_similarity_stratified",
+                    },
+                }
+            }
+        )
+
+        strategy, runner_cfg = build_split_strategy_and_runner(cfg, tmp_path / "temporal_similarity_split")
+
+        assert isinstance(strategy, TemporalSimilarityStratifiedSplit)
+        assert runner_cfg.dataset == "/tmp/profuse-cafa5/dataset.json"
+        assert runner_cfg.dataset_t1 is None
+
+    def test_temporal_similarity_stratified_accepts_omit_structurally_unknown(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/profuse-cafa5/dataset.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "temporal_similarity_stratified",
+                        "omit_structurally_unknown": True,
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "temporal_similarity_split")
+
+        assert isinstance(strategy, TemporalSimilarityStratifiedSplit)
+        assert strategy.omit_structurally_unknown is True
+
 
 def test_sequence_similarity_mmseqs_subsets_use_single_similarity_pass():
     strategy = SequenceSimilaritySplit(

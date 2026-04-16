@@ -11,6 +11,7 @@ from profuse.data.split import (
     RunnerConfig,
     SequenceSimilaritySplit,
     SpeciesSplit,
+    SplitArtifactWriter,
     SplitContext,
     TemporalSimilarityStratifiedSplit,
     SplitType,
@@ -360,6 +361,300 @@ class TestTemporalSimilarityStratifiedSplit:
         assert meta["reference_partitions"] == ["train", "val"]
         assert meta["category"] == "NK_remote"
         assert set(result.test_subsets["NK_remote"].get_protein_ids()) == {"TST1"}
+
+    def test_reuses_existing_temporal_benchmark_partitions(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        dataset = ProteinDataset(
+            records={
+                "TRN1": ProteinRecord(
+                    uid="TRN1",
+                    sequence="AAAA",
+                    structures={"TRN1": StructureInfo(source="pdb", structure_id="TRN1")},
+                    metadata={
+                        "split": "train",
+                        "splits": {
+                            "three_way_temporal": {
+                                "partition": "train",
+                            }
+                        },
+                    },
+                ),
+                "VAL1": ProteinRecord(
+                    uid="VAL1",
+                    sequence="CCCC",
+                    structures={"VAL1": StructureInfo(source="pdb", structure_id="VAL1")},
+                    metadata={
+                        "split": "val",
+                        "splits": {
+                            "three_way_temporal": {
+                                "partition": "val",
+                                "interval": "t0_t1",
+                                "is_nk": True,
+                                "is_lk": False,
+                            }
+                        },
+                    },
+                ),
+                "TST1": ProteinRecord(
+                    uid="TST1",
+                    sequence="GGGG",
+                    structures={"TST1": StructureInfo(source="pdb", structure_id="TST1")},
+                    metadata={
+                        "split": "test",
+                        "splits": {
+                            "three_way_temporal": {
+                                "partition": "test",
+                                "interval": "t1_t2",
+                                "is_nk": True,
+                                "is_lk": False,
+                            }
+                        },
+                    },
+                ),
+                "TST2": ProteinRecord(
+                    uid="TST2",
+                    sequence="TTTT",
+                    structures={"TST2": StructureInfo(source="pdb", structure_id="TST2")},
+                    metadata={
+                        "split": "test",
+                        "splits": {
+                            "three_way_temporal": {
+                                "partition": "test",
+                                "interval": "t1_t2",
+                                "is_nk": False,
+                                "is_lk": True,
+                            }
+                        },
+                    },
+                ),
+            }
+        )
+
+        for stem in ("trn1", "val1", "tst1", "tst2"):
+            (structs_dir / f"{stem}.cif").touch()
+
+        seq_aligner = MagicMock()
+        seq_aligner.max_similarity_to_train.return_value = {
+            "TST1": 20.0,
+            "TST2": 95.0,
+        }
+
+        foldseek = MagicMock()
+        foldseek.work_dir = str(tmp_path / "foldseek_work")
+        foldseek.max_similarity_to_train.return_value = {
+            "TST1": 0.6,
+            "TST2": 0.9,
+        }
+
+        split = TemporalSimilarityStratifiedSplit(num_workers=1)
+        monkeypatch.setattr(
+            split,
+            "_ensure_baselines",
+            lambda context: (seq_aligner, foldseek),
+        )
+
+        symlink_calls: list[set[str]] = []
+
+        def fake_build_uid_structure_symlink_dir(dataset, structures_dir, out_dir, suffix=".cif"):
+            symlink_calls.append(set(dataset.get_protein_ids()))
+            return {}
+
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            fake_build_uid_structure_symlink_dir,
+        )
+
+        result = split.split(
+            dataset,
+            SplitContext(structures_dir=structs_dir),
+        )
+
+        reference_ids = set(seq_aligner.train.call_args.args[0].get_protein_ids())
+        assert reference_ids == {"TRN1", "VAL1"}
+        foldseek_reference_ids = set(foldseek.train.call_args.args[0].get_protein_ids())
+        assert foldseek_reference_ids == {"TRN1", "VAL1"}
+        assert symlink_calls[0] == {"TRN1", "VAL1"}
+        assert symlink_calls[1] == {"TST1", "TST2"}
+
+        nk_meta = result.test.records["TST1"].metadata["splits"]["temporal_similarity_stratified"]
+        assert nk_meta["source_temporal_split"] == "three_way_temporal"
+        assert nk_meta["source_interval"] == "t1_t2"
+        assert nk_meta["category"] == "NK_remote"
+        assert set(result.test_subsets["NK_remote"].get_protein_ids()) == {"TST1"}
+
+        lk_meta = result.test.records["TST2"].metadata["splits"]["temporal_similarity_stratified"]
+        assert lk_meta["source_temporal_split"] == "three_way_temporal"
+        assert lk_meta["category"] == "LK"
+        assert set(result.test_subsets["LK"].get_protein_ids()) == {"TST2"}
+
+    def test_retains_structurally_unknown_by_default_and_reports_in_manifest(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        train_ds = ProteinDataset(
+            records={
+                "TRN1": ProteinRecord(
+                    uid="TRN1",
+                    sequence="AAAA",
+                    structures={"TRN1": StructureInfo(source="pdb", structure_id="TRN1")},
+                )
+            }
+        )
+        val_ds = ProteinDataset(
+            records={
+                "VAL1": ProteinRecord(
+                    uid="VAL1",
+                    sequence="CCCC",
+                    structures={"VAL1": StructureInfo(source="pdb", structure_id="VAL1")},
+                )
+            }
+        )
+        test_ds = ProteinDataset(
+            records={
+                "TST1": ProteinRecord(
+                    uid="TST1",
+                    sequence="GGGG",
+                    structures={"TST1": StructureInfo(source="pdb", structure_id="TST1")},
+                    metadata={"splits": {"temporal": {"is_nk": True, "is_lk": False}}},
+                ),
+                "TST2": ProteinRecord(
+                    uid="TST2",
+                    sequence="TTTT",
+                    structures={"TST2": StructureInfo(source="pdb", structure_id="TST2")},
+                    metadata={"splits": {"temporal": {"is_nk": True, "is_lk": False}}},
+                ),
+            }
+        )
+
+        for stem in ("trn1", "val1", "tst1"):
+            (structs_dir / f"{stem}.cif").touch()
+
+        seq_aligner = MagicMock()
+        seq_aligner.max_similarity_to_train.return_value = {
+            "TST1": 20.0,
+            "TST2": 20.0,
+        }
+
+        foldseek = MagicMock()
+        foldseek.work_dir = str(tmp_path / "foldseek_work")
+        foldseek.max_similarity_to_train.return_value = {
+            "TST1": 0.6,
+            "TST2": 0.0,
+        }
+
+        split = TemporalSimilarityStratifiedSplit(num_workers=1)
+        monkeypatch.setattr(
+            split.temporal_split,
+            "split",
+            lambda dataset, context: SimpleNamespace(train=train_ds, val=val_ds, test=test_ds),
+        )
+        monkeypatch.setattr(split, "_ensure_baselines", lambda context: (seq_aligner, foldseek))
+
+        def fake_build_uid_structure_symlink_dir(dataset, structures_dir, out_dir, suffix=".cif"):
+            if set(dataset.get_protein_ids()) == {"TRN1", "VAL1"}:
+                return {"TRN1": out_dir / "TRN1.cif", "VAL1": out_dir / "VAL1.cif"}
+            return {"TST1": out_dir / "TST1.cif"}
+
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            fake_build_uid_structure_symlink_dir,
+        )
+
+        result = split.split(
+            _dataset(["IGNORED"]),
+            SplitContext(dataset_t1=_dataset(["IGNORED_T1"]), structures_dir=structs_dir),
+        )
+
+        assert set(result.test.get_protein_ids()) == {"TST1", "TST2"}
+        meta_known = result.test.records["TST1"].metadata["splits"]["temporal_similarity_stratified"]
+        meta_unknown = result.test.records["TST2"].metadata["splits"]["temporal_similarity_stratified"]
+        assert meta_known["has_usable_structure"] is True
+        assert meta_known["struct_score_missing"] is False
+        assert meta_unknown["has_usable_structure"] is False
+        assert meta_unknown["struct_score_missing"] is True
+        assert meta_unknown["category"] == "NK_hard"
+
+        manifest = SplitArtifactWriter.build_test_subset_manifest(result)
+        assert list(manifest["uid"]) == ["TST1", "TST2"]
+        assert list(manifest["has_usable_structure"]) == [True, False]
+        assert list(manifest["struct_score_missing"]) == [False, True]
+
+    def test_omits_structurally_unknown_when_requested(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        train_ds = ProteinDataset(
+            records={
+                "TRN1": ProteinRecord(
+                    uid="TRN1",
+                    sequence="AAAA",
+                    structures={"TRN1": StructureInfo(source="pdb", structure_id="TRN1")},
+                )
+            }
+        )
+        val_ds = ProteinDataset(
+            records={
+                "VAL1": ProteinRecord(
+                    uid="VAL1",
+                    sequence="CCCC",
+                    structures={"VAL1": StructureInfo(source="pdb", structure_id="VAL1")},
+                )
+            }
+        )
+        test_ds = ProteinDataset(
+            records={
+                "TST1": ProteinRecord(
+                    uid="TST1",
+                    sequence="GGGG",
+                    structures={"TST1": StructureInfo(source="pdb", structure_id="TST1")},
+                    metadata={"splits": {"temporal": {"is_nk": True, "is_lk": False}}},
+                ),
+                "TST2": ProteinRecord(
+                    uid="TST2",
+                    sequence="TTTT",
+                    structures={"TST2": StructureInfo(source="pdb", structure_id="TST2")},
+                    metadata={"splits": {"temporal": {"is_nk": True, "is_lk": False}}},
+                ),
+            }
+        )
+
+        for stem in ("trn1", "val1", "tst1"):
+            (structs_dir / f"{stem}.cif").touch()
+
+        seq_aligner = MagicMock()
+        seq_aligner.max_similarity_to_train.return_value = {"TST1": 20.0}
+
+        foldseek = MagicMock()
+        foldseek.work_dir = str(tmp_path / "foldseek_work")
+        foldseek.max_similarity_to_train.return_value = {"TST1": 0.6}
+
+        split = TemporalSimilarityStratifiedSplit(num_workers=1, omit_structurally_unknown=True)
+        monkeypatch.setattr(
+            split.temporal_split,
+            "split",
+            lambda dataset, context: SimpleNamespace(train=train_ds, val=val_ds, test=test_ds),
+        )
+        monkeypatch.setattr(split, "_ensure_baselines", lambda context: (seq_aligner, foldseek))
+
+        def fake_build_uid_structure_symlink_dir(dataset, structures_dir, out_dir, suffix=".cif"):
+            if set(dataset.get_protein_ids()) == {"TRN1", "VAL1"}:
+                return {"TRN1": out_dir / "TRN1.cif", "VAL1": out_dir / "VAL1.cif"}
+            return {"TST1": out_dir / "TST1.cif"}
+
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            fake_build_uid_structure_symlink_dir,
+        )
+
+        result = split.split(
+            _dataset(["IGNORED"]),
+            SplitContext(dataset_t1=_dataset(["IGNORED_T1"]), structures_dir=structs_dir),
+        )
+
+        assert set(result.test.get_protein_ids()) == {"TST1"}
+        assert "TST2" not in result.test.records
 
 
 class TestSequenceSimilaritySplit:

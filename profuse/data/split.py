@@ -1559,12 +1559,8 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         Dict[str, float],
         Dict[str, str],
     ]:
-        available_struct_stems = {
-            p.stem.lower()
-            for p in structures_dir.glob(f"*{self.query_suffix}")
-        }
-        reference_ids = self._structurable_ids(reference_dataset, available_struct_stems)
-        test_ids = self._structurable_ids(test_dataset, available_struct_stems)
+        reference_ids = self._structurable_ids(reference_dataset, structures_dir)
+        test_ids = self._structurable_ids(test_dataset, structures_dir)
         logger.info(
             "[StructuralSimilaritySplit] Building test subsets thresholds=%s metric=%s "
             "reference_structures=%d/%d test_structures=%d/%d",
@@ -1942,6 +1938,11 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
 # -----------------------------
 class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
     split_type = SplitType.TEMPORAL_SIMILARITY_STRATIFIED
+    _TEMPORAL_METADATA_PRIORITY: ClassVar[Tuple[SplitType, ...]] = (
+        SplitType.THREE_WAY_TEMPORAL,
+        SplitType.TEMPORAL,
+        SplitType.TEMPORAL_SIMILARITY_STRATIFIED,
+    )
 
     def __init__(
         self,
@@ -1949,6 +1950,7 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         seed: int = 42,
         num_workers: int = 8,
         query_suffix: str = ".cif",
+        omit_structurally_unknown: bool = False,
         # NEW: allow stable, Hydra-friendly work_dir control without injecting baseline objects
         work_dir: Optional[str] = None,
         # NEW: (optional) forward extra kwargs to baselines if you need later
@@ -1966,6 +1968,7 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
 
         self.num_workers = int(num_workers)
         self.query_suffix = str(query_suffix)
+        self.omit_structurally_unknown = bool(omit_structurally_unknown)
 
         self.work_dir = work_dir
         self.seq_aligner_kwargs = dict(seq_aligner_kwargs or {})
@@ -1996,6 +1999,64 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
             **val_dataset.metadata,
         }
         return reference
+
+    @classmethod
+    def _find_temporal_metadata_namespace(
+        cls,
+        rec: ProteinRecord,
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        meta = getattr(rec, "metadata", None) or {}
+        splits = meta.get(SplitLabelPolicy.SPLITS_NAMESPACE_KEY, {})
+        if not isinstance(splits, dict):
+            return None, None
+
+        for split_type in cls._TEMPORAL_METADATA_PRIORITY:
+            namespace = splits.get(split_type.value)
+            if isinstance(namespace, dict) and (
+                "is_nk" in namespace or "is_lk" in namespace
+            ):
+                return split_type.value, namespace
+
+        for namespace_name, namespace in splits.items():
+            if isinstance(namespace, dict) and ("is_nk" in namespace or "is_lk" in namespace):
+                return str(namespace_name), namespace
+
+        return None, None
+
+    @classmethod
+    def _reuse_existing_temporal_partitions(
+        cls,
+        dataset: ProteinDataset,
+    ) -> Tuple[ProteinDataset, ProteinDataset, ProteinDataset]:
+        train_dataset = dataset.get_split("train")
+        val_dataset = dataset.get_split("val")
+        test_dataset = dataset.get_split("test")
+
+        if not train_dataset.records:
+            raise ValueError(
+                "TemporalSimilarityStratifiedSplit requires --dataset-2 when the input dataset "
+                "does not already expose a train partition."
+            )
+        if not test_dataset.records:
+            raise ValueError(
+                "TemporalSimilarityStratifiedSplit requires --dataset-2 when the input dataset "
+                "does not already expose a test partition."
+            )
+
+        missing_temporal_labels = [
+            uid
+            for uid, rec in test_dataset.records.items()
+            if cls._find_temporal_metadata_namespace(rec)[1] is None
+        ]
+        if missing_temporal_labels:
+            preview = ",".join(missing_temporal_labels[:5])
+            raise ValueError(
+                "TemporalSimilarityStratifiedSplit requires existing temporal NK/LK metadata on the "
+                f"input test partition. Missing metadata for {len(missing_temporal_labels)} test proteins "
+                f"(examples: {preview})."
+            )
+
+        return train_dataset, val_dataset, test_dataset
 
     def _resolve_work_dir(self, context: Optional[SplitContext]) -> Path:
         """
@@ -2048,20 +2109,42 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         return self._seq_aligner, self._foldseek
 
     def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
-        if context is None or context.dataset_t1 is None:
-            raise ValueError("TemporalSimilarityStratifiedSplit requires context.dataset_t1")
+        if context is None:
+            raise ValueError("TemporalSimilarityStratifiedSplit requires context")
         if context.structures_dir is None:
             raise ValueError("TemporalSimilarityStratifiedSplit requires context.structures_dir")
 
         seq_aligner, foldseek = self._ensure_baselines(context)
 
-        # 1) run temporal split (t0=dataset, t1=context.dataset_t1)
-        temporal_ctx = SplitContext(dataset_t1=context.dataset_t1)
-        temporal_res = self.temporal_split.split(dataset, temporal_ctx)
+        # 1) resolve train/val/test either from two release datasets or from an
+        # already partitioned benchmark such as profuse-cafa5.
+        if context.dataset_t1 is not None:
+            temporal_ctx = SplitContext(dataset_t1=context.dataset_t1)
+            temporal_res = self.temporal_split.split(dataset, temporal_ctx)
+            self.train_dataset = temporal_res.train
+            self.val_dataset = temporal_res.val
+            self.test_dataset = temporal_res.test
+            logger.info(
+                "[TemporalSimilarityStratifiedSplit] Derived train/val/test from temporal releases "
+                "train=%d val=%d test=%d",
+                len(self.train_dataset.records),
+                len(self.val_dataset.records),
+                len(self.test_dataset.records),
+            )
+        else:
+            (
+                self.train_dataset,
+                self.val_dataset,
+                self.test_dataset,
+            ) = self._reuse_existing_temporal_partitions(dataset)
+            logger.info(
+                "[TemporalSimilarityStratifiedSplit] Reusing existing split partitions "
+                "train=%d val=%d test=%d",
+                len(self.train_dataset.records),
+                len(self.val_dataset.records),
+                len(self.test_dataset.records),
+            )
 
-        self.train_dataset = temporal_res.train
-        self.val_dataset = temporal_res.val
-        self.test_dataset = temporal_res.test
         reference_dataset = self._build_similarity_reference_dataset(
             self.train_dataset,
             self.val_dataset,
@@ -2086,8 +2169,49 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
                 except Exception:
                     pass
 
-        build_uid_structure_symlink_dir(reference_dataset, structures_dir, db_dir, suffix=self.query_suffix)
-        build_uid_structure_symlink_dir(self.test_dataset, structures_dir, q_dir, suffix=self.query_suffix)
+        reference_links = build_uid_structure_symlink_dir(
+            reference_dataset,
+            structures_dir,
+            db_dir,
+            suffix=self.query_suffix,
+        )
+        test_links = build_uid_structure_symlink_dir(
+            self.test_dataset,
+            structures_dir,
+            q_dir,
+            suffix=self.query_suffix,
+        )
+
+        usable_reference_ids = set(reference_links)
+        usable_test_ids = set(test_links)
+        missing_test_structure_ids = sorted(set(self.test_dataset.get_protein_ids()) - usable_test_ids)
+        missing_test_structure_count = len(missing_test_structure_ids)
+
+        if missing_test_structure_count:
+            if self.omit_structurally_unknown:
+                logger.info(
+                    "[TemporalSimilarityStratifiedSplit] Omitting %d/%d test proteins without usable structures "
+                    "before NK bucketing.",
+                    missing_test_structure_count,
+                    len(self.test_dataset.records),
+                )
+                self.test_dataset = self.test_dataset.filter_by_protein_ids(
+                    sorted(usable_test_ids),
+                    inplace=False,
+                )
+            else:
+                logger.info(
+                    "[TemporalSimilarityStratifiedSplit] Retaining %d/%d test proteins without usable structures. "
+                    "They will keep struct_max_to_reference=0.0 and be flagged in metadata/manifest.",
+                    missing_test_structure_count,
+                    len(self.test_dataset.records),
+                )
+
+        if not usable_reference_ids:
+            logger.warning(
+                "[TemporalSimilarityStratifiedSplit] No reference proteins have usable structures. "
+                "Structural novelty will default to tm_score=0.0 for all retained test proteins."
+            )
 
         foldseek.db_input_dir = str(db_dir)
         foldseek.query_input_dir = str(q_dir)
@@ -2118,10 +2242,14 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         buckets: Dict[str, List[str]] = {name: [] for name in TEMPORAL_NK_BUCKET_NAMES}
 
         for uid, rec in self.test_dataset.records.items():
-            # NK/LK flags come from *temporal* split metadata (stored by TemporalSplit)
-            temporal_meta = rec.metadata.get("splits", {}).get(SplitType.TEMPORAL.value, {})
+            temporal_source, temporal_meta = self._find_temporal_metadata_namespace(rec)
+            if temporal_meta is None:
+                raise ValueError(
+                    f"TemporalSimilarityStratifiedSplit could not find temporal NK/LK metadata for test protein {uid}."
+                )
             is_nk = bool(temporal_meta.get("is_nk", False))
             is_lk = bool(temporal_meta.get("is_lk", False))
+            has_usable_structure = uid in usable_test_ids
 
             seq = float(seq_max.get(uid, 0.0))
             st = float(struct_max.get(uid, 0.0))
@@ -2145,6 +2273,11 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
             smeta["category"] = cat
             smeta["is_nk"] = is_nk
             smeta["is_lk"] = is_lk
+            smeta["has_usable_structure"] = has_usable_structure
+            smeta["struct_score_missing"] = not has_usable_structure
+            smeta["source_temporal_split"] = temporal_source
+            if "interval" in temporal_meta:
+                smeta["source_interval"] = temporal_meta["interval"]
 
             buckets[cat].append(uid)
 
@@ -2159,6 +2292,7 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
             f"train={len(self.train_dataset.records)} "
             f"val={len(self.val_dataset.records)} "
             f"test={len(self.test_dataset.records)} "
+            f"missing_structure={missing_test_structure_count} "
             f"LK={len(self.test_subsets['LK'].records)} "
             f"NK_easy={len(self.test_subsets['NK_easy'].records)} "
             f"NK_remote={len(self.test_subsets['NK_remote'].records)} "
@@ -2250,11 +2384,22 @@ class SplitArtifactWriter:
             subset_name: set(subset_ds.get_protein_ids())
             for subset_name, subset_ds in (result.test_subsets or {}).items()
         }
-        columns = ["uid"] + [column_name for _, column_name in ordered_pairs]
+        columns = ["uid"]
+        include_temporal_structure_flags = result.split_type == SplitType.TEMPORAL_SIMILARITY_STRATIFIED
+        if include_temporal_structure_flags:
+            columns.extend(["has_usable_structure", "struct_score_missing"])
+        columns.extend([column_name for _, column_name in ordered_pairs])
         rows: List[Dict[str, Any]] = []
 
         for uid in result.test.get_protein_ids():
             row: Dict[str, Any] = {"uid": uid}
+            if include_temporal_structure_flags:
+                smeta = result.test.records[uid].metadata.get("splits", {}).get(
+                    SplitType.TEMPORAL_SIMILARITY_STRATIFIED.value,
+                    {},
+                )
+                row["has_usable_structure"] = bool(smeta.get("has_usable_structure", False))
+                row["struct_score_missing"] = bool(smeta.get("struct_score_missing", False))
             for subset_name, column_name in ordered_pairs:
                 row[column_name] = uid in subset_members[subset_name]
             rows.append(row)

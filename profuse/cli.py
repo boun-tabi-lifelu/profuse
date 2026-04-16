@@ -704,6 +704,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
               help='Directory with structures (required for structural similarity split)')
 @click.option(
+    '--omit-structurally-unknown/--keep-structurally-unknown',
+    default=False,
+    show_default=True,
+    help='For temporal_similarity_stratified, omit test proteins without a usable structure file instead of retaining them with struct_max_to_reference=0.0.',
+)
+@click.option(
     '--foldseek-metric',
     type=click.Choice(['pident', 'tm_score']),
     default='pident',
@@ -730,6 +736,7 @@ def create_split(
     test_subset_reference_partitions: str = "train",
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
+    omit_structurally_unknown: bool = False,
     foldseek_metric: str = 'pident'
 ) -> None:
     """
@@ -742,14 +749,17 @@ def create_split(
             - sequence_similarity    : split using sequence identity thresholds (MMseqs by default; CD-HIT also supported)
             - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
             - temporal               : split by time using two dataset releases (needs --dataset-2)
-            - temporal_similarity_stratified : temporal split with fixed NK/LK sequence+tm_score subsets
+            - temporal_similarity_stratified : temporal NK/LK bucketing from either two releases or an already split temporal benchmark
             - species                : split by species (needs --species, optional --test-species)
 
         --dataset TEXT (required)
             Name of the dataset folder under <data_root>/benchmarks/ that contains dataset.json.
 
         --dataset-2 TEXT
-            Name of the second dataset folder under <data_root>/benchmarks/ (required for temporal split).
+            Name of the second dataset folder under <data_root>/benchmarks/.
+            Required for temporal splits and optional for temporal_similarity_stratified
+            when --dataset already exposes saved train/val/test partitions with
+            temporal NK/LK metadata.
 
         --dataset-similarity TEXT
             Reference dataset used to compute similarity against for subset-only
@@ -812,7 +822,12 @@ def create_split(
         Notes:
             - structural_similarity: requires Foldseek installed and accessible (and structures present).
             - temporal: requires --dataset-2, which should be another dataset folder with its own dataset.json.
-            - temporal_similarity_stratified: requires --dataset-2 and --structures-dir; it always uses Foldseek tm_score and fixed NK bucket thresholds.
+            - temporal_similarity_stratified: requires --structures-dir. You can either pass
+              --dataset and --dataset-2 as two releases, or pass a single already split
+              temporal benchmark such as profuse-cafa5. It always uses Foldseek tm_score
+              and fixed NK bucket thresholds. By default, proteins without a usable
+              structure are retained with struct_max_to_reference=0.0; use
+              --omit-structurally-unknown to drop them from the test split.
 
     Examples:
         - Random split (uses defaults: 10% test, 10% val)
@@ -846,6 +861,12 @@ def create_split(
 
         - Temporal similarity stratified split with fixed NK/LK buckets
         profuse create-split temporal_similarity_stratified --dataset exp_seq_only --dataset-2 exp_seq_only_next --structures-dir path/to/structures
+
+        - Temporal similarity stratified buckets on an existing temporal benchmark
+        profuse create-split temporal_similarity_stratified --dataset profuse-cafa5 --structures-dir path/to/structures
+
+        - Temporal similarity stratified buckets excluding proteins without usable structures
+        profuse create-split temporal_similarity_stratified --dataset profuse-cafa5 --structures-dir path/to/structures --omit-structurally-unknown
 
         - Species split (train on one species, test on another)
         profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
@@ -963,6 +984,7 @@ def create_split(
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,
                 "foldseek_metric": foldseek_metric,
+                "omit_structurally_unknown": omit_structurally_unknown,
                 "protein_ids": True,
                 "annotations": True,
                 "annotation_format": "cafa5",
