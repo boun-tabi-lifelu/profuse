@@ -7,7 +7,15 @@ import pytest
 
 from profuse.create_split import build_split_strategy_and_runner
 from profuse.data.dataset import ProteinDataset, ProteinRecord
-from profuse.data.split import SequenceSimilaritySplit, SpeciesSplit
+from profuse.data.split import (
+    SequenceSimilaritySplit,
+    SpeciesSplit,
+    TemporalSimilarityStratifiedSplit,
+    TEMPORAL_NK_SEQ_REMOTE_MAX,
+    TEMPORAL_NK_SEQ_EASY_MIN,
+    TEMPORAL_NK_STRUCT_REMOTE_MIN,
+    TEMPORAL_NK_STRUCT_EASY_MIN,
+)
 
 
 class TestBuildSplitStrategyAndRunner:
@@ -101,6 +109,27 @@ class TestBuildSplitStrategyAndRunner:
         assert isinstance(strategy, SequenceSimilaritySplit)
         assert strategy.sequence_backend == "mmseqs"
 
+    def test_sequence_similarity_split_accepts_train_val_test_subset_reference(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/sequence_dataset.json"],
+                    },
+                    "split": {
+                        "type": "sequence_similarity",
+                        "thresholds": [0.4],
+                        "test_subset_reference_partitions": "train,val",
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "sequence_split")
+
+        assert isinstance(strategy, SequenceSimilaritySplit)
+        assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+
     def test_sequence_similarity_split_rejects_unknown_backend(self, tmp_path):
         cfg = OmegaConf.create(
             {
@@ -119,6 +148,73 @@ class TestBuildSplitStrategyAndRunner:
 
         with pytest.raises(ValueError, match="Unsupported sequence similarity backend"):
             build_split_strategy_and_runner(cfg, tmp_path / "sequence_split")
+
+    def test_temporal_similarity_stratified_uses_fixed_tm_score_thresholds(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/t0.json", "/tmp/t1.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "temporal_similarity_stratified",
+                        "foldseek_metric": "pident",
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "temporal_similarity_split")
+
+        assert isinstance(strategy, TemporalSimilarityStratifiedSplit)
+        assert strategy.foldseek_kwargs["similarity_metric"] == "tm_score"
+        assert TEMPORAL_NK_SEQ_REMOTE_MAX == 0.3
+        assert TEMPORAL_NK_SEQ_EASY_MIN == 0.7
+        assert TEMPORAL_NK_STRUCT_REMOTE_MIN == 0.5
+        assert TEMPORAL_NK_STRUCT_EASY_MIN == 0.8
+
+    def test_temporal_similarity_stratified_accepts_existing_partitioned_dataset(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/profuse-cafa5/dataset.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "temporal_similarity_stratified",
+                    },
+                }
+            }
+        )
+
+        strategy, runner_cfg = build_split_strategy_and_runner(cfg, tmp_path / "temporal_similarity_split")
+
+        assert isinstance(strategy, TemporalSimilarityStratifiedSplit)
+        assert runner_cfg.dataset == "/tmp/profuse-cafa5/dataset.json"
+        assert runner_cfg.dataset_t1 is None
+
+    def test_temporal_similarity_stratified_accepts_omit_structurally_unknown(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/profuse-cafa5/dataset.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "temporal_similarity_stratified",
+                        "omit_structurally_unknown": True,
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "temporal_similarity_split")
+
+        assert isinstance(strategy, TemporalSimilarityStratifiedSplit)
+        assert strategy.omit_structurally_unknown is True
 
 
 def test_sequence_similarity_mmseqs_subsets_use_single_similarity_pass():
@@ -149,7 +245,13 @@ def test_sequence_similarity_mmseqs_subsets_use_single_similarity_pass():
     ) as mock_max_similarity, patch(
         "profuse.data.split.filter_by_similarity"
     ) as mock_filter_by_similarity:
-        subsets, enforced_subsets, uid_to_min_threshold = strategy._build_test_subsets(
+        (
+            subsets,
+            enforced_subsets,
+            uid_to_min_threshold,
+            max_similarity_to_train,
+            uid_to_difficulty_bucket,
+        ) = strategy._build_test_subsets(
             train_dataset,
             test_dataset,
         )
@@ -159,6 +261,9 @@ def test_sequence_similarity_mmseqs_subsets_use_single_similarity_pass():
     assert set(subsets["lt_40"].records) == {"test_low"}
     assert set(subsets["lt_70"].records) == {"test_low", "test_mid"}
     assert set(subsets["lt_95"].records) == {"test_low", "test_mid", "test_high"}
+    assert set(subsets["seq_hard"].records) == set()
+    assert set(subsets["seq_medium"].records) == {"test_low", "test_mid"}
+    assert set(subsets["seq_easy"].records) == {"test_high"}
     assert enforced_subsets[0.4] == {"test_low"}
     assert enforced_subsets[0.7] == {"test_low", "test_mid"}
     assert enforced_subsets[0.95] == {"test_low", "test_mid", "test_high"}
@@ -166,4 +271,14 @@ def test_sequence_similarity_mmseqs_subsets_use_single_similarity_pass():
         "test_low": 0.4,
         "test_mid": 0.7,
         "test_high": 0.95,
+    }
+    assert max_similarity_to_train == {
+        "test_low": 0.35,
+        "test_mid": 0.65,
+        "test_high": 0.92,
+    }
+    assert uid_to_difficulty_bucket == {
+        "test_low": "medium",
+        "test_mid": "medium",
+        "test_high": "easy",
     }

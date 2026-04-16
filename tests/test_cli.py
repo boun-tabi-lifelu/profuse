@@ -1364,6 +1364,37 @@ class TestCreateSplitCommand(TestCLIBase):
                     assert runner_cfg.dataset_similarity == dataset_name
                     assert runner_cfg.dataset_similarity_partition == "train"
 
+    def test_create_split_sequence_similarity_subset_mode_accepts_train_val_reference(self, runner, tmp_output_dir):
+        """Test create-split wiring for train+val subset references."""
+        dataset_name = "cafa3"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.cli._ensure_split_backend_available'):
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'sequence_similarity',
+                        '--dataset', dataset_name,
+                        '--dataset-partition', 'test',
+                        '--dataset-similarity-partition', 'train,val',
+                        '--test-subset-reference', 'train,val',
+                        '--output', str(tmp_output_dir / "split")
+                    ])
+
+                    assert result.exit_code == 0
+                    mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    runner_cfg = mock_run.call_args.args[1]
+                    assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+                    assert runner_cfg.dataset_similarity == dataset_name
+                    assert runner_cfg.dataset_similarity_partition == "train,val"
+
     def test_create_split_sequence_similarity_missing_backend_fails_before_creating_output(self, runner, tmp_output_dir):
         """Test create-split sequence similarity fails early when CD-HIT is unavailable."""
         dataset_name = "cafa3"

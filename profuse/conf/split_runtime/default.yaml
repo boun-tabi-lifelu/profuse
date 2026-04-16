@@ -11,6 +11,7 @@ dataset_t2: null
 dataset_similarity: null
 dataset_partition: null
 dataset_similarity_partition: null
+test_subset_reference_partitions: train
 
 # Where generated split artifacts are written
 output_dir: null
@@ -28,9 +29,15 @@ num_workers: 8
 # Similarity thresholds for sequence/structural split types
 thresholds: [0.4, 0.5, 0.7, 0.95]
 
-# Stratified temporal similarity options
-seq_thr: 50.0
-struct_thr: 0.5
+# For generated sequence/structural splits, score test subsets against:
+# - train
+# - train,val
+
+# Stratified temporal similarity buckets use fixed constants in code:
+# NK_easy: seq >= 0.7 or tm_score >= 0.8
+# NK_remote: seq < 0.3 and 0.5 <= tm_score < 0.8
+# NK_hard: seq < 0.3 and tm_score < 0.5
+# NK_intermediate: everything else
 
 # Saved files (must keep annotations+sequences true for runtime loading)
 protein_ids: true
