@@ -185,11 +185,21 @@ class FoldseekBaseline(AlignmentBasedBaseline):
 
     @staticmethod
     def _is_gpu_runtime_error(exc: Exception) -> bool:
-        msg = str(exc).lower()
+        # Strip command lines from diagnostics so '--gpu 1' in the command text
+        # does not trigger false-positive GPU runtime detection.
+        msg = "\n".join(
+            line for line in str(exc).lower().splitlines()
+            if not line.lstrip().startswith("command:")
+        )
         gpu_markers = (
             "cuda error",
+            "cuda runtime",
+            "cuda driver",
+            "no cuda-capable device",
+            "no cuda capable device",
+            "device-side assert",
+            "out of memory",
             "uncorrectable ecc",
-            "gpu",
             "ungapped prefilter matching step died",
         )
         return any(marker in msg for marker in gpu_markers)

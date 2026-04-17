@@ -477,6 +477,60 @@ def test_local_split_style_folder_autodetect(tmp_path: Path):
     assert mgr.dataset.metadata.get("source_format") == "split_proteins"
 
 
+def test_split_style_autodetect_preserves_detected_split_namespace(tmp_path: Path):
+    """Split metadata loaded with split_type=None should keep detected namespace."""
+    for split, uid in [("train", "PX1"), ("val", "PX2"), ("test", "PX3")]:
+        (tmp_path / f"{split}_sequences.fasta").write_text(f">{uid}\nMAAA\n")
+        (tmp_path / f"{split}_annotations.tsv").write_text(
+            f"EntryID\tterm\taspect\n{uid}\tGO:9000\tMFO\n"
+        )
+        (tmp_path / f"{split}.txt").write_text(
+            "uid,three_way_temporal,three_way_temporal_interval\n"
+            f"{uid},1,t0\n"
+        )
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format=None,
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    rec = mgr.dataset.records["PX1"]
+    assert "splits" in rec.metadata
+    assert "three_way_temporal" in rec.metadata["splits"]
+    assert "temporal" not in rec.metadata["splits"]
+
+
+def test_split_style_autodetect_prefers_temporal_similarity_over_temporal_prefix(tmp_path: Path):
+    """Auto-detection should keep the most specific split namespace."""
+    for split, uid in [("train", "PX1"), ("val", "PX2"), ("test", "PX3")]:
+        (tmp_path / f"{split}_sequences.fasta").write_text(f">{uid}\nMAAA\n")
+        (tmp_path / f"{split}_annotations.tsv").write_text(
+            f"EntryID\tterm\taspect\n{uid}\tGO:9000\tMFO\n"
+        )
+        (tmp_path / f"{split}.txt").write_text(
+            "uid,temporal_similarity_stratified,temporal_similarity_stratified_partition\n"
+            f"{uid},1,test\n"
+        )
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format=None,
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    rec = mgr.dataset.records["PX1"]
+    assert "splits" in rec.metadata
+    assert "temporal_similarity_stratified" in rec.metadata["splits"]
+    assert "temporal" not in rec.metadata["splits"]
+
+
 def test_registry_spec_without_loader_fn_uses_spec_format(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

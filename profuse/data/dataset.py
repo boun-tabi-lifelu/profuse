@@ -1702,21 +1702,23 @@ class ProteinDataset:
     def _load_split_metadata(
         meta_path: Union[str, Path],
         split_type: Optional[str] = "temporal",
-    ) -> Dict[str, Dict[str, Any]]:
+    ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
         """
         Load split metadata from `<split>.txt` (CSV with header like
 
             uid,temporal,temporal_interval,temporal_is_lk,...
             temporal_nk_aspects_MFO, ...
 
-        Returns:
-            Dict[uid, split_info_dict] where split_info_dict is suitable to
-            stash into record.metadata["splits"][split_type].
+                Returns:
+                        Tuple of:
+                        - Dict[uid, split_info_dict] where split_info_dict is suitable to
+                            stash into record.metadata["splits"][effective_split_type]
+                        - The effective split type that was used (may be auto-detected)
         """
         meta_path = Path(meta_path)
         if not meta_path.exists():
             logger.warning(f"Split metadata file not found': {meta_path}")
-            return {}
+            return {}, split_type
 
         df = pd.read_csv(meta_path, dtype=object)
         if "uid" not in df.columns:
@@ -1725,11 +1727,16 @@ class ProteinDataset:
         # Resolve split type from columns when needed.
         # This is required for split-style datasets written by non-temporal split types
         # (e.g. three_way_temporal), where metadata columns are prefixed with that type.
-        def _has_columns_for_type(candidate: str) -> bool:
-            return candidate in df.columns or any(c.startswith(f"{candidate}_") for c in df.columns)
+        def _match_score_for_type(candidate: str) -> Optional[Tuple[int, int]]:
+            has_exact = candidate in df.columns
+            has_prefixed = any(c.startswith(f"{candidate}_") for c in df.columns)
+            if not (has_exact or has_prefixed):
+                return None
+            # Prefer exact matches and then longer/more-specific prefixes.
+            return (1 if has_exact else 0, len(candidate))
 
         effective_split_type: Optional[str] = split_type
-        if effective_split_type and not _has_columns_for_type(effective_split_type):
+        if effective_split_type and _match_score_for_type(effective_split_type) is None:
             logger.warning(
                 "Requested split_type='%s' not found in %s; trying auto-detection.",
                 effective_split_type,
@@ -1741,24 +1748,31 @@ class ProteinDataset:
             # Prefer explicit temporal-family split names first.
             candidates = (
                 "three_way_temporal",
-                "temporal",
                 "temporal_similarity_stratified",
+                "temporal",
                 "sequence_similarity",
                 "structural_similarity",
                 "random",
                 "species",
             )
+            best_candidate: Optional[str] = None
+            best_score: Optional[Tuple[int, int]] = None
             for candidate in candidates:
-                if _has_columns_for_type(candidate):
-                    effective_split_type = candidate
-                    break
+                score = _match_score_for_type(candidate)
+                if score is None:
+                    continue
+                if best_score is None or score > best_score:
+                    best_candidate = candidate
+                    best_score = score
+
+            effective_split_type = best_candidate
 
             if effective_split_type is None:
                 logger.warning(
                     "Could not infer split_type from %s columns; split metadata will be empty.",
                     meta_path,
                 )
-                return {}
+                return {}, None
 
         # columns belonging to this split_type
         prefix = f"{effective_split_type}_"
@@ -1808,7 +1822,7 @@ class ProteinDataset:
         logger.info(
             f"Loaded split metadata for {len(metadata_by_uid)} proteins from {meta_path}"
         )
-        return metadata_by_uid
+        return metadata_by_uid, effective_split_type
 
 
     @classmethod
@@ -1817,7 +1831,7 @@ class ProteinDataset:
         root: Union[str, Path],
         split: Literal["train", "val", "test"],
         *,
-        split_type: str = "temporal",
+        split_type: Optional[str] = "temporal",
         log_stats: bool = True,
     ) -> "ProteinDataset":
         """
@@ -1835,8 +1849,11 @@ class ProteinDataset:
         root = Path(root)
         seqs = cls.load_sequences(root / f"{split}_sequences.fasta")
         anns = cls.load_annotations(root / f"{split}_annotations.tsv")
-        split_meta = cls._load_split_metadata(root / f"{split}.txt", split_type=split_type)
-        split_namespace = split_type if split_type is not None else "temporal"
+        split_meta, effective_split_type = cls._load_split_metadata(
+            root / f"{split}.txt",
+            split_type=split_type,
+        )
+        split_namespace = effective_split_type or split_type or "temporal"
 
         all_ids: Set[str] = set(seqs.keys()) | set(anns.keys()) | set(split_meta.keys())
         dataset = cls()

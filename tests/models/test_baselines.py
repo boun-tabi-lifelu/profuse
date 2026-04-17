@@ -180,6 +180,89 @@ class TestFoldseekBaseline:
         )
 
     @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_is_gpu_runtime_error_ignores_command_gpu_flag_text(self, _mock_check, temp_work_dir):
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=True)
+
+        exc = RuntimeError(
+            "Foldseek search failed\n"
+            "Command: foldseek search q t a tmp --gpu 1\n"
+            "stderr: failed to open index file"
+        )
+
+        assert baseline._is_gpu_runtime_error(exc) is False
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_is_gpu_runtime_error_matches_cuda_failures(self, _mock_check, temp_work_dir):
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=True)
+
+        exc = RuntimeError(
+            "Foldseek search failed\n"
+            "stderr: CUDA error: uncorrectable ECC error encountered"
+        )
+
+        assert baseline._is_gpu_runtime_error(exc) is True
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_run_search_with_gpu_fallback_retries_once_on_gpu_error(self, _mock_check, temp_work_dir):
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=True)
+        baseline.db_path = str(temp_work_dir / "db")
+        baseline.search_db_path = str(temp_work_dir / "db_pad")
+
+        calls = []
+
+        def fake_run(cmd, operation_name, success_message=None):
+            calls.append((cmd, operation_name))
+            if operation_name == "Foldseek batch search":
+                raise RuntimeError(
+                    "Foldseek failed\n"
+                    "stderr: CUDA error: uncorrectable ECC error encountered"
+                )
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        with patch("profuse.models.baselines.foldseek.run_command_with_error_handling", side_effect=fake_run):
+            baseline._run_search_with_gpu_fallback(
+                "query_db",
+                "aln_db",
+                "tmp_dir",
+                max_seqs=32,
+                operation_name="Foldseek batch search",
+            )
+
+        assert baseline.use_gpu is False
+        assert baseline.search_db_path == baseline.db_path
+        assert len(calls) == 2
+        assert calls[0][1] == "Foldseek batch search"
+        assert calls[1][1] == "Foldseek batch search (CPU fallback)"
+        assert "--gpu" in calls[0][0]
+        assert "--gpu" not in calls[1][0]
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_run_search_with_gpu_fallback_does_not_retry_on_non_gpu_error(self, _mock_check, temp_work_dir):
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=True)
+        baseline.db_path = str(temp_work_dir / "db")
+        baseline.search_db_path = str(temp_work_dir / "db_pad")
+
+        def fake_run(cmd, operation_name, success_message=None):
+            raise RuntimeError(
+                "Foldseek failed\n"
+                "Command: foldseek search q t a tmp --gpu 1\n"
+                "stderr: failed to open target index"
+            )
+
+        with patch("profuse.models.baselines.foldseek.run_command_with_error_handling", side_effect=fake_run):
+            with pytest.raises(RuntimeError, match="failed to open target index"):
+                baseline._run_search_with_gpu_fallback(
+                    "query_db",
+                    "aln_db",
+                    "tmp_dir",
+                    max_seqs=32,
+                    operation_name="Foldseek batch search",
+                )
+
+        assert baseline.use_gpu is True
+        assert baseline.search_db_path.endswith("db_pad")
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
     def test_max_similarity_to_train_batches_queries(self, _mock_check, temp_work_dir):
         from profuse.data.dataset import ProteinRecord
 
