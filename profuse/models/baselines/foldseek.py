@@ -183,6 +183,58 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             cmd.extend(["--gpu", "1"])
         return cmd
 
+    @staticmethod
+    def _is_gpu_runtime_error(exc: Exception) -> bool:
+        msg = str(exc).lower()
+        gpu_markers = (
+            "cuda error",
+            "uncorrectable ecc",
+            "gpu",
+            "ungapped prefilter matching step died",
+        )
+        return any(marker in msg for marker in gpu_markers)
+
+    def _run_search_with_gpu_fallback(
+        self,
+        query_db: str,
+        aln_db: str,
+        tmp_search_dir: str,
+        *,
+        max_seqs: int,
+        operation_name: str,
+    ) -> None:
+        cmd = self.build_search_command(
+            query_db,
+            self.search_db_path,
+            aln_db,
+            tmp_search_dir,
+            max_seqs=max_seqs,
+        )
+
+        try:
+            run_command_with_error_handling(cmd, operation_name)
+            return
+        except RuntimeError as exc:
+            if not self.use_gpu or not self._is_gpu_runtime_error(exc):
+                raise
+
+            logger.warning(
+                "Foldseek GPU search failed (%s). Falling back to CPU and retrying once.",
+                operation_name,
+            )
+            self.use_gpu = False
+            # CPU search does not require a padded target DB.
+            self.search_db_path = self.db_path
+
+            cpu_cmd = self.build_search_command(
+                query_db,
+                self.search_db_path,
+                aln_db,
+                tmp_search_dir,
+                max_seqs=max_seqs,
+            )
+            run_command_with_error_handling(cpu_cmd, f"{operation_name} (CPU fallback)")
+
     def padded_db_path_for(self, db_path: str) -> str:
         return f"{db_path}_pad"
 
@@ -342,15 +394,12 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             tmp_search_dir = os.path.join(tmp, "tmp")
             os.makedirs(tmp_search_dir, exist_ok=True)
 
-            run_command_with_error_handling(
-                self.build_search_command(
-                    query_db,
-                    self.search_db_path,
-                    aln_db,
-                    tmp_search_dir,
-                    max_seqs=self.k + 10,
-                ),
-                "Foldseek search",
+            self._run_search_with_gpu_fallback(
+                query_db,
+                aln_db,
+                tmp_search_dir,
+                max_seqs=self.k + 10,
+                operation_name="Foldseek search",
             )
 
             # 3) Convert alignments → TSV
@@ -423,15 +472,12 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             )
 
             os.makedirs(tmp_search_dir, exist_ok=True)
-            run_command_with_error_handling(
-                self.build_search_command(
-                    query_db,
-                    self.search_db_path,
-                    aln_db,
-                    tmp_search_dir,
-                    max_seqs=self.k + 10,
-                ),
-                "Foldseek batch search",
+            self._run_search_with_gpu_fallback(
+                query_db,
+                aln_db,
+                tmp_search_dir,
+                max_seqs=self.k + 10,
+                operation_name="Foldseek batch search",
             )
 
             run_command_with_error_handling(
