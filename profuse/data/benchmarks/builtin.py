@@ -66,6 +66,37 @@ benchmark_registry.register(BenchmarkSpec(
     loader_fn=None,  # We should implement new loaders since structure is quite different
 ))
 
+
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-cafa3",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3.zip",
+    expected_size=65 * 1024 * 1024,
+    extracted_dir="profuse-cafa3",
+    description="profuse CAFA3 benchmark",
+    format="cafa5",
+    loader_fn=load_cafa5,  
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-cafa3-L-min10",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-L-min10.zip",
+    expected_size=65 * 1024 * 1024,
+    extracted_dir="profuse-cafa3-L-min10",
+    description="profuse CAFA3 dataset filtered labels with at least 10 annotations",
+    format="cafa5",
+    loader_fn=load_cafa5,  
+))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-cafa3-L-min50",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-L-min50.zip",
+    expected_size=65 * 1024 * 1024,
+    extracted_dir="profuse-cafa3-L-min50",
+    description="profuse CAFA3 dataset filtered labels with at least 50 annotations",
+    format="cafa5",
+    loader_fn=load_cafa5,  
+))
+
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa5-unfiltered",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5.zip",

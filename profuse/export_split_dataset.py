@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import argparse
+import logging
+import shutil
+from pathlib import Path
+from typing import Iterable, Sequence
+
+from profuse.data.dataset import ProteinDataset
+from profuse.data.split import (
+    SplitArtifactWriter,
+    SplitSaveOptions,
+    _load_dataset_with_manager,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _ids_from_split_metadata(raw_value: object) -> list[str]:
+    if raw_value is None:
+        return []
+    if isinstance(raw_value, dict):
+        if "uids" in raw_value and isinstance(raw_value["uids"], (list, tuple, set)):
+            return [str(uid) for uid in raw_value["uids"]]
+        return [str(uid) for uid, include in raw_value.items() if include]
+    if isinstance(raw_value, (list, tuple, set)):
+        return [str(uid) for uid in raw_value]
+    return []
+
+
+def select_split_dataset(dataset: ProteinDataset, split: str) -> ProteinDataset:
+    split_dataset = dataset.get_split(split)
+    if split_dataset.records:
+        return split_dataset
+
+    split_ids = _ids_from_split_metadata((dataset.metadata.get("splits", {}) or {}).get(split))
+    if split_ids:
+        return dataset.filter_by_protein_ids(split_ids, inplace=False)
+
+    raise ValueError(
+        f"Dataset does not expose a non-empty '{split}' split via record metadata or dataset metadata."
+    )
+
+
+def maybe_select_split_dataset(dataset: ProteinDataset, split: str) -> ProteinDataset | None:
+    try:
+        return select_split_dataset(dataset, split)
+    except ValueError:
+        return None
+
+
+def copy_root_obo_files(source_dir: Path, output_dir: Path) -> list[Path]:
+    copied: list[Path] = []
+    if not source_dir.is_dir():
+        return copied
+
+    for obo_path in sorted(source_dir.glob("*.obo")):
+        if obo_path.is_file():
+            destination = output_dir / obo_path.name
+            shutil.copy2(obo_path, destination)
+            copied.append(destination)
+    return copied
+
+
+def export_split_dataset(
+    *,
+    dataset_ref: str | Path,
+    output_dir: Path,
+    go_obo_path: str | Path | None = None,
+    support_threshold: int | None = None,
+    annotation_format: str = "cafa5",
+    test_subset_manifest: str | Path | None = None,
+    test_subset_manifest_name: str = "test.csv",
+    copy_obo_files: bool = True,
+) -> Path:
+    dataset = _load_dataset_with_manager(
+        dataset_ref,
+        go_obo_path=go_obo_path,
+        support_threshold=support_threshold,
+        transform_labels=False,
+    )
+
+    train_dataset = maybe_select_split_dataset(dataset, "train")
+    val_dataset = maybe_select_split_dataset(dataset, "val")
+    test_dataset = maybe_select_split_dataset(dataset, "test")
+
+    if train_dataset is None or not train_dataset.records:
+        raise ValueError("Dataset does not expose a non-empty 'train' split.")
+    if test_dataset is None or not test_dataset.records:
+        raise ValueError("Dataset does not expose a non-empty 'test' split.")
+    if val_dataset is None:
+        val_dataset = ProteinDataset()
+
+    output_dir = Path(output_dir).expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    save_opts = SplitSaveOptions(
+        output_path=output_dir,
+        protein_ids=True,
+        annotations=True,
+        sequences=True,
+        annotation_format=annotation_format,  # type: ignore[arg-type]
+        save_test_subset_manifest=False,
+    )
+    SplitArtifactWriter.save_part(train_dataset, output_dir, "train", save_opts)
+    SplitArtifactWriter.save_part(val_dataset, output_dir, "val", save_opts)
+    SplitArtifactWriter.save_part(test_dataset, output_dir, "test", save_opts)
+
+    if test_subset_manifest is not None:
+        manifest_src = Path(test_subset_manifest).expanduser().resolve()
+        if not manifest_src.is_file():
+            raise FileNotFoundError(f"Test subset manifest not found: {manifest_src}")
+        shutil.copy2(manifest_src, output_dir / test_subset_manifest_name)
+
+    source_dir = Path(dataset_ref).expanduser()
+    if copy_obo_files and source_dir.exists():
+        copied_obo = copy_root_obo_files(source_dir, output_dir)
+    else:
+        copied_obo = []
+
+    logger.info(
+        "Exported split dataset source=%s output=%s train=%d val=%d test=%d copied_obo=%s manifest=%s",
+        dataset_ref,
+        output_dir,
+        len(train_dataset.records),
+        len(val_dataset.records),
+        len(test_dataset.records),
+        ",".join(path.name for path in copied_obo) if copied_obo else "none",
+        test_subset_manifest_name if test_subset_manifest is not None else "none",
+    )
+    return output_dir
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Export a dataset artifact that already contains split metadata into "
+            "split-style train/val/test files: *.txt, *_annotations.tsv, *_sequences.fasta."
+        )
+    )
+    parser.add_argument(
+        "dataset",
+        help="Dataset reference or local dataset directory/file.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Directory where split-style files will be written.",
+    )
+    parser.add_argument(
+        "--go-obo",
+        type=Path,
+        help="Optional GO OBO path forwarded to dataset loading.",
+    )
+    parser.add_argument(
+        "--support-threshold",
+        type=int,
+        help="Optional support threshold forwarded to dataset loading.",
+    )
+    parser.add_argument(
+        "--annotation-format",
+        default="cafa5",
+        choices=["cafa5", "pdbch"],
+        help="Annotation writer format for *_annotations.tsv files.",
+    )
+    parser.add_argument(
+        "--test-subset-manifest",
+        type=Path,
+        help="Optional test.csv source to copy into the output directory.",
+    )
+    parser.add_argument(
+        "--test-subset-manifest-name",
+        default="test.csv",
+        help="Filename for the copied test subset manifest. Default: test.csv",
+    )
+    parser.add_argument(
+        "--no-copy-obo",
+        action="store_true",
+        help="Do not copy root-level *.obo files from the dataset source directory.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Enable INFO-level logging.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(levelname)s:%(name)s:%(message)s",
+    )
+
+    export_split_dataset(
+        dataset_ref=args.dataset,
+        output_dir=args.output_dir,
+        go_obo_path=args.go_obo,
+        support_threshold=args.support_threshold,
+        annotation_format=args.annotation_format,
+        test_subset_manifest=args.test_subset_manifest,
+        test_subset_manifest_name=args.test_subset_manifest_name,
+        copy_obo_files=not args.no_copy_obo,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
