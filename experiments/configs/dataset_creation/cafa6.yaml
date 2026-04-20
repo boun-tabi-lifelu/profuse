@@ -10,8 +10,8 @@ sources:
   uniprot:
     enabled: true
     versions:
-      - "2025_01"  # t0 (train)
-      - "2025_03"  # t1 (val)
+      - "2025_03"  # t0 (train)
+      - "2026_01"  # t1 (val)
   goa:
     enabled: false
   go:
@@ -39,12 +39,12 @@ filtering:
 # Datasets to create
 datasets:
   - name: cafa6_t0
-    uniprot_version: "2025_01"
-    description: "Training reference (Uniprot 2025_01)"
+    uniprot_version: "2025_03"
+    description: "Training reference (Uniprot 2025_03)"
     
   - name: cafa6_t1
-    uniprot_version: "2025_03"
-    description: "Validation reference (Uniprot 2025_03)"
+    uniprot_version: "2026_01"
+    description: "Validation reference (Uniprot 2026_01)"
 
 # GO processing options
 go_processing:

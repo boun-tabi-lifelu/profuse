@@ -12,14 +12,14 @@ pip install -e .
 
 # t0
 profuse create-dataset --name cafa6_t0 \
-  --uniprot-version 2025_01 \
+  --uniprot-version 2025_03 \
   --go-version 2025-06-01 \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
   
 
 # t1
 profuse create-dataset --name cafa6_t1 \
-  --uniprot-version 2025_03 \
+  --uniprot-version 2026_01 \
   --go-version 2025-06-01 \
   --evidence-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
 
