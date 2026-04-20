@@ -1519,7 +1519,7 @@ class ProteinDataset:
 
             for split_type in sorted(all_split_types):
                 info = splits.get(split_type, {}) or {}
-                row[split_type] = bool(info)
+                row[split_type] = split_type in splits
 
                 # scalar fields
                 for field in sorted(scalar_fields.get(split_type, [])):
@@ -1647,7 +1647,11 @@ class ProteinDataset:
             logger.warning(f"Annotation file not found: {ann_path}")
             return {}
         if layout == "long":
-            df = pd.read_csv(ann_path, sep="\t", dtype=str)
+            try:
+                df = pd.read_csv(ann_path, sep="\t", dtype=str)
+            except pd.errors.EmptyDataError:
+                logger.info("Annotation file is empty, treating as no annotations: %s", ann_path)
+                return {}
             # be a bit forgiving with column names
             col_map = {c.lower(): c for c in df.columns}
             entry_col = col_map.get("entryid", None)
@@ -1691,10 +1695,15 @@ class ProteinDataset:
         split_type: str = "temporal",
     ) -> Dict[str, Dict[str, Any]]:
         """
-        Load split metadata from `<split>.txt` (CSV with header like
+        Load split metadata from `<split>.txt`.
 
-            uid,temporal,temporal_interval,temporal_is_lk,...
-            temporal_nk_aspects_MFO, ...
+        Supported formats:
+            1. CSV with a header like
+
+               uid,temporal,temporal_interval,temporal_is_lk,...
+               temporal_nk_aspects_MFO, ...
+
+            2. Plain text with one UID per line and no header.
 
         Returns:
             Dict[uid, split_info_dict] where split_info_dict is suitable to
@@ -1705,8 +1714,28 @@ class ProteinDataset:
             logger.warning(f"Split metadata file not found': {meta_path}")
             return {}
 
-        df = pd.read_csv(meta_path, dtype=object)
+        try:
+            df = pd.read_csv(meta_path, dtype=object)
+        except pd.errors.EmptyDataError:
+            logger.info("Split metadata file is empty, treating as no split metadata: %s", meta_path)
+            return {}
         if "uid" not in df.columns:
+            plain_df = pd.read_csv(meta_path, dtype=object, header=None)
+            if plain_df.shape[1] == 1:
+                metadata_by_uid: Dict[str, Dict[str, Any]] = {}
+                for raw_uid in plain_df.iloc[:, 0]:
+                    if pd.isna(raw_uid):
+                        continue
+                    uid = str(raw_uid).strip()
+                    if not uid:
+                        continue
+                    metadata_by_uid[uid] = {}
+                logger.info(
+                    "Loaded split membership for %d proteins from headerless split file %s",
+                    len(metadata_by_uid),
+                    meta_path,
+                )
+                return metadata_by_uid
             raise ValueError(f"No 'uid' column in split file: {meta_path}")
 
         # columns belonging to this split_type

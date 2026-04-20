@@ -49,6 +49,10 @@ def maybe_select_split_dataset(dataset: ProteinDataset, split: str) -> ProteinDa
         return None
 
 
+def _has_any_annotations(dataset: ProteinDataset) -> bool:
+    return any(record.go_annotations for record in dataset.records.values())
+
+
 def copy_root_obo_files(source_dir: Path, output_dir: Path) -> list[Path]:
     copied: list[Path] = []
     if not source_dir.is_dir():
@@ -88,9 +92,6 @@ def export_split_dataset(
         raise ValueError("Dataset does not expose a non-empty 'train' split.")
     if test_dataset is None or not test_dataset.records:
         raise ValueError("Dataset does not expose a non-empty 'test' split.")
-    if val_dataset is None:
-        val_dataset = ProteinDataset()
-
     output_dir = Path(output_dir).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -103,7 +104,14 @@ def export_split_dataset(
         save_test_subset_manifest=False,
     )
     SplitArtifactWriter.save_part(train_dataset, output_dir, "train", save_opts)
-    SplitArtifactWriter.save_part(val_dataset, output_dir, "val", save_opts)
+    val_exported = False
+    if val_dataset is None or not val_dataset.records:
+        logger.info("Skipping val export because the validation split is empty or unavailable.")
+    elif not _has_any_annotations(val_dataset):
+        logger.info("Skipping val export because the validation split has no GO annotations.")
+    else:
+        SplitArtifactWriter.save_part(val_dataset, output_dir, "val", save_opts)
+        val_exported = True
     SplitArtifactWriter.save_part(test_dataset, output_dir, "test", save_opts)
 
     if test_subset_manifest is not None:
@@ -123,11 +131,13 @@ def export_split_dataset(
         dataset_ref,
         output_dir,
         len(train_dataset.records),
-        len(val_dataset.records),
+        len(val_dataset.records) if val_dataset is not None else 0,
         len(test_dataset.records),
         ",".join(path.name for path in copied_obo) if copied_obo else "none",
         test_subset_manifest_name if test_subset_manifest is not None else "none",
     )
+    if not val_exported:
+        logger.info("Validation split was omitted from release export output=%s", output_dir)
     return output_dir
 
 
