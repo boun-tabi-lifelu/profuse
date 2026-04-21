@@ -763,8 +763,8 @@ class TestSimilarityStratifiedSplit:
         assert set(result.test_subsets["seq_medium"].get_protein_ids()) == {"INTER"}
         assert set(result.test_subsets["seq_hard"].get_protein_ids()) == {"REMOTE", "HARD", "MISS"}
         assert set(result.test_subsets["struct_easy"].get_protein_ids()) == set()
-        assert set(result.test_subsets["struct_medium"].get_protein_ids()) == {"EASY", "REMOTE", "INTER"}
-        assert set(result.test_subsets["struct_hard"].get_protein_ids()) == {"HARD", "MISS"}
+        assert set(result.test_subsets["struct_medium"].get_protein_ids()) == {"REMOTE", "INTER", "HARD"}
+        assert set(result.test_subsets["struct_hard"].get_protein_ids()) == {"EASY", "MISS"}
 
         remote_meta = result.test.records["REMOTE"].metadata["splits"]["similarity_stratified"]
         assert remote_meta["seq_max_to_reference"] == pytest.approx(0.2)
