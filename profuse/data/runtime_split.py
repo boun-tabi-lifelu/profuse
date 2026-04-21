@@ -17,6 +17,7 @@ from profuse.data.split import (
     BaseSplitStrategy,
     RandomSplit,
     RunnerConfig,
+    SimilarityStratifiedSplit,
     SequenceSimilaritySplit,
     SpeciesSplit,
     StructuralSimilaritySplit,
@@ -89,12 +90,21 @@ def _normalize_split_type(split_type: str) -> str:
     return aliases.get(key, key)
 
 
+def _default_test_subset_reference_partitions(split_type: str) -> str:
+    return "train,val" if split_type == "similarity_stratified" else "train"
+
+
 def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitStrategy:
     split_type = _normalize_split_type(str(split_cfg.get("type", "random")))
     strategy_name = str(split_cfg.get("strategy", "")).strip().lower().replace("-", "_")
     test_ratio = float(split_cfg.get("test_ratio", 0.1))
     val_ratio = float(split_cfg.get("val_ratio", 0.1))
     seed = int(split_cfg.get("seed", 42))
+    raw_test_subset_reference_partitions = split_cfg.get("test_subset_reference_partitions")
+    if raw_test_subset_reference_partitions is None or str(raw_test_subset_reference_partitions).strip() == "":
+        test_subset_reference_partitions = _default_test_subset_reference_partitions(split_type)
+    else:
+        test_subset_reference_partitions = str(raw_test_subset_reference_partitions)
 
     if split_type == "random":
         return RandomSplit(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
@@ -135,6 +145,7 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
             val_ratio=val_ratio,
             seed=seed,
             n_jobs=int(split_cfg.get("num_workers", 8)),
+            test_subset_reference_partitions=test_subset_reference_partitions,
         )
 
     if split_type == "structural_similarity":
@@ -150,25 +161,42 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
             seed=seed,
             num_workers=int(split_cfg.get("num_workers", 8)),
             query_suffix=str(split_cfg.get("query_suffix", ".cif")),
+            test_subset_reference_partitions=test_subset_reference_partitions,
         )
 
     if split_type == "temporal_similarity_stratified":
         work_dir_raw = split_cfg.get("work_dir")
         work_dir = Path(str(work_dir_raw)).expanduser() if work_dir_raw else output_dir / "split_work"
         return TemporalSimilarityStratifiedSplit(
-            seq_thr=float(split_cfg.get("seq_thr", 50.0)),
-            struct_thr=float(split_cfg.get("struct_thr", 0.5)),
+            val_ratio=val_ratio,
+            seed=seed,
+            num_workers=int(split_cfg.get("num_workers", 8)),
+            query_suffix=str(split_cfg.get("query_suffix", ".cif")),
+            omit_structurally_unknown=bool(split_cfg.get("omit_structurally_unknown", False)),
+            work_dir=str(work_dir),
+            foldseek_kwargs={"similarity_metric": "tm_score"},
+        )
+
+    if split_type == "similarity_stratified":
+        work_dir_raw = split_cfg.get("work_dir")
+        work_dir = Path(str(work_dir_raw)).expanduser() if work_dir_raw else output_dir / "split_work"
+        return SimilarityStratifiedSplit(
+            test_ratio=test_ratio,
             val_ratio=val_ratio,
             seed=seed,
             num_workers=int(split_cfg.get("num_workers", 8)),
             query_suffix=str(split_cfg.get("query_suffix", ".cif")),
             work_dir=str(work_dir),
+            test_subset_reference_partitions=test_subset_reference_partitions,
+            omit_structurally_unknown=bool(split_cfg.get("omit_structurally_unknown", False)),
+            foldseek_kwargs={"similarity_metric": "tm_score"},
         )
 
     raise ValueError(
         f"Unsupported split_runtime.type='{split_type}'. "
         "Expected one of: random, species, temporal, three_way_temporal, "
-        "sequence_similarity, structural_similarity, temporal_similarity_stratified."
+        "sequence_similarity, structural_similarity, temporal_similarity_stratified, "
+        "similarity_stratified."
     )
 
 
@@ -208,11 +236,11 @@ def run_runtime_split(
         dataset_similarity = dataset_t0
 
     split_type = _normalize_split_type(str(split_cfg.get("type", "random")))
-    if split_type in {"temporal", "three_way_temporal", "temporal_similarity_stratified"} and not dataset_t1:
+    if split_type in {"temporal", "three_way_temporal"} and not dataset_t1:
         raise ValueError(f"split_runtime.type={split_type} requires split_runtime.dataset_t1")
     if split_type == "three_way_temporal" and not dataset_t2:
         raise ValueError("split_runtime.type=three_way_temporal requires split_runtime.dataset_t2")
-    if split_type in {"structural_similarity", "temporal_similarity_stratified"} and not split_cfg.get("structures_dir"):
+    if split_type in {"structural_similarity", "temporal_similarity_stratified", "similarity_stratified"} and not split_cfg.get("structures_dir"):
         raise ValueError(f"split_runtime.type={split_type} requires split_runtime.structures_dir")
 
     annotations = bool(split_cfg.get("annotations", True))

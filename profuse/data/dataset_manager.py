@@ -342,6 +342,7 @@ class ProteinDatasetManager:
             split_datasets[split] = ProteinDataset.load_proteins(
                 root=root,
                 split=split,
+                split_type=None,
                 log_stats=False,
             )
 

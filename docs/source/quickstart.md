@@ -126,6 +126,16 @@ profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.4
 profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA
 ```
 
+`sequence_similarity` uses MMseqs by default and produces a `test.csv` manifest when
+test subsets are written. The manifest keeps the legacy cumulative novelty columns
+(`seq_30`, `seq_40`, ...) and, for MMseqs sequence splits, also adds disjoint
+difficulty buckets (`seq_hard`, `seq_medium`, `seq_easy`). For existing split
+datasets, use `--dataset-similarity-partition train` or `train,val` to decide
+which reference partitions define those test subsets. For newly generated
+sequence or structural splits, use `--test-subset-reference train` or
+`train,val` to score the test subsets against the generated reference set you
+want.
+
 ## Next
 
 - [Dataset Creation Tutorial](tutorials/dataset_creation.md)

@@ -126,6 +126,13 @@ profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.4
 profuse create-split temporal --dataset cafa5_t0 --dataset-2 cafa5_t1 --dataset-3 cafa5_t2
 ```
 
+Notes:
+- `sequence_similarity` uses MMseqs by default. CD-HIT is still available via `--sequence-backend cdhit`.
+- Similarity-based splits write legacy cumulative novelty subsets such as `lt_30`, `lt_40`, ... and a `test.csv` manifest.
+- MMseqs sequence splits also write disjoint difficulty buckets: `seq_hard`, `seq_medium`, `seq_easy`.
+- Structural similarity splits also write disjoint difficulty buckets: `struct_hard`, `struct_medium`, `struct_easy`.
+- For subset-only runs on existing splits, choose the reference scope with `--dataset-similarity-partition train` or `--dataset-similarity-partition train,val`.
+- For newly generated sequence/structural splits, keep the default `--test-subset-reference train` or use `--test-subset-reference train,val` to score test subsets against both generated train and val.
 For structural similarity splits, `--num-workers` controls parallel similarity
 search/filtering. Foldseek GPU search is enabled automatically when a CUDA
 device is visible; use `CUDA_VISIBLE_DEVICES=0` for one GPU or

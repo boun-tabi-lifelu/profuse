@@ -86,6 +86,16 @@ benchmark_registry.register(BenchmarkSpec(
     loader_fn=None,  
 ))
 
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-cafa5-new",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5-new.zip",
+    expected_size=70 * 1024 * 1024,
+    extracted_dir="profuse-cafa5-new",
+    description="profuse CAFA5 benchmark dataset - new version",
+    format="profuse-cafa5",
+    loader_fn=None,  
+))
+
 
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-blastknn-unpropagated",
