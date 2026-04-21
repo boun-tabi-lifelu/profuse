@@ -14,7 +14,7 @@ from profuse.models.baselines.foldseek import FoldseekBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 from profuse.models.baselines.base import Baseline
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
-from profuse.data.dataset import ProteinDataset
+from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
 
 
 @pytest.fixture
@@ -306,6 +306,122 @@ class TestFoldseekBaseline:
             "Foldseek batch convertalis",
         ]
 
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_prepare_dataset_structure_dirs_builds_uid_symlinks(self, _mock_check, temp_work_dir):
+        structures_dir = temp_work_dir / "structures"
+        structures_dir.mkdir()
+        (structures_dir / "train_source.pdb").write_text("ATOM\n")
+        (structures_dir / "query_source.pdb").write_text("ATOM\n")
+
+        train_dataset = ProteinDataset.from_records(
+            [
+                ProteinRecord(
+                    uid="TR1",
+                    sequence="AAA",
+                    structures={
+                        "TR1": StructureInfo(
+                            source="pdb",
+                            structure_id="train_source",
+                            path=str(structures_dir / "train_source.pdb"),
+                        )
+                    },
+                    preferred_structure_id="TR1",
+                )
+            ]
+        )
+        query_dataset = ProteinDataset.from_records(
+            [
+                ProteinRecord(
+                    uid="Q1",
+                    sequence="BBB",
+                    structures={
+                        "Q1": StructureInfo(
+                            source="pdb",
+                            structure_id="query_source",
+                            path=str(structures_dir / "query_source.pdb"),
+                        )
+                    },
+                    preferred_structure_id="Q1",
+                )
+            ]
+        )
+
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=False)
+        train_dir, query_dir = baseline.prepare_dataset_structure_dirs(
+            train_dataset,
+            query_dataset,
+            structures_dir=structures_dir,
+            structure_suffix=".pdb",
+        )
+
+        assert baseline.db_input_dir == train_dir
+        assert baseline.query_input_dir == query_dir
+        assert (Path(train_dir) / "TR1.pdb").is_symlink()
+        assert (Path(query_dir) / "Q1.pdb").is_symlink()
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_predict_batch_with_scores_runs_single_foldseek_batch(self, _mock_check, temp_work_dir):
+        query_dir = temp_work_dir / "queries"
+        query_dir.mkdir()
+        (query_dir / "Q1.pdb").write_text("ATOM\n")
+        (query_dir / "Q2.pdb").write_text("ATOM\n")
+
+        baseline = FoldseekBaseline(
+            work_dir=str(temp_work_dir),
+            use_gpu=False,
+            scoring_scheme="best_hit",
+            k=10,
+        )
+        baseline.query_input_dir = str(query_dir)
+        baseline.search_db_path = str(temp_work_dir / "train_db")
+        baseline.train_records = {
+            "TR1": ProteinRecord(
+                uid="TR1",
+                sequence="AAA",
+                go_annotations=[GOAnnotation("GO:0000001", "MFO")],
+            ),
+            "TR2": ProteinRecord(
+                uid="TR2",
+                sequence="BBB",
+                go_annotations=[GOAnnotation("GO:0000002", "MFO")],
+            ),
+        }
+
+        calls = []
+
+        def fake_run(cmd, operation_name, success_message=None):
+            calls.append((cmd, operation_name))
+            if operation_name == "Foldseek batch convertalis":
+                Path(cmd[5]).write_text(
+                    "\n".join(
+                        [
+                            "Q1\tTR1\t1e-10\t100\t90\t50\t100\t110\t95\t0.30",
+                            "Q2\tTR2\t1e-20\t120\t95\t60\t100\t120\t98\t0.50",
+                        ]
+                    )
+                    + "\n"
+                )
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        with patch("profuse.models.baselines.foldseek.run_command_with_error_handling", side_effect=fake_run):
+            results = baseline.predict_batch_with_scores(
+                [
+                    ("Q1", ProteinRecord(uid="Q1")),
+                    ("Q2", ProteinRecord(uid="Q2")),
+                ],
+                num_threads=4,
+            )
+
+        assert results == [
+            ("Q1", "GO:0000001", 1.0),
+            ("Q2", "GO:0000002", 1.0),
+        ]
+        assert [name for _, name in calls] == [
+            "create Foldseek batch query DB",
+            "Foldseek batch search",
+            "Foldseek batch convertalis",
+        ]
+
 
 class TestNaiveBaseline:
     """Test the NaiveBaseline implementation."""
@@ -563,17 +679,19 @@ class TestBaselineIntegration:
 
     @patch("profuse.models.baselines.blast.check_executable")
     @patch("profuse.models.baselines.diamond.check_executable")
+    @patch("profuse.models.baselines.foldseek.check_executable")
     @patch("profuse.models.baselines.mmseqs2.check_executable")
-    def test_all_baselines_implement_interface(self, mock_mmseqs_exec, mock_diamond_exec, mock_blast_exec):
+    def test_all_baselines_implement_interface(self, mock_mmseqs_exec, mock_foldseek_exec, mock_diamond_exec, mock_blast_exec):
         """Test that all baseline classes properly implement the Baseline interface."""
         mock_blast_exec.return_value = "/usr/bin/blastp"
         mock_diamond_exec.return_value = "/usr/bin/diamond"
+        mock_foldseek_exec.return_value = "/usr/bin/foldseek"
         mock_mmseqs_exec.return_value = "/usr/bin/mmseqs"
         
-        baseline_classes = [NaiveBaseline, BlastBaseline, DiamondBaseline, MMSeqs2Baseline]
+        baseline_classes = [NaiveBaseline, BlastBaseline, DiamondBaseline, MMSeqs2Baseline, FoldseekBaseline]
 
         for baseline_class in baseline_classes:
-            baseline = baseline_class()
+            baseline = baseline_class(use_gpu=False) if baseline_class is FoldseekBaseline else baseline_class()
 
             # Should have required methods
             assert hasattr(baseline, "train")
@@ -583,19 +701,22 @@ class TestBaselineIntegration:
 
     @patch("profuse.models.baselines.blast.check_executable")
     @patch("profuse.models.baselines.diamond.check_executable")
+    @patch("profuse.models.baselines.foldseek.check_executable")
     @patch("profuse.models.baselines.mmseqs2.check_executable")
     @patch("subprocess.run")
-    def test_alignment_baselines_have_consistent_parameters(self, mock_run, mock_mmseqs_exec, mock_diamond_exec, mock_blast_exec):
+    def test_alignment_baselines_have_consistent_parameters(self, mock_run, mock_mmseqs_exec, mock_foldseek_exec, mock_diamond_exec, mock_blast_exec):
         """Test that alignment-based baselines have consistent parameter interfaces."""
         mock_blast_exec.return_value = "/usr/bin/blastp"
         mock_diamond_exec.return_value = "/usr/bin/diamond"
+        mock_foldseek_exec.return_value = "/usr/bin/foldseek"
         mock_mmseqs_exec.return_value = "/usr/bin/mmseqs"
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
-        alignment_classes = [BlastBaseline, DiamondBaseline, MMSeqs2Baseline]
+        alignment_classes = [BlastBaseline, DiamondBaseline, MMSeqs2Baseline, FoldseekBaseline]
 
         for baseline_class in alignment_classes:
-            baseline = baseline_class(scoring_scheme="bitscore", k=5)
+            kwargs = {"use_gpu": False} if baseline_class is FoldseekBaseline else {}
+            baseline = baseline_class(scoring_scheme="bitscore", k=5, **kwargs)
             assert baseline.scoring_scheme_name == "bitscore"
             assert baseline.k == 5
 

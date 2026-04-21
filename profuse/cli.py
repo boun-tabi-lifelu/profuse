@@ -15,6 +15,10 @@ logger = logging.getLogger(__name__)
 
 _PROFUSE_LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 _PROFUSE_LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
+_BASELINE_SCORING_ALIASES = {
+    "s1_bitscore": "bitscore",
+    "s2_bitscore_identity": "bitscore_identity",
+}
 
 
 def _configure_profuse_logging(level: int = logging.INFO) -> None:
@@ -1021,7 +1025,7 @@ def create_split(
     click.echo(f"Split saved to: {output_dir}")
 
 @cli.command()
-@click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
+@click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2", "foldseek"]))
 @click.option(
     "--dataset",
     "dataset_path",
@@ -1069,7 +1073,17 @@ def create_split(
 )
 @click.option(
     "--scoring-scheme",
-    type=click.Choice(["best_hit", "s1_bitscore", "s2_bitscore_identity"]),
+    type=click.Choice(
+        [
+            "best_hit",
+            "bitscore",
+            "bitscore_identity",
+            "tm_score",
+            "max_tm_score",
+            "s1_bitscore",
+            "s2_bitscore_identity",
+        ]
+    ),
     default="best_hit",
     help="GO term transfer method",
 )
@@ -1093,6 +1107,32 @@ def create_split(
 @click.option("--blast-exe", default="blastp", help="BLAST executable name")
 @click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")
 @click.option("--mmseqs-exe", default="mmseqs", help="MMSeqs2 executable name")
+@click.option("--foldseek-exe", default="foldseek", help="Foldseek executable name")
+@click.option(
+    "--foldseek-sensitivity",
+    default=9.5,
+    type=float,
+    show_default=True,
+    help="Foldseek sensitivity (-s)",
+)
+@click.option(
+    "--structure-suffix",
+    default=".pdb",
+    show_default=True,
+    help="Structure suffix used when staging Foldseek query/train files",
+)
+@click.option(
+    "--foldseek-similarity-metric",
+    type=click.Choice(["pident", "tm_score"]),
+    default="pident",
+    show_default=True,
+    help="Structural metric exposed by Foldseek",
+)
+@click.option(
+    "--structures-dir",
+    type=click.Path(path_type=Path, exists=True, file_okay=False),
+    help="Structure root used to resolve dataset structure files for Foldseek",
+)
 @click.option("--random-seed", default=42, type=int, help="Random seed for reproducibility")
 def train_baseline(
     baseline_type: str,
@@ -1110,6 +1150,11 @@ def train_baseline(
     blast_exe: str,
     diamond_exe: str,
     mmseqs_exe: str,
+    foldseek_exe: str,
+    foldseek_sensitivity: float,
+    structure_suffix: str,
+    foldseek_similarity_metric: str,
+    structures_dir: Optional[Path],
     random_seed: int,
 ):
     """
@@ -1121,13 +1166,13 @@ def train_baseline(
     - If the dataset has 'split' metadata (train/val/test), that is used.
     - Otherwise, a train/test split (10%) is created from the loaded data.
 
-    The command trains one of the baselines (naive, blast, diamond, mmseqs2)
+    The command trains one of the baselines (naive, blast, diamond, mmseqs2, foldseek)
     and generates GO-term predictions with scores for proteins from the test split,
     saving them to CSV.
 
     Parameters:
         baseline_type (argument)
-            One of: naive, blast, diamond, mmseqs2
+            One of: naive, blast, diamond, mmseqs2, foldseek
 
         --dataset TEXT (required)
             Path to dataset file (JSON/pickle) or directory (CAFA5/PDBch format)
@@ -1150,7 +1195,7 @@ def train_baseline(
         --aspect [MFO|BPO|CCO]
             GO aspect to predict (default: MFO)
 
-        --scoring-scheme [best_hit|s1_bitscore|s2_bitscore_identity]
+        --scoring-scheme [best_hit|bitscore|bitscore_identity|tm_score|max_tm_score]
             GO term transfer method (default: best_hit)
 
         --k INTEGER
@@ -1170,6 +1215,9 @@ def train_baseline(
 
         --mmseqs-exe TEXT
             MMSeqs2 executable name (default: mmseqs)
+
+        --foldseek-exe TEXT
+            Foldseek executable name (default: foldseek)
 
         --random-seed INTEGER
             Random seed for reproducibility (default: 42)
@@ -1251,6 +1299,8 @@ def train_baseline(
     logger.info("Train dataset size: %d", len(train_dataset.records))
     logger.info("Test dataset size: %d", len(test_dataset.records))
 
+    scoring_scheme = _BASELINE_SCORING_ALIASES.get(scoring_scheme, scoring_scheme)
+
     baseline_cfg = BaselineConfig(
         baseline_type=baseline_type,
         scoring_scheme=scoring_scheme,
@@ -1262,12 +1312,29 @@ def train_baseline(
         blast_exe=blast_exe,
         diamond_exe=diamond_exe,
         mmseqs_exe=mmseqs_exe,
+        foldseek_exe=foldseek_exe,
+        foldseek_sensitivity=foldseek_sensitivity,
+        structure_suffix=structure_suffix,
+        similarity_metric=foldseek_similarity_metric,
         work_dir=str(output_path / "baseline_artifacts"),
         db_basename="database",
     )
 
     logger.info("Baseline config: %s", baseline_cfg.to_dict())
     model = create_baseline(baseline_cfg)
+
+    if baseline_type == "foldseek":
+        structures_root = structures_dir or getattr(mgr, "root", None) or Path(dataset_path)
+        if not hasattr(model, "prepare_dataset_structure_dirs"):
+            raise click.ClickException(
+                "Foldseek baseline was created without structure staging support."
+            )
+        model.prepare_dataset_structure_dirs(
+            train_dataset,
+            test_dataset,
+            structures_dir=structures_root,
+            structure_suffix=structure_suffix,
+        )
 
     logger.info("Training %s baseline", baseline_type)
     model.train(train_dataset)
