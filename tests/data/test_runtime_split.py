@@ -4,7 +4,7 @@ import pytest
 from omegaconf import OmegaConf
 
 from profuse.data import runtime_split
-from profuse.data.split import RandomSplit, SequenceSimilaritySplit, SpeciesSplit
+from profuse.data.split import RandomSplit, SequenceSimilaritySplit, SimilarityStratifiedSplit, SpeciesSplit
 
 
 def test_run_runtime_split_disabled(tmp_path, monkeypatch):
@@ -145,3 +145,32 @@ def test_run_runtime_split_species_builds_strategy(tmp_path, monkeypatch):
     assert isinstance(strategy, SpeciesSplit)
     assert strategy.species == "human"
     assert strategy.test_species == "mouse"
+
+
+def test_run_runtime_split_similarity_stratified_builds_strategy(tmp_path, monkeypatch):
+    captured = {}
+
+    def _fake_run(strategy, cfg):
+        captured["strategy"] = strategy
+        captured["cfg"] = cfg
+
+    monkeypatch.setattr(runtime_split, "run_split_from_paths", _fake_run)
+    monkeypatch.setattr(runtime_split, "get_data_root", lambda: tmp_path)
+
+    split_cfg = OmegaConf.create(
+        {
+            "enabled": True,
+            "type": "similarity_stratified",
+            "dataset": "cafa3",
+            "structures_dir": str(tmp_path / "structs"),
+            "output_dir": str(tmp_path / "out"),
+        }
+    )
+    dataset_cfg = OmegaConf.create({"dataset_name": "cafa3"})
+
+    runtime_split.run_runtime_split(split_cfg, dataset_cfg, default_output_dir=tmp_path / "default_out")
+
+    strategy = captured["strategy"]
+    assert isinstance(strategy, SimilarityStratifiedSplit)
+    assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+    assert captured["cfg"].structures_dir == str(tmp_path / "structs")

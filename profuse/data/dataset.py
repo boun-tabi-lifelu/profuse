@@ -1750,6 +1750,7 @@ class ProteinDataset:
                 "three_way_temporal",
                 "temporal_similarity_stratified",
                 "temporal",
+                "similarity_stratified",
                 "sequence_similarity",
                 "structural_similarity",
                 "random",

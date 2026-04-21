@@ -1476,7 +1476,39 @@ class TestCreateSplitCommand(TestCLIBase):
                             mock_run.assert_called_once()
                             strategy = mock_run.call_args.args[0]
                             assert strategy.num_workers == 16
-    
+
+    def test_create_split_similarity_stratified(self, runner, tmp_output_dir):
+        """Test create-split with non-temporal combined similarity bucketing."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        structures_dir = tmp_output_dir / "structures"
+        structures_dir.mkdir(parents=True, exist_ok=True)
+        (structures_dir / "dummy.cif").write_text("data_dummy\n")
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.cli._ensure_split_backend_available') as mock_backend_check:
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'similarity_stratified',
+                        '--dataset', dataset_name,
+                        '--output', str(tmp_output_dir / "split"),
+                        '--structures-dir', str(structures_dir),
+                    ])
+
+                    assert result.exit_code == 0
+                    mock_backend_check.assert_called_once_with('similarity_stratified', sequence_backend='mmseqs')
+                    mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    assert strategy.split_type.value == "similarity_stratified"
+                    assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
         # Create proper directory structure first

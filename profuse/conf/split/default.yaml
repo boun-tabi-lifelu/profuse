@@ -2,10 +2,10 @@
 # Copy and modify this template for experiment-specific splits
 
 # Split configuration
-type: null  # random, species, temporal, three_way_temporal, sequence_similarity, structural_similarity, temporal_similarity_stratified
+type: null  # random, species, temporal, three_way_temporal, sequence_similarity, structural_similarity, temporal_similarity_stratified, similarity_stratified
 strategy: null  # two_way or three_way
 dataset_names: []  # Names for each dataset in the split
-test_subset_reference_partitions: train  # sequence/structural splits: train or train,val
+test_subset_reference_partitions: null  # sequence/structural default: train; similarity_stratified default: train,val
 protein_ids: true  # Include protein IDs
 annotations: true  # Include annotations
 annotation_format: null  # cafa5, etc.

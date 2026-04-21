@@ -56,6 +56,7 @@ class SplitType(Enum):
     SEQUENCE_SIMILARITY = "sequence_similarity"
     STRUCTURAL_SIMILARITY = "structural_similarity"
     TEMPORAL_SIMILARITY_STRATIFIED = "temporal_similarity_stratified"
+    SIMILARITY_STRATIFIED = "similarity_stratified"
 
 
 # -----------------------------
@@ -145,6 +146,11 @@ TEMPORAL_NK_SEQ_EASY_MIN = 0.70
 TEMPORAL_NK_STRUCT_REMOTE_MIN = 0.50
 TEMPORAL_NK_STRUCT_EASY_MIN = 0.80
 TEMPORAL_NK_BUCKET_NAMES = ("LK", "NK_easy", "NK_remote", "NK_intermediate", "NK_hard")
+SIMILARITY_BUCKET_NAMES = ("easy", "remote", "intermediate", "hard")
+SIMILARITY_BUCKET_ORDER = {
+    bucket: idx
+    for idx, bucket in enumerate(SIMILARITY_BUCKET_NAMES)
+}
 TEST_SUBSET_REFERENCE_CHOICES = ("train", "train,val")
 
 
@@ -318,6 +324,31 @@ def _classify_temporal_similarity_bucket(
         return "NK_hard"
 
     return "NK_intermediate"
+
+
+def _classify_similarity_bucket(
+    *,
+    seq_similarity: float,
+    tm_score: float,
+) -> str:
+    """
+    Non-temporal analogue of _classify_temporal_similarity_bucket().
+
+    Uses the same sequence and structure thresholds as the temporal NK
+    buckets, but without LK/NK branching.
+    """
+    seq = _normalize_similarity_score(seq_similarity)
+    struct = float(tm_score)
+
+    if seq >= TEMPORAL_NK_SEQ_EASY_MIN or struct >= TEMPORAL_NK_STRUCT_EASY_MIN:
+        return "easy"
+
+    if seq < TEMPORAL_NK_SEQ_REMOTE_MAX:
+        if struct >= TEMPORAL_NK_STRUCT_REMOTE_MIN:
+            return "remote"
+        return "hard"
+
+    return "intermediate"
 
 
 def _dataset_size(dataset: Optional[ProteinDataset]) -> int:
@@ -2303,6 +2334,273 @@ class TemporalSimilarityStratifiedSplit(BaseSplitStrategy):
         return self._finalize_and_label()
 
 
+class SimilarityStratifiedSplit(BaseSplitStrategy):
+    split_type = SplitType.SIMILARITY_STRATIFIED
+
+    def __init__(
+        self,
+        test_ratio: float = 0.1,
+        val_ratio: float = 0.1,
+        seed: int = 42,
+        num_workers: int = 8,
+        query_suffix: str = ".cif",
+        work_dir: Optional[str] = None,
+        test_subset_reference_partitions: str = "train,val",
+        omit_structurally_unknown: bool = False,
+        seq_aligner_kwargs: Optional[Dict[str, Any]] = None,
+        foldseek_kwargs: Optional[Dict[str, Any]] = None,
+    ):
+        super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+        self.num_workers = int(num_workers)
+        self.query_suffix = str(query_suffix)
+        self.work_dir = work_dir
+        self.omit_structurally_unknown = bool(omit_structurally_unknown)
+        self.test_subset_reference_partitions = _normalize_test_subset_reference_partitions(
+            test_subset_reference_partitions
+        )
+
+        self.seq_aligner_kwargs = dict(seq_aligner_kwargs or {})
+        self.foldseek_kwargs = dict(foldseek_kwargs or {})
+
+        self._seq_aligner: Optional[AlignmentBasedBaseline] = None
+        self._foldseek: Optional[FoldseekBaseline] = None
+
+    def get_test_subset_reference_partitions(self) -> Tuple[str, ...]:
+        return self.test_subset_reference_partitions
+
+    def build_test_subset_reference_dataset(
+        self,
+        train_dataset: ProteinDataset,
+        val_dataset: ProteinDataset,
+    ) -> ProteinDataset:
+        return _combine_named_datasets(
+            {"train": train_dataset, "val": val_dataset},
+            self.test_subset_reference_partitions,
+        )
+
+    def _resolve_work_dir(self, context: Optional[SplitContext]) -> Path:
+        if self.work_dir:
+            return Path(self.work_dir)
+
+        out = getattr(context, "output_path", None) if context is not None else None
+        if out:
+            return Path(out) / "work"
+
+        return Path(".") / "work"
+
+    def _ensure_baselines(
+        self,
+        context: Optional[SplitContext],
+    ) -> Tuple[MMSeqs2Baseline, FoldseekBaseline]:
+        work_root = self._resolve_work_dir(context)
+        work_root.mkdir(parents=True, exist_ok=True)
+
+        if self._seq_aligner is None:
+            self._seq_aligner = MMSeqs2Baseline(
+                work_dir=str(work_root / "seq_aligner"),
+                **self.seq_aligner_kwargs,
+            )
+
+        if self._foldseek is None:
+            foldseek_kwargs = dict(self.foldseek_kwargs)
+            configured_metric = str(foldseek_kwargs.get("similarity_metric", "tm_score")).strip().lower()
+            if configured_metric != "tm_score":
+                logger.warning(
+                    "[SimilarityStratifiedSplit] Overriding foldseek similarity_metric=%s "
+                    "with tm_score because combined similarity buckets are defined on TM-score.",
+                    configured_metric,
+                )
+            foldseek_kwargs["similarity_metric"] = "tm_score"
+            self._foldseek = FoldseekBaseline(
+                work_dir=str(work_root / "foldseek"),
+                **foldseek_kwargs,
+            )
+
+        return self._seq_aligner, self._foldseek
+
+    def split(self, dataset: ProteinDataset, context: Optional[SplitContext] = None) -> SplitResult:
+        if context is None or context.structures_dir is None:
+            raise ValueError("SimilarityStratifiedSplit requires context.structures_dir")
+
+        seq_aligner, foldseek = self._ensure_baselines(context)
+
+        all_ids = dataset.get_protein_ids()
+        train_ids, val_ids, test_ids = self.three_way_split_ids(
+            all_ids,
+            self.test_ratio,
+            self.val_ratio,
+            self.seed,
+        )
+
+        self.train_dataset = dataset.filter_by_protein_ids(train_ids, inplace=False)
+        self.val_dataset = dataset.filter_by_protein_ids(val_ids, inplace=False) if val_ids else ProteinDataset()
+        self.test_dataset = dataset.filter_by_protein_ids(test_ids, inplace=False) if test_ids else ProteinDataset()
+
+        reference_dataset = self.build_test_subset_reference_dataset(
+            self.train_dataset,
+            self.val_dataset,
+        )
+
+        seq_aligner.train(reference_dataset)
+        seq_max_raw = seq_aligner.max_similarity_to_train(
+            self.test_dataset,
+            metric="pident",
+            num_workers=self.num_workers,
+            default=0.0,
+        )
+        seq_max = {
+            uid: _normalize_similarity_score(score)
+            for uid, score in seq_max_raw.items()
+        }
+
+        structures_dir = Path(context.structures_dir)
+        work = Path(foldseek.work_dir)
+        db_dir = work / "reference_structs"
+        q_dir = work / "query_structs"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        q_dir.mkdir(parents=True, exist_ok=True)
+
+        for directory in (db_dir, q_dir):
+            for path in directory.iterdir():
+                try:
+                    path.unlink()
+                except Exception:
+                    pass
+
+        reference_links = build_uid_structure_symlink_dir(
+            reference_dataset,
+            structures_dir,
+            db_dir,
+            suffix=self.query_suffix,
+        )
+        test_links = build_uid_structure_symlink_dir(
+            self.test_dataset,
+            structures_dir,
+            q_dir,
+            suffix=self.query_suffix,
+        )
+
+        usable_reference_ids = set(reference_links)
+        usable_test_ids = set(test_links)
+        missing_test_structure_ids = sorted(set(self.test_dataset.get_protein_ids()) - usable_test_ids)
+        missing_test_structure_count = len(missing_test_structure_ids)
+
+        if missing_test_structure_count:
+            if self.omit_structurally_unknown:
+                logger.info(
+                    "[SimilarityStratifiedSplit] Omitting %d/%d test proteins without usable structures "
+                    "before combined similarity bucketing.",
+                    missing_test_structure_count,
+                    len(self.test_dataset.records),
+                )
+                self.test_dataset = self.test_dataset.filter_by_protein_ids(
+                    sorted(usable_test_ids),
+                    inplace=False,
+                )
+                seq_max = {
+                    uid: score
+                    for uid, score in seq_max.items()
+                    if uid in usable_test_ids
+                }
+            else:
+                logger.info(
+                    "[SimilarityStratifiedSplit] Retaining %d/%d test proteins without usable structures. "
+                    "They will keep struct_max_to_reference=0.0 and be flagged in metadata/manifest.",
+                    missing_test_structure_count,
+                    len(self.test_dataset.records),
+                )
+
+        foldseek.db_input_dir = str(db_dir)
+        foldseek.query_input_dir = str(q_dir)
+        foldseek.structure_suffix = self.query_suffix
+
+        if usable_reference_ids:
+            foldseek.train(reference_dataset)
+            struct_max = foldseek.max_similarity_to_train(
+                self.test_dataset,
+                metric="tm_score",
+                num_workers=self.num_workers,
+                default=0.0,
+            )
+        else:
+            logger.warning(
+                "[SimilarityStratifiedSplit] No reference proteins have usable structures. "
+                "Structural novelty will default to tm_score=0.0 for all retained test proteins."
+            )
+            struct_max = {uid: 0.0 for uid in self.test_dataset.get_protein_ids()}
+
+        combined_buckets: Dict[str, List[str]] = {name: [] for name in SIMILARITY_BUCKET_NAMES}
+        seq_difficulty_members, uid_to_seq_difficulty_bucket = _build_difficulty_bucket_members(
+            seq_max,
+            prefix="seq",
+        )
+        struct_difficulty_members, uid_to_struct_difficulty_bucket = _build_difficulty_bucket_members(
+            {
+                uid: float(struct_max.get(uid, 0.0))
+                for uid in self.test_dataset.get_protein_ids()
+            },
+            prefix="struct",
+        )
+        reference_partitions = self.get_test_subset_reference_partitions()
+
+        for uid, rec in self.test_dataset.records.items():
+            seq = float(seq_max.get(uid, 0.0))
+            st = float(struct_max.get(uid, 0.0))
+            bucket = _classify_similarity_bucket(
+                seq_similarity=seq,
+                tm_score=st,
+            )
+
+            smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
+            smeta["seq_max_to_reference"] = seq
+            smeta["struct_max_to_reference"] = st
+            smeta["difficulty_bucket"] = bucket
+            smeta["seq_difficulty_bucket"] = uid_to_seq_difficulty_bucket.get(uid)
+            smeta["struct_difficulty_bucket"] = uid_to_struct_difficulty_bucket.get(uid)
+            smeta["reference_partitions"] = list(reference_partitions)
+            smeta["struct_metric"] = "tm_score"
+            smeta["seq_remote_max"] = TEMPORAL_NK_SEQ_REMOTE_MAX
+            smeta["seq_easy_min"] = TEMPORAL_NK_SEQ_EASY_MIN
+            smeta["struct_remote_min"] = TEMPORAL_NK_STRUCT_REMOTE_MIN
+            smeta["struct_easy_min"] = TEMPORAL_NK_STRUCT_EASY_MIN
+            smeta["missing_structure"] = uid not in usable_test_ids
+            if reference_partitions == ("train",):
+                smeta["seq_max_to_train"] = seq
+                smeta["struct_max_to_train"] = st
+            else:
+                smeta.pop("seq_max_to_train", None)
+                smeta.pop("struct_max_to_train", None)
+
+            combined_buckets[bucket].append(uid)
+
+        self.test_subsets = {}
+        for subset_name, subset_ids in {
+            **{name: sorted(ids) for name, ids in seq_difficulty_members.items()},
+            **{name: sorted(ids) for name, ids in struct_difficulty_members.items()},
+            **{name: sorted(ids) for name, ids in combined_buckets.items()},
+        }.items():
+            self.test_subsets[subset_name] = (
+                self.test_dataset.filter_by_protein_ids(subset_ids, inplace=False)
+                if subset_ids else ProteinDataset()
+            )
+
+        logger.info(
+            "[SimilarityStratifiedSplit] "
+            f"train={len(self.train_dataset.records)} "
+            f"val={len(self.val_dataset.records)} "
+            f"test={len(self.test_dataset.records)} "
+            f"missing_structure={missing_test_structure_count} "
+            f"{_format_named_subset_sizes(SEQ_DIFFICULTY_SUBSET_NAMES, self.test_subsets)} "
+            f"{_format_named_subset_sizes(STRUCT_DIFFICULTY_SUBSET_NAMES, self.test_subsets)} "
+            f"easy={len(self.test_subsets['easy'].records)} "
+            f"remote={len(self.test_subsets['remote'].records)} "
+            f"intermediate={len(self.test_subsets['intermediate'].records)} "
+            f"hard={len(self.test_subsets['hard'].records)}"
+        )
+
+        return self._finalize_and_label()
+
+
 
 # -----------------------------
 # Saving artifacts (IO belongs outside strategies)
@@ -2335,7 +2633,14 @@ class SplitArtifactWriter:
         if difficulty_match:
             prefix, bucket = difficulty_match.groups()
             return (1, prefix, DIFFICULTY_BUCKET_ORDER[bucket])
-        return (2, column_name, 0)
+        bucket_name = (
+            subset_name if subset_name in SIMILARITY_BUCKET_ORDER
+            else column_name if column_name in SIMILARITY_BUCKET_ORDER
+            else None
+        )
+        if bucket_name is not None:
+            return (2, "similarity", SIMILARITY_BUCKET_ORDER[bucket_name])
+        return (3, column_name, 0)
 
     @staticmethod
     def save_part(ds: ProteinDataset, outdir: Path, name: str, opts: SplitSaveOptions) -> None:
@@ -2386,8 +2691,11 @@ class SplitArtifactWriter:
         }
         columns = ["uid"]
         include_temporal_structure_flags = result.split_type == SplitType.TEMPORAL_SIMILARITY_STRATIFIED
+        include_similarity_missing_structure = result.split_type == SplitType.SIMILARITY_STRATIFIED
         if include_temporal_structure_flags:
             columns.extend(["has_usable_structure", "struct_score_missing"])
+        if include_similarity_missing_structure:
+            columns.append("missing_structure")
         columns.extend([column_name for _, column_name in ordered_pairs])
         rows: List[Dict[str, Any]] = []
 
@@ -2400,6 +2708,12 @@ class SplitArtifactWriter:
                 )
                 row["has_usable_structure"] = bool(smeta.get("has_usable_structure", False))
                 row["struct_score_missing"] = bool(smeta.get("struct_score_missing", False))
+            if include_similarity_missing_structure:
+                smeta = result.test.records[uid].metadata.get("splits", {}).get(
+                    SplitType.SIMILARITY_STRATIFIED.value,
+                    {},
+                )
+                row["missing_structure"] = bool(smeta.get("missing_structure", False))
             for subset_name, column_name in ordered_pairs:
                 row[column_name] = uid in subset_members[subset_name]
             rows.append(row)
