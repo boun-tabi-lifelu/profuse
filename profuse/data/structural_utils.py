@@ -615,20 +615,46 @@ def build_uid_structure_symlink_dir(
     out_dir.mkdir(parents=True, exist_ok=True)
     uid_to_link: Dict[str, Path] = {}
 
-    for uid, rec in dataset.records.items():
-        if not getattr(rec, "structures", None):
-            continue
+    def _uid_fallback_structure_path(uid: str) -> Optional[Path]:
+        """Resolve structure path directly from UID when record.structures is empty."""
+        candidates = [uid]
+        # Handle deduplicated IDs like P12345_1 by also trying the base UID.
+        if "_" in uid:
+            stem, suffix_id = uid.rsplit("_", 1)
+            if suffix_id.isdigit():
+                candidates.append(stem)
 
-        # pick first available structure file
+        for candidate in candidates:
+            candidate_path = Path(candidate)
+            if candidate_path.suffix:
+                p = structures_dir / candidate_path.name
+                if p.exists():
+                    return p
+                continue
+
+            for ext in prefer_exts:
+                p = structures_dir / f"{candidate}{ext}"
+                if p.exists():
+                    return p
+        return None
+
+    for uid, rec in dataset.records.items():
+        # pick first available structure file from record metadata
         chosen: Optional[Path] = None
-        for struct_info in rec.structures.values():
-            chosen = resolve_structure_file_path(
-                struct_info,
-                structures_dir,
-                prefer_exts=prefer_exts,
-            )
-            if chosen is not None:
-                break
+        if getattr(rec, "structures", None):
+            for struct_info in rec.structures.values():
+                chosen = resolve_structure_file_path(
+                    struct_info,
+                    structures_dir,
+                    prefer_exts=prefer_exts,
+                )
+                if chosen is not None:
+                    break
+
+        # For sequence-only datasets, records may not carry structure metadata;
+        # fall back to files named directly by UID.
+        if chosen is None:
+            chosen = _uid_fallback_structure_path(uid)
 
         if chosen is None:
             continue

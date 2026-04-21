@@ -9,6 +9,7 @@ from profuse.data.dataset import GOAnnotation, ProteinDataset, ProteinRecord, St
 from profuse.data.split import (
     RandomSplit,
     RunnerConfig,
+    SimilarityStratifiedSplit,
     SequenceSimilaritySplit,
     SpeciesSplit,
     SplitArtifactWriter,
@@ -18,6 +19,7 @@ from profuse.data.split import (
     StructuralSimilaritySplit,
     TemporalSplit,
     ThreeWayTemporalSplit,
+    _classify_similarity_bucket,
     _classify_temporal_similarity_bucket,
     load_dataset_any,
     run_split_from_paths,
@@ -59,6 +61,7 @@ class TestSplitTypes:
         assert SplitType.THREE_WAY_TEMPORAL.value == "three_way_temporal"
         assert SplitType.SEQUENCE_SIMILARITY.value == "sequence_similarity"
         assert SplitType.STRUCTURAL_SIMILARITY.value == "structural_similarity"
+        assert SplitType.SIMILARITY_STRATIFIED.value == "similarity_stratified"
 
 
 class TestRandomSplit:
@@ -267,6 +270,32 @@ class TestTemporalSimilarityBucketRules:
             seq_similarity=0.45,
             tm_score=0.60,
         ) == "NK_intermediate"
+
+
+class TestSimilarityBucketRules:
+    def test_easy_when_sequence_is_high(self):
+        assert _classify_similarity_bucket(
+            seq_similarity=0.70,
+            tm_score=0.20,
+        ) == "easy"
+
+    def test_remote_when_sequence_is_low_and_structure_is_supported(self):
+        assert _classify_similarity_bucket(
+            seq_similarity=0.29,
+            tm_score=0.60,
+        ) == "remote"
+
+    def test_hard_when_sequence_is_low_and_structure_is_low(self):
+        assert _classify_similarity_bucket(
+            seq_similarity=0.29,
+            tm_score=0.49,
+        ) == "hard"
+
+    def test_intermediate_for_midrange_sequence_cases(self):
+        assert _classify_similarity_bucket(
+            seq_similarity=0.45,
+            tm_score=0.60,
+        ) == "intermediate"
 
 
 class TestTemporalSimilarityStratifiedSplit:
@@ -655,6 +684,181 @@ class TestTemporalSimilarityStratifiedSplit:
 
         assert set(result.test.get_protein_ids()) == {"TST1"}
         assert "TST2" not in result.test.records
+
+
+class TestSimilarityStratifiedSplit:
+    def test_combined_buckets_use_train_and_val_as_reference(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        dataset = ProteinDataset(
+            records={
+                uid: ProteinRecord(
+                    uid=uid,
+                    sequence=f"SEQ_{uid}",
+                    structures={uid: StructureInfo(source="pdb", structure_id=uid)},
+                )
+                for uid in ["TRN1", "VAL1", "EASY", "REMOTE", "INTER", "HARD", "MISS"]
+            }
+        )
+
+        seq_aligner = MagicMock()
+        seq_aligner.max_similarity_to_train.return_value = {
+            "EASY": 85.0,
+            "REMOTE": 20.0,
+            "INTER": 45.0,
+            "HARD": 20.0,
+            "MISS": 20.0,
+        }
+
+        foldseek = MagicMock()
+        foldseek.work_dir = str(tmp_path / "foldseek_work")
+        foldseek.max_similarity_to_train.return_value = {
+            "EASY": 0.20,
+            "REMOTE": 0.60,
+            "INTER": 0.60,
+            "HARD": 0.40,
+            "MISS": 0.0,
+        }
+
+        split = SimilarityStratifiedSplit(num_workers=1, test_subset_reference_partitions="train,val")
+        monkeypatch.setattr(split, "_ensure_baselines", lambda context: (seq_aligner, foldseek))
+        monkeypatch.setattr(
+            split,
+            "three_way_split_ids",
+            lambda ids, test_ratio, val_ratio, seed: (
+                ["TRN1"],
+                ["VAL1"],
+                ["EASY", "REMOTE", "INTER", "HARD", "MISS"],
+            ),
+        )
+
+        def fake_build_uid_structure_symlink_dir(dataset, structures_dir, out_dir, suffix=".cif"):
+            ids = set(dataset.get_protein_ids())
+            if ids == {"TRN1", "VAL1"}:
+                return {uid: out_dir / f"{uid}.cif" for uid in ids}
+            return {
+                uid: out_dir / f"{uid}.cif"
+                for uid in ids
+                if uid != "MISS"
+            }
+
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            fake_build_uid_structure_symlink_dir,
+        )
+
+        result = split.split(dataset, SplitContext(structures_dir=structs_dir))
+
+        reference_ids = set(seq_aligner.train.call_args.args[0].get_protein_ids())
+        assert reference_ids == {"TRN1", "VAL1"}
+        foldseek_reference_ids = set(foldseek.train.call_args.args[0].get_protein_ids())
+        assert foldseek_reference_ids == {"TRN1", "VAL1"}
+
+        assert set(result.test_subsets["easy"].get_protein_ids()) == {"EASY"}
+        assert set(result.test_subsets["remote"].get_protein_ids()) == {"REMOTE"}
+        assert set(result.test_subsets["intermediate"].get_protein_ids()) == {"INTER"}
+        assert set(result.test_subsets["hard"].get_protein_ids()) == {"HARD", "MISS"}
+        assert set(result.test_subsets["seq_easy"].get_protein_ids()) == {"EASY"}
+        assert set(result.test_subsets["seq_medium"].get_protein_ids()) == {"INTER"}
+        assert set(result.test_subsets["seq_hard"].get_protein_ids()) == {"REMOTE", "HARD", "MISS"}
+        assert set(result.test_subsets["struct_easy"].get_protein_ids()) == set()
+        assert set(result.test_subsets["struct_medium"].get_protein_ids()) == {"REMOTE", "INTER", "HARD"}
+        assert set(result.test_subsets["struct_hard"].get_protein_ids()) == {"EASY", "MISS"}
+
+        remote_meta = result.test.records["REMOTE"].metadata["splits"]["similarity_stratified"]
+        assert remote_meta["seq_max_to_reference"] == pytest.approx(0.2)
+        assert remote_meta["struct_max_to_reference"] == pytest.approx(0.6)
+        assert remote_meta["difficulty_bucket"] == "remote"
+        assert remote_meta["seq_difficulty_bucket"] == "hard"
+        assert remote_meta["struct_difficulty_bucket"] == "medium"
+        assert remote_meta["reference_partitions"] == ["train", "val"]
+        assert remote_meta["missing_structure"] is False
+
+        missing_meta = result.test.records["MISS"].metadata["splits"]["similarity_stratified"]
+        assert missing_meta["difficulty_bucket"] == "hard"
+        assert missing_meta["seq_difficulty_bucket"] == "hard"
+        assert missing_meta["struct_difficulty_bucket"] == "hard"
+        assert missing_meta["missing_structure"] is True
+
+        manifest = SplitArtifactWriter.build_test_subset_manifest(result).set_index("uid")
+        assert list(manifest.columns) == [
+            "missing_structure",
+            "seq_hard",
+            "seq_medium",
+            "seq_easy",
+            "struct_hard",
+            "struct_medium",
+            "struct_easy",
+            "easy",
+            "remote",
+            "intermediate",
+            "hard",
+        ]
+        assert bool(manifest.loc["MISS", "missing_structure"]) is True
+        assert bool(manifest.loc["REMOTE", "seq_hard"]) is True
+        assert bool(manifest.loc["INTER", "struct_medium"]) is True
+        assert bool(manifest.loc["REMOTE", "remote"]) is True
+
+    def test_omits_structurally_unknown_when_requested(self, monkeypatch, tmp_path):
+        structs_dir = tmp_path / "structs"
+        structs_dir.mkdir()
+
+        dataset = ProteinDataset(
+            records={
+                uid: ProteinRecord(
+                    uid=uid,
+                    sequence=f"SEQ_{uid}",
+                    structures={uid: StructureInfo(source="pdb", structure_id=uid)},
+                )
+                for uid in ["TRN1", "VAL1", "TST1", "TST2"]
+            }
+        )
+
+        seq_aligner = MagicMock()
+        seq_aligner.max_similarity_to_train.return_value = {
+            "TST1": 20.0,
+            "TST2": 20.0,
+        }
+
+        foldseek = MagicMock()
+        foldseek.work_dir = str(tmp_path / "foldseek_work")
+        foldseek.max_similarity_to_train.return_value = {"TST1": 0.6}
+
+        split = SimilarityStratifiedSplit(
+            num_workers=1,
+            test_subset_reference_partitions="train,val",
+            omit_structurally_unknown=True,
+        )
+        monkeypatch.setattr(split, "_ensure_baselines", lambda context: (seq_aligner, foldseek))
+        monkeypatch.setattr(
+            split,
+            "three_way_split_ids",
+            lambda ids, test_ratio, val_ratio, seed: (
+                ["TRN1"],
+                ["VAL1"],
+                ["TST1", "TST2"],
+            ),
+        )
+
+        def fake_build_uid_structure_symlink_dir(dataset, structures_dir, out_dir, suffix=".cif"):
+            ids = set(dataset.get_protein_ids())
+            if ids == {"TRN1", "VAL1"}:
+                return {uid: out_dir / f"{uid}.cif" for uid in ids}
+            return {"TST1": out_dir / "TST1.cif"}
+
+        monkeypatch.setattr(
+            "profuse.data.split.build_uid_structure_symlink_dir",
+            fake_build_uid_structure_symlink_dir,
+        )
+
+        result = split.split(dataset, SplitContext(structures_dir=structs_dir))
+
+        assert set(result.test.get_protein_ids()) == {"TST1"}
+        assert "TST2" not in result.test.records
+        assert set(result.test_subsets["seq_hard"].get_protein_ids()) == {"TST1"}
+        assert set(result.test_subsets["struct_medium"].get_protein_ids()) == {"TST1"}
+        assert set(result.test_subsets["remote"].get_protein_ids()) == {"TST1"}
 
 
 class TestSequenceSimilaritySplit:

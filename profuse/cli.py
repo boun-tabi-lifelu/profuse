@@ -61,6 +61,7 @@ def _ensure_split_backend_available(split_type: str, sequence_backend: str = "mm
         required_tools = {
             "structural_similarity": ("foldseek",),
             "temporal_similarity_stratified": ("mmseqs", "foldseek"),
+            "similarity_stratified": ("mmseqs", "foldseek"),
         }.get(split_type, ())
 
     missing = [tool for tool in required_tools if shutil.which(tool) is None]
@@ -667,11 +668,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     "--test-subset-reference",
     "test_subset_reference_partitions",
     type=click.Choice(["train", "train,val"]),
-    default="train",
-    show_default=True,
+    default=None,
+    show_default="train for sequence/structural splits; train,val for similarity_stratified",
     help=(
-        "For generated sequence/structural splits, compute test subsets against the "
-        "generated train partition only, or against train+val together."
+        "For generated sequence/structural/similarity_stratified splits, compute "
+        "test subsets against the generated train partition only, or against "
+        "train+val together."
     ),
 )
 @click.option(
@@ -702,19 +704,19 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 @click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
-              help='Directory with structures (required for structural similarity split)')
+              help='Directory with structures (required for structure-aware similarity splits)')
 @click.option(
     '--omit-structurally-unknown/--keep-structurally-unknown',
     default=False,
     show_default=True,
-    help='For temporal_similarity_stratified, omit test proteins without a usable structure file instead of retaining them with struct_max_to_reference=0.0.',
+    help='For temporal_similarity_stratified and similarity_stratified, omit test proteins without a usable structure file instead of retaining them with struct_max_to_reference=0.0.',
 )
 @click.option(
     '--foldseek-metric',
     type=click.Choice(['pident', 'tm_score']),
     default='pident',
     show_default=True,
-    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified, which always uses tm_score.',
+    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
 )
 def create_split(
     split_type: str,
@@ -733,7 +735,7 @@ def create_split(
     dataset_similarity: Optional[str] = None,
     dataset_partition: Optional[str] = None,
     dataset_similarity_partition: Optional[str] = None,
-    test_subset_reference_partitions: str = "train",
+    test_subset_reference_partitions: Optional[str] = None,
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     omit_structurally_unknown: bool = False,
@@ -748,6 +750,7 @@ def create_split(
             - random                 : random train/val/test split
             - sequence_similarity    : split using sequence identity thresholds (MMseqs by default; CD-HIT also supported)
             - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
+            - similarity_stratified  : random train/val/test split plus combined sequence+structure test bucketing
             - temporal               : split by time using two dataset releases (needs --dataset-2)
             - temporal_similarity_stratified : temporal NK/LK bucketing from either two releases or an already split temporal benchmark
             - species                : split by species (needs --species, optional --test-species)
@@ -774,10 +777,11 @@ def create_split(
             for reference selection, for example `train,val`.
 
         --test-subset-reference [train|train,val]
-            For generated sequence_similarity and structural_similarity splits,
-            compute test subset membership against only the generated train set
-            or against train+val together. This does not affect the primary
-            split itself; it only changes how test subset novelty is scored.
+            For generated sequence_similarity, structural_similarity, and
+            similarity_stratified splits, compute test subset membership
+            against only the generated train set or against train+val together.
+            This does not affect the primary split itself; it only changes how
+            test subset novelty is scored.
 
         --preserve-test / --no-preserve-test
             For random splits on datasets that already expose split metadata,
@@ -799,7 +803,7 @@ def create_split(
         --num-workers INTEGER
             Number of parallel workers used by similarity filtering/search.
             Applies to sequence_similarity, structural_similarity, and
-            temporal_similarity_stratified. Default: 8.
+            temporal_similarity_stratified, and similarity_stratified. Default: 8.
 
         --thresholds COMMA_SEPARATED_STRING
             Similarity thresholds for the sequence or structure similarity splits.
@@ -821,6 +825,9 @@ def create_split(
 
         Notes:
             - structural_similarity: requires Foldseek installed and accessible (and structures present).
+            - similarity_stratified: requires --structures-dir and uses MMseqs +
+              Foldseek tm_score to bucket the generated test set into easy,
+              remote, intermediate, and hard.
             - temporal: requires --dataset-2, which should be another dataset folder with its own dataset.json.
             - temporal_similarity_stratified: requires --structures-dir. You can either pass
               --dataset and --dataset-2 as two releases, or pass a single already split
@@ -867,6 +874,9 @@ def create_split(
 
         - Temporal similarity stratified buckets excluding proteins without usable structures
         profuse create-split temporal_similarity_stratified --dataset profuse-cafa5 --structures-dir path/to/structures --omit-structurally-unknown
+
+        - Non-temporal combined similarity buckets
+        profuse create-split similarity_stratified --dataset exp_seq_only --structures-dir path/to/structures
 
         - Species split (train on one species, test on another)
         profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
@@ -940,6 +950,11 @@ def create_split(
 
     effective_dataset_partition = dataset_partition
     effective_test_ratio = test_ratio
+    effective_test_subset_reference_partitions = (
+        "train,val" if split_type == "similarity_stratified" else "train"
+    )
+    if test_subset_reference_partitions is not None:
+        effective_test_subset_reference_partitions = test_subset_reference_partitions
     if preserve_test:
         if split_type not in {"random", "sequence_similarity", "structural_similarity"}:
             raise click.BadParameter(
@@ -979,7 +994,7 @@ def create_split(
                 "seed": seed,
                 "thresholds": processed_thresholds,
                 "sequence_backend": sequence_backend,
-                "test_subset_reference_partitions": test_subset_reference_partitions,
+                "test_subset_reference_partitions": effective_test_subset_reference_partitions,
                 "species": species,
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,

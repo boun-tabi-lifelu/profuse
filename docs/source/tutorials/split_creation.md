@@ -12,6 +12,7 @@ CLI supports:
 - `random`
 - `sequence_similarity`
 - `structural_similarity`
+- `similarity_stratified`
 - `temporal` (2-way or 3-way)
 - `species`
 
@@ -20,6 +21,7 @@ Hydra split creation uses the same builder as the CLI and supports:
 - `species`
 - `sequence_similarity`
 - `structural_similarity`
+- `similarity_stratified`
 - `temporal`
 - `three_way_temporal`
 - `temporal_similarity_stratified`
@@ -40,6 +42,7 @@ For similarity-based splits, `test.csv` is the easiest way to consume subset mem
 - disjoint difficulty buckets are also written:
   - MMseqs sequence splits: `seq_hard`, `seq_medium`, `seq_easy`
   - structural similarity splits: `struct_hard`, `struct_medium`, `struct_easy`
+  - combined similarity splits: `easy`, `remote`, `intermediate`, `hard`
 - The reference scope used to score those subsets is configurable:
   - subset-only runs on existing splits: `--dataset-similarity-partition train` or `train,val`
   - newly generated sequence/structural splits: `--test-subset-reference train` or `train,val`
@@ -155,6 +158,29 @@ The fixed NK categories are:
 - `NK_hard`: `seq < 0.3` and `tm_score < 0.5`
 - `NK_intermediate`: remaining NK proteins in the mid-range sequence band
 - `LK`: retained as a separate subset
+
+### Non-temporal combined similarity stratified split
+
+This split first creates a regular train/val/test split, then buckets the test
+set against the selected non-test reference set using both sequence identity
+and Foldseek `tm_score`.
+
+```bash
+profuse create-split similarity_stratified \
+  --dataset blast_knn_t0 \
+  --structures-dir path/to/structures
+```
+
+The fixed categories are:
+- `easy`: `seq >= 0.7` or `tm_score >= 0.8`
+- `remote`: `seq < 0.3` and `tm_score >= 0.5`
+- `hard`: `seq < 0.3` and `tm_score < 0.5`
+- `intermediate`: all remaining test proteins
+
+This split also writes the per-axis difficulty subsets that are already implied
+by the same max-to-reference scores:
+- `seq_hard`, `seq_medium`, `seq_easy`
+- `struct_hard`, `struct_medium`, `struct_easy`
 
 ### Random split with custom ratios
 
