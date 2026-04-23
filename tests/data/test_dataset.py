@@ -997,10 +997,19 @@ class TestAdditionalCoverage:
 
         assert metadata == {}
 
-    def test_load_proteins_accepts_plain_split_file_without_header(self, tmp_path):
+    def test_load_proteins_accepts_plain_split_file_without_header(self, tmp_path, monkeypatch):
         """Loading a split should work when `<split>.txt` is just one UID per line."""
-        (tmp_path / "train_sequences.fasta").write_text(">P1\nAAAA\n>P2\nBBBB\n")
         (tmp_path / "train.txt").write_text("P1\nP2\n")
+        monkeypatch.setattr(
+            ProteinDataset,
+            "load_sequences",
+            staticmethod(lambda path: {"P1": "AAAA", "P2": "BBBB"}),
+        )
+        monkeypatch.setattr(
+            ProteinDataset,
+            "load_annotations",
+            staticmethod(lambda path: {}),
+        )
 
         dataset = ProteinDataset.load_proteins(tmp_path, "train", log_stats=False)
 

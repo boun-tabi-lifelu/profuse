@@ -41,7 +41,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
         ],
         [
             "bash",
-            "experiments/scripts/run_deepgoplus.sh",
+            "experiments/scripts/deepgoplus/run_deepgoplus.sh",
             "cafa3",
             "deepgoplus_vanilla",
             "--dry-run",
