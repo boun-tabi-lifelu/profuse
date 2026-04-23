@@ -102,6 +102,84 @@ def embeddings():
     pass
 
 
+@cli.group()
+def models():
+    """Manage trained model artifacts."""
+    pass
+
+
+@models.command("push")
+@click.option(
+    "--model-dir",
+    required=True,
+    type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
+    help="Local model directory. Supports save_pretrained output or a checkpoint directory with config.yaml.",
+)
+@click.option("--repo-id", required=True, help="Hugging Face model repo id, e.g. org/name.")
+@click.option(
+    "--model-filename",
+    default=None,
+    help="Checkpoint filename inside --model-dir. Auto-detected for checkpoint directories.",
+)
+@click.option(
+    "--private/--public",
+    default=True,
+    show_default=True,
+    help="Create/update the Hugging Face model as private or public.",
+)
+@click.option(
+    "--token",
+    envvar="HF_TOKEN",
+    help="Hugging Face token. Defaults to HF_TOKEN or existing huggingface-cli login.",
+)
+@click.option(
+    "--commit-message",
+    default="Upload ProFuSE model",
+    show_default=True,
+    help="Commit message for the Hub upload.",
+)
+@click.option(
+    "--map-location",
+    default="cpu",
+    show_default=True,
+    help="Torch map_location used when loading checkpoint directories.",
+)
+@click.option(
+    "--strict/--non-strict",
+    default=True,
+    show_default=True,
+    help="Use strict state-dict loading for checkpoint directories.",
+)
+def push_model(
+    model_dir: Path,
+    repo_id: str,
+    model_filename: Optional[str],
+    private: bool,
+    token: Optional[str],
+    commit_message: str,
+    map_location: str,
+    strict: bool,
+):
+    """Push one local ProFuSE model to a Hugging Face model repo."""
+    from profuse.models.hub import push_local_model_to_hub
+
+    try:
+        push_local_model_to_hub(
+            model_dir=model_dir,
+            repo_id=repo_id,
+            model_filename=model_filename,
+            private=private,
+            token=token,
+            commit_message=commit_message,
+            map_location=map_location,
+            strict=strict,
+        )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    click.echo(f"Pushed model: https://huggingface.co/{repo_id}")
+
+
 def _load_embedding_push_manifest(local_dir: Path, manifest_filename: str) -> dict:
     manifest_path = local_dir / manifest_filename
     if not manifest_path.is_file():

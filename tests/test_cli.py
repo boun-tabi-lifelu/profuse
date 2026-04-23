@@ -153,6 +153,122 @@ class TestEmbeddingsCommand(TestCLIBase):
         assert calls["upload_archive_files"] is True
 
 
+class TestModelsCommand(TestCLIBase):
+    """Test model artifact CLI commands."""
+
+    def test_models_push_help(self, runner):
+        result = runner.invoke(cli, ["models", "push", "--help"])
+
+        assert result.exit_code == 0
+        assert "Push one local ProFuSE model" in result.output
+        assert "--repo-id" in result.output
+
+    def test_models_push_saved_pretrained_uploads_folder(self, runner, tmp_path, monkeypatch):
+        model_dir = tmp_path / "saved_model"
+        model_dir.mkdir()
+        (model_dir / "config.json").write_text("{}")
+        (model_dir / "pytorch_model.safetensors").write_bytes(b"fake weights")
+        calls = {}
+
+        class FakeHfApi:
+            def __init__(self, token=None):
+                calls["token"] = token
+
+            def create_repo(self, **kwargs):
+                calls["create_repo"] = kwargs
+
+            def upload_folder(self, **kwargs):
+                calls["upload_folder"] = kwargs
+
+        monkeypatch.setattr("huggingface_hub.HfApi", FakeHfApi)
+
+        result = runner.invoke(
+            cli,
+            [
+                "models",
+                "push",
+                "--model-dir",
+                str(model_dir),
+                "--repo-id",
+                "org/profuse-model",
+                "--public",
+                "--token",
+                "token-123",
+                "--commit-message",
+                "Upload model",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert calls["token"] == "token-123"
+        assert calls["create_repo"]["repo_id"] == "org/profuse-model"
+        assert calls["create_repo"]["repo_type"] == "model"
+        assert calls["create_repo"]["private"] is False
+        assert calls["upload_folder"]["folder_path"] == str(model_dir)
+        assert calls["upload_folder"]["commit_message"] == "Upload model"
+
+    def test_models_push_checkpoint_loads_and_pushes_model(self, runner, tmp_path, monkeypatch):
+        model_dir = tmp_path / "checkpoints"
+        model_dir.mkdir()
+        (model_dir / "config.yaml").write_text("model: {}\n")
+        (model_dir / "best_model.ckpt").write_bytes(b"fake checkpoint")
+        calls = {}
+
+        class FakeModel:
+            def push_to_hub(self, **kwargs):
+                calls["push_to_hub"] = kwargs
+
+        def fake_load_from_dir(load_dir, **kwargs):
+            calls["load_from_dir"] = {"load_dir": load_dir, **kwargs}
+            return FakeModel()
+
+        monkeypatch.setattr(
+            "profuse.models.base_model.BaseModel.load_from_dir",
+            staticmethod(fake_load_from_dir),
+        )
+
+        result = runner.invoke(
+            cli,
+            [
+                "models",
+                "push",
+                "--model-dir",
+                str(model_dir),
+                "--repo-id",
+                "org/profuse-model",
+                "--non-strict",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert calls["load_from_dir"]["load_dir"] == str(model_dir)
+        assert calls["load_from_dir"]["filename"] == "best_model.ckpt"
+        assert calls["load_from_dir"]["strict"] is False
+        assert calls["push_to_hub"]["repo_id"] == "org/profuse-model"
+
+    def test_models_push_requires_explicit_filename_for_multiple_checkpoints(self, runner, tmp_path):
+        model_dir = tmp_path / "checkpoints"
+        model_dir.mkdir()
+        (model_dir / "config.yaml").write_text("model: {}\n")
+        (model_dir / "epoch=1.ckpt").write_bytes(b"fake checkpoint")
+        (model_dir / "epoch=2.ckpt").write_bytes(b"fake checkpoint")
+
+        result = runner.invoke(
+            cli,
+            [
+                "models",
+                "push",
+                "--model-dir",
+                str(model_dir),
+                "--repo-id",
+                "org/profuse-model",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert "Multiple checkpoint files found" in result.output
+
+
 class TestDownloadDatasetCommand(TestCLIBase):
     """Test download-dataset command functionality."""
     

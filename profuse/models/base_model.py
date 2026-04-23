@@ -515,6 +515,29 @@ class BaseModel(nn.Module, abc.ABC):
             f"Searched: {searched}"
         )
 
+    @staticmethod
+    def discover_model_filename(load_dir: str | Path) -> str:
+        """Find the most likely model weights/checkpoint file in a local model directory."""
+        load_dir_path = Path(load_dir)
+        for filename in ("best_model.ckpt", "model.pt", "pytorch_model.bin"):
+            if (load_dir_path / filename).is_file():
+                return filename
+
+        ckpt_files = sorted(load_dir_path.glob("*.ckpt"))
+        if len(ckpt_files) == 1:
+            return ckpt_files[0].name
+        if len(ckpt_files) > 1:
+            names = ", ".join(path.name for path in ckpt_files)
+            raise ValueError(
+                "Multiple checkpoint files found. Pass filename explicitly. "
+                f"Candidates: {names}"
+            )
+
+        raise FileNotFoundError(
+            "No model checkpoint found. Expected best_model.ckpt, model.pt, "
+            "pytorch_model.bin, or a single *.ckpt file."
+        )
+
     @classmethod
     def load_from_dir(cls, load_dir: str, 
                       filename: str = "model.pt", 
