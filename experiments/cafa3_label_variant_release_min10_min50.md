@@ -184,6 +184,52 @@ gh release view v1.0.0 \
   --json assets
 ```
 
+## Direct Hugging Face Upload Without Zip
+
+If you want the split-style files on Hugging Face as plain files instead of a
+zip archive, upload directly from the export step:
+
+```bash
+export HF_ORG=boun-tabi-lifelu
+export HF_TOKEN=...
+```
+
+Upload `min10`:
+
+```bash
+python3 scripts/export_split_dataset.py \
+  "$CAFA3_MIN10_DIR" \
+  --output-dir "$RELEASE_STAGE_ROOT/profuse-cafa3-L-min10" \
+  --annotation-format cafa5 \
+  --test-subset-manifest "$BASE_CAFA3_DIR/test.csv" \
+  --hf-repo-id "$HF_ORG/profuse-cafa3-L-min10" \
+  --hf-private \
+  --hf-token "$HF_TOKEN" \
+  --verbose
+```
+
+Upload `min50`:
+
+```bash
+python3 scripts/export_split_dataset.py \
+  "$CAFA3_MIN50_DIR" \
+  --output-dir "$RELEASE_STAGE_ROOT/profuse-cafa3-L-min50" \
+  --annotation-format cafa5 \
+  --test-subset-manifest "$BASE_CAFA3_DIR/test.csv" \
+  --hf-repo-id "$HF_ORG/profuse-cafa3-L-min50" \
+  --hf-private \
+  --hf-token "$HF_TOKEN" \
+  --verbose
+```
+
+These commands upload the same files produced by the split export:
+
+- `train.txt`, `val.txt`, `test.txt`
+- `train_annotations.tsv`, `val_annotations.tsv`, `test_annotations.tsv`
+- `train_sequences.fasta`, `val_sequences.fasta`, `test_sequences.fasta`
+- root-level `*.obo` files when present
+- `test.csv`
+
 ## Notes
 
 - Reusing `cafa3/test.csv` here is intentional. The label threshold changes the

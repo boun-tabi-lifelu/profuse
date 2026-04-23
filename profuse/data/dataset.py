@@ -39,6 +39,21 @@ EvidenceType = Optional[Union[str, List[str]]]
 DatasetSaveFormat = Literal["json", "csv", "parquet", "hdf5", "lmdb"]
 DatasetLoadFormat = Literal["json", "parquet", "hdf5", "lmdb"]
 
+
+def _json_safe_metadata(value: Any) -> Any:
+    """Convert dataset metadata to deterministic JSON-compatible values."""
+    if isinstance(value, dict):
+        return {str(k): _json_safe_metadata(v) for k, v in value.items()}
+    if isinstance(value, (set, frozenset)):
+        return sorted(_json_safe_metadata(v) for v in value)
+    if isinstance(value, tuple):
+        return [_json_safe_metadata(v) for v in value]
+    if isinstance(value, list):
+        return [_json_safe_metadata(v) for v in value]
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
 def _evidence_codes_to_list(evidence_code) -> List[str]:
     """Normalize evidence_code field to a list of strings."""
     if evidence_code is None:
@@ -1219,7 +1234,10 @@ class ProteinDataset:
         with h5py.File(output_path, "w") as f:
             f.attrs["schema"] = "profuse_protein_dataset_v1"
             f.attrs["num_records"] = len(uids)
-            f.attrs["dataset_metadata_json"] = json.dumps(self.metadata, separators=(",", ":"))
+            f.attrs["dataset_metadata_json"] = json.dumps(
+                _json_safe_metadata(self.metadata),
+                separators=(",", ":"),
+            )
             f.create_dataset("uids", data=np.asarray(uids, dtype=object), dtype=vlen_utf8)
             f.create_dataset("records_json", data=np.asarray(payloads, dtype=object), dtype=vlen_utf8)
 
@@ -1279,7 +1297,10 @@ class ProteinDataset:
             for uid in uids
         ]
 
-        metadata_json = json.dumps(self.metadata, separators=(",", ":")).encode("utf-8")
+        metadata_json = json.dumps(
+            _json_safe_metadata(self.metadata),
+            separators=(",", ":"),
+        ).encode("utf-8")
         meta_json = json.dumps(
             {"schema": "profuse_protein_dataset_v1", "num_records": len(serialized_records)},
             separators=(",", ":"),

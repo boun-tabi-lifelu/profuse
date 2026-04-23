@@ -4,7 +4,7 @@ import argparse
 import logging
 import shutil
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
 from profuse.data.dataset import ProteinDataset
 from profuse.data.split import (
@@ -14,6 +14,70 @@ from profuse.data.split import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _collect_export_files(output_dir: Path) -> list[Path]:
+    patterns = (
+        "*.txt",
+        "*_annotations.tsv",
+        "*_sequences.fasta",
+        "*.obo",
+        "test.csv",
+    )
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for pattern in patterns:
+        for path in sorted(output_dir.glob(pattern)):
+            if path.is_file() and path not in seen:
+                files.append(path)
+                seen.add(path)
+    return files
+
+
+def push_export_to_hub(
+    *,
+    output_dir: Path,
+    repo_id: str,
+    repo_type: str = "dataset",
+    private: bool = False,
+    token: str | None = None,
+    path_prefix: str = "",
+    revision: str | None = None,
+) -> list[Path]:
+    try:
+        from huggingface_hub import HfApi
+    except ImportError as exc:
+        raise RuntimeError(
+            "Hugging Face upload requested but `huggingface_hub` is not installed."
+        ) from exc
+
+    output_dir = Path(output_dir).expanduser().resolve()
+    files = _collect_export_files(output_dir)
+    if not files:
+        raise ValueError(f"No exported split files found in {output_dir}")
+
+    clean_prefix = path_prefix.strip("/")
+    api = HfApi(token=token)
+    api.create_repo(
+        repo_id=repo_id,
+        repo_type=repo_type,
+        private=private,
+        exist_ok=True,
+    )
+
+    for local_path in files:
+        relative_path = local_path.relative_to(output_dir).as_posix()
+        path_in_repo = f"{clean_prefix}/{relative_path}" if clean_prefix else relative_path
+        api.upload_file(
+            path_or_fileobj=str(local_path),
+            path_in_repo=path_in_repo,
+            repo_id=repo_id,
+            repo_type=repo_type,
+            revision=revision,
+        )
+
+    logger.info("Uploaded %d exported files to Hugging Face repo %s", len(files), repo_id)
+    return files
 
 
 def _ids_from_split_metadata(raw_value: object) -> list[str]:
@@ -190,6 +254,34 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Do not copy root-level *.obo files from the dataset source directory.",
     )
     parser.add_argument(
+        "--hf-repo-id",
+        help="Optional Hugging Face Hub repo id. If set, upload exported files directly without zipping.",
+    )
+    parser.add_argument(
+        "--hf-repo-type",
+        default="dataset",
+        choices=["dataset", "model", "space"],
+        help="Hugging Face Hub repo type. Default: dataset.",
+    )
+    parser.add_argument(
+        "--hf-private",
+        action="store_true",
+        help="Create/use the Hugging Face repo as private.",
+    )
+    parser.add_argument(
+        "--hf-token",
+        help="Optional Hugging Face token. If omitted, huggingface_hub uses the logged-in token/environment.",
+    )
+    parser.add_argument(
+        "--hf-path-prefix",
+        default="",
+        help="Optional directory prefix inside the Hugging Face repo.",
+    )
+    parser.add_argument(
+        "--hf-revision",
+        help="Optional branch/revision to upload to.",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable INFO-level logging.",
@@ -206,7 +298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(levelname)s:%(name)s:%(message)s",
     )
 
-    export_split_dataset(
+    output_dir = export_split_dataset(
         dataset_ref=args.dataset,
         output_dir=args.output_dir,
         go_obo_path=args.go_obo,
@@ -216,6 +308,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         test_subset_manifest_name=args.test_subset_manifest_name,
         copy_obo_files=not args.no_copy_obo,
     )
+    if args.hf_repo_id:
+        push_export_to_hub(
+            output_dir=output_dir,
+            repo_id=args.hf_repo_id,
+            repo_type=args.hf_repo_type,
+            private=args.hf_private,
+            token=args.hf_token,
+            path_prefix=args.hf_path_prefix,
+            revision=args.hf_revision,
+        )
     return 0
 
 
