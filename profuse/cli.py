@@ -1,8 +1,9 @@
 from __future__ import annotations
+import builtins
 import click
 import logging
 import shutil
-from typing import Optional, Tuple, Sequence
+from typing import Optional, Tuple, Sequence, List
 from pathlib import Path
 
 from profuse.evaluation.resource_resolution import (
@@ -93,6 +94,210 @@ def _warn_deprecated_download_evidence_codes(
             err=True,
         )
     return value
+
+
+@cli.group()
+def embeddings():
+    """Manage precomputed embedding artifacts."""
+    pass
+
+
+def _load_embedding_push_manifest(local_dir: Path, manifest_filename: str) -> dict:
+    manifest_path = local_dir / manifest_filename
+    if not manifest_path.is_file():
+        return {}
+    try:
+        import json
+
+        with manifest_path.open("r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+    except Exception as exc:
+        raise click.ClickException(f"Could not read embedding manifest {manifest_path}: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise click.ClickException(f"Embedding manifest must be a JSON object: {manifest_path}")
+    return manifest
+
+
+def _discover_embedding_shards(local_dir: Path, manifest: dict) -> List[str]:
+    shard_paths = manifest.get("shards", [])
+    if shard_paths:
+        if not isinstance(shard_paths, builtins.list):
+            raise click.ClickException("Embedding manifest field 'shards' must be a list.")
+        shards = [str(path) for path in shard_paths]
+    else:
+        shards = sorted(
+            (path.name for path in local_dir.glob("shard_*.pt")),
+            key=lambda name: int(name.split("_", 1)[1].split(".", 1)[0]),
+        )
+
+    for shard in shards:
+        if not (local_dir / shard).is_file():
+            raise click.ClickException(f"Embedding shard not found: {local_dir / shard}")
+    return shards
+
+
+def _push_embedding_archive(
+    *,
+    local_dir: Path,
+    repo_id: str,
+    archive_format: str,
+    parquet_filename: str,
+    manifest_filename: str,
+    private: bool,
+    token: Optional[str],
+) -> None:
+    manifest = _load_embedding_push_manifest(local_dir, manifest_filename)
+    parquet_path = local_dir / parquet_filename
+    if archive_format == "auto":
+        archive_format = "parquet" if parquet_path.is_file() else "manifest"
+
+    if archive_format == "parquet" and not parquet_path.is_file():
+        raise click.ClickException(f"Parquet file not found: {parquet_path}")
+    if archive_format == "manifest" and not manifest:
+        raise click.ClickException(f"Manifest file not found: {local_dir / manifest_filename}")
+
+    shard_paths = _discover_embedding_shards(local_dir, manifest)
+    level = str(manifest.get("level", "protein" if archive_format == "parquet" else ""))
+    model_name = str(manifest.get("model_name", ""))
+    effective_parquet_path = parquet_path if archive_format == "parquet" else None
+    upload_archive_files = archive_format == "manifest"
+
+    from omegaconf import OmegaConf
+    from profuse.features.embedding_archive import push_local_embedding_archive_to_hub
+
+    cfg = OmegaConf.create(
+        {
+            "hf_repo_id": repo_id,
+            "hf_repo_type": "dataset",
+            "hf_private": private,
+            "hf_token": token,
+        }
+    )
+    push_local_embedding_archive_to_hub(
+        output_dir=local_dir,
+        shard_paths=shard_paths,
+        model_name=model_name,
+        level=level,
+        embed_cfg=cfg,
+        parquet_path=effective_parquet_path,
+        upload_archive_files=upload_archive_files,
+    )
+    click.echo(f"Pushed embedding archive: https://huggingface.co/datasets/{repo_id}")
+
+
+@embeddings.command("push")
+@click.option(
+    "--local-dir",
+    required=True,
+    type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
+    help="Local embedding archive directory.",
+)
+@click.option("--repo-id", required=True, help="Hugging Face dataset repo id, e.g. org/name.")
+@click.option(
+    "--format",
+    "archive_format",
+    default="auto",
+    show_default=True,
+    type=click.Choice(["auto", "parquet", "manifest"]),
+    help="Archive representation to push. Auto prefers parquet when present.",
+)
+@click.option(
+    "--parquet-filename",
+    default="embeddings.parquet",
+    show_default=True,
+    help="Parquet filename inside --local-dir.",
+)
+@click.option(
+    "--manifest-filename",
+    default="manifest.json",
+    show_default=True,
+    help="Manifest filename inside --local-dir.",
+)
+@click.option(
+    "--private/--public",
+    default=False,
+    show_default=True,
+    help="Create/update the Hugging Face dataset as private or public.",
+)
+@click.option(
+    "--token",
+    envvar="HF_TOKEN",
+    help="Hugging Face token. Defaults to HF_TOKEN or existing huggingface-cli login.",
+)
+def push_embeddings(
+    local_dir: Path,
+    repo_id: str,
+    archive_format: str,
+    parquet_filename: str,
+    manifest_filename: str,
+    private: bool,
+    token: Optional[str],
+):
+    """Push one local embedding archive to a Hugging Face dataset repo."""
+    _push_embedding_archive(
+        local_dir=local_dir,
+        repo_id=repo_id,
+        archive_format=archive_format,
+        parquet_filename=parquet_filename,
+        manifest_filename=manifest_filename,
+        private=private,
+        token=token,
+    )
+
+
+@embeddings.command("push-parquet")
+@click.option(
+    "--local-dir",
+    required=True,
+    type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
+    help="Local embedding archive directory containing embeddings.parquet.",
+)
+@click.option("--repo-id", required=True, help="Hugging Face dataset repo id, e.g. org/name.")
+@click.option(
+    "--parquet-filename",
+    default="embeddings.parquet",
+    show_default=True,
+    help="Parquet filename inside --local-dir.",
+)
+@click.option(
+    "--private/--public",
+    default=False,
+    show_default=True,
+    help="Create/update the Hugging Face dataset as private or public.",
+)
+@click.option(
+    "--token",
+    envvar="HF_TOKEN",
+    help="Hugging Face token. Defaults to HF_TOKEN or existing huggingface-cli login.",
+)
+@click.option(
+    "--commit-message",
+    default=None,
+    help="Optional commit message for the Hub upload.",
+)
+def push_parquet_embeddings(
+    local_dir: Path,
+    repo_id: str,
+    parquet_filename: str,
+    private: bool,
+    token: Optional[str],
+    commit_message: Optional[str],
+):
+    """Push one local embeddings.parquet file to a Hugging Face dataset repo."""
+    if commit_message:
+        click.echo(
+            "Warning: --commit-message is accepted for compatibility but ignored by the shared embedding push helper.",
+            err=True,
+        )
+    _push_embedding_archive(
+        local_dir=local_dir,
+        repo_id=repo_id,
+        archive_format="parquet",
+        parquet_filename=parquet_filename,
+        manifest_filename="manifest.json",
+        private=private,
+        token=token,
+    )
 
 
 

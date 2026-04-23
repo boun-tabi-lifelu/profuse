@@ -38,6 +38,121 @@ class TestCLIBase:
             yield
 
 
+class TestEmbeddingsCommand(TestCLIBase):
+    """Test embedding artifact CLI commands."""
+
+    def test_embeddings_push_parquet_help(self, runner):
+        result = runner.invoke(cli, ["embeddings", "push-parquet", "--help"])
+
+        assert result.exit_code == 0
+        assert "Push one local embeddings.parquet file" in result.output
+        assert "--repo-id" in result.output
+
+    def test_embeddings_push_parquet_requires_existing_parquet(self, runner, tmp_path):
+        local_dir = tmp_path / "embeddings"
+        local_dir.mkdir()
+
+        result = runner.invoke(
+            cli,
+            [
+                "embeddings",
+                "push-parquet",
+                "--local-dir",
+                str(local_dir),
+                "--repo-id",
+                "boun-tabi-life/profuse-cafa5-esm1b-all",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert "Parquet file not found" in result.output
+
+    def test_embeddings_push_parquet_skips_raw_archive_uploads(self, runner, tmp_path, monkeypatch):
+        local_dir = tmp_path / "embeddings"
+        local_dir.mkdir()
+        (local_dir / "embeddings.parquet").write_text("fake parquet")
+        (local_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "model_name": "ESM-1b",
+                    "level": "protein",
+                    "shards": ["shard_000.pt"],
+                }
+            )
+        )
+        (local_dir / "shard_000.pt").write_bytes(b"fake shard")
+        calls = {}
+
+        def fake_push_local_embedding_archive_to_hub(**kwargs):
+            calls.update(kwargs)
+
+        monkeypatch.setattr(
+            "profuse.features.embedding_archive.push_local_embedding_archive_to_hub",
+            fake_push_local_embedding_archive_to_hub,
+        )
+
+        result = runner.invoke(
+            cli,
+            [
+                "embeddings",
+                "push",
+                "--local-dir",
+                str(local_dir),
+                "--repo-id",
+                "lifelu/profuse-cafa5-esm1b-all",
+                "--format",
+                "parquet",
+                "--public",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert calls["parquet_path"] == local_dir / "embeddings.parquet"
+        assert calls["upload_archive_files"] is False
+
+    def test_embeddings_push_manifest_uploads_raw_archive_files(self, runner, tmp_path, monkeypatch):
+        local_dir = tmp_path / "embeddings"
+        local_dir.mkdir()
+        (local_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "model_name": "ESM-1b",
+                    "level": "residue",
+                    "shards": ["shard_000.pt"],
+                }
+            )
+        )
+        (local_dir / "shard_000.pt").write_bytes(b"fake shard")
+        calls = {}
+
+        def fake_push_local_embedding_archive_to_hub(**kwargs):
+            calls.update(kwargs)
+
+        monkeypatch.setattr(
+            "profuse.features.embedding_archive.push_local_embedding_archive_to_hub",
+            fake_push_local_embedding_archive_to_hub,
+        )
+
+        result = runner.invoke(
+            cli,
+            [
+                "embeddings",
+                "push",
+                "--local-dir",
+                str(local_dir),
+                "--repo-id",
+                "lifelu/profuse-cafa5-esm1b-residue",
+                "--format",
+                "manifest",
+                "--public",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert calls["parquet_path"] is None
+        assert calls["upload_archive_files"] is True
+
+
 class TestDownloadDatasetCommand(TestCLIBase):
     """Test download-dataset command functionality."""
     
