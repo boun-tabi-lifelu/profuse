@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 def _collect_export_files(output_dir: Path) -> list[Path]:
     patterns = (
+        "dataset.parquet",
         "*.txt",
         "*_annotations.tsv",
         "*_sequences.fasta",
@@ -117,6 +118,18 @@ def _has_any_annotations(dataset: ProteinDataset) -> bool:
     return any(record.go_annotations for record in dataset.records.values())
 
 
+def export_unsplit_dataset(dataset: ProteinDataset, output_dir: Path) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    dataset_path = output_dir / "dataset.parquet"
+    dataset.save(dataset_path, fmt="parquet")
+    logger.info(
+        "Exported unsplit dataset output=%s proteins=%d",
+        dataset_path,
+        len(dataset.records),
+    )
+    return dataset_path
+
+
 def copy_root_obo_files(source_dir: Path, output_dir: Path) -> list[Path]:
     copied: list[Path] = []
     if not source_dir.is_dir():
@@ -152,12 +165,31 @@ def export_split_dataset(
     val_dataset = maybe_select_split_dataset(dataset, "val")
     test_dataset = maybe_select_split_dataset(dataset, "test")
 
+    output_dir = Path(output_dir).expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    if (train_dataset is None or not train_dataset.records) and (
+        test_dataset is None or not test_dataset.records
+    ):
+        export_unsplit_dataset(dataset, output_dir)
+        source_dir = Path(dataset_ref).expanduser()
+        if copy_obo_files and source_dir.exists():
+            copied_obo = copy_root_obo_files(source_dir, output_dir)
+        else:
+            copied_obo = []
+        logger.info(
+            "Exported unsplit dataset source=%s output=%s proteins=%d copied_obo=%s",
+            dataset_ref,
+            output_dir,
+            len(dataset.records),
+            ",".join(path.name for path in copied_obo) if copied_obo else "none",
+        )
+        return output_dir
+
     if train_dataset is None or not train_dataset.records:
         raise ValueError("Dataset does not expose a non-empty 'train' split.")
     if test_dataset is None or not test_dataset.records:
         raise ValueError("Dataset does not expose a non-empty 'test' split.")
-    output_dir = Path(output_dir).expanduser().resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     save_opts = SplitSaveOptions(
         output_path=output_dir,
