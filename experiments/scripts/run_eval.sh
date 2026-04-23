@@ -34,7 +34,7 @@ echo "========================================"
 profuse benchmark run profuse-cafa5 mmseqs2_predictions.csv \
   --split test \
   --n-cpu 8 \
-  --th-step 0.01 \
+  --th-step 0.001 \
   --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa5/go-basic.obo \
   --save-dir results/cafa5_mmseqs2_baseline_test
 
