@@ -507,6 +507,42 @@ class TestBuildUidStructureSymlinkDir:
         target = Path(os.readlink(str(out / "11as_A.pdb")))
         assert target.name == "11AS-A_0.pdb"
 
+    def test_falls_back_to_uid_named_file_when_structures_empty(self, tmp_path):
+        structs = tmp_path / "structs"
+        out = tmp_path / "out"
+        structs.mkdir(); out.mkdir()
+
+        (structs / "P12345.cif").touch()
+
+        ds = ProteinDataset()
+        ds.add_record(ProteinRecord(uid="P12345", structures={}))
+
+        result = build_uid_structure_symlink_dir(ds, structs, out, suffix=".cif")
+
+        assert set(result.keys()) == {"P12345"}
+        link = out / "P12345.cif"
+        assert link.is_symlink()
+        target = Path(os.readlink(str(link)))
+        assert target.name == "P12345.cif"
+
+    def test_falls_back_to_base_uid_for_deduplicated_ids(self, tmp_path):
+        structs = tmp_path / "structs"
+        out = tmp_path / "out"
+        structs.mkdir(); out.mkdir()
+
+        (structs / "P12345.cif").touch()
+
+        ds = ProteinDataset()
+        ds.add_record(ProteinRecord(uid="P12345_1", structures={}))
+
+        result = build_uid_structure_symlink_dir(ds, structs, out, suffix=".cif")
+
+        assert set(result.keys()) == {"P12345_1"}
+        link = out / "P12345_1.cif"
+        assert link.is_symlink()
+        target = Path(os.readlink(str(link)))
+        assert target.name == "P12345.cif"
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # cluster_union_find

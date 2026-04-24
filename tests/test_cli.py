@@ -1707,7 +1707,39 @@ class TestCreateSplitCommand(TestCLIBase):
                             mock_run.assert_called_once()
                             strategy = mock_run.call_args.args[0]
                             assert strategy.num_workers == 16
-    
+
+    def test_create_split_similarity_stratified(self, runner, tmp_output_dir):
+        """Test create-split with non-temporal combined similarity bucketing."""
+        dataset_name = "test_dataset"
+        benchmarks_dir = tmp_output_dir / "benchmarks" / dataset_name
+        benchmarks_dir.mkdir(parents=True, exist_ok=True)
+
+        dataset_file = benchmarks_dir / "dataset.json"
+        with open(dataset_file, 'w') as f:
+            json.dump({"P00533": {"uid": "P00533", "sequence": "TEST"}}, f)
+
+        structures_dir = tmp_output_dir / "structures"
+        structures_dir.mkdir(parents=True, exist_ok=True)
+        (structures_dir / "dummy.cif").write_text("data_dummy\n")
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.cli._ensure_split_backend_available') as mock_backend_check:
+                with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                    result = runner.invoke(cli, [
+                        'create-split',
+                        'similarity_stratified',
+                        '--dataset', dataset_name,
+                        '--output', str(tmp_output_dir / "split"),
+                        '--structures-dir', str(structures_dir),
+                    ])
+
+                    assert result.exit_code == 0
+                    mock_backend_check.assert_called_once_with('similarity_stratified', sequence_backend='mmseqs')
+                    mock_run.assert_called_once()
+                    strategy = mock_run.call_args.args[0]
+                    assert strategy.split_type.value == "similarity_stratified"
+                    assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+
     def test_create_split_invalid_type(self, runner, tmp_output_dir):
         """Test create-split with invalid split type."""
         # Create proper directory structure first
@@ -1855,6 +1887,73 @@ class TestTrainBaselineCommand(TestCLIBase):
         
         # Check that the command executed successfully
         assert result.exit_code == 0
+        mock_baseline.train.assert_called_once()
+        mock_baseline.evaluate_dataset.assert_called_once()
+
+    @patch('profuse.data.dataset_manager.ProteinDatasetManager')
+    @patch('profuse.data.dataset.ProteinDataset.from_records')
+    def test_train_baseline_foldseek_prepares_structure_dirs(self, mock_from_records, mock_manager, runner, tmp_output_dir):
+        """Foldseek baseline should stage train/test structures before training."""
+        mock_mgr_instance = Mock()
+        mock_mgr_instance.root = tmp_output_dir / "pdbch"
+        mock_train_record = Mock()
+        mock_train_record.uid = "TR1"
+        mock_val_record = Mock()
+        mock_val_record.uid = "VAL1"
+        mock_test_record = Mock()
+        mock_test_record.uid = "TS1"
+
+        mock_mgr_instance.get_split_records.side_effect = lambda split: (
+            [mock_train_record] if split == "train" else
+            [mock_val_record] if split == "val" else
+            [mock_test_record] if split == "test" else []
+        )
+        mock_manager.return_value = mock_mgr_instance
+
+        mock_train_dataset = Mock()
+        mock_train_dataset.get_total_proteins.return_value = 1
+        mock_train_dataset.records = {"TR1": mock_train_record}
+
+        mock_val_dataset = Mock()
+        mock_val_dataset.get_total_proteins.return_value = 1
+        mock_val_dataset.records = {"VAL1": mock_val_record}
+
+        mock_test_dataset = Mock()
+        mock_test_dataset.get_total_proteins.return_value = 1
+        mock_test_dataset.records = {"TS1": mock_test_record}
+
+        def from_records_side_effect(records):
+            if not records:
+                empty_ds = Mock()
+                empty_ds.get_total_proteins.return_value = 0
+                empty_ds.records = {}
+                return empty_ds
+            if records[0].uid == "TR1":
+                return mock_train_dataset
+            if records[0].uid == "VAL1":
+                return mock_val_dataset
+            return mock_test_dataset
+
+        mock_from_records.side_effect = from_records_side_effect
+
+        mock_baseline = Mock()
+        mock_baseline.evaluate_dataset.return_value = [("TS1", "GO:0003674", 0.9)]
+
+        mock_factory = Mock()
+        mock_factory.create_baseline.return_value = mock_baseline
+        mock_factory.BaselineConfig = Mock()
+
+        with patch.dict('sys.modules', {'profuse.models.baselines.factory': mock_factory}):
+            result = runner.invoke(cli, [
+                'train-baseline', 'foldseek',
+                '--dataset', str(tmp_output_dir),
+                '--dataset-format', 'pdbch',
+                '--output', str(tmp_output_dir / 'output'),
+                '--aspect', 'MFO',
+            ])
+
+        assert result.exit_code == 0
+        mock_baseline.prepare_dataset_structure_dirs.assert_called_once()
         mock_baseline.train.assert_called_once()
         mock_baseline.evaluate_dataset.assert_called_once()
 

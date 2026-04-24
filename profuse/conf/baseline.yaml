@@ -1,8 +1,9 @@
 defaults:
   - baseline: default
+  - _self_
+  - dataset: default
   - split_runtime: none
   - env: default
-  - _self_
 
 dataset:
   source: null

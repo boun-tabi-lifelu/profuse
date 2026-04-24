@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 _PROFUSE_LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 _PROFUSE_LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
+_BASELINE_SCORING_ALIASES = {
+    "s1_bitscore": "bitscore",
+    "s2_bitscore_identity": "bitscore_identity",
+}
 
 
 def _configure_profuse_logging(level: int = logging.INFO) -> None:
@@ -62,6 +66,7 @@ def _ensure_split_backend_available(split_type: str, sequence_backend: str = "mm
         required_tools = {
             "structural_similarity": ("foldseek",),
             "temporal_similarity_stratified": ("mmseqs", "foldseek"),
+            "similarity_stratified": ("mmseqs", "foldseek"),
         }.get(split_type, ())
 
     missing = [tool for tool in required_tools if shutil.which(tool) is None]
@@ -950,11 +955,12 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     "--test-subset-reference",
     "test_subset_reference_partitions",
     type=click.Choice(["train", "train,val"]),
-    default="train",
-    show_default=True,
+    default=None,
+    show_default="train for sequence/structural splits; train,val for similarity_stratified",
     help=(
-        "For generated sequence/structural splits, compute test subsets against the "
-        "generated train partition only, or against train+val together."
+        "For generated sequence/structural/similarity_stratified splits, compute "
+        "test subsets against the generated train partition only, or against "
+        "train+val together."
     ),
 )
 @click.option(
@@ -985,19 +991,19 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 @click.option('--species', help='Species for species split')
 @click.option('--test-species', help='Test species for species split')
 @click.option('--structures-dir', type=click.Path(path_type=Path, exists=True, file_okay=False, readable=True),
-              help='Directory with structures (required for structural similarity split)')
+              help='Directory with structures (required for structure-aware similarity splits)')
 @click.option(
     '--omit-structurally-unknown/--keep-structurally-unknown',
     default=False,
     show_default=True,
-    help='For temporal_similarity_stratified, omit test proteins without a usable structure file instead of retaining them with struct_max_to_reference=0.0.',
+    help='For temporal_similarity_stratified and similarity_stratified, omit test proteins without a usable structure file instead of retaining them with struct_max_to_reference=0.0.',
 )
 @click.option(
     '--foldseek-metric',
     type=click.Choice(['pident', 'tm_score']),
     default='pident',
     show_default=True,
-    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified, which always uses tm_score.',
+    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
 )
 def create_split(
     split_type: str,
@@ -1016,7 +1022,7 @@ def create_split(
     dataset_similarity: Optional[str] = None,
     dataset_partition: Optional[str] = None,
     dataset_similarity_partition: Optional[str] = None,
-    test_subset_reference_partitions: str = "train",
+    test_subset_reference_partitions: Optional[str] = None,
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     omit_structurally_unknown: bool = False,
@@ -1031,6 +1037,7 @@ def create_split(
             - random                 : random train/val/test split
             - sequence_similarity    : split using sequence identity thresholds (MMseqs by default; CD-HIT also supported)
             - structural_similarity  : split using structure similarity thresholds (requires Foldseek and structures)
+            - similarity_stratified  : random train/val/test split plus combined sequence+structure test bucketing
             - temporal               : split by time using two dataset releases (needs --dataset-2)
             - temporal_similarity_stratified : temporal NK/LK bucketing from either two releases or an already split temporal benchmark
             - species                : split by species (needs --species, optional --test-species)
@@ -1057,10 +1064,11 @@ def create_split(
             for reference selection, for example `train,val`.
 
         --test-subset-reference [train|train,val]
-            For generated sequence_similarity and structural_similarity splits,
-            compute test subset membership against only the generated train set
-            or against train+val together. This does not affect the primary
-            split itself; it only changes how test subset novelty is scored.
+            For generated sequence_similarity, structural_similarity, and
+            similarity_stratified splits, compute test subset membership
+            against only the generated train set or against train+val together.
+            This does not affect the primary split itself; it only changes how
+            test subset novelty is scored.
 
         --preserve-test / --no-preserve-test
             For random splits on datasets that already expose split metadata,
@@ -1082,7 +1090,7 @@ def create_split(
         --num-workers INTEGER
             Number of parallel workers used by similarity filtering/search.
             Applies to sequence_similarity, structural_similarity, and
-            temporal_similarity_stratified. Default: 8.
+            temporal_similarity_stratified, and similarity_stratified. Default: 8.
 
         --thresholds COMMA_SEPARATED_STRING
             Similarity thresholds for the sequence or structure similarity splits.
@@ -1104,6 +1112,9 @@ def create_split(
 
         Notes:
             - structural_similarity: requires Foldseek installed and accessible (and structures present).
+            - similarity_stratified: requires --structures-dir and uses MMseqs +
+              Foldseek tm_score to bucket the generated test set into easy,
+              remote, intermediate, and hard.
             - temporal: requires --dataset-2, which should be another dataset folder with its own dataset.json.
             - temporal_similarity_stratified: requires --structures-dir. You can either pass
               --dataset and --dataset-2 as two releases, or pass a single already split
@@ -1150,6 +1161,9 @@ def create_split(
 
         - Temporal similarity stratified buckets excluding proteins without usable structures
         profuse create-split temporal_similarity_stratified --dataset profuse-cafa5 --structures-dir path/to/structures --omit-structurally-unknown
+
+        - Non-temporal combined similarity buckets
+        profuse create-split similarity_stratified --dataset exp_seq_only --structures-dir path/to/structures
 
         - Species split (train on one species, test on another)
         profuse create-split species --dataset exp_seq_only --species "..." --test-species "..."
@@ -1223,6 +1237,11 @@ def create_split(
 
     effective_dataset_partition = dataset_partition
     effective_test_ratio = test_ratio
+    effective_test_subset_reference_partitions = (
+        "train,val" if split_type == "similarity_stratified" else "train"
+    )
+    if test_subset_reference_partitions is not None:
+        effective_test_subset_reference_partitions = test_subset_reference_partitions
     if preserve_test:
         if split_type not in {"random", "sequence_similarity", "structural_similarity"}:
             raise click.BadParameter(
@@ -1262,7 +1281,7 @@ def create_split(
                 "seed": seed,
                 "thresholds": processed_thresholds,
                 "sequence_backend": sequence_backend,
-                "test_subset_reference_partitions": test_subset_reference_partitions,
+                "test_subset_reference_partitions": effective_test_subset_reference_partitions,
                 "species": species,
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,
@@ -1289,7 +1308,7 @@ def create_split(
     click.echo(f"Split saved to: {output_dir}")
 
 @cli.command()
-@click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2"]))
+@click.argument("baseline_type", type=click.Choice(["naive", "blast", "diamond", "mmseqs2", "foldseek"]))
 @click.option(
     "--dataset",
     "dataset_path",
@@ -1337,7 +1356,17 @@ def create_split(
 )
 @click.option(
     "--scoring-scheme",
-    type=click.Choice(["best_hit", "s1_bitscore", "s2_bitscore_identity"]),
+    type=click.Choice(
+        [
+            "best_hit",
+            "bitscore",
+            "bitscore_identity",
+            "tm_score",
+            "max_tm_score",
+            "s1_bitscore",
+            "s2_bitscore_identity",
+        ]
+    ),
     default="best_hit",
     help="GO term transfer method",
 )
@@ -1361,6 +1390,32 @@ def create_split(
 @click.option("--blast-exe", default="blastp", help="BLAST executable name")
 @click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")
 @click.option("--mmseqs-exe", default="mmseqs", help="MMSeqs2 executable name")
+@click.option("--foldseek-exe", default="foldseek", help="Foldseek executable name")
+@click.option(
+    "--foldseek-sensitivity",
+    default=9.5,
+    type=float,
+    show_default=True,
+    help="Foldseek sensitivity (-s)",
+)
+@click.option(
+    "--structure-suffix",
+    default=".pdb",
+    show_default=True,
+    help="Structure suffix used when staging Foldseek query/train files",
+)
+@click.option(
+    "--foldseek-similarity-metric",
+    type=click.Choice(["pident", "tm_score"]),
+    default="pident",
+    show_default=True,
+    help="Structural metric exposed by Foldseek",
+)
+@click.option(
+    "--structures-dir",
+    type=click.Path(path_type=Path, exists=True, file_okay=False),
+    help="Structure root used to resolve dataset structure files for Foldseek",
+)
 @click.option("--random-seed", default=42, type=int, help="Random seed for reproducibility")
 def train_baseline(
     baseline_type: str,
@@ -1378,6 +1433,11 @@ def train_baseline(
     blast_exe: str,
     diamond_exe: str,
     mmseqs_exe: str,
+    foldseek_exe: str,
+    foldseek_sensitivity: float,
+    structure_suffix: str,
+    foldseek_similarity_metric: str,
+    structures_dir: Optional[Path],
     random_seed: int,
 ):
     """
@@ -1389,13 +1449,13 @@ def train_baseline(
     - If the dataset has 'split' metadata (train/val/test), that is used.
     - Otherwise, a train/test split (10%) is created from the loaded data.
 
-    The command trains one of the baselines (naive, blast, diamond, mmseqs2)
+    The command trains one of the baselines (naive, blast, diamond, mmseqs2, foldseek)
     and generates GO-term predictions with scores for proteins from the test split,
     saving them to CSV.
 
     Parameters:
         baseline_type (argument)
-            One of: naive, blast, diamond, mmseqs2
+            One of: naive, blast, diamond, mmseqs2, foldseek
 
         --dataset TEXT (required)
             Path to dataset file (JSON/pickle) or directory (CAFA5/PDBch format)
@@ -1418,7 +1478,7 @@ def train_baseline(
         --aspect [MFO|BPO|CCO]
             GO aspect to predict (default: MFO)
 
-        --scoring-scheme [best_hit|s1_bitscore|s2_bitscore_identity]
+        --scoring-scheme [best_hit|bitscore|bitscore_identity|tm_score|max_tm_score]
             GO term transfer method (default: best_hit)
 
         --k INTEGER
@@ -1438,6 +1498,9 @@ def train_baseline(
 
         --mmseqs-exe TEXT
             MMSeqs2 executable name (default: mmseqs)
+
+        --foldseek-exe TEXT
+            Foldseek executable name (default: foldseek)
 
         --random-seed INTEGER
             Random seed for reproducibility (default: 42)
@@ -1519,6 +1582,8 @@ def train_baseline(
     logger.info("Train dataset size: %d", len(train_dataset.records))
     logger.info("Test dataset size: %d", len(test_dataset.records))
 
+    scoring_scheme = _BASELINE_SCORING_ALIASES.get(scoring_scheme, scoring_scheme)
+
     baseline_cfg = BaselineConfig(
         baseline_type=baseline_type,
         scoring_scheme=scoring_scheme,
@@ -1530,12 +1595,29 @@ def train_baseline(
         blast_exe=blast_exe,
         diamond_exe=diamond_exe,
         mmseqs_exe=mmseqs_exe,
+        foldseek_exe=foldseek_exe,
+        foldseek_sensitivity=foldseek_sensitivity,
+        structure_suffix=structure_suffix,
+        similarity_metric=foldseek_similarity_metric,
         work_dir=str(output_path / "baseline_artifacts"),
         db_basename="database",
     )
 
     logger.info("Baseline config: %s", baseline_cfg.to_dict())
     model = create_baseline(baseline_cfg)
+
+    if baseline_type == "foldseek":
+        structures_root = structures_dir or getattr(mgr, "root", None) or Path(dataset_path)
+        if not hasattr(model, "prepare_dataset_structure_dirs"):
+            raise click.ClickException(
+                "Foldseek baseline was created without structure staging support."
+            )
+        model.prepare_dataset_structure_dirs(
+            train_dataset,
+            test_dataset,
+            structures_dir=structures_root,
+            structure_suffix=structure_suffix,
+        )
 
     logger.info("Training %s baseline", baseline_type)
     model.train(train_dataset)

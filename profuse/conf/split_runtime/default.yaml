@@ -1,7 +1,7 @@
 enabled: false
 
 # Strategy: random | temporal | three_way_temporal | sequence_similarity
-#           structural_similarity | temporal_similarity_stratified
+#           structural_similarity | temporal_similarity_stratified | similarity_stratified
 type: random
 
 # Optional dataset references (name under <data_root>/benchmarks or filesystem path)
@@ -11,7 +11,7 @@ dataset_t2: null
 dataset_similarity: null
 dataset_partition: null
 dataset_similarity_partition: null
-test_subset_reference_partitions: train
+test_subset_reference_partitions: null
 
 # Where generated split artifacts are written
 output_dir: null
@@ -38,6 +38,12 @@ thresholds: [0.4, 0.5, 0.7, 0.95]
 # NK_remote: seq < 0.3 and 0.5 <= tm_score < 0.8
 # NK_hard: seq < 0.3 and tm_score < 0.5
 # NK_intermediate: everything else
+
+# similarity_stratified uses the same seq/TM-score thresholds without LK/NK:
+# easy: seq >= 0.7 or tm_score >= 0.8
+# remote: seq < 0.3 and tm_score >= 0.5
+# hard: seq < 0.3 and tm_score < 0.5
+# intermediate: everything else
 
 # Saved files (must keep annotations+sequences true for runtime loading)
 protein_ids: true

@@ -8,6 +8,7 @@ import pytest
 from profuse.create_split import build_split_strategy_and_runner
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.split import (
+    SimilarityStratifiedSplit,
     SequenceSimilaritySplit,
     SpeciesSplit,
     TemporalSimilarityStratifiedSplit,
@@ -214,6 +215,49 @@ class TestBuildSplitStrategyAndRunner:
         strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "temporal_similarity_split")
 
         assert isinstance(strategy, TemporalSimilarityStratifiedSplit)
+        assert strategy.omit_structurally_unknown is True
+
+    def test_similarity_stratified_uses_fixed_tm_score_thresholds(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/dataset.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "similarity_stratified",
+                        "foldseek_metric": "pident",
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "similarity_split")
+
+        assert isinstance(strategy, SimilarityStratifiedSplit)
+        assert strategy.foldseek_kwargs["similarity_metric"] == "tm_score"
+        assert strategy.get_test_subset_reference_partitions() == ("train", "val")
+
+    def test_similarity_stratified_accepts_omit_structurally_unknown(self, tmp_path):
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {
+                        "paths": ["/tmp/dataset.json"],
+                        "structures_dir": "/tmp/structs",
+                    },
+                    "split": {
+                        "type": "similarity_stratified",
+                        "omit_structurally_unknown": True,
+                    },
+                }
+            }
+        )
+
+        strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "similarity_split")
+
+        assert isinstance(strategy, SimilarityStratifiedSplit)
         assert strategy.omit_structurally_unknown is True
 
 

@@ -9,10 +9,11 @@ from omegaconf import DictConfig, OmegaConf
 from tqdm import tqdm
 
 from profuse.data.dataset_manager import ProteinDatasetManager
-from profuse.data.dataset import ProteinDataset
+from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.runtime_split import run_runtime_split
 from profuse.models.baselines.factory import BaselineConfig, create_baseline
 from profuse.models.baselines.base import Baseline
+from profuse.models.baselines.foldseek import FoldseekBaseline
 
 
 
@@ -113,6 +114,64 @@ def _push_baseline_to_hub_if_requested(
     logger.info("Pushed baseline artifacts to HF Hub: %s", repo_id)
 
 
+def _resolve_foldseek_structures_dir(
+    cfg: DictConfig,
+    mgr: Optional[ProteinDatasetManager] = None,
+) -> Path:
+    candidates = [
+        cfg.dataset.get("structure_raw_dir", None),
+        getattr(mgr, "root", None) if mgr is not None else None,
+        cfg.dataset.get("source", None),
+    ]
+
+    for candidate in candidates:
+        if not candidate:
+            continue
+
+        path = Path(str(candidate)).expanduser()
+        if path.exists():
+            return path
+
+    raise FileNotFoundError(
+        "Foldseek baseline requires accessible structure files. Set "
+        "`dataset.structure_raw_dir` or `dataset.source` to a directory that "
+        "contains the structure files referenced by the dataset."
+    )
+
+
+def _build_foldseek_query_dataset(
+    query_input_dir: Path,
+    *,
+    structure_suffix: str,
+    fasta_path: Optional[Path] = None,
+) -> ProteinDataset:
+    if not query_input_dir.is_dir():
+        raise FileNotFoundError(
+            f"Foldseek query_input_dir does not exist or is not a directory: {query_input_dir}"
+        )
+
+    query_files = sorted(query_input_dir.glob(f"*{structure_suffix}"))
+    if not query_files:
+        raise FileNotFoundError(
+            f"No query structures matching '*{structure_suffix}' were found in "
+            f"{query_input_dir}."
+        )
+
+    sequences = (
+        ProteinDataset.load_sequences(str(fasta_path))
+        if fasta_path is not None
+        else {}
+    )
+    records = [
+        ProteinRecord(
+            uid=path.name[: -len(structure_suffix)],
+            sequence=sequences.get(path.name[: -len(structure_suffix)]),
+        )
+        for path in query_files
+    ]
+    return ProteinDataset.from_records(records)
+
+
 @hydra.main(config_path="conf", config_name="baseline", version_base="1.1")
 def main(cfg: DictConfig):
     """
@@ -124,7 +183,8 @@ def main(cfg: DictConfig):
         mode: train_eval | inference
 
     In train_eval mode, use ProteinDatasetManager (your original behavior).
-    In inference mode, use ProteinDataset.load_sequences(fasta_path).
+    In inference mode, sequence baselines consume FASTA queries while Foldseek
+    consumes a query structure directory.
     """
 
     mode = cfg.get("mode", "train_eval")
@@ -137,14 +197,25 @@ def main(cfg: DictConfig):
     baseline_cfg = BaselineConfig(
         baseline_type=cfg.baseline.baseline_type,
         scoring_scheme=cfg.baseline.get("scoring_scheme", "bitscore"),
-        k=cfg.baseline.get("k", None),
+        k=cfg.baseline.get("k", 5),
         max_predictions=cfg.baseline.get("max_predictions", -1),
-        e_value=cfg.baseline.get("e_value", None),
+        e_value=cfg.baseline.get("e_value", 1e-3),
         coverage_threshold=cfg.baseline.get("coverage_threshold", None),
         sensitivity=cfg.baseline.get("sensitivity", "sensitive"),
         blast_exe=cfg.baseline.get("blast_exe", "blastp"),
         diamond_exe=cfg.baseline.get("diamond_exe", "diamond"),
         mmseqs_exe=cfg.baseline.get("mmseqs_exe", "mmseqs"),
+        foldseek_exe=cfg.baseline.get("foldseek_exe", "foldseek"),
+        foldseek_sensitivity=cfg.baseline.get("foldseek_sensitivity", 9.5),
+        foldseek_outfmt=cfg.baseline.get(
+            "foldseek_outfmt",
+            "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore",
+        ),
+        db_input_dir=cfg.baseline.get("db_input_dir", None),
+        query_input_dir=cfg.baseline.get("query_input_dir", None),
+        structure_suffix=cfg.baseline.get("structure_suffix", ".pdb"),
+        similarity_metric=cfg.baseline.get("similarity_metric", "pident"),
+        foldseek_use_gpu=cfg.baseline.get("foldseek_use_gpu", None),
         work_dir=cfg.baseline.get("work_dir", "./baselines"),
         db_basename=cfg.baseline.get("db_basename", "db"),
     )
@@ -178,19 +249,44 @@ def main(cfg: DictConfig):
     # INFERENCE MODE: load queries from FASTA, no training (if DB not exist, train to create DB)
     # ------------------------------------------------------------------ #
     if mode == "inference":
-        if not fasta_path:
-            raise ValueError(
-                "mode='inference' requires cfg.dataset.fasta_path to be set."
-            )
-        fasta_path = Path(fasta_path)
-        logger.info(f"Path exists: {fasta_path.exists()}")
-        logger.info(f"Path is file: {fasta_path.is_file()}")
-
-        if not fasta_path.is_file():
-            raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
-
         logger.info("Running in INFERENCE mode.")
-        logger.info("Loading sequences from FASTA: %s", fasta_path)
+
+        is_foldseek = baseline_cfg.baseline_type == "foldseek"
+        query_dir: Optional[Path] = None
+        if fasta_path is not None:
+            fasta_path = Path(fasta_path)
+
+        if is_foldseek:
+            query_dir_raw = cfg.baseline.get("query_input_dir", None)
+            if not query_dir_raw:
+                raise ValueError(
+                    "mode='inference' with baseline.baseline_type=foldseek "
+                    "requires cfg.baseline.query_input_dir."
+                )
+
+            query_dir = Path(str(query_dir_raw)).expanduser()
+            test_dataset = _build_foldseek_query_dataset(
+                query_dir,
+                structure_suffix=baseline_cfg.structure_suffix,
+                fasta_path=fasta_path if fasta_path is not None else None,
+            )
+            logger.info(
+                "Loaded %d Foldseek query structures from %s",
+                len(test_dataset.records),
+                query_dir,
+            )
+        else:
+            if not fasta_path:
+                raise ValueError(
+                    "mode='inference' requires cfg.dataset.fasta_path to be set."
+                )
+            logger.info(f"Path exists: {fasta_path.exists()}")
+            logger.info(f"Path is file: {fasta_path.is_file()}")
+
+            if not fasta_path.is_file():
+                raise FileNotFoundError(f"FASTA file not found: {fasta_path}")
+
+            logger.info("Loading sequences from FASTA: %s", fasta_path)
 
         if load_from_hub:
             model = _load_baseline_from_hub_if_requested(
@@ -199,6 +295,10 @@ def main(cfg: DictConfig):
                 dataset_name=dataset_name,
                 baseline_type=baseline_cfg.baseline_type,
             )
+            if is_foldseek:
+                assert isinstance(model, FoldseekBaseline)
+                model.query_input_dir = str(query_dir)
+                model.structure_suffix = baseline_cfg.structure_suffix
         else:
             # Check if training database exists, if not build it automatically
             train_records_path = Path(baseline_cfg.work_dir) / "train_records.pkl"
@@ -215,6 +315,7 @@ def main(cfg: DictConfig):
 
                 # Load training dataset
                 mgr = ProteinDatasetManager(
+                    source=cfg.dataset.get("source", None),
                     format=cfg.dataset.get("format", None),
                     aspect=aspect,
                     dataset_name=dataset_name,
@@ -233,18 +334,34 @@ def main(cfg: DictConfig):
                     baseline_cfg.baseline_type,
                     len(train_dataset.records),
                 )
+                if is_foldseek:
+                    assert isinstance(model, FoldseekBaseline)
+                    structures_dir = _resolve_foldseek_structures_dir(cfg, mgr)
+                    model.prepare_training_structure_dir(
+                        train_dataset,
+                        structures_dir=structures_dir,
+                        structure_suffix=baseline_cfg.structure_suffix,
+                    )
+                    model.query_input_dir = str(query_dir)
+                    model.structure_suffix = baseline_cfg.structure_suffix
                 model.train(train_dataset)
                 logger.info("Training database built successfully!")
             else:
                 logger.info("Found existing training database at %s", train_records_path)
-        
-        # Load sequences from FASTA and convert to ProteinDataset
-        from profuse.data.dataset import ProteinRecord
-        sequences = ProteinDataset.load_sequences(str(fasta_path))
-        test_dataset = ProteinDataset.from_records([
-            ProteinRecord(uid=uid, sequence=seq) for uid, seq in sequences.items()
-        ])
-        logger.info("Loaded %d query proteins from FASTA", len(test_dataset.records))
+                if is_foldseek:
+                    assert isinstance(model, FoldseekBaseline)
+                    model.query_input_dir = str(query_dir)
+                    model.structure_suffix = baseline_cfg.structure_suffix
+
+        if hasattr(model, "ensure_train_records_loaded"):
+            model.ensure_train_records_loaded()
+
+        if not is_foldseek:
+            sequences = ProteinDataset.load_sequences(str(fasta_path))
+            test_dataset = ProteinDataset.from_records([
+                ProteinRecord(uid=uid, sequence=seq) for uid, seq in sequences.items()
+            ])
+            logger.info("Loaded %d query proteins from FASTA", len(test_dataset.records))
 
         logger.info(
             "Generating predictions for %d query proteins...",
@@ -345,6 +462,15 @@ def main(cfg: DictConfig):
         baseline_cfg.baseline_type,
         len(train_dataset.records),
     )
+    if baseline_cfg.baseline_type == "foldseek":
+        assert isinstance(model, FoldseekBaseline)
+        structures_dir = _resolve_foldseek_structures_dir(cfg, mgr)
+        model.prepare_dataset_structure_dirs(
+            train_dataset,
+            test_dataset,
+            structures_dir=structures_dir,
+            structure_suffix=baseline_cfg.structure_suffix,
+        )
     model.train(train_dataset)
     logger.info("Baseline training completed")
 

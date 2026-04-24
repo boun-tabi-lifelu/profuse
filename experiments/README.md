@@ -25,6 +25,8 @@ Then use the family-specific guide you need:
 - [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):
   `mmseqs2`, `diamond`, `blast`, `naive`, temporal robustness, and GO semantic
   drift
+- [foldseek_pdbch.md](foldseek_pdbch.md): Foldseek structural-homology
+  baseline on `pdbch`, including train/eval and inference
 
 The family guides assume:
 

@@ -3,9 +3,11 @@ import os
 import shutil
 import subprocess
 import tempfile
-from typing import List, Dict, Any, Optional, Literal
+from pathlib import Path
+from typing import List, Dict, Any, Optional, Tuple
 
 from profuse.data.dataset import ProteinDataset
+from profuse.data.structural_utils import build_uid_structure_symlink_dir
 from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
 from profuse.models.baselines.utils import (
     check_executable,
@@ -163,6 +165,7 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         tmp_dir: str,
         *,
         max_seqs: int,
+        num_threads: int = 0,
     ) -> List[str]:
         cmd = [
             self.foldseek_exe,
@@ -179,9 +182,73 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             str(max_seqs),
             "-a",
         ]
+        if num_threads and num_threads > 0:
+            cmd.extend(["--threads", str(num_threads)])
         if self.use_gpu:
             cmd.extend(["--gpu", "1"])
         return cmd
+
+    @staticmethod
+    def _is_gpu_runtime_error(exc: Exception) -> bool:
+        # Strip command lines from diagnostics so '--gpu 1' in the command text
+        # does not trigger false-positive GPU runtime detection.
+        msg = "\n".join(
+            line for line in str(exc).lower().splitlines()
+            if not line.lstrip().startswith("command:")
+        )
+        gpu_markers = (
+            "cuda error",
+            "cuda runtime",
+            "cuda driver",
+            "no cuda-capable device",
+            "no cuda capable device",
+            "device-side assert",
+            "out of memory",
+            "uncorrectable ecc",
+            "ungapped prefilter matching step died",
+        )
+        return any(marker in msg for marker in gpu_markers)
+
+    def _run_search_with_gpu_fallback(
+        self,
+        query_db: str,
+        aln_db: str,
+        tmp_search_dir: str,
+        *,
+        max_seqs: int,
+        operation_name: str,
+    ) -> None:
+        cmd = self.build_search_command(
+            query_db,
+            self.search_db_path,
+            aln_db,
+            tmp_search_dir,
+            max_seqs=max_seqs,
+        )
+
+        try:
+            run_command_with_error_handling(cmd, operation_name)
+            return
+        except RuntimeError as exc:
+            if not self.use_gpu or not self._is_gpu_runtime_error(exc):
+                raise
+
+            logger.warning(
+                "Foldseek GPU search failed (%s). Falling back to CPU and retrying once.",
+                operation_name,
+            )
+            self.use_gpu = False
+            # CPU search does not require a padded target DB.
+            self.search_db_path = self.db_path
+
+            cpu_cmd = self.build_search_command(
+                query_db,
+                self.search_db_path,
+                aln_db,
+                tmp_search_dir,
+                max_seqs=max_seqs,
+            )
+            run_command_with_error_handling(cpu_cmd, f"{operation_name} (CPU fallback)")
 
     def padded_db_path_for(self, db_path: str) -> str:
         return f"{db_path}_pad"
@@ -209,6 +276,14 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             "use_gpu": self.use_gpu,
         }
 
+    def restore_artifact(self, root: str) -> None:
+        super().restore_artifact(root)
+        padded_db_path = self.padded_db_path_for(self.db_path)
+        if self.use_gpu and os.path.exists(padded_db_path):
+            self.search_db_path = padded_db_path
+        else:
+            self.search_db_path = self.db_path
+
     def _resolve_similarity_field(self, metric: str) -> Optional[str]:
         if metric == "tm_score":
             return "alntmscore" if "alntmscore" in self._field_idx else None
@@ -217,6 +292,109 @@ class FoldseekBaseline(AlignmentBasedBaseline):
     # ------------------------------------------------------------------ #
     # Database creation
     # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _reset_link_dir(path: Path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+        for child in path.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+
+    def _prepare_structure_dir(
+        self,
+        dataset: ProteinDataset,
+        *,
+        structures_dir: str | os.PathLike[str],
+        out_dir: Path,
+        structure_suffix: Optional[str],
+        role: str,
+    ) -> Tuple[str, int]:
+        suffix = structure_suffix or self.structure_suffix
+        self._reset_link_dir(out_dir)
+
+        links = build_uid_structure_symlink_dir(
+            dataset,
+            Path(structures_dir),
+            out_dir,
+            suffix=suffix,
+        )
+        if not links:
+            raise ValueError(
+                f"FoldseekBaseline could not resolve any {role} structures from "
+                f"{structures_dir!s}."
+            )
+
+        logger.info(
+            "Prepared Foldseek %s structures: %d proteins -> %s",
+            role,
+            len(links),
+            out_dir,
+        )
+        return str(out_dir), len(links)
+
+    def prepare_training_structure_dir(
+        self,
+        train_data: ProteinDataset,
+        *,
+        structures_dir: str | os.PathLike[str],
+        structure_suffix: Optional[str] = None,
+        dir_name: str = "foldseek_train_structs",
+    ) -> str:
+        train_dir, _ = self._prepare_structure_dir(
+            train_data,
+            structures_dir=structures_dir,
+            out_dir=Path(self.work_dir) / dir_name,
+            structure_suffix=structure_suffix,
+            role="train",
+        )
+        self.db_input_dir = train_dir
+        self.structure_suffix = structure_suffix or self.structure_suffix
+        return train_dir
+
+    def prepare_query_structure_dir(
+        self,
+        query_data: ProteinDataset,
+        *,
+        structures_dir: str | os.PathLike[str],
+        structure_suffix: Optional[str] = None,
+        dir_name: str = "foldseek_query_structs",
+    ) -> str:
+        query_dir, _ = self._prepare_structure_dir(
+            query_data,
+            structures_dir=structures_dir,
+            out_dir=Path(self.work_dir) / dir_name,
+            structure_suffix=structure_suffix,
+            role="query",
+        )
+        self.query_input_dir = query_dir
+        self.structure_suffix = structure_suffix or self.structure_suffix
+        return query_dir
+
+    def prepare_dataset_structure_dirs(
+        self,
+        train_data: ProteinDataset,
+        query_data: ProteinDataset,
+        *,
+        structures_dir: str | os.PathLike[str],
+        structure_suffix: Optional[str] = None,
+        train_dir_name: str = "foldseek_train_structs",
+        query_dir_name: str = "foldseek_query_structs",
+    ) -> Tuple[str, str]:
+        train_dir = self.prepare_training_structure_dir(
+            train_data,
+            structures_dir=structures_dir,
+            structure_suffix=structure_suffix,
+            dir_name=train_dir_name,
+        )
+        query_dir = self.prepare_query_structure_dir(
+            query_data,
+            structures_dir=structures_dir,
+            structure_suffix=structure_suffix,
+            dir_name=query_dir_name,
+        )
+        return train_dir, query_dir
 
     def _build_database(self, train_data: ProteinDataset) -> None:
         """
@@ -342,15 +520,12 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             tmp_search_dir = os.path.join(tmp, "tmp")
             os.makedirs(tmp_search_dir, exist_ok=True)
 
-            run_command_with_error_handling(
-                self.build_search_command(
-                    query_db,
-                    self.search_db_path,
-                    aln_db,
-                    tmp_search_dir,
-                    max_seqs=self.k + 10,
-                ),
-                "Foldseek search",
+            self._run_search_with_gpu_fallback(
+                query_db,
+                aln_db,
+                tmp_search_dir,
+                max_seqs=self.k + 10,
+                operation_name="Foldseek search",
             )
 
             # 3) Convert alignments → TSV
@@ -383,6 +558,140 @@ class FoldseekBaseline(AlignmentBasedBaseline):
 
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def _run_batch_alignment_search(
+        self,
+        query_input_dir: str,
+        query_ids: set[str],
+        *,
+        num_threads: int = 0,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        if not os.path.isdir(query_input_dir):
+            raise FileNotFoundError(
+                f"Foldseek query input directory not found: {query_input_dir}"
+            )
+
+        hits_by_query: Dict[str, List[Dict[str, Any]]] = {
+            qid: [] for qid in query_ids
+        }
+        tmp = tempfile.mkdtemp(prefix="foldseek_batch_", dir=self.work_dir)
+
+        query_db = os.path.join(tmp, "query_db")
+        aln_db = os.path.join(tmp, "aln_db")
+        result_tsv = os.path.join(tmp, "result.tsv")
+        tmp_search_dir = os.path.join(tmp, "tmp")
+
+        try:
+            run_command_with_error_handling(
+                [self.foldseek_exe, "createdb", query_input_dir, query_db],
+                "create Foldseek batch query DB",
+            )
+
+            os.makedirs(tmp_search_dir, exist_ok=True)
+            run_command_with_error_handling(
+                self.build_search_command(
+                    query_db,
+                    self.search_db_path,
+                    aln_db,
+                    tmp_search_dir,
+                    max_seqs=self.k + 10,
+                    num_threads=num_threads,
+                ),
+                "Foldseek batch search",
+            )
+
+            run_command_with_error_handling(
+                [
+                    self.foldseek_exe,
+                    "convertalis",
+                    query_db,
+                    self.search_db_path,
+                    aln_db,
+                    result_tsv,
+                    "--format-output",
+                    self.outfmt,
+                ],
+                "Foldseek batch convertalis",
+            )
+
+            if not os.path.exists(result_tsv):
+                return hits_by_query
+
+            with open(result_tsv) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+
+                    parts = line.split("\t")
+                    query_idx = self._field_idx.get("query")
+                    query_id = parts[query_idx] if query_idx is not None and len(parts) > query_idx else ""
+                    hit = self._parse_hit_row(parts, query_id=query_id)
+                    if hit is None:
+                        continue
+
+                    qid = hit["qseqid"]
+                    if qid in hits_by_query:
+                        hits_by_query[qid].append(hit)
+
+            return hits_by_query
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def predict_batch_with_scores(
+        self, items: List[Tuple[str, Any]], num_threads: int = 0
+    ) -> List[Tuple[str, str, float]]:
+        if not items:
+            return []
+
+        if self.query_input_dir is None:
+            raise RuntimeError(
+                "FoldseekBaseline requires `query_input_dir` to be set before "
+                "batched prediction."
+            )
+
+        self.ensure_train_records_loaded()
+
+        query_ids = {pid for pid, _ in items}
+        hits_by_query = self._run_batch_alignment_search(
+            self.query_input_dir,
+            query_ids,
+            num_threads=num_threads,
+        )
+
+        total_hits = sum(len(hits) for hits in hits_by_query.values())
+        queries_with_hits = sum(1 for hits in hits_by_query.values() if hits)
+        logger.info(
+            "Foldseek batch search: %d queries, %d with hits, %d total hits",
+            len(items),
+            queries_with_hits,
+            total_hits,
+        )
+
+        results: List[Tuple[str, str, float]] = []
+        for pid, rec in items:
+            raw_hits = hits_by_query.get(pid, [])
+            if not raw_hits:
+                continue
+
+            hits = self._convert_hits(raw_hits)
+            if not hits:
+                continue
+
+            if self.scoring_scheme_name == "best_hit":
+                top = hits[0]
+                go_terms = self.train_records[top.sseqid].get_go_terms()
+                if self.max_predictions is not None and self.max_predictions >= 0:
+                    go_terms = go_terms[: self.max_predictions]
+                for go_term in go_terms:
+                    results.append((rec.uid, go_term, 1.0))
+            else:
+                term_scores = self._score(hits)
+                for ts in term_scores:
+                    results.append((rec.uid, ts.term, ts.score))
+
+        logger.info("Generated %d Foldseek batch predictions", len(results))
+        return results
 
     def max_similarity_to_train(
         self,
@@ -423,15 +732,12 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             )
 
             os.makedirs(tmp_search_dir, exist_ok=True)
-            run_command_with_error_handling(
-                self.build_search_command(
-                    query_db,
-                    self.search_db_path,
-                    aln_db,
-                    tmp_search_dir,
-                    max_seqs=self.k + 10,
-                ),
-                "Foldseek batch search",
+            self._run_search_with_gpu_fallback(
+                query_db,
+                aln_db,
+                tmp_search_dir,
+                max_seqs=self.k + 10,
+                operation_name="Foldseek batch search",
             )
 
             run_command_with_error_handling(

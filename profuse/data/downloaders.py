@@ -61,6 +61,7 @@ class UniProtDownloader(BaseDownloader):
     def __init__(self, output_dir: Path):
         super().__init__(output_dir)
         self.base_url = "https://ftp.uniprot.org/pub/databases/uniprot/previous_releases/release-"
+        self.current_release_base_url = "https://ftp.uniprot.org/pub/databases/uniprot/current_release"
 
 
     def download(self, protein_ids: Optional[List[str]] = None,
@@ -135,10 +136,6 @@ class UniProtDownloader(BaseDownloader):
 
         if not version:
             raise ValueError("Version must be specified for UniProt download")
-        
-        tar_file_name = f"uniprot_sprot-only{version}.tar.gz"
-        url = f"{self.base_url}{version}/knowledgebase/{tar_file_name}"
-        compressed_path = self.output_dir / f"uniprot_sprot_{version}.tar.gz"
         final_dat_path = self.output_dir / "uniprot_sprot.dat"
 
         # Check if final .dat file already exists
@@ -146,21 +143,37 @@ class UniProtDownloader(BaseDownloader):
             logger.info(f"SwissProt .dat file already exists: {final_dat_path}")
             return final_dat_path
 
-        # Check if compressed file exists and is complete
-        if compressed_path.exists():
-            if self._is_file_complete(compressed_path, url):
-                logger.info("Compressed file is complete, extracting...")
-                return self._extract_swissprot(compressed_path)
-            else:
+        candidate_urls = [
+            f"{self.base_url}{version}/knowledgebase/complete/uniprot_sprot.dat.gz",
+            f"{self.base_url}{version}/knowledgebase/uniprot_sprot-only{version}.tar.gz",
+            f"{self.current_release_base_url}/knowledgebase/complete/uniprot_sprot.dat.gz",
+        ]
+
+        last_error: Exception | None = None
+        for url in candidate_urls:
+            compressed_path = self.output_dir / Path(url).name
+
+            if compressed_path.exists():
+                if self._is_file_complete(compressed_path, url):
+                    logger.info("Compressed file is complete, extracting...")
+                    return self._extract_swissprot(compressed_path)
                 logger.info("Compressed file is incomplete, re-downloading...")
                 compressed_path.unlink()
-        
-        # Download the file
-        logger.info(f"Downloading SwissProt from {url}")
-        self._download_file(url, compressed_path, "Downloading SwissProt")
-        
-        # Extract and return path to .dat file
-        return self._extract_swissprot(compressed_path)
+
+            try:
+                logger.info(f"Downloading SwissProt from {url}")
+                self._download_file(url, compressed_path, "Downloading SwissProt")
+                return self._extract_swissprot(compressed_path)
+            except requests.RequestException as e:
+                last_error = e
+                logger.warning("SwissProt download failed from %s: %s", url, e)
+                compressed_path.unlink(missing_ok=True)
+                continue
+
+        if last_error is not None:
+            raise last_error
+
+        raise RuntimeError(f"Unable to download SwissProt for UniProt version {version}")
         
     def _is_file_complete(self, file_path: Path, url: str) -> bool:
         """Check if downloaded file is complete by comparing sizes."""
@@ -219,7 +232,6 @@ class UniProtDownloader(BaseDownloader):
 
             # Clean up the intermediate files
             compressed_path.unlink(missing_ok=True)
-            decompressed_path.unlink(missing_ok=True)
             extracted_path.with_suffix('.dat.gz').unlink(missing_ok=True)
             return extracted_path
             
@@ -922,15 +934,23 @@ class GODownloader(BaseDownloader):
         logger.info(f"Downloading GO file from {url} ...")
         
         if file_path.exists():
-            response = requests.head(url)
-            expected_size = int(response.headers.get('Content-Length', 0))
-            actual_size = file_path.stat().st_size
-            if actual_size < expected_size:
-                logger.info("File is incomplete, deleting and downloading again")
-                file_path.unlink()
-                return self.download(go_version)  # Recursive call to retry
-            else:
+            try:
+                response = requests.head(url, timeout=30)
+                expected_size = int(response.headers.get('Content-Length', 0))
+                actual_size = file_path.stat().st_size
+                if actual_size < expected_size:
+                    logger.info("File is incomplete, deleting and downloading again")
+                    file_path.unlink()
+                    return self.download(go_version)  # Recursive call to retry
                 logger.info(f"GO file already exists: {file_path}")
+                return file_path
+            except requests.RequestException as e:
+                logger.warning(
+                    "Could not verify GO file against %s (%s); using cached file %s",
+                    url,
+                    e,
+                    file_path,
+                )
                 return file_path
         
         try:
