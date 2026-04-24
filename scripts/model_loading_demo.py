@@ -194,9 +194,9 @@ def _build_protein_go_fusion_model():
 
 
 def _build_protein_layer_fusion_model():
-    from profuse.models.sequential.interlabelgo import (
-        InterLabelGOConfig,
-        InterLabelGOModel,
+    from profuse.models.sequential.protein_layer_fusion import (
+        ProteinLayerFusionConfig,
+        ProteinLayerFusion,
     )
     from profuse.models.encoders.sequence.esm import ESMEncoderConfig
     from profuse.models.pooling.base import ReducePoolingConfig
@@ -205,8 +205,8 @@ def _build_protein_layer_fusion_model():
 
     label2id = {"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
     id2label = {value: key for key, value in label2id.items()}
-    return InterLabelGOModel.from_config(
-        InterLabelGOConfig(
+    return ProteinLayerFusion.from_config(
+        ProteinLayerFusionConfig(
             protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=[3, 4, 5]),
             pooling=ReducePoolingConfig("mean"),
             fusion=MLPFusionConfig(branch_hidden=[64], post_concat_dim=64, add_residual=False),

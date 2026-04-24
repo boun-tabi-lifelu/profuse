@@ -12,7 +12,7 @@ from profuse.models.fusion.mlp_fusion import MLPFusion, MLPFusionConfig
 from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead, FunctionHeadConfig
 
-INTERLABELGO_RESIDUAL_BY_ASPECT = {
+PROTEIN_LAYER_FUSION_RESIDUAL_BY_ASPECT = {
     "BPO": True,
     "CCO": False,
     "MFO": False,
@@ -20,7 +20,7 @@ INTERLABELGO_RESIDUAL_BY_ASPECT = {
 
 
 @dataclass
-class InterLabelGOConfig:
+class ProteinLayerFusionConfig:
     protein_encoder: ESMEncoderConfig = field(
         default_factory=lambda: ESMEncoderConfig(
             path="~/.cache/profuse/esm",
@@ -63,7 +63,7 @@ class InterLabelGOConfig:
 # Beginner Preset (config shortcut)
 # ==============================
 @dataclass
-class InterLabelGOPresetConfig:
+class ProteinLayerFusionPresetConfig:
     path: str = "~/.cache/profuse/esm"
     esm_model: str = "ESM-2-3B" 
     esm_layers: Optional[List[int]] = field(default_factory=lambda: [34, 35, 36])
@@ -87,11 +87,11 @@ class InterLabelGOPresetConfig:
     id2label: Optional[Dict[int, str]] = None
 
 
-def make_interlabelgo_config(
-    cfg: InterLabelGOPresetConfig,
+def make_protein_layer_fusion_config(
+    cfg: ProteinLayerFusionPresetConfig,
     head_cfg: Optional[Dict[str, Any]] = None,
     fusion_cfg: Optional[Dict[str, Any]] = None,
-) -> InterLabelGOConfig:
+) -> ProteinLayerFusionConfig:
     if isinstance(head_cfg, Mapping):
         if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
             cfg.head_hidden = list(head_cfg["hidden_dims"])
@@ -129,11 +129,11 @@ def make_interlabelgo_config(
 
     add_residual = cfg.add_residual
     if add_residual is None and cfg.infer_add_residual_from_aspect:
-        add_residual = INTERLABELGO_RESIDUAL_BY_ASPECT.get(cfg.aspect or "", False)
+        add_residual = PROTEIN_LAYER_FUSION_RESIDUAL_BY_ASPECT.get(cfg.aspect or "", False)
     if add_residual is None:
         add_residual = False
 
-    return InterLabelGOConfig(
+    return ProteinLayerFusionConfig(
         protein_encoder=ESMEncoderConfig(
             path=cfg.path,
             model=cfg.esm_model,
@@ -163,20 +163,21 @@ def make_interlabelgo_config(
     )
 
 
-def build_interlabelgo(
-    cfg: InterLabelGOPresetConfig,
+def build_protein_layer_fusion(
+    cfg: ProteinLayerFusionPresetConfig,
     head_cfg: Optional[Dict[str, Any]] = None,
     fusion_cfg: Optional[Dict[str, Any]] = None,
-) -> "InterLabelGOModel":
+) -> "ProteinLayerFusion":
     """
-    Beginner-friendly builder that composes a generic InterLabelConfig
-    and calls InterLabelGOModel.from_config(). No duplicated logic.
+    Beginner-friendly builder that composes a generic ProteinLayerFusionConfig
+    and calls ProteinLayerFusion.from_config(). No duplicated logic.
     """
-    return InterLabelGOModel.from_config(
-        make_interlabelgo_config(cfg, head_cfg=head_cfg, fusion_cfg=fusion_cfg)
+    return ProteinLayerFusion.from_config(
+        make_protein_layer_fusion_config(cfg, head_cfg=head_cfg, fusion_cfg=fusion_cfg)
     )
 
-class InterLabelGOModel(HubBaseModel):
+@register_model("protein_layer_fusion")
+class ProteinLayerFusion(HubBaseModel):
     """
     Canonical model that supports:
       - Dependency Injection (__init__)
@@ -217,11 +218,11 @@ class InterLabelGOModel(HubBaseModel):
         self.aspect = aspect
         self.label2id = label2id
         self.id2label = id2label
-        self._config_cache: Optional[InterLabelGOConfig] = None  # set if built via from_config
+        self._config_cache: Optional[ProteinLayerFusionConfig] = None  # set if built via from_config
 
     # Generic builder (Hydra-friendly)
     @classmethod
-    def from_config(cls, cfg: InterLabelGOConfig) -> "InterLabelGOModel":
+    def from_config(cls, cfg: ProteinLayerFusionConfig) -> "ProteinLayerFusion":
         protein_encoder = ESMProteinEncoder(**cfg.protein_encoder.to_kwargs())
         pooling = ReducePooling(**cfg.pooling.to_kwargs())
         fusion = nn.ModuleDict({"late": MLPFusion(**cfg.fusion.to_kwargs())})
@@ -266,7 +267,7 @@ class InterLabelGOModel(HubBaseModel):
     def to_config_dict(self) -> Dict[str, Any]:
         """
         JSON-serializable config to reconstruct topology. Prefer the structured
-        InterLabelConfig if available; otherwise, snapshot DI wiring.
+        ProteinLayerFusionConfig if available; otherwise, snapshot DI wiring.
         """
         base = {"model_key": getattr(self, "model_key", "protein_layer_fusion"),
                 "schema_version": 1}
@@ -275,7 +276,7 @@ class InterLabelGOModel(HubBaseModel):
             ilc = self._config_cache
             base.update({
                 "kind": "generic",
-                "interlabelgo_config": {
+                "protein_layer_fusion_config": {
                     "protein_encoder": asdict(ilc.protein_encoder),
                     "pooling": asdict(ilc.pooling),
                     "fusion": asdict(ilc.fusion),
@@ -317,13 +318,13 @@ class InterLabelGOModel(HubBaseModel):
         return base
 
     @classmethod
-    def from_config_dict(cls, cfg: Dict[str, Any]) -> "InterLabelGOModel":
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "ProteinLayerFusion":
 
         kind = cfg.get("kind")
         if kind == "generic":
-            ilc = cfg["interlabelgo_config"]
+            ilc = cfg["protein_layer_fusion_config"]
             model = cls.from_config(
-                InterLabelGOConfig(
+                ProteinLayerFusionConfig(
                     protein_encoder=ESMEncoderConfig(**ilc["protein_encoder"]),
                     pooling=ReducePoolingConfig(**ilc["pooling"]),
                     fusion=MLPFusionConfig(**ilc["fusion"]),
@@ -362,15 +363,6 @@ class InterLabelGOModel(HubBaseModel):
 
         raise ValueError(f"Unsupported config kind: {kind}")
 
-
-ProteinLayerFusionConfig = InterLabelGOConfig
-
-
-@register_model("protein_layer_fusion")
-class ProteinLayerFusion(InterLabelGOModel):
-    """Component-named alias for multi-layer protein embedding fusion."""
-    
-
 if __name__ == "__main__":
     # Simple smoke test
     from profuse.models.encoders.sequence.esm import ESMProteinEncoder
@@ -381,7 +373,7 @@ if __name__ == "__main__":
     # Dummy label map
     id_to_idx = {f"GO:{i:07d}": i for i in range(1, 101)}
     mf_classes = len(id_to_idx)
-    model = InterLabelGOModel(
+    model = ProteinLayerFusion(
         protein_encoder=ESMProteinEncoder(model="ESM-2-8M", layers=[3,4,5]),
         heads=FunctionPredictionHead(input_dim=320*3, output_dim=mf_classes, hidden_dims=[512,256], dropout=0.1),
         pooling=ReducePooling("mean"),
@@ -391,40 +383,40 @@ if __name__ == "__main__":
         id2label=id_to_idx,
     )
 
-    preset = InterLabelGOPresetConfig(esm_model="ESM-2-8M", esm_layers=[3,4,5],
+    preset = ProteinLayerFusionPresetConfig(esm_model="ESM-2-8M", esm_layers=[3,4,5],
                                      pooling="mean", head_hidden=[512,256], dropout=0.1, label2id=id_to_idx, id2label=id_to_idx)
-    model = build_interlabelgo(preset)
+    model = build_protein_layer_fusion(preset)
 
-    cfg = InterLabelGOConfig(
+    cfg = ProteinLayerFusionConfig(
         protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=[3,4,5]),
         head=FunctionHeadConfig(output_dim=mf_classes, hidden_dims=[512,256], dropout=0.1),
         aspect="MF",
     )
-    model = InterLabelGOModel.from_config(cfg)
+    model = ProteinLayerFusion.from_config(cfg)
 
         # save / push
-    #model.save_pretrained("interlabel-go-mfo")
-    model.push_to_hub("gokceuludogan/interlabel-go-mfo")
+    #model.save_pretrained("protein-layer-fusion-mfo")
+    model.push_to_hub("gokceuludogan/protein-layer-fusion-mfo")
 
     # load (class discovered via model registry)
-    loaded = InterLabelGOModel.from_pretrained("gokceuludogan/interlabel-go-mfo", save_directory="tmp_interlabel_go")
+    loaded = ProteinLayerFusion.from_pretrained("gokceuludogan/protein-layer-fusion-mfo", save_directory="tmp_interlabel_go")
 
-    # python -m profuse.models.interlabelgo
+    # python -m profuse.models.protein_layer_fusion
 
     # not finetuned; should NOT save backbone
     # enc = ESMProteinEncoder(model="ESM-2-8M", finetune=False)
-    # model = InterLabelGOModel(
+    # model = ProteinLayerFusion(
     #     protein_encoder=enc,
     #     heads=FunctionPredictionHead(input_dim=enc.output_dim, output_dim=3, hidden_dims=[64]),
     # )
     # model.save_pretrained("tmp_no_backbone")
-    # m2 = InterLabelGOModel.from_pretrained("tmp_no_backbone")  # should load fine
+    # m2 = ProteinLayerFusion.from_pretrained("tmp_no_backbone")  # should load fine
 
     # # finetuned; SHOULD save backbone + preserve ties
     # enc_f = ESMProteinEncoder(model="ESM-2-8M", finetune=True)
-    # model_f = InterLabelGOModel(
+    # model_f = ProteinLayerFusion(
     #     protein_encoder=enc_f,
     #     heads=FunctionPredictionHead(input_dim=enc_f.output_dim, output_dim=3, hidden_dims=[64]),
     # )
     # model_f.save_pretrained("tmp_with_backbone")
-    # m3 = InterLabelGOModel.from_pretrained("tmp_with_backbone")  # should load & keep ties
+    # m3 = ProteinLayerFusion.from_pretrained("tmp_with_backbone")  # should load & keep ties

@@ -3,9 +3,9 @@ defaults:
   - /prediction_head@head_cfg: protein_layer_fusion_linear
   - _self_
 
-_target_: profuse.models.sequential.interlabelgo.build_interlabelgo
+_target_: profuse.models.sequential.protein_layer_fusion.build_protein_layer_fusion
 cfg:
-  _target_: profuse.models.sequential.interlabelgo.InterLabelGOPresetConfig
+  _target_: profuse.models.sequential.protein_layer_fusion.ProteinLayerFusionPresetConfig
   path: ~/.cache/profuse/esm
   esm_model: ESM-2-3B
   esm_layers: [34, 35, 36]

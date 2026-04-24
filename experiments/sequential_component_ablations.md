@@ -1,4 +1,4 @@
-# `profuse-cafa5` Sequential Component Ablations
+# Sequential CAFA3/CAFA5 Component Ablations
 
 This is the sequential-model version of the `profuse-cafa5` component grid. It
 uses neutral component names rather than external reference-model names.

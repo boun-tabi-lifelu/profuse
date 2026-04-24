@@ -96,7 +96,7 @@ repo, that default is now made explicit as `[512]` with dropout `0.1`.
 
 ### `InterLabelGO`
 
-In [interlabelgo.py](/cta/users/guludogan/profuse/profuse/models/sequential/interlabelgo.py),
+In [interlabelgo.py](/cta/users/guludogan/profuse/profuse/models/sequential/protein_layer_fusion.py),
 the function-prediction head itself is intentionally small:
 
 - hidden dims: `[]`

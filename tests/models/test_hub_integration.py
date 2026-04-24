@@ -33,11 +33,11 @@ from profuse.models.sequential.emb_mlp import (
     EmbeddingMLPPresetConfig,
     build_embedding_mlp,
 )
-from profuse.models.sequential.interlabelgo import (
-    InterLabelGOModel,
-    InterLabelGOConfig,
-    InterLabelGOPresetConfig,
-    build_interlabelgo,
+from profuse.models.sequential.protein_layer_fusion import (
+    ProteinLayerFusion,
+    ProteinLayerFusionConfig,
+    ProteinLayerFusionPresetConfig,
+    build_protein_layer_fusion,
 )
 # Force registration of ESMMLP (its module must be imported for @register_model to run)
 from profuse.models.sequential.esm_mlp import ESMMLP, ESMMLPConfig, ESMMLPPresetConfig  # noqa: F401
@@ -195,7 +195,7 @@ class TestConfigRoundTrips:
         )
         _assert_config_roundtrip(model, EmbeddingMLP)
 
-    def test_deepfri_roundtrip_generic(self):
+    def test_protein_structure_gnn_roundtrip_generic(self):
         cfg = ProteinStructureGNNConfig(
             protein_encoder=GNNEncoderConfig(
                 model_name="GCN",
@@ -209,7 +209,7 @@ class TestConfigRoundTrips:
         model = ProteinStructureGNN.from_config(cfg)
         _assert_config_roundtrip(model, ProteinStructureGNN)
 
-    def test_deepfri_roundtrip_di(self):
+    def test_protein_structure_gnn_roundtrip_di(self):
         """ProteinStructureGNN built via DI (no _config_cache) → 'di' kind roundtrip."""
         model = ProteinStructureGNN(
             protein_encoder=GNNEncoderConfig(
@@ -276,7 +276,7 @@ class TestSaveLoadRoundTrip:
         reason="GNN encoder uses LazyLinear (PyG) — requires forward pass with graph data to initialize params before saving",
         raises=ValueError,
     )
-    def test_deepfri_save_load(self):
+    def test_protein_structure_gnn_save_load(self):
         # Use GAT with heads=4 to avoid LazyLinear (GCN with heads=None uses lazy params)
         cfg = ProteinStructureGNNConfig(
             protein_encoder=GNNEncoderConfig(
@@ -383,9 +383,9 @@ class TestPresetBuilders:
         assert isinstance(model, EmbeddingMLP)
         assert isinstance(model, HubBaseModel)
 
-    def test_build_interlabelgo(self):
-        """InterLabelGO requires ESM encoder — test config creation only."""
-        preset = InterLabelGOPresetConfig(
+    def test_build_protein_layer_fusion(self):
+        """ProteinLayerFusion requires ESM encoder — test config creation only."""
+        preset = ProteinLayerFusionPresetConfig(
             esm_model="ESM-2-8M",
             esm_layers=None,
             pooling="mean",
@@ -393,13 +393,13 @@ class TestPresetBuilders:
             dropout=0.1,
             num_classes=3,
         )
-        # build_interlabelgo will try to load ESM — which may not be available
+        # build_protein_layer_fusion will try to load ESM — which may not be available
         # so we test the preset config is valid
         assert preset.esm_model == "ESM-2-8M"
         assert preset.num_classes == 3
 
-    def test_interlabelgo_preset_defaults_match_paper_release(self):
-        preset = InterLabelGOPresetConfig()
+    def test_protein_layer_fusion_preset_defaults_match_paper_release(self):
+        preset = ProteinLayerFusionPresetConfig()
         assert preset.esm_model == "ESM-2-3B"
         assert preset.esm_layers == [34, 35, 36]
         assert preset.branch_hidden == [2048]
@@ -474,12 +474,12 @@ class TestDirectInstantiation:
         head_cfg = model.heads[0].get_config()
         assert head_cfg["output_dim"] == 3
 
-    def test_deepfri_defaults(self):
+    def test_protein_structure_gnn_defaults(self):
         model = ProteinStructureGNN()
         assert isinstance(model, ProteinStructureGNN)
         assert isinstance(model, HubBaseModel)
 
-    def test_deepfri_custom(self):
+    def test_protein_structure_gnn_custom(self):
         model = ProteinStructureGNN(
             protein_encoder=GNNEncoderConfig(
                 model_name="GCN",
@@ -498,7 +498,7 @@ class TestDirectInstantiation:
         assert hasattr(model, "model_key")
         assert model.model_key == "protein_cnn"
 
-    def test_deepfri_has_model_key(self):
+    def test_protein_structure_gnn_has_model_key(self):
         model = ProteinStructureGNN()
         assert model.model_key == "protein_structure_gnn"
 
@@ -518,14 +518,14 @@ class TestHubHierarchy:
     def test_deepgoplus_inherits_hub_base_model(self):
         assert issubclass(ProteinCNN, HubBaseModel)
 
-    def test_deepfri_inherits_hub_base_model(self):
+    def test_protein_structure_gnn_inherits_hub_base_model(self):
         assert issubclass(ProteinStructureGNN, HubBaseModel)
 
     def test_embedding_mlp_inherits_hub_base_model(self):
         assert issubclass(EmbeddingMLP, HubBaseModel)
 
-    def test_interlabelgo_inherits_hub_base_model(self):
-        assert issubclass(InterLabelGOModel, HubBaseModel)
+    def test_protein_layer_fusion_inherits_hub_base_model(self):
+        assert issubclass(ProteinLayerFusion, HubBaseModel)
 
     def test_hub_ensemble_inherits_profuse_hub_mixin(self):
         assert issubclass(HubEnsembleModel, ProfuseHubMixin)
