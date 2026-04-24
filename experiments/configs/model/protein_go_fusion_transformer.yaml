@@ -1,12 +1,12 @@
 defaults:
   - /pooling@pooling: reduce
-  - /fusion@fusion: po2go_latent
-  - /prediction_head@head: po2go_refine
+  - /fusion@fusion: protein_go_latent
+  - /prediction_head@head: classwise_refine
   - /go_featuriser@go_featuriser: default
   - _self_
 
-# PO2GO with OneHotGOFeaturizer + TransformerGOEncoder
-_target_: profuse.models.sequential.po2go.PO2GO
+# ESM protein encoder + transformer GO encoder + latent fusion.
+_target_: profuse.models.sequential.protein_go_fusion.ProteinGOFusion
 
 protein_encoder:
   _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder

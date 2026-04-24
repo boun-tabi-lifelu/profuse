@@ -1,7 +1,7 @@
 import torch
 import pytest
 import torch.nn as nn
-from profuse.models.sequential.po2go import PO2GO
+from profuse.models.sequential.protein_go_fusion import ProteinGOFusion
 from profuse.models.fusion.latent_fusion import LatentFusion
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead
 from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
@@ -47,8 +47,8 @@ class MockGOEncoder(BaseGOEncoder):
         return {"output_dim": self.output_dim}
 
 
-def test_po2go_integration():
-    """Test end-to-end PO2GO: encoders → LatentFusion → FunctionPredictionHead."""
+def test_protein_go_fusion_integration():
+    """Test end-to-end ProteinGOFusion: encoders → LatentFusion → FunctionPredictionHead."""
     protein_dim = 32
     label_dim = 16
     latent_dim = 8
@@ -71,7 +71,7 @@ def test_po2go_integration():
         hidden_dims=[16],
     )
 
-    model = PO2GO(
+    model = ProteinGOFusion(
         protein_encoder=protein_encoder,
         go_encoder=go_encoder,
         fusion=fusion,
@@ -158,8 +158,8 @@ def test_simple_go_encoder_with_features():
     assert output.embeddings.shape == (3, emb_dim)
 
 
-def test_po2go_with_go_featuriser():
-    """Full integration: PO2GO with OneHotGOFeaturizer + SimpleGOEncoder + LatentFusion."""
+def test_protein_go_fusion_with_go_featuriser():
+    """Full integration: ProteinGOFusion with OneHotGOFeaturizer + SimpleGOEncoder + LatentFusion."""
     from profuse.features.go_featurizer import OneHotGOFeaturizer
     from profuse.models.encoders.go.simple import SimpleGOEncoder
 
@@ -187,7 +187,7 @@ def test_po2go_with_go_featuriser():
         hidden_dims=[16],
     )
 
-    model = PO2GO(
+    model = ProteinGOFusion(
         protein_encoder=protein_encoder,
         go_encoder=go_encoder,
         go_featuriser=go_featuriser,
@@ -206,8 +206,8 @@ def test_po2go_with_go_featuriser():
     )
 
 
-def test_po2go_default_refinement_head_defaults():
-    """PO2GO should expose explicit defaults for the refinement head."""
+def test_protein_go_fusion_default_refinement_head_defaults():
+    """ProteinGOFusion should expose explicit defaults for the refinement head."""
     protein_dim = 32
     label_dim = 16
     latent_dim = 8
@@ -223,7 +223,7 @@ def test_po2go_default_refinement_head_defaults():
         label_dim=label_dim,
     )
 
-    model = PO2GO(
+    model = ProteinGOFusion(
         protein_encoder=protein_encoder,
         go_encoder=go_encoder,
         fusion=fusion,

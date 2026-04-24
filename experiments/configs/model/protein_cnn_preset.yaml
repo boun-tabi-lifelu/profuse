@@ -1,10 +1,11 @@
 defaults:
-  - /prediction_head@head_cfg: deepgoplus_paper
+  - /prediction_head@head_cfg: protein_cnn_paper
   - _self_
 
-_target_: profuse.models.sequential.deepgoplus.build_deepgoplus
+_target_: profuse.models.sequential.protein_cnn.build_protein_cnn
 cfg:
-  _target_: profuse.models.sequential.deepgoplus.DeepGOPlusPresetConfig
+  _target_: profuse.models.sequential.protein_cnn.ProteinCNNPresetConfig
+  in_channels: 23
   nb_filters: 512
   min_kernel: 8
   max_kernel: 128

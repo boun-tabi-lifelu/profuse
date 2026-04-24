@@ -282,7 +282,7 @@ class TestAlphaWeightResolver:
 
     def test_with_weighted_sum_combiner(self):
         """End-to-end: AlphaWeightResolver + WeightedSumCombiner."""
-        resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6, "deepgoplus": 0.4})
+        resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6, "protein_cnn": 0.4})
         combiner = WeightedSumCombiner(
             normalize_weights=False,
             weight_resolver=resolver,
@@ -290,10 +290,10 @@ class TestAlphaWeightResolver:
 
         scores = [
             torch.tensor([[1.0, 0.0]]),  # diamond
-            torch.tensor([[0.0, 1.0]]),  # deepgoplus
+            torch.tensor([[0.0, 1.0]]),  # protein_cnn
         ]
         weights = [1.0, 1.0]  # base weights (overridden by alpha_map)
-        names = ["diamond", "deepgoplus"]
+        names = ["diamond", "protein_cnn"]
 
         result = combiner(scores, weights, member_names=names)
         expected = torch.tensor([[0.6, 0.4]])
@@ -357,18 +357,18 @@ class TestPrimaryFirstCombiner:
         )
         
         # diamond is at index 1
-        deepgoplus = torch.tensor([[0.8, 0.8], [0.8, 0.8]])
+        protein_cnn = torch.tensor([[0.8, 0.8], [0.8, 0.8]])
         diamond = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
         
-        scores = [deepgoplus, diamond]
-        names = ["deepgoplus", "diamond"]
+        scores = [protein_cnn, diamond]
+        names = ["protein_cnn", "diamond"]
         
         result = combiner(scores, [1.0, 1.0], member_names=names)
         
-        # protein 0: diamond present, use diamond (even though deepgoplus is at index 0 and more dense)
+        # protein 0: diamond present, use diamond (even though protein_cnn is at index 0 and more dense)
         torch.testing.assert_close(result[0], diamond[0])
-        # protein 1: diamond absent, use deepgoplus
-        torch.testing.assert_close(result[1], deepgoplus[1])
+        # protein 1: diamond absent, use protein_cnn
+        torch.testing.assert_close(result[1], protein_cnn[1])
 
     def test_invalid_secondary_mode_raises(self):
         with pytest.raises(ValueError, match="Invalid secondary_mode"):
@@ -489,8 +489,8 @@ class TestScenarios:
         expected = torch.tensor([[0.8, 0.9]])
         torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-5)
 
-    def test_alpha_weighting_deepgoplus(self):
-        """Alpha-Weighting: AlphaWeightResolver for DeepGOPlus-style trade-off."""
+    def test_alpha_weighting_protein_cnn(self):
+        """Alpha-Weighting: AlphaWeightResolver for protein-CNN trade-off."""
         resolver = AlphaWeightResolver(alpha_map={"diamond": 0.6, "cnn": 0.4})
         combiner = WeightedSumCombiner(
             normalize_weights=False,

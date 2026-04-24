@@ -15,9 +15,9 @@ from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderCo
 from profuse.models.encoders.go.sbert import SBertGOEncoder
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 
-PO2GO_REFINEMENT_HIDDEN_DIMS = [512]
-PO2GO_REFINEMENT_DROPOUT = 0.1
-PO2GO_REFINEMENT_ACTIVATION = "relu"
+CLASSWISE_REFINEMENT_HIDDEN_DIMS = [512]
+CLASSWISE_REFINEMENT_DROPOUT = 0.1
+CLASSWISE_REFINEMENT_ACTIVATION = "relu"
 
 
 def _load_json_if_path(value: Optional[Union[str, Dict[str, Any]]]) -> Optional[Union[str, Dict[str, Any]]]:
@@ -27,11 +27,11 @@ def _load_json_if_path(value: Optional[Union[str, Dict[str, Any]]]) -> Optional[
     return value
 
 
-def _default_po2go_head_config() -> Dict[str, Any]:
+def _default_classwise_refinement_head_config() -> Dict[str, Any]:
     return {
-        "hidden_dims": list(PO2GO_REFINEMENT_HIDDEN_DIMS),
-        "dropout": PO2GO_REFINEMENT_DROPOUT,
-        "activation": PO2GO_REFINEMENT_ACTIVATION,
+        "hidden_dims": list(CLASSWISE_REFINEMENT_HIDDEN_DIMS),
+        "dropout": CLASSWISE_REFINEMENT_DROPOUT,
+        "activation": CLASSWISE_REFINEMENT_ACTIVATION,
     }
 
 
@@ -52,7 +52,7 @@ def _infer_label_dim(go_encoder: BaseGOEncoder) -> Optional[int]:
 
 
 @dataclass
-class PO2GOConfig:
+class ProteinGOFusionConfig:
     protein_encoder: ESMEncoderConfig = field(default_factory=lambda: ESMEncoderConfig(
         path="~/.cache/profuse/esm",
         model="ESM-2-8M",
@@ -62,7 +62,7 @@ class PO2GOConfig:
     pooling: ReducePoolingConfig = field(default_factory=lambda: ReducePoolingConfig("mean"))
     go_encoder: Dict[str, Any] = field(default_factory=dict)
     fusion: Dict[str, Any] = field(default_factory=dict)
-    head: Dict[str, Any] = field(default_factory=_default_po2go_head_config)
+    head: Dict[str, Any] = field(default_factory=_default_classwise_refinement_head_config)
     label2id: Optional[Dict[str, int]] = None
     id2label: Optional[Dict[int, str]] = None
     candidate_go_terms: Optional[List[str]] = None
@@ -80,12 +80,13 @@ class PO2GOConfig:
         }
 
 
-@register_model("po2go")
-class PO2GO(HubBaseModel):
+@register_model("protein_go_fusion")
+class ProteinGOFusion(HubBaseModel):
     """
-    PO2GO: Zero-Shot Protein Function Prediction using Latent Space Projection.
-    Combines a Protein Encoder, a GO Encoder, a LatentFusion (crossmodal),
-    and a FunctionPredictionHead.
+    Protein and GO embedding fusion model.
+
+    Combines a protein encoder, a GO encoder, crossmodal latent fusion, and a
+    classwise prediction head.
     """
 
     def __init__(
@@ -126,13 +127,13 @@ class PO2GO(HubBaseModel):
         # Normalize pooling
         # --------------------------
         pooling_cfg: Optional[Dict[str, Any]] = None
-        if pooling is None:
-            pooling = ReducePoolingConfig("mean")
         if is_dataclass(pooling):
             pooling_cfg = asdict(pooling)
             pooling = pooling_cfg
 
-        if isinstance(pooling, dict):
+        if pooling is None:
+            pooling_cfg = None
+        elif isinstance(pooling, dict):
             pooling_cfg = dict(pooling)
             pooling = ReducePooling(**pooling)
         elif isinstance(pooling, nn.Module):
@@ -176,7 +177,25 @@ class PO2GO(HubBaseModel):
         else:
             raise TypeError(f"fusion must be a module or config dict. Got {type(fusion)}")
 
-        if isinstance(fusion, dict) or fusion is None:
+        if isinstance(fusion, dict) and "crossmodal" in fusion_cfg:
+            crossmodal_fusion = fusion_cfg["crossmodal"]
+            if isinstance(crossmodal_fusion, dict):
+                if crossmodal_fusion.get("protein_dim") in (None, 0):
+                    crossmodal_fusion["protein_dim"] = getattr(protein_encoder, "output_dim", None)
+                if crossmodal_fusion.get("label_dim") in (None, 0):
+                    crossmodal_fusion["label_dim"] = _infer_label_dim(go_encoder)
+                fusion = LatentFusion(**crossmodal_fusion)
+            elif isinstance(crossmodal_fusion, nn.Module):
+                fusion = crossmodal_fusion
+            else:
+                raise TypeError(
+                    "fusion['crossmodal'] must be a module or LatentFusion config dict. "
+                    f"Got {type(crossmodal_fusion)}"
+                )
+            fusion_cfg = (
+                fusion.get_config() if hasattr(fusion, "get_config") else {"crossmodal": {}}
+            )
+        elif isinstance(fusion, dict) or fusion is None:
             # Infer dims if not provided
             if fusion_cfg.get("protein_dim") in (None, 0):
                 fusion_cfg["protein_dim"] = getattr(protein_encoder, "output_dim", None)
@@ -189,7 +208,7 @@ class PO2GO(HubBaseModel):
         # --------------------------
         head_cfg: Dict[str, Any]
         if head is None:
-            head_cfg = _default_po2go_head_config()
+            head_cfg = _default_classwise_refinement_head_config()
         elif is_dataclass(head):
             head_cfg = asdict(head)
             head = head_cfg
@@ -219,9 +238,9 @@ class PO2GO(HubBaseModel):
                 )
             head_cfg.setdefault("input_dim", num_classes)
             head_cfg.setdefault("output_dim", num_classes)
-            head_cfg.setdefault("hidden_dims", list(PO2GO_REFINEMENT_HIDDEN_DIMS))
-            head_cfg.setdefault("dropout", PO2GO_REFINEMENT_DROPOUT)
-            head_cfg.setdefault("activation", PO2GO_REFINEMENT_ACTIVATION)
+            head_cfg.setdefault("hidden_dims", list(CLASSWISE_REFINEMENT_HIDDEN_DIMS))
+            head_cfg.setdefault("dropout", CLASSWISE_REFINEMENT_DROPOUT)
+            head_cfg.setdefault("activation", CLASSWISE_REFINEMENT_ACTIVATION)
             head = FunctionPredictionHead(**head_cfg)
 
         super().__init__(
@@ -241,7 +260,7 @@ class PO2GO(HubBaseModel):
         self.candidate_go_terms = candidate_go_terms
 
         # caches for serialization
-        self._config_cache: Optional[PO2GOConfig] = None
+        self._config_cache: Optional[ProteinGOFusionConfig] = None
         self._init_kwargs: Dict[str, Any] = {
             "protein_encoder": protein_encoder_cfg,
             "pooling": pooling_cfg,
@@ -270,7 +289,7 @@ class PO2GO(HubBaseModel):
             # All candidate GO terms are used as a single shared set across the batch.
             if self.label2id is None:
                 raise ValueError(
-                    "PO2GO requires go_input or label2id to provide GO term embeddings."
+                    "ProteinGOFusion requires go_input or label2id to provide GO term embeddings."
                 )
             all_terms = list(self.label2id.keys())
             B = len(protein_input.sequences)
@@ -281,7 +300,7 @@ class PO2GO(HubBaseModel):
     # Builders
     # --------------------------
     @classmethod
-    def from_config(cls, cfg: PO2GOConfig) -> "PO2GO":
+    def from_config(cls, cfg: ProteinGOFusionConfig) -> "ProteinGOFusion":
         if cfg.label2id is not None and isinstance(cfg.label2id, str):
             with open(cfg.label2id, "r") as f:
                 cfg.label2id = json.load(f)
@@ -307,7 +326,7 @@ class PO2GO(HubBaseModel):
     # --------------------------
     def to_config_dict(self) -> Dict[str, Any]:
         base = {
-            "model_key": getattr(self, "model_key", "po2go"),
+            "model_key": getattr(self, "model_key", "protein_go_fusion"),
             "schema_version": 1,
         }
 
@@ -316,7 +335,7 @@ class PO2GO(HubBaseModel):
             base.update(
                 {
                     "kind": "generic",
-                    "po2go_config": {
+                    "protein_go_fusion_config": {
                         "protein_encoder": asdict(c.protein_encoder)
                         if is_dataclass(c.protein_encoder)
                         else c.protein_encoder,
@@ -351,12 +370,12 @@ class PO2GO(HubBaseModel):
         return base
 
     @classmethod
-    def from_config_dict(cls, cfg: Dict[str, Any]) -> "PO2GO":
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "ProteinGOFusion":
         kind = cfg.get("kind")
         if kind == "generic":
-            pc = cfg["po2go_config"]
+            pc = cfg["protein_go_fusion_config"]
             return cls.from_config(
-                PO2GOConfig(
+                ProteinGOFusionConfig(
                     protein_encoder=ESMEncoderConfig(**pc["protein_encoder"])
                     if pc.get("protein_encoder")
                     else ESMEncoderConfig(),

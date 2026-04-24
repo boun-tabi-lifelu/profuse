@@ -46,12 +46,12 @@ logger = logging.getLogger(__name__)
 
 
 MODEL_IMPORT_PATHS: Dict[str, str] = {
-    "deepgoplus": "profuse.models.sequential.deepgoplus",
-    "esm_mlp": "profuse.models.sequential.esm_mlp",
-    "embedding_mlp": "profuse.models.sequential.emb_mlp",
-    "interlabel_go": "profuse.models.sequential.interlabelgo",
-    "po2go": "profuse.models.sequential.po2go",
-    "deepfri": "profuse.models.structural.deepfri",
+    "protein_cnn": "profuse.models.sequential.protein_cnn",
+    "protein_sequence_transformer_mlp": "profuse.models.sequential.esm_mlp",
+    "protein_embedding_mlp": "profuse.models.sequential.emb_mlp",
+    "protein_layer_fusion": "profuse.models.sequential.interlabelgo",
+    "protein_go_fusion": "profuse.models.sequential.protein_go_fusion",
+    "protein_structure_gnn": "profuse.models.structural.protein_structure_gnn",
     "ensemble": "profuse.models.ensemble.hub",
 }
 

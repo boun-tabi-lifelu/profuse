@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, asdict, is_dataclass
 @dataclass
 class ProteinCNNEncoderConfig:
     """
-    Configuration for ProteinCNNEncoder (DeepGOPlus-style multi-kernel Conv1d).
+    Configuration for ProteinCNNEncoder (multi-kernel Conv1d).
     You can pass this dataclass to ProteinCNNEncoder.from_config().
     """
     in_channels: int = 23

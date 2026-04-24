@@ -1,11 +1,10 @@
 defaults:
-  - /pooling@pooling: none
-  - /fusion@fusion: po2go_crossmodal_simplego
-  - /prediction_head@heads: po2go_refine
-  - /go_featuriser@go_featuriser: default
+  - /fusion@fusion: protein_go_latent_esm1b_sbert
+  - /prediction_head@head: classwise_refine
   - _self_
 
-_target_: profuse.models.base_model.BaseModel
+# Precomputed protein embeddings + GO encoder + crossmodal latent fusion.
+_target_: profuse.models.sequential.protein_go_fusion.ProteinGOFusion
 pooling: null
 
 protein_encoder:
@@ -30,8 +29,10 @@ featuriser:
       local_dir: data/embeddings/cafa3-esm1b-all
 
 go_encoder:
-  _target_: profuse.models.encoders.go.simple.SimpleGOEncoder
-  num_embeddings: ${dataset.num_classes}
-  embedding_dim: 256
-  feature_key: indices
-  freeze: false
+  _target_: profuse.models.encoders.go.sbert.SBertGOEncoder
+  model_name: pritamdeka/S-BioBert-snli-multinli-stsb
+  freeze: true
+  use_cache: true
+  obo_path: data/benchmarks/cafa3/go.obo
+
+task_transform: null

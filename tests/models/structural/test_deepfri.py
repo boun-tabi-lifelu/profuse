@@ -1,5 +1,5 @@
-# tests/models/structural/test_deepfri.py
-"""Tests for the DeepFRI integration pipeline.
+# tests/models/structural/test_protein_structure_gnn.py
+"""Tests for the ProteinStructureGNN integration pipeline.
 
 Tests cover:
 1. GNNEncoder construction + forward pass with synthetic PyG batch
@@ -83,7 +83,7 @@ def gnn_encoder():
         use_edge_features=False,
         heads=4,
         return_concat=True,
-        source_tag="deepfri",
+        source_tag="protein_structure_gnn",
     )
 
 
@@ -101,7 +101,7 @@ def gnn_encoder_no_concat():
         use_edge_features=False,
         heads=4,
         return_concat=False,
-        source_tag="deepfri",
+        source_tag="protein_structure_gnn",
     )
 
 
@@ -177,7 +177,7 @@ class TestGNNEncoder:
     def test_source_tags(self, gnn_encoder, protein_input_from_structures):
         """Sources reflect source_tag."""
         out = gnn_encoder(protein_input_from_structures)
-        assert any("deepfri" in s for s in out.sources)
+        assert any("protein_structure_gnn" in s for s in out.sources)
 
 
 class TestGNNEncoderConfig:
@@ -215,7 +215,7 @@ class TestPoolingWithGNN:
 # Full pipeline: GNN → Pool → Head
 # ──────────────────────────────────────────────
 
-class TestDeepFRIPipeline:
+class TestProteinStructureGNNPipeline:
 
     def test_forward_no_errors(self, gnn_encoder, protein_input_from_structures):
         """Full forward: GNN → SumPooling → FunctionPredictionHead."""

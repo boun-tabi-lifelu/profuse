@@ -629,7 +629,7 @@ class DefaultWeightResolver(WeightResolver):
 
 class AlphaWeightResolver(WeightResolver):
     """
-    Name-based alpha weighting (the classic DeepGOPlus trade-off).
+    Name-based alpha weighting for neural and sequence-search members.
 
     ``alpha_map = {"diamond": 0.6, "cnn": 0.4}``
     Members not in the map fall back to their base weight.

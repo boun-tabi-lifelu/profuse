@@ -1,9 +1,9 @@
 defaults:
   - /pooling@pooling: sum
-  - /prediction_head@heads: deepfri_paper
+  - /prediction_head@heads: protein_structure_gnn_paper
   - _self_
 
-# DeepFRI: GNN on protein contact graphs -> sum pooling -> MLP head
+# Protein structure GNN on contact graphs -> sum pooling -> MLP head.
 _target_: profuse.models.base_model.BaseModel
 
 protein_encoder:
@@ -18,7 +18,7 @@ protein_encoder:
   use_edge_features: false
   heads: 4
   return_concat: true
-  source_tag: deepfri
+  source_tag: protein_structure_gnn
 
 featuriser:
   _target_: profuse.features.featurizer.ProteinFeaturizer

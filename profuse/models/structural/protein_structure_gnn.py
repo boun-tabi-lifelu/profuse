@@ -16,9 +16,9 @@ from profuse.models.encoders.structure.gnn import GNNEncoder, GNNEncoderConfig
 # DI-style full configuration
 # -----------------------------
 @dataclass
-class DeepFRIConfig:
+class ProteinStructureGNNConfig:
     protein_encoder: GNNEncoderConfig = GNNEncoderConfig()
-    pooling: ReducePoolingConfig = ReducePoolingConfig("sum")            # DeepFRI uses sum readout
+    pooling: ReducePoolingConfig = ReducePoolingConfig("sum")
     head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1, hidden_dims=[512], dropout=0.3)
 
     # optional extras
@@ -42,7 +42,7 @@ class DeepFRIConfig:
 # Beginner preset
 # -----------------------------
 @dataclass
-class DeepFRIPresetConfig:
+class ProteinStructureGNNPresetConfig:
     gnn_kind: str = "GAT"
     hidden: List[int] = field(default_factory=lambda: [64, 128])
     activations: List[str] = field(default_factory=lambda: ["elu", "elu"])
@@ -55,8 +55,10 @@ class DeepFRIPresetConfig:
     label_map: Optional[Dict[str, int]] = None
     ontology: Optional[str] = None
 
-def build_deepfri(cfg: DeepFRIPresetConfig) -> "DeepFRI":
-    dcfg = DeepFRIConfig(
+def build_protein_structure_gnn(
+    cfg: ProteinStructureGNNPresetConfig,
+) -> "ProteinStructureGNN":
+    dcfg = ProteinStructureGNNConfig(
         protein_encoder=GNNEncoderConfig(
             model_name=cfg.gnn_kind,
             layer_types=[cfg.gnn_kind] * max(1, len(cfg.hidden)),
@@ -65,7 +67,7 @@ def build_deepfri(cfg: DeepFRIPresetConfig) -> "DeepFRI":
             dropout=cfg.dropout,
             heads=cfg.heads,
             return_concat=True,
-            source_tag=f"deepfri.{cfg.gnn_kind.lower()}",
+            source_tag=f"protein_structure_gnn.{cfg.gnn_kind.lower()}",
         ),
         pooling=ReducePoolingConfig(cfg.pool),
         head=FunctionHeadConfig(
@@ -76,15 +78,15 @@ def build_deepfri(cfg: DeepFRIPresetConfig) -> "DeepFRI":
         ontology=cfg.ontology,
         label_map=cfg.label_map,
     )
-    return DeepFRI.from_config(dcfg)
+    return ProteinStructureGNN.from_config(dcfg)
 
 # -----------------------------
 # Model
 # -----------------------------
-@register_model("deepfri")
-class DeepFRI(HubBaseModel):
+@register_model("protein_structure_gnn")
+class ProteinStructureGNN(HubBaseModel):
     """
-    DeepFRI = Protein structure GNN encoder (residue-level) → ReducePooling → MLP head.
+    Protein structure GNN encoder (residue-level) -> ReducePooling -> MLP head.
     Expects PyG Batch in BatchProteinInput.features with (x, edge_index, batch[, edge_weight/edge_attr]).
     """
 
@@ -143,11 +145,11 @@ class DeepFRI(HubBaseModel):
         )
         self.ontology = ontology
         self.label_map = label_map
-        self._config_cache: Optional[DeepFRIConfig] = None
+        self._config_cache: Optional[ProteinStructureGNNConfig] = None
 
     # -------- builders --------
     @classmethod
-    def from_config(cls, cfg: DeepFRIConfig) -> "DeepFRI":
+    def from_config(cls, cfg: ProteinStructureGNNConfig) -> "ProteinStructureGNN":
         m = cls(
             protein_encoder=cfg.protein_encoder,
             pooling=cfg.pooling,
@@ -162,12 +164,12 @@ class DeepFRI(HubBaseModel):
 
     # -------- serialization --------
     def to_config_dict(self) -> Dict[str, Any]:
-        base = {"model_key": "deepfri", "schema_version": 1}
+        base = {"model_key": getattr(self, "model_key", "protein_structure_gnn"), "schema_version": 1}
         if self._config_cache is not None:
             c = self._config_cache
             base.update({
                 "kind": "generic",
-                "deepfri_config": {
+                "protein_structure_gnn_config": {
                     "protein_encoder": c.protein_encoder.asdict(),
                     "pooling": asdict(c.pooling),
                     "head": asdict(c.head),
@@ -200,10 +202,10 @@ class DeepFRI(HubBaseModel):
         return base
 
     @classmethod
-    def from_config_dict(cls, cfg: Dict[str, Any]) -> "DeepFRI":
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "ProteinStructureGNN":
         kind = cfg.get("kind")
         if kind == "generic":
-            d = cfg["deepfri_config"]
+            d = cfg["protein_structure_gnn_config"]
             return cls(
                 protein_encoder=GNNEncoderConfig(**d["protein_encoder"]),
                 pooling=ReducePoolingConfig(**d["pooling"]),

@@ -1,6 +1,6 @@
 defaults:
-  - /fusion@fusion_cfg: interlabelgo_paper
-  - /prediction_head@head_cfg: interlabelgo_linear
+  - /fusion@fusion_cfg: protein_layer_fusion_preset
+  - /prediction_head@head_cfg: protein_layer_fusion_linear
   - _self_
 
 _target_: profuse.models.sequential.interlabelgo.build_interlabelgo

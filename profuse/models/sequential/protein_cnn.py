@@ -20,7 +20,7 @@ import json
 # DI-style detailed config
 # ==============================
 @dataclass
-class DeepGOPlusConfig:
+class ProteinCNNConfig:
     protein_encoder: ProteinCNNEncoderConfig = ProteinCNNEncoderConfig()
     head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1, hidden_dims=[1], dropout=0.0)
     featuriser: ProteinFeaturizerConfig = ProteinFeaturizerConfig(mode="sequence", seq_cfg=SequenceConfig()) # aa one-hot encoding
@@ -45,7 +45,7 @@ class DeepGOPlusConfig:
 # Beginner Preset (simplified config)
 # ==============================
 @dataclass
-class DeepGOPlusPresetConfig:
+class ProteinCNNPresetConfig:
     in_channels: int = 23
     nb_filters: int = 512
     min_kernel: int = 8
@@ -66,12 +66,12 @@ class DeepGOPlusPresetConfig:
         return list(range(self.min_kernel, self.max_kernel + 1, self.step))
 
 
-def build_deepgoplus(
-    cfg: DeepGOPlusPresetConfig,
+def build_protein_cnn(
+    cfg: ProteinCNNPresetConfig,
     head_cfg: Optional[Dict[str, Any]] = None,
-) -> "DeepGOPlus":
+) -> "ProteinCNN":
     """
-    Beginner-friendly builder that wraps a full DeepGOPlusConfig internally.
+    Beginner-friendly builder that wraps a full ProteinCNNConfig internally.
     """
     if isinstance(head_cfg, dict):
         if "hidden_dims" in head_cfg and head_cfg["hidden_dims"] is not None:
@@ -82,7 +82,7 @@ def build_deepgoplus(
         cfg.head_hidden = [cfg.num_classes]
 
     cfg.label2id = json.load(open(cfg.label2id)) if isinstance(cfg.label2id, str) else cfg.label2id
-    full = DeepGOPlusConfig(
+    full = ProteinCNNConfig(
         protein_encoder=ProteinCNNEncoderConfig(
             in_channels=cfg.in_channels,
             nb_filters=cfg.nb_filters,
@@ -109,16 +109,16 @@ def build_deepgoplus(
         task_transform=None,
         aspect=cfg.aspect,
     )
-    return DeepGOPlus.from_config(full)
+    return ProteinCNN.from_config(full)
 
 
 # ==============================
 # Model Definition
 # ==============================
-@register_model("deepgoplus")
-class DeepGOPlus(HubBaseModel):
+@register_model("protein_cnn")
+class ProteinCNN(HubBaseModel):
     """
-    DeepGOPlus: Multi-kernel 1D CNN protein encoder + classification head.
+    Multi-kernel 1D CNN protein encoder plus classification head.
     """
 
     def __init__(
@@ -192,13 +192,13 @@ class DeepGOPlus(HubBaseModel):
         else:
             self.id2label = id2label
 
-        self._config_cache: Optional[DeepGOPlusConfig] = None
+        self._config_cache: Optional[ProteinCNNConfig] = None
 
     # --------------------------
     # Builders
     # --------------------------
     @classmethod
-    def from_config(cls, cfg: DeepGOPlusConfig) -> "DeepGOPlus":
+    def from_config(cls, cfg: ProteinCNNConfig) -> "ProteinCNN":
 
         if cfg.label2id is not None:
             if isinstance(cfg.label2id, str):
@@ -225,12 +225,12 @@ class DeepGOPlus(HubBaseModel):
     # Serialization
     # --------------------------
     def to_config_dict(self) -> Dict[str, Any]:
-        base = {"model_key": getattr(self, "model_key", "deepgoplus"), "schema_version": 1}
+        base = {"model_key": getattr(self, "model_key", "protein_cnn"), "schema_version": 1}
         if self._config_cache is not None:
             cfg = self._config_cache
             base.update({
                 "kind": "generic",
-                "deepgoplus_config": {
+                "protein_cnn_config": {
                     "protein_encoder": asdict(cfg.protein_encoder),
                     "head": asdict(cfg.head),
                     "task_transform": cfg.task_transform,
@@ -263,12 +263,12 @@ class DeepGOPlus(HubBaseModel):
         return base
 
     @classmethod
-    def from_config_dict(cls, cfg: Dict[str, Any]) -> "DeepGOPlus":
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "ProteinCNN":
         kind = cfg.get("kind")
         if kind == "generic":
-            dgp = cfg["deepgoplus_config"]
+            dgp = cfg["protein_cnn_config"]
             model = cls.from_config(
-                DeepGOPlusConfig(
+                ProteinCNNConfig(
                     protein_encoder=ProteinCNNEncoderConfig(**dgp["protein_encoder"]),
                     head=FunctionHeadConfig(**dgp["head"]),
                     featuriser=ProteinFeaturizerConfig(**dgp["featuriser"]) if "featuriser" in dgp else None,
@@ -302,7 +302,7 @@ class DeepGOPlus(HubBaseModel):
     
 if __name__ == "__main__":
     # Example usage
-    model = DeepGOPlus(
+    model = ProteinCNN(
         protein_encoder=ProteinCNNEncoderConfig(),
         head=FunctionHeadConfig(output_dim=2, hidden_dims=[2], dropout=0.0),
         aspect="BP",

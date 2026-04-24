@@ -33,7 +33,7 @@ class BaseModel(nn.Module, abc.ABC):
         """Infer FunctionPredictionHead.input_dim from the active model stack.
 
         For standard protein-only classifiers, the head consumes the protein
-        encoder output directly. For crossmodal PO2GO-style models, the head
+        encoder output directly. For crossmodal protein-GO fusion models, the head
         consumes classwise scores after fusion, so its input width should match
         the class dimension.
         """

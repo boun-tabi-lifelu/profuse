@@ -176,7 +176,6 @@ def build_interlabelgo(
         make_interlabelgo_config(cfg, head_cfg=head_cfg, fusion_cfg=fusion_cfg)
     )
 
-@register_model("interlabel_go")
 class InterLabelGOModel(HubBaseModel):
     """
     Canonical model that supports:
@@ -269,7 +268,7 @@ class InterLabelGOModel(HubBaseModel):
         JSON-serializable config to reconstruct topology. Prefer the structured
         InterLabelConfig if available; otherwise, snapshot DI wiring.
         """
-        base = {"model_key": getattr(self, "model_key", "interlabelgo"),
+        base = {"model_key": getattr(self, "model_key", "protein_layer_fusion"),
                 "schema_version": 1}
 
         if self._config_cache is not None:
@@ -362,6 +361,14 @@ class InterLabelGOModel(HubBaseModel):
             return model
 
         raise ValueError(f"Unsupported config kind: {kind}")
+
+
+ProteinLayerFusionConfig = InterLabelGOConfig
+
+
+@register_model("protein_layer_fusion")
+class ProteinLayerFusion(InterLabelGOModel):
+    """Component-named alias for multi-layer protein embedding fusion."""
     
 
 if __name__ == "__main__":

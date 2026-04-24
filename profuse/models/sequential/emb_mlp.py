@@ -116,7 +116,6 @@ def build_embedding_mlp(cfg: EmbeddingMLPPresetConfig) -> "EmbeddingMLP":
 # ==============================
 # Model Definition
 # ==============================
-@register_model("embedding_mlp")
 class EmbeddingMLP(HubBaseModel):
     """
     MLP classifier over *precomputed* protein-level ESM embeddings.
@@ -285,7 +284,7 @@ class EmbeddingMLP(HubBaseModel):
     # --------------------------
     def to_config_dict(self) -> Dict[str, Any]:
         base = {
-            "model_key": getattr(self, "model_key", "esm_embedding_mlp"),
+            "model_key": getattr(self, "model_key", "protein_embedding_mlp"),
             "schema_version": 1,
         }
 
@@ -367,6 +366,11 @@ class EmbeddingMLP(HubBaseModel):
             )
 
         raise ValueError(f"Unsupported config kind: {kind}")
+
+
+@register_model("protein_embedding_mlp")
+class ProteinEmbeddingMLP(EmbeddingMLP):
+    """Component-named alias for pooled protein embeddings followed by an MLP."""
 
 
 if __name__ == "__main__":
