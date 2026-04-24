@@ -92,6 +92,91 @@ The runtime split artifacts are written per aspect under:
 predictions/pdbch/deepfri_struct_structsim/splits/
 ```
 
+## Similarity-Stratified Test Subsets
+
+Use `similarity_stratified` when the primary split should stay random but the
+test set should be reported by combined sequence and structure novelty. The
+split builder uses MMseqs sequence similarity and Foldseek TM-score against the
+train+val reference by default, then writes subset columns to `test.csv`.
+
+```bash
+export STRATIFIED_ID=pdbch_similarity_stratified
+export STRATIFIED_DIR=$ROOT/data/benchmarks/$STRATIFIED_ID
+
+profuse create-split similarity_stratified \
+  --dataset "$PDBCH_DIR" \
+  --structures-dir "$STRUCTURES_DIR" \
+  --test-subset-reference train,val \
+  --sequence-backend mmseqs \
+  --test-ratio 0.1 \
+  --val-ratio 0.1 \
+  --seed 42 \
+  --num-workers 8 \
+  --output "$STRATIFIED_DIR"
+```
+
+The resulting manifest is:
+
+```text
+$STRATIFIED_DIR/test.csv
+```
+
+Expected subset columns include:
+
+- `seq_hard`, `seq_medium`, `seq_easy`
+- `struct_hard`, `struct_medium`, `struct_easy`
+- `hard`, `remote`, `intermediate`, `easy`
+- `missing_structure`
+
+Add `--omit-structurally-unknown` if proteins without usable structure files
+should be dropped from the generated test split rather than retained in
+`hard`/`struct_hard` with `missing_structure=true`.
+
+Train a structure model on this split by pointing the wrapper at the generated
+benchmark directory:
+
+```bash
+bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh \
+  --benchmark-task "$STRATIFIED_DIR" \
+  --benchmark-id "$STRATIFIED_ID" \
+  --run-tag deepfri_struct_similarity_stratified \
+  --exp-prefix deepfri_struct_${STRATIFIED_ID} \
+  --go-obo "$GO_OBO"
+```
+
+Evaluate all similarity-stratified test subsets in one benchmark pass by
+providing the `test.csv` manifest:
+
+```bash
+export ASPECT=MFO
+export RUN=deepfri_struct_similarity_stratified
+export EXP_NAME=deepfri_struct_${STRATIFIED_ID}_${ASPECT,,}
+export PRED_CSV=$ROOT/predictions/$STRATIFIED_ID/$RUN/predictions_${ASPECT}_${EXP_NAME}.csv
+export RESULTS_DIR=$ROOT/results/$STRATIFIED_ID/$RUN/${ASPECT,,}
+
+profuse benchmark run \
+  "$STRATIFIED_DIR" \
+  "$PRED_CSV" \
+  --split test \
+  --go-obo "$GO_OBO" \
+  --test-subset-manifest "$STRATIFIED_DIR/test.csv" \
+  --save-dir "$RESULTS_DIR/test_subsets"
+```
+
+To evaluate only selected views, repeat `--test-subset` or pass a comma-separated
+list:
+
+```bash
+profuse benchmark run \
+  "$STRATIFIED_DIR" \
+  "$PRED_CSV" \
+  --split test \
+  --go-obo "$GO_OBO" \
+  --test-subset-manifest "$STRATIFIED_DIR/test.csv" \
+  --test-subset hard,remote,struct_hard,seq_hard \
+  --save-dir "$RESULTS_DIR/selected_test_subsets"
+```
+
 ## Structure-Based Foldseek Baseline
 
 `FoldseekBaseline` is a structure-based function-transfer baseline. It uses
