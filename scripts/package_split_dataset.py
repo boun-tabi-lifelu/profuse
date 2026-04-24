@@ -11,4 +11,4 @@ from profuse.dataset_release import main
 
 
 if __name__ == "__main__":
-    raise main()
+    main()

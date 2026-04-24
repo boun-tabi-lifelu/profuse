@@ -1,4 +1,3 @@
-from __future__ import annotations
 
 import argparse
 import logging
@@ -218,4 +217,4 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise main()
+    main()
