@@ -1754,7 +1754,7 @@ class ProteinDataset:
             df = pd.read_csv(meta_path, dtype=object)
         except pd.errors.EmptyDataError:
             logger.info("Split metadata file is empty, treating as no split metadata: %s", meta_path)
-            return {}
+            return {}, split_type
         if "uid" not in df.columns:
             plain_df = pd.read_csv(meta_path, dtype=object, header=None)
             if plain_df.shape[1] == 1:
@@ -1771,7 +1771,7 @@ class ProteinDataset:
                     len(metadata_by_uid),
                     meta_path,
                 )
-                return metadata_by_uid
+                return metadata_by_uid, split_type
             raise ValueError(f"No 'uid' column in split file: {meta_path}")
 
         # Resolve split type from columns when needed.
