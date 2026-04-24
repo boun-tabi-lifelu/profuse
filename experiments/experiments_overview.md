@@ -15,7 +15,7 @@ Related guides:
 - [deepgoplus_family.md](deepgoplus_family.md): sequence models based on
   `deepgoplus`
 - [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed`
-- [deepfri_family.md](deepfri_family.md): structure-based models
+- [structure_based.md](structure_based.md): structure-based models and Foldseek
 - [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):
   alignment baselines, temporal robustness, and GO semantic drift
 
