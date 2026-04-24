@@ -975,7 +975,7 @@ class TestAdditionalCoverage:
         split_path = tmp_path / "train.txt"
         split_path.write_text("P1\nP2\n\nP3\n")
 
-        metadata = ProteinDataset._load_split_metadata(split_path, split_type="temporal")
+        metadata, _ = ProteinDataset._load_split_metadata(split_path, split_type="temporal")
 
         assert metadata == {"P1": {}, "P2": {}, "P3": {}}
 
@@ -993,7 +993,7 @@ class TestAdditionalCoverage:
         split_path = tmp_path / "val.txt"
         split_path.write_text("")
 
-        metadata = ProteinDataset._load_split_metadata(split_path, split_type="temporal")
+        metadata, _ = ProteinDataset._load_split_metadata(split_path, split_type="temporal")
 
         assert metadata == {}
 

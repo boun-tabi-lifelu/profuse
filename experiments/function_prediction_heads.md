@@ -8,7 +8,7 @@ head prepared to reduce head-capacity differences across runs.
 
 All of the main neural experiment families ultimately use
 `FunctionPredictionHead` from
-[classifier.py](/cta/users/guludogan/profuse/profuse/models/prediction_heads/classifier.py).
+[classifier.py](profuse/profuse/models/prediction_heads/classifier.py).
 That head is a plain MLP:
 
 - `input_dim -> hidden_dims... -> output_dim`
@@ -30,7 +30,7 @@ YAML overrides.
 
 ### `EmbeddingMLP` / pooled ESM precomputed path
 
-In [emb_mlp.py](/cta/users/guludogan/profuse/profuse/models/sequential/emb_mlp.py),
+In [emb_mlp.py](profuse/profuse/models/sequential/emb_mlp.py),
 the default head is:
 
 - hidden dims: `[512]`
@@ -42,7 +42,7 @@ This now matches the shared `common_mlp` control head.
 
 ### `ESMMLP`
 
-In [esm_mlp.py](/cta/users/guludogan/profuse/profuse/models/sequential/esm_mlp.py),
+In [esm_mlp.py](profuse/profuse/models/sequential/esm_mlp.py),
 the default head is:
 
 - hidden dims: `[512]`
@@ -54,7 +54,7 @@ This now also matches the shared `common_mlp` control head.
 
 ### `DeepGOPlus`
 
-In [deepgoplus.py](/cta/users/guludogan/profuse/profuse/models/sequential/deepgoplus.py),
+In [deepgoplus.py](profuse/profuse/models/sequential/deepgoplus.py),
 the default head is:
 
 - hidden dims: `[num_classes]`
@@ -68,7 +68,7 @@ final sigmoid output layer.
 
 ### `DeepFRI`
 
-In [deepfri.py](/cta/users/guludogan/profuse/profuse/models/structural/deepfri.py),
+In [deepfri.py](profuse/profuse/models/structural/deepfri.py),
 the default head is:
 
 - hidden dims: `[512]`
@@ -78,7 +78,7 @@ the default head is:
 
 ### `PO2GO`
 
-In [po2go.py](/cta/users/guludogan/profuse/profuse/models/sequential/po2go.py),
+In [po2go.py](profuse/profuse/models/sequential/po2go.py),
 the default head behavior is different from the direct classifiers:
 
 - hidden dims: `[512]`
@@ -96,7 +96,7 @@ repo, that default is now made explicit as `[512]` with dropout `0.1`.
 
 ### `InterLabelGO`
 
-In [interlabelgo.py](/cta/users/guludogan/profuse/profuse/models/sequential/protein_layer_fusion.py),
+In [interlabelgo.py](profuse/profuse/models/sequential/protein_layer_fusion.py),
 the function-prediction head itself is intentionally small:
 
 - hidden dims: `[]`
@@ -114,7 +114,7 @@ These are the head presets currently wired into the main experiment YAMLs.
 ### `deepgoplus` and `deepgoplus_w_esm1b`
 
 They use
-[deepgoplus_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepgoplus_paper.yaml):
+[deepgoplus_paper.yaml](profuse/experiments/configs/prediction_head/deepgoplus_paper.yaml):
 
 - input dim: inferred from the CNN encoder output
 - output dim: `${dataset.num_classes}`
@@ -127,7 +127,7 @@ are now aligned to the paper-style one-hidden-layer classifier.
 ### `deepfri` and `deepfri_esm`
 
 They use
-[deepfri_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepfri_paper.yaml):
+[deepfri_paper.yaml](profuse/experiments/configs/prediction_head/deepfri_paper.yaml):
 
 - input dim: `1536`
 - output dim: `${dataset.num_classes}`
@@ -140,7 +140,7 @@ aligned to the paper-style one-hidden-layer head.
 ### `po2go_precomputed`
 
 It uses
-[po2go_refine.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/po2go_refine.yaml):
+[po2go_refine.yaml](profuse/experiments/configs/prediction_head/po2go_refine.yaml):
 
 - input dim: `${dataset.num_classes}`
 - output dim: `${dataset.num_classes}`
@@ -152,9 +152,9 @@ This matches the intended refinement-head behavior of PO2GO.
 ### `interlabelgo_preset`
 
 It uses
-[interlabelgo_linear.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
+[interlabelgo_linear.yaml](profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
 plus
-[interlabelgo_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/fusion/interlabelgo_paper.yaml):
+[interlabelgo_paper.yaml](profuse/experiments/configs/fusion/interlabelgo_paper.yaml):
 
 - head hidden dims: `[]`
 - head dropout: `0.0`
@@ -169,7 +169,7 @@ The preset also follows the authors' aspect-specific residual rule:
 ### `esm_precomputed` and `esm_precomputed_preset`
 
 They use
-[common_mlp.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp.yaml):
+[common_mlp.yaml](profuse/profuse/conf/prediction_head/common_mlp.yaml):
 
 - input dim: inferred by the model code
 - output dim: `${dataset.num_classes}`
@@ -179,7 +179,7 @@ They use
 ### `esm_mlp_preset`
 
 It uses
-[common_mlp.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp.yaml):
+[common_mlp.yaml](profuse/profuse/conf/prediction_head/common_mlp.yaml):
 
 - input dim: ignored by the preset builder
 - output dim: `${dataset.num_classes}`
@@ -190,9 +190,9 @@ It uses
 
 Two older ESM head YAMLs are still present as named variants:
 
-- [esm_precomputed_mlp.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/esm_precomputed_mlp.yaml):
+- [esm_precomputed_mlp.yaml](profuse/experiments/configs/prediction_head/esm_precomputed_mlp.yaml):
   historical two-layer `EmbeddingMLP` head (`[512, 512]`)
-- [esm_mlp_head.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/esm_mlp_head.yaml):
+- [esm_mlp_head.yaml](profuse/experiments/configs/prediction_head/esm_mlp_head.yaml):
   historical ESM-family head (`[512, 256]`), still consumed by
   `interlabelgo_preset`
 
@@ -202,7 +202,7 @@ They are no longer the default head choice for `EmbeddingMLP`,
 ## Shared `common_mlp` head
 
 The shared head prepared for controlled comparisons is
-[common_mlp.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp.yaml):
+[common_mlp.yaml](profuse/profuse/conf/prediction_head/common_mlp.yaml):
 
 - input dim: `null`
 - output dim: `${dataset.num_classes}`
@@ -211,7 +211,7 @@ The shared head prepared for controlled comparisons is
 - activation: `relu`
 
 The important part is `input_dim: null`. In
-[base_model.py](/cta/users/guludogan/profuse/profuse/models/base_model.py),
+[base_model.py](profuse/profuse/models/base_model.py),
 the BaseModel config path now resolves that automatically:
 
 - direct classifier models infer `input_dim` from `protein_encoder.output_dim`
@@ -234,11 +234,11 @@ each YAML.
 
 The shared family now has three reusable presets:
 
-- [common_mlp.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp.yaml):
+- [common_mlp.yaml](profuse/profuse/conf/prediction_head/common_mlp.yaml):
   `[512]`, dropout `0.1`
-- [common_mlp_deep.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp_deep.yaml):
+- [common_mlp_deep.yaml](profuse/profuse/conf/prediction_head/common_mlp_deep.yaml):
   `[512, 512]`, dropout `0.1`
-- [common_mlp_large.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp_large.yaml):
+- [common_mlp_large.yaml](profuse/profuse/conf/prediction_head/common_mlp_large.yaml):
   `[1024, 512]`, dropout `0.2`
 
 ## What this standardizes
@@ -294,16 +294,16 @@ For preset-builder models:
 
 ## Related files
 
-- [base_model.py](/cta/users/guludogan/profuse/profuse/models/base_model.py)
-- [classifier.py](/cta/users/guludogan/profuse/profuse/models/prediction_heads/classifier.py)
-- [common_mlp.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp.yaml)
-- [common_mlp_deep.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp_deep.yaml)
-- [common_mlp_large.yaml](/cta/users/guludogan/profuse/profuse/conf/prediction_head/common_mlp_large.yaml)
-- [deepgoplus_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepgoplus_paper.yaml)
-- [deepgoplus_linear.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepgoplus_linear.yaml)
-- [deepfri_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/deepfri_paper.yaml)
-- [po2go_refine.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/po2go_refine.yaml)
-- [interlabelgo_linear.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
-- [interlabelgo_paper.yaml](/cta/users/guludogan/profuse/experiments/configs/fusion/interlabelgo_paper.yaml)
-- [esm_precomputed_mlp.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/esm_precomputed_mlp.yaml)
-- [esm_mlp_head.yaml](/cta/users/guludogan/profuse/experiments/configs/prediction_head/esm_mlp_head.yaml)
+- [base_model.py](profuse/profuse/models/base_model.py)
+- [classifier.py](profuse/profuse/models/prediction_heads/classifier.py)
+- [common_mlp.yaml](profuse/profuse/conf/prediction_head/common_mlp.yaml)
+- [common_mlp_deep.yaml](profuse/profuse/conf/prediction_head/common_mlp_deep.yaml)
+- [common_mlp_large.yaml](profuse/profuse/conf/prediction_head/common_mlp_large.yaml)
+- [deepgoplus_paper.yaml](profuse/experiments/configs/prediction_head/deepgoplus_paper.yaml)
+- [deepgoplus_linear.yaml](profuse/experiments/configs/prediction_head/deepgoplus_linear.yaml)
+- [deepfri_paper.yaml](profuse/experiments/configs/prediction_head/deepfri_paper.yaml)
+- [po2go_refine.yaml](profuse/experiments/configs/prediction_head/po2go_refine.yaml)
+- [interlabelgo_linear.yaml](profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
+- [interlabelgo_paper.yaml](profuse/experiments/configs/fusion/interlabelgo_paper.yaml)
+- [esm_precomputed_mlp.yaml](profuse/experiments/configs/prediction_head/esm_precomputed_mlp.yaml)
+- [esm_mlp_head.yaml](profuse/experiments/configs/prediction_head/esm_mlp_head.yaml)
