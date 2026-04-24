@@ -92,7 +92,8 @@ class ProfuseHubEstimatorMixin(ProfuseHubArtifactMixin):
 # Model Registry (models only)
 # ==============================
 MODEL_REGISTRY: Dict[str, Type[nn.Module]] = {}
-MODEL_IMPORT_PATHS: Dict[str, str] = {
+
+CANONICAL_MODEL_IMPORT_PATHS: Dict[str, str] = {
     "protein_cnn": "profuse.models.sequential.protein_cnn",
     "protein_sequence_transformer_mlp": "profuse.models.sequential.esm_mlp",
     "embedding_mlp": "profuse.models.sequential.emb_mlp",
@@ -102,6 +103,23 @@ MODEL_IMPORT_PATHS: Dict[str, str] = {
     "protein_structure_gnn": "profuse.models.structural.protein_structure_gnn",
     "ensemble": "profuse.models.ensemble.hub",
 }
+
+LEGACY_MODEL_KEY_ALIASES: Dict[str, str] = {
+    "deepgoplus": "protein_cnn",          
+    "esm_mlp": "protein_sequence_transformer_mlp",
+    "deepfri": "protein_structure_gnn",  
+    "po2go": "protein_go_fusion",       
+    "interlabel_go": "protein_layer_fusion", 
+}
+
+MODEL_IMPORT_PATHS: Dict[str, str] = {
+    **CANONICAL_MODEL_IMPORT_PATHS,
+    **{
+        legacy_key: CANONICAL_MODEL_IMPORT_PATHS[new_key]
+        for legacy_key, new_key in LEGACY_MODEL_KEY_ALIASES.items()
+    },
+}
+
 SUPPORTED_CONFIG_FILES: Tuple[str, ...] = ("config.json", "config.yaml")
 
 def register_model(key: str):
@@ -112,21 +130,38 @@ def register_model(key: str):
     return deco
 
 
+def resolve_model_key(model_key: str) -> str:
+    return LEGACY_MODEL_KEY_ALIASES.get(model_key, model_key)
+
+
 def ensure_model_registered(model_key: str) -> None:
+    canonical_key = resolve_model_key(model_key)
+
     if model_key in MODEL_REGISTRY:
         return
 
-    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
+    if canonical_key in MODEL_REGISTRY:
+        MODEL_REGISTRY[model_key] = MODEL_REGISTRY[canonical_key]
+        return
+
+    module_path = MODEL_IMPORT_PATHS.get(model_key)
     if module_path is None:
         raise ValueError(
             f"Unknown model_key '{model_key}' and no import path is registered for it."
         )
 
     importlib.import_module(module_path)
-    if model_key not in MODEL_REGISTRY:
-        raise ValueError(
-            f"Model key '{model_key}' was not registered after importing '{module_path}'."
-        )
+
+    if canonical_key in MODEL_REGISTRY:
+        MODEL_REGISTRY[model_key] = MODEL_REGISTRY[canonical_key]
+        return
+
+    if model_key in MODEL_REGISTRY:
+        return
+
+    raise ValueError(
+        f"Model key '{model_key}' was not registered after importing '{module_path}'."
+    )
 
 
 def _preferred_weight_filenames(config_name: str) -> Tuple[str, ...]:
