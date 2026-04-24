@@ -1,5 +1,5 @@
 # Diamond-First (Primary-First) Combiner
-# Uses Diamond predictions when available, falls back to DeepGOPlus only for gaps
+# Uses Diamond predictions when available, falls back to the protein CNN only for gaps
 #
 # Note: Since the PrimaryFirstCombiner now supports 'primary_name', 
 # the order of members in 'ensemble_members' no longer matters as long 

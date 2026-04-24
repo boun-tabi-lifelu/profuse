@@ -969,3 +969,66 @@ class TestAdditionalCoverage:
         df = pd.read_csv(csv_path)
         assert len(df) == 3
         assert "uid" in df.columns 
+
+    def test_load_split_metadata_accepts_single_column_without_header(self, tmp_path):
+        """Plain UID lists should load as split membership without extra metadata."""
+        split_path = tmp_path / "train.txt"
+        split_path.write_text("P1\nP2\n\nP3\n")
+
+        metadata, _ = ProteinDataset._load_split_metadata(split_path, split_type="temporal")
+
+        assert metadata == {"P1": {}, "P2": {}, "P3": {}}
+
+    def test_load_annotations_returns_empty_for_empty_file(self, tmp_path):
+        """Empty annotation files should be treated as having no annotations."""
+        ann_path = tmp_path / "val_annotations.tsv"
+        ann_path.write_text("")
+
+        annotations = ProteinDataset.load_annotations(ann_path)
+
+        assert annotations == {}
+
+    def test_load_split_metadata_returns_empty_for_empty_file(self, tmp_path):
+        """Empty split files should be treated as having no split metadata."""
+        split_path = tmp_path / "val.txt"
+        split_path.write_text("")
+
+        metadata, _ = ProteinDataset._load_split_metadata(split_path, split_type="temporal")
+
+        assert metadata == {}
+
+    def test_load_proteins_accepts_plain_split_file_without_header(self, tmp_path, monkeypatch):
+        """Loading a split should work when `<split>.txt` is just one UID per line."""
+        (tmp_path / "train.txt").write_text("P1\nP2\n")
+        monkeypatch.setattr(
+            ProteinDataset,
+            "load_sequences",
+            staticmethod(lambda path: {"P1": "AAAA", "P2": "BBBB"}),
+        )
+        monkeypatch.setattr(
+            ProteinDataset,
+            "load_annotations",
+            staticmethod(lambda path: {}),
+        )
+
+        dataset = ProteinDataset.load_proteins(tmp_path, "train", log_stats=False)
+
+        assert set(dataset.records) == {"P1", "P2"}
+        assert dataset.records["P1"].metadata["split"] == "train"
+        assert dataset.records["P1"].metadata["splits"] == {"temporal": {}}
+
+    def test_save_protein_ids_preserves_membership_for_empty_split_metadata(self, tmp_path):
+        """Split membership should serialize even when the namespace has no extra fields."""
+        dataset = ProteinDataset()
+        dataset.add_record(
+            ProteinRecord(uid="P1", metadata={"splits": {"temporal": {}}})
+        )
+
+        output_path = tmp_path / "train.csv"
+        dataset.save_protein_ids(output_path)
+
+        import pandas as pd
+
+        df = pd.read_csv(output_path)
+        assert df["uid"].tolist() == ["P1"]
+        assert df["temporal"].tolist() == [True]

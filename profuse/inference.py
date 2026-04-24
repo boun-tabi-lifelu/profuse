@@ -28,7 +28,6 @@ from profuse.models.hub import (
     load_pretrained_model,
     resolve_pretrained_config_path,
 )
-from profuse.models.schema.inputs import BatchProteinInput
 
 from profuse.data.modules.base_dataset import SequenceDataset  # adjust path if needed
 from profuse.label_space import (
@@ -38,22 +37,9 @@ from profuse.label_space import (
     write_prediction_label_map,
 )
 
-
-
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-
-
-MODEL_IMPORT_PATHS: Dict[str, str] = {
-    "deepgoplus": "profuse.models.sequential.deepgoplus",
-    "esm_mlp": "profuse.models.sequential.esm_mlp",
-    "embedding_mlp": "profuse.models.sequential.emb_mlp",
-    "interlabel_go": "profuse.models.sequential.interlabelgo",
-    "po2go": "profuse.models.sequential.po2go",
-    "deepfri": "profuse.models.structural.deepfri",
-    "ensemble": "profuse.models.ensemble.hub",
-}
 
 DATASET_PATH_KEYS = (
     "source",
@@ -74,31 +60,6 @@ MODEL_PATH_KEYS = (
 )
 
 CONFIG_PATH_KEYS = set(DATASET_PATH_KEYS) | set(MODEL_PATH_KEYS)
-
-
-def _get_model_registry():
-    from profuse.models.hub import MODEL_REGISTRY
-
-    return MODEL_REGISTRY
-
-
-def _ensure_model_registered(model_key: str) -> None:
-    model_registry = _get_model_registry()
-    if model_key in model_registry:
-        return
-
-    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
-    if module_path is None:
-        raise ValueError(
-            f"Unknown model_key '{model_key}' and no import path is registered for it."
-        )
-
-    importlib.import_module(module_path)
-    model_registry = _get_model_registry()
-    if model_key not in model_registry:
-        raise ValueError(
-            f"Model key '{model_key}' was not registered after importing '{module_path}'."
-        )
 
 def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
     inference_cfg = cfg.inference

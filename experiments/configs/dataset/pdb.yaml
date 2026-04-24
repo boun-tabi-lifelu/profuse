@@ -5,7 +5,7 @@ dataset_name: pdbch
 download_if_missing: True
 transform_labels: True
 report_stats: True
-num_classes: 489 # 489 for MFO
+num_classes: null # Set in the dataset code based on the label map
 dataset_type: structure
 batch_size: 16
 loader_profile: auto

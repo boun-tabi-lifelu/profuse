@@ -119,7 +119,6 @@ def build_esm_mlp(
     return ESMMLP.from_config(full)
 
 
-@register_model("esm_mlp")
 class ESMMLP(HubBaseModel):
     """
     ESM encoder → (optionally merge multiple layers) → ReducePooling over residues → MLP head.
@@ -259,7 +258,7 @@ class ESMMLP(HubBaseModel):
         No OmegaConf types here; this must be safe for `json.dump`.
         """
         base: Dict[str, Any] = {
-            "model_key": getattr(self, "model_key", "esm_mlp"),
+            "model_key": getattr(self, "model_key", "protein_sequence_transformer_mlp"),
             "schema_version": 1,
         }
 
@@ -344,6 +343,11 @@ class ESMMLP(HubBaseModel):
             )
 
         raise ValueError(f"Unsupported config kind: {kind}")
+
+
+@register_model("protein_sequence_transformer_mlp")
+class ProteinSequenceTransformerMLP(ESMMLP):
+    """Component-named alias for sequence-transformer embeddings followed by an MLP."""
 
 
 if __name__ == "__main__":

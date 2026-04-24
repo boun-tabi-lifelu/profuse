@@ -11,7 +11,7 @@ import profuse.inference as inference_module
 import profuse.models.hub as hub_module
 from profuse.inference import _extract_id_to_go_from_model, _load_model_from_hf
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
-from profuse.models.sequential.deepgoplus import DeepGOPlus, DeepGOPlusConfig
+from profuse.models.sequential.protein_cnn import ProteinCNN, ProteinCNNConfig
 from profuse.models.sequential.emb_mlp import EmbeddingMLP
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 
@@ -105,8 +105,8 @@ def test_load_model_from_hf_preserves_ensemble_loader(monkeypatch, tmp_path):
 
 
 def test_load_model_from_hf_supports_hub_style_repo(monkeypatch, tmp_path):
-    model = DeepGOPlus.from_config(
-        DeepGOPlusConfig(
+    model = ProteinCNN.from_config(
+        ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
         )
@@ -144,7 +144,7 @@ def test_load_model_from_hf_supports_hub_style_repo(monkeypatch, tmp_path):
     )
 
     loaded = _load_model_from_hf(cfg, map_location="cpu")
-    assert isinstance(loaded, DeepGOPlus)
+    assert isinstance(loaded, ProteinCNN)
 
     for (n1, p1), (n2, p2) in zip(model.named_parameters(), loaded.named_parameters()):
         assert n1 == n2

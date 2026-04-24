@@ -1,5 +1,5 @@
 defaults:
-  - /prediction_head@head_cfg: deepgoplus_paper
+  - /prediction_head@head_cfg: deepgoplus
   - _self_
 
 _target_: profuse.models.sequential.deepgoplus.build_deepgoplus

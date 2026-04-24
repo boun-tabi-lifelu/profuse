@@ -106,6 +106,7 @@ class TestConfigStructure:
         yaml_files = [f.name for f in dir_path.glob("*.yaml")]
         assert "default.yaml" in yaml_files, "Missing default objective config"
         assert "bce.yaml" in yaml_files, "Missing bce objective config"
+        assert "zlpr.yaml" in yaml_files, "Missing zlpr objective config"
         assert "interlabelgo.yaml" in yaml_files, "Missing interlabelgo objective config"
         assert "interlabelgo_paper.yaml" in yaml_files, "Missing interlabelgo_paper objective config"
         assert "interlabelgo_zlpr.yaml" in yaml_files, "Missing interlabelgo_zlpr objective config"
@@ -170,6 +171,20 @@ class TestConfigStructure:
                 f"{filename} should reference '{expected_ref}' but does not."
             )
 
+    def test_component_ablation_presets_use_generic_component_configs(self):
+        """Component ablation presets should reference generic component presets, not model-family names."""
+        model_dir = EXPERIMENTS_CONF / "model"
+
+        protein_only = (model_dir / "component_protein_esm1b.yaml").read_text()
+        assert "/prediction_head@heads: common_mlp" in protein_only
+        assert "go_encoder: null" in protein_only
+        assert "fusion: null" in protein_only
+
+        protein_go = (model_dir / "component_protein_esm1b_go_latent.yaml").read_text()
+        assert "/fusion@fusion: latent_crossmodal_go" in protein_go
+        assert "/prediction_head@heads: classwise_refine" in protein_go
+        assert "/go_featuriser@go_featuriser: default" in protein_go
+
     def test_experiments_reusable_groups_exist(self):
         """Experiment configs should include reusable component groups."""
         pred_head_dir = EXPERIMENTS_CONF / "prediction_head"
@@ -181,13 +196,13 @@ class TestConfigStructure:
         assert len(list(pred_head_dir.glob("*.yaml"))) >= 1, "No reusable prediction head configs found"
         assert len(list(fusion_dir.glob("*.yaml"))) >= 1, "No reusable fusion configs found"
 
-    def test_interlabelgo_preset_uses_paper_component_presets(self):
-        """InterLabelGO preset should wire the paper-style fusion and linear head."""
-        model_path = EXPERIMENTS_CONF / "model" / "interlabelgo_preset.yaml"
+    def test_protein_layer_fusion_preset_uses_component_presets(self):
+        """Protein-layer-fusion preset should wire reusable fusion and linear head presets."""
+        model_path = EXPERIMENTS_CONF / "model" / "protein_layer_fusion.yaml"
         contents = model_path.read_text()
 
-        assert "/fusion@fusion_cfg: interlabelgo_paper" in contents
-        assert "/prediction_head@head_cfg: interlabelgo_linear" in contents
+        assert "/fusion@fusion_cfg: protein_layer_fusion_preset" in contents
+        assert "/prediction_head@head_cfg: protein_layer_fusion_linear" in contents
 
     def test_experiments_split_creation_exist(self):
         """Experiment configs should contain split creation configs."""

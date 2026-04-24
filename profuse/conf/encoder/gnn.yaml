@@ -1,4 +1,4 @@
-# DeepFRI-style graph neural network protein encoder.
+# Protein-structure graph neural network encoder.
 _target_: profuse.models.encoders.structure.gnn.GNNEncoder
 model_name: GAT
 layer_types: [GAT, GAT]

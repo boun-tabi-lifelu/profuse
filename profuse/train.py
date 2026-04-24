@@ -206,6 +206,9 @@ def main(cfg: DictConfig):
         OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
 
 
+    # Resolve dataset-dependent interpolations now that the dataset manager is ready.
+    # This makes ${dataset.num_classes}, ${dataset.label_map_path}, etc. concrete.
+    OmegaConf.resolve(cfg)
     lightning_module = BaseLightningModule(cfg) # model, objective)
 
     # Bind runtime dataset info (label maps, etc.) — each model pulls what it needs

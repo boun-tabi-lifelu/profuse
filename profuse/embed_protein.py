@@ -21,6 +21,7 @@ from profuse.models.schema.outputs import (
     ResidueEmbeddingOutput,
     ProteinEmbeddingOutput
 )
+from profuse.features.embedding_archive import push_local_embedding_archive_to_hub
 
 
 
@@ -317,103 +318,20 @@ def _push_to_hub_from_local(
     level: str,
     embed_cfg: DictConfig,
     parquet_path: Path | None = None,
+    upload_archive_files: bool = True,
 ) -> None:
     """
-    Push generated artifacts to the Hugging Face Hub.
-
-    Always uploads:
-      - manifest.json (if present)
-      - index.json (if present)
-      - shard .pt files
-
-    Then:
-      - If parquet_path is provided and exists (protein-level):
-            -> push a row dataset from that parquet (split="train")
-      - Else:
-            -> push a tiny "manifest dataset" with a single train row:
-                   {"shards": [...], "model_name": "...", "level": "..."}
+    Backward-compatible wrapper around the archive-level Hub push helper.
     """
-    # Support both current (`hf_*`) and legacy (`repo_id` / `private`) keys.
-    repo_id: str | None = embed_cfg.get("hf_repo_id", embed_cfg.get("repo_id", None))
-    if not repo_id:
-        raise ValueError(
-            "embedding.push_to_hub=True requires embedding.hf_repo_id "
-            "(or legacy embedding.repo_id) to be set."
-        )
-
-    repo_type: str = embed_cfg.get("hf_repo_type", embed_cfg.get("repo_type", "dataset"))
-    private: bool = bool(embed_cfg.get("hf_private", embed_cfg.get("private", False)))
-    token: str | None = embed_cfg.get("hf_token", embed_cfg.get("token", None))
-
-    try:
-        from datasets import Dataset, DatasetDict, load_dataset
-        from huggingface_hub import HfApi
-    except ImportError as exc:
-        raise RuntimeError(
-            "push_to_hub requested but `datasets` and `huggingface_hub` "
-            "are not installed."
-        ) from exc
-
-    api = HfApi(token=token)
-    api.create_repo(
-        repo_id=repo_id,
-        repo_type=repo_type,
-        private=private,
-        exist_ok=True,
+    return push_local_embedding_archive_to_hub(
+        output_dir=output_dir,
+        shard_paths=shard_paths,
+        model_name=model_name,
+        level=level,
+        embed_cfg=embed_cfg,
+        parquet_path=parquet_path,
+        upload_archive_files=upload_archive_files,
     )
-
-    # Upload raw files: manifest.json, index.json, shards
-    manifest_path = output_dir / "manifest.json"
-    index_path = output_dir / "index.json"
-
-    files_to_upload: List[Tuple[Path, str]] = []
-    if manifest_path.exists():
-        files_to_upload.append((manifest_path, "manifest.json"))
-    if index_path.exists():
-        files_to_upload.append((index_path, "index.json"))
-
-    for rel in shard_paths:
-        local_path = output_dir / rel
-        files_to_upload.append((local_path, rel))
-
-    for local_path, path_in_repo in files_to_upload:
-        api.upload_file(
-            path_or_fileobj=str(local_path),
-            path_in_repo=path_in_repo,
-            repo_id=repo_id,
-            repo_type=repo_type,
-        )
-    logger.info("Uploaded %d files to hub repo %s", len(files_to_upload), repo_id)
-
-    # Dataset push:
-    if parquet_path is not None and parquet_path.exists() and level == "protein":
-        # Proper row dataset from parquet
-        logger.info("Pushing protein-level parquet dataset to Hub from %s", parquet_path)
-        ds_dict = load_dataset(
-            "parquet",
-            data_files={"train": str(parquet_path)},
-        )
-        ds_dict.push_to_hub(repo_id=repo_id, private=private, token=token)
-        logger.info("Pushed parquet dataset to hub: %s (split='train')", repo_id)
-    else:
-        # Fallback: tiny manifest dataset
-        logger.info(
-            "No parquet dataset found or non-protein level; "
-            "pushing tiny manifest dataset instead."
-        )
-        ds = Dataset.from_dict(
-            {
-                "shards": [shard_paths],
-                "model_name": [model_name],
-                "level": [level],
-            }
-        )
-        DatasetDict({"train": ds}).push_to_hub(
-            repo_id=repo_id,
-            private=private,
-            token=token,
-        )
-        logger.info("Pushed manifest dataset to hub: %s (split='train')", repo_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -698,7 +616,7 @@ def main(cfg: DictConfig) -> None:
             raise ValueError(
                 "push_to_hub=True requires write_shards=True and write_manifest=True."
             )
-        _push_to_hub_from_local(
+        push_local_embedding_archive_to_hub(
             output_dir=output_dir,
             shard_paths=shard_paths,
             model_name=model_name,

@@ -110,27 +110,27 @@ def _convert_artifacts(
     )
 
 
-def _build_deepgoplus_model():
+def _build_protein_cnn_model():
     from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
     from profuse.models.prediction_heads.classifier import FunctionHeadConfig
-    from profuse.models.sequential.deepgoplus import DeepGOPlus, DeepGOPlusConfig
+    from profuse.models.sequential.protein_cnn import ProteinCNN, ProteinCNNConfig
 
-    return DeepGOPlus.from_config(
-        DeepGOPlusConfig(
+    return ProteinCNN.from_config(
+        ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
         )
     )
 
 
-def _build_deepfri_model():
+def _build_protein_structure_gnn_model():
     from profuse.models.encoders.structure.gnn import GNNEncoderConfig
     from profuse.models.pooling.base import ReducePoolingConfig
     from profuse.models.prediction_heads.classifier import FunctionHeadConfig
-    from profuse.models.structural.deepfri import DeepFRI, DeepFRIConfig
+    from profuse.models.structural.protein_structure_gnn import ProteinStructureGNN, ProteinStructureGNNConfig
 
-    return DeepFRI.from_config(
-        DeepFRIConfig(
+    return ProteinStructureGNN.from_config(
+        ProteinStructureGNNConfig(
             protein_encoder=GNNEncoderConfig(
                 model_name="GAT",
                 n_hid=[32, 32],
@@ -169,15 +169,18 @@ def _build_esm_mlp_model():
     )
 
 
-def _build_po2go_model():
+def _build_protein_go_fusion_model():
     from profuse.models.encoders.sequence.esm import ESMEncoderConfig
     from profuse.models.pooling.base import ReducePoolingConfig
-    from profuse.models.sequential.po2go import PO2GO, PO2GOConfig
+    from profuse.models.sequential.protein_go_fusion import (
+        ProteinGOFusion,
+        ProteinGOFusionConfig,
+    )
 
     label2id = {"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
     id2label = {value: key for key, value in label2id.items()}
-    return PO2GO.from_config(
-        PO2GOConfig(
+    return ProteinGOFusion.from_config(
+        ProteinGOFusionConfig(
             protein_encoder=ESMEncoderConfig(model="ESM-2-8M", finetune=False, layers=None),
             pooling=ReducePoolingConfig("mean"),
             go_encoder={},
@@ -190,10 +193,10 @@ def _build_po2go_model():
     )
 
 
-def _build_interlabel_go_model():
-    from profuse.models.sequential.interlabelgo import (
-        InterLabelGOConfig,
-        InterLabelGOModel,
+def _build_protein_layer_fusion_model():
+    from profuse.models.sequential.protein_layer_fusion import (
+        ProteinLayerFusionConfig,
+        ProteinLayerFusion,
     )
     from profuse.models.encoders.sequence.esm import ESMEncoderConfig
     from profuse.models.pooling.base import ReducePoolingConfig
@@ -202,8 +205,8 @@ def _build_interlabel_go_model():
 
     label2id = {"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
     id2label = {value: key for key, value in label2id.items()}
-    return InterLabelGOModel.from_config(
-        InterLabelGOConfig(
+    return ProteinLayerFusion.from_config(
+        ProteinLayerFusionConfig(
             protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=[3, 4, 5]),
             pooling=ReducePoolingConfig("mean"),
             fusion=MLPFusionConfig(branch_hidden=[64], post_concat_dim=64, add_residual=False),
@@ -217,35 +220,35 @@ def _build_interlabel_go_model():
 def _catalog_entries() -> list[dict[str, Any]]:
     return [
         {
-            "model_key": "deepgoplus",
-            "builder": _build_deepgoplus_model,
+            "model_key": "protein_cnn",
+            "builder": _build_protein_cnn_model,
             "requires_online": False,
         },
         {
-            "model_key": "deepfri",
-            "builder": _build_deepfri_model,
+            "model_key": "protein_structure_gnn",
+            "builder": _build_protein_structure_gnn_model,
             "requires_online": False,
         },
         {
-            "model_key": "embedding_mlp",
+            "model_key": "protein_embedding_mlp",
             "builder": _build_embedding_mlp_model,
             "requires_online": False,
         },
         {
-            "model_key": "esm_mlp",
+            "model_key": "protein_sequence_transformer_mlp",
             "builder": _build_esm_mlp_model,
             "requires_online": True,
             "reason": "requires an ESM backbone download or cached weights",
         },
         {
-            "model_key": "po2go",
-            "builder": _build_po2go_model,
+            "model_key": "protein_go_fusion",
+            "builder": _build_protein_go_fusion_model,
             "requires_online": True,
             "reason": "requires ESM and SBERT backbone downloads or cached weights",
         },
         {
-            "model_key": "interlabel_go",
-            "builder": _build_interlabel_go_model,
+            "model_key": "protein_layer_fusion",
+            "builder": _build_protein_layer_fusion_model,
             "requires_online": True,
             "reason": "requires an ESM backbone download or cached weights",
         },

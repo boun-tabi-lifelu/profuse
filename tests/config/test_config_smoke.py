@@ -25,20 +25,20 @@ def _reset_hydra():
     ("model", "dataset"),
     [
         ("default_model", "cafa3"),
-        ("deepfri", "pdb"),
-        ("deepfri_esm", "pdb"),
-        ("deepgoplus", "cafa3"),
-        ("deepgoplus_w_esm1b", "profuse-cafa5"),
+        ("component_protein_esm1b", "profuse-cafa5"),
+        ("component_protein_esm1b_go_latent", "profuse-cafa5"),
+        ("protein_structure_gnn", "pdb"),
+        ("protein_cnn", "cafa3"),
         ("interplm", "cafa3"),
         ("interprot", "cafa3"),
         ("esm_precomputed", "cafa3"),
-        ("po2go", "cafa3"),
-        ("po2go_precomputed", "cafa3"),
-        ("po2go_onehot", "cafa3"),
-        ("po2go_transformer", "cafa3"),
-        ("deepgoplus_preset", "cafa3"),
+        ("protein_go_fusion", "cafa3"),
+        ("protein_go_fusion_precomputed", "cafa3"),
+        ("protein_go_fusion_onehot", "cafa3"),
+        ("protein_go_fusion_transformer", "cafa3"),
+        ("protein_cnn_preset", "cafa3"),
         ("esm_mlp_preset", "cafa3"),
-        ("interlabelgo_preset", "cafa3"),
+        ("protein_layer_fusion", "cafa3"),
         ("esm_precomputed_preset", "profuse-cafa5"),
     ],
 )
@@ -57,6 +57,7 @@ def test_train_config_composes_with_models(model: str, dataset: str):
 @pytest.mark.parametrize(
     "objective",
     [
+        "zlpr",
         "interlabelgo",
         "interlabelgo_paper",
         "interlabelgo_zlpr",
@@ -71,7 +72,7 @@ def test_train_config_composes_with_interlabelgo_objective_variants(objective: s
         cfg = compose(
             config_name="train",
             overrides=[
-                "model=interlabelgo_preset",
+                "model=protein_layer_fusion",
                 "dataset=cafa3",
                 f"objective={objective}",
                 "callbacks=none",
@@ -92,7 +93,7 @@ def test_train_config_composes_with_split_runtime(split_runtime: str):
         cfg = compose(
             config_name="train",
             overrides=[
-                "model=deepgoplus",
+                "model=protein_cnn",
                 "dataset=cafa3",
                 f"split_runtime={split_runtime}",
                 "callbacks=none",

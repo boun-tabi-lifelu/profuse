@@ -21,11 +21,11 @@ import torch
 from profuse.models.hub import MODEL_REGISTRY, ProfuseHubMixin, HubBaseModel
 
 # ── Sequential models ───────────────────────────────────────────
-from profuse.models.sequential.deepgoplus import (
-    DeepGOPlus,
-    DeepGOPlusConfig,
-    DeepGOPlusPresetConfig,
-    build_deepgoplus,
+from profuse.models.sequential.protein_cnn import (
+    ProteinCNN,
+    ProteinCNNConfig,
+    ProteinCNNPresetConfig,
+    build_protein_cnn,
 )
 from profuse.models.sequential.emb_mlp import (
     EmbeddingMLP,
@@ -33,21 +33,21 @@ from profuse.models.sequential.emb_mlp import (
     EmbeddingMLPPresetConfig,
     build_embedding_mlp,
 )
-from profuse.models.sequential.interlabelgo import (
-    InterLabelGOModel,
-    InterLabelGOConfig,
-    InterLabelGOPresetConfig,
-    build_interlabelgo,
+from profuse.models.sequential.protein_layer_fusion import (
+    ProteinLayerFusion,
+    ProteinLayerFusionConfig,
+    ProteinLayerFusionPresetConfig,
+    build_protein_layer_fusion,
 )
 # Force registration of ESMMLP (its module must be imported for @register_model to run)
 from profuse.models.sequential.esm_mlp import ESMMLP, ESMMLPConfig, ESMMLPPresetConfig  # noqa: F401
 
 # ── Structural models ──────────────────────────────────────────
-from profuse.models.structural.deepfri import (
-    DeepFRI,
-    DeepFRIConfig,
-    DeepFRIPresetConfig,
-    build_deepfri,
+from profuse.models.structural.protein_structure_gnn import (
+    ProteinStructureGNN,
+    ProteinStructureGNNConfig,
+    ProteinStructureGNNPresetConfig,
+    build_protein_structure_gnn,
 )
 
 # ── Ensemble ────────────────────────────────────────────────────
@@ -111,11 +111,12 @@ class TestModelRegistry:
     """Verify all expected model keys are registered."""
 
     EXPECTED_KEYS = {
-        "deepgoplus",
-        "esm_mlp",
-        "embedding_mlp",
-        "interlabel_go",
-        "deepfri",
+        "protein_cnn",
+        "protein_sequence_transformer_mlp",
+        "protein_embedding_mlp",
+        "protein_layer_fusion",
+        "protein_go_fusion",
+        "protein_structure_gnn",
         "ensemble",
     }
 
@@ -151,13 +152,13 @@ class TestConfigRoundTrips:
         """DI-style (no _config_cache) produces valid config with correct values.
         Note: DI fallback is lossy (doesn't serialize featuriser), so we only
         verify the config dict has the right shape and values, not full round-trip."""
-        model = DeepGOPlus(
+        model = ProteinCNN(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
         cfg = model.to_config_dict()
         assert cfg["kind"] == "di"
-        assert cfg["model_key"] == "deepgoplus"
+        assert cfg["model_key"] == "protein_cnn"
         assert cfg["di"]["head"]["output_dim"] == 5
         assert cfg["di"]["head"]["hidden_dims"] == [16]
         assert cfg["di"]["head"]["dropout"] == 0.0
@@ -166,24 +167,24 @@ class TestConfigRoundTrips:
 
     def test_deepgoplus_roundtrip_generic(self):
         """Generic (via from_config / _config_cache) round-trip."""
-        full_cfg = DeepGOPlusConfig(
+        full_cfg = ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
-        model = DeepGOPlus.from_config(full_cfg)
+        model = ProteinCNN.from_config(full_cfg)
         cfg = model.to_config_dict()
         assert cfg["kind"] == "generic"
-        _assert_config_roundtrip(model, DeepGOPlus)
+        _assert_config_roundtrip(model, ProteinCNN)
 
     def test_deepgoplus_roundtrip_with_aspect(self):
-        full_cfg = DeepGOPlusConfig(
+        full_cfg = ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
             aspect="MFO",
             label2id={"GO:0001": 0, "GO:0002": 1, "GO:0003": 2},
         )
-        model = DeepGOPlus.from_config(full_cfg)
-        m2 = _assert_config_roundtrip(model, DeepGOPlus)
+        model = ProteinCNN.from_config(full_cfg)
+        m2 = _assert_config_roundtrip(model, ProteinCNN)
         assert m2.aspect == "MFO"
 
     def test_embedding_mlp_roundtrip(self):
@@ -194,8 +195,8 @@ class TestConfigRoundTrips:
         )
         _assert_config_roundtrip(model, EmbeddingMLP)
 
-    def test_deepfri_roundtrip_generic(self):
-        cfg = DeepFRIConfig(
+    def test_protein_structure_gnn_roundtrip_generic(self):
+        cfg = ProteinStructureGNNConfig(
             protein_encoder=GNNEncoderConfig(
                 model_name="GCN",
                 n_hid=[32, 32],
@@ -205,12 +206,12 @@ class TestConfigRoundTrips:
             pooling=ReducePoolingConfig("sum"),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
-        model = DeepFRI.from_config(cfg)
-        _assert_config_roundtrip(model, DeepFRI)
+        model = ProteinStructureGNN.from_config(cfg)
+        _assert_config_roundtrip(model, ProteinStructureGNN)
 
-    def test_deepfri_roundtrip_di(self):
-        """DeepFRI built via DI (no _config_cache) → 'di' kind roundtrip."""
-        model = DeepFRI(
+    def test_protein_structure_gnn_roundtrip_di(self):
+        """ProteinStructureGNN built via DI (no _config_cache) → 'di' kind roundtrip."""
+        model = ProteinStructureGNN(
             protein_encoder=GNNEncoderConfig(
                 model_name="GCN",
                 n_hid=[32, 32],
@@ -227,7 +228,7 @@ class TestConfigRoundTrips:
 
     def test_config_dict_is_json_serializable(self):
         """All model configs must be safe for json.dump."""
-        model = DeepGOPlus(
+        model = ProteinCNN(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=3, hidden_dims=[8]),
         )
@@ -244,11 +245,11 @@ class TestConfigRoundTrips:
 class TestSaveLoadRoundTrip:
 
     def test_deepgoplus_save_load(self):
-        full_cfg = DeepGOPlusConfig(
+        full_cfg = ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
-        model = DeepGOPlus.from_config(full_cfg)
+        model = ProteinCNN.from_config(full_cfg)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             model._save_pretrained(tmpdir)
@@ -258,7 +259,7 @@ class TestSaveLoadRoundTrip:
             assert os.path.exists(os.path.join(tmpdir, "pytorch_model.safetensors"))
 
             # Load back
-            loaded = DeepGOPlus.from_pretrained(tmpdir)
+            loaded = ProteinCNN.from_pretrained(tmpdir)
 
             assert _count_params(loaded) == _count_params(model)
 
@@ -275,9 +276,9 @@ class TestSaveLoadRoundTrip:
         reason="GNN encoder uses LazyLinear (PyG) — requires forward pass with graph data to initialize params before saving",
         raises=ValueError,
     )
-    def test_deepfri_save_load(self):
+    def test_protein_structure_gnn_save_load(self):
         # Use GAT with heads=4 to avoid LazyLinear (GCN with heads=None uses lazy params)
-        cfg = DeepFRIConfig(
+        cfg = ProteinStructureGNNConfig(
             protein_encoder=GNNEncoderConfig(
                 model_name="GAT",
                 n_hid=[32, 32],
@@ -287,7 +288,7 @@ class TestSaveLoadRoundTrip:
             pooling=ReducePoolingConfig("sum"),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
-        model = DeepFRI.from_config(cfg)
+        model = ProteinStructureGNN.from_config(cfg)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             model._save_pretrained(tmpdir)
@@ -295,7 +296,7 @@ class TestSaveLoadRoundTrip:
             assert os.path.exists(os.path.join(tmpdir, "config.json"))
             assert os.path.exists(os.path.join(tmpdir, "pytorch_model.safetensors"))
 
-            loaded = DeepFRI.from_pretrained(tmpdir)
+            loaded = ProteinStructureGNN.from_pretrained(tmpdir)
             assert _count_params(loaded) == _count_params(model)
 
     def test_embedding_mlp_save_load(self):
@@ -315,18 +316,18 @@ class TestSaveLoadRoundTrip:
             assert _count_params(loaded) == _count_params(model)
 
     def test_config_json_has_model_key(self):
-        full_cfg = DeepGOPlusConfig(
+        full_cfg = ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=3, hidden_dims=[8]),
         )
-        model = DeepGOPlus.from_config(full_cfg)
+        model = ProteinCNN.from_config(full_cfg)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             model._save_pretrained(tmpdir)
             with open(os.path.join(tmpdir, "config.json")) as f:
                 cfg = json.load(f)
             assert "model_key" in cfg
-            assert cfg["model_key"] == "deepgoplus"
+            assert cfg["model_key"] == "protein_cnn"
 
 
 # ============================================================
@@ -335,16 +336,16 @@ class TestSaveLoadRoundTrip:
 
 class TestPresetBuilders:
 
-    def test_build_deepgoplus(self):
-        preset = DeepGOPlusPresetConfig(
+    def test_build_protein_cnn(self):
+        preset = ProteinCNNPresetConfig(
             nb_filters=32,
             min_kernel=8,
             max_kernel=16,
             step=8,
             num_classes=5,
         )
-        model = build_deepgoplus(preset)
-        assert isinstance(model, DeepGOPlus)
+        model = build_protein_cnn(preset)
+        assert isinstance(model, ProteinCNN)
         assert isinstance(model, HubBaseModel)
 
         # Verify output dimension via architecture config
@@ -354,16 +355,16 @@ class TestPresetBuilders:
         assert head_cfg["hidden_dims"] == [5]
         assert head_cfg["dropout"] == 0.0
 
-    def test_build_deepfri(self):
-        preset = DeepFRIPresetConfig(
+    def test_build_protein_structure_gnn(self):
+        preset = ProteinStructureGNNPresetConfig(
             gnn_kind="GCN",
             hidden=[32, 32],
             activations=["relu", "relu"],
             heads=None,
             num_classes=3,
         )
-        model = build_deepfri(preset)
-        assert isinstance(model, DeepFRI)
+        model = build_protein_structure_gnn(preset)
+        assert isinstance(model, ProteinStructureGNN)
         assert isinstance(model, HubBaseModel)
 
         head = model.heads[0]
@@ -382,9 +383,9 @@ class TestPresetBuilders:
         assert isinstance(model, EmbeddingMLP)
         assert isinstance(model, HubBaseModel)
 
-    def test_build_interlabelgo(self):
-        """InterLabelGO requires ESM encoder — test config creation only."""
-        preset = InterLabelGOPresetConfig(
+    def test_build_protein_layer_fusion(self):
+        """ProteinLayerFusion requires ESM encoder — test config creation only."""
+        preset = ProteinLayerFusionPresetConfig(
             esm_model="ESM-2-8M",
             esm_layers=None,
             pooling="mean",
@@ -392,13 +393,13 @@ class TestPresetBuilders:
             dropout=0.1,
             num_classes=3,
         )
-        # build_interlabelgo will try to load ESM — which may not be available
+        # build_protein_layer_fusion will try to load ESM — which may not be available
         # so we test the preset config is valid
         assert preset.esm_model == "ESM-2-8M"
         assert preset.num_classes == 3
 
-    def test_interlabelgo_preset_defaults_match_paper_release(self):
-        preset = InterLabelGOPresetConfig()
+    def test_protein_layer_fusion_preset_defaults_match_paper_release(self):
+        preset = ProteinLayerFusionPresetConfig()
         assert preset.esm_model == "ESM-2-3B"
         assert preset.esm_layers == [34, 35, 36]
         assert preset.branch_hidden == [2048]
@@ -416,9 +417,9 @@ class TestPresetBuilders:
 class TestDirectInstantiation:
 
     def test_deepgoplus_defaults(self):
-        """DeepGOPlus with all defaults works."""
-        model = DeepGOPlus()
-        assert isinstance(model, DeepGOPlus)
+        """ProteinCNN with all defaults works."""
+        model = ProteinCNN()
+        assert isinstance(model, ProteinCNN)
         assert isinstance(model, HubBaseModel)
         assert hasattr(model, "to_config_dict")
         assert hasattr(model, "from_config_dict")
@@ -427,7 +428,7 @@ class TestDirectInstantiation:
         assert head_cfg["dropout"] == 0.0
 
     def test_deepgoplus_custom_head(self):
-        model = DeepGOPlus(
+        model = ProteinCNN(
             head=FunctionHeadConfig(output_dim=10, hidden_dims=[32, 16]),
         )
         head_cfg = model.heads[0].get_config()
@@ -473,13 +474,13 @@ class TestDirectInstantiation:
         head_cfg = model.heads[0].get_config()
         assert head_cfg["output_dim"] == 3
 
-    def test_deepfri_defaults(self):
-        model = DeepFRI()
-        assert isinstance(model, DeepFRI)
+    def test_protein_structure_gnn_defaults(self):
+        model = ProteinStructureGNN()
+        assert isinstance(model, ProteinStructureGNN)
         assert isinstance(model, HubBaseModel)
 
-    def test_deepfri_custom(self):
-        model = DeepFRI(
+    def test_protein_structure_gnn_custom(self):
+        model = ProteinStructureGNN(
             protein_encoder=GNNEncoderConfig(
                 model_name="GCN",
                 n_hid=[16, 16],
@@ -493,13 +494,13 @@ class TestDirectInstantiation:
 
     def test_model_has_model_key(self):
         """All registered models should have model_key set by @register_model."""
-        model = DeepGOPlus()
+        model = ProteinCNN()
         assert hasattr(model, "model_key")
-        assert model.model_key == "deepgoplus"
+        assert model.model_key == "protein_cnn"
 
-    def test_deepfri_has_model_key(self):
-        model = DeepFRI()
-        assert model.model_key == "deepfri"
+    def test_protein_structure_gnn_has_model_key(self):
+        model = ProteinStructureGNN()
+        assert model.model_key == "protein_structure_gnn"
 
 
 # ============================================================
@@ -515,16 +516,16 @@ class TestHubHierarchy:
         assert issubclass(HubBaseModel, ProfuseHubMixin)
 
     def test_deepgoplus_inherits_hub_base_model(self):
-        assert issubclass(DeepGOPlus, HubBaseModel)
+        assert issubclass(ProteinCNN, HubBaseModel)
 
-    def test_deepfri_inherits_hub_base_model(self):
-        assert issubclass(DeepFRI, HubBaseModel)
+    def test_protein_structure_gnn_inherits_hub_base_model(self):
+        assert issubclass(ProteinStructureGNN, HubBaseModel)
 
     def test_embedding_mlp_inherits_hub_base_model(self):
         assert issubclass(EmbeddingMLP, HubBaseModel)
 
-    def test_interlabelgo_inherits_hub_base_model(self):
-        assert issubclass(InterLabelGOModel, HubBaseModel)
+    def test_protein_layer_fusion_inherits_hub_base_model(self):
+        assert issubclass(ProteinLayerFusion, HubBaseModel)
 
     def test_hub_ensemble_inherits_profuse_hub_mixin(self):
         assert issubclass(HubEnsembleModel, ProfuseHubMixin)
@@ -566,12 +567,12 @@ class TestEnsembleExports:
 class TestForwardAfterRoundTrip:
 
     def test_deepgoplus_forward_after_config_roundtrip(self):
-        full_cfg = DeepGOPlusConfig(
+        full_cfg = ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
-        model = DeepGOPlus.from_config(full_cfg)
-        model2 = _assert_config_roundtrip(model, DeepGOPlus)
+        model = ProteinCNN.from_config(full_cfg)
+        model2 = _assert_config_roundtrip(model, ProteinCNN)
 
         # Forward pass (using featuriser to create features from sequences)
         batch = BatchProteinInput(sequences=["ACDEFGHIKLMNPQRSTVWY", "ACDEFGHIKLM"])
@@ -586,15 +587,15 @@ class TestForwardAfterRoundTrip:
         assert out1.logits.shape == (2, 5)
 
     def test_deepgoplus_forward_after_save_load(self):
-        full_cfg = DeepGOPlusConfig(
+        full_cfg = ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
-        model = DeepGOPlus.from_config(full_cfg)
+        model = ProteinCNN.from_config(full_cfg)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             model._save_pretrained(tmpdir)
-            loaded = DeepGOPlus.from_pretrained(tmpdir)
+            loaded = ProteinCNN.from_pretrained(tmpdir)
 
             batch = BatchProteinInput(sequences=["ACDEFGHIKLMNPQRSTVWY"])
             model.eval()
