@@ -21,9 +21,16 @@ import json
 # ==============================
 @dataclass
 class DeepGOPlusConfig:
-    protein_encoder: ProteinCNNEncoderConfig = ProteinCNNEncoderConfig()
-    head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1, hidden_dims=[1], dropout=0.0)
-    featuriser: ProteinFeaturizerConfig = ProteinFeaturizerConfig(mode="sequence", seq_cfg=SequenceConfig()) # aa one-hot encoding
+    protein_encoder: ProteinCNNEncoderConfig = field(default_factory=ProteinCNNEncoderConfig)
+    head: FunctionHeadConfig = field(
+        default_factory=lambda: FunctionHeadConfig(output_dim=1, hidden_dims=[1], dropout=0.0)
+    )
+    featuriser: ProteinFeaturizerConfig = field(
+        default_factory=lambda: ProteinFeaturizerConfig(
+            mode="sequence",
+            seq_cfg=SequenceConfig(),
+        )
+    )  # aa one-hot encoding
     task_transform: Optional[Dict[str, Any]] = None
     aspect: Optional[str] = None  # e.g. "MF", "BP", "CC"
     label2id: Optional[Dict[str, int]] = None

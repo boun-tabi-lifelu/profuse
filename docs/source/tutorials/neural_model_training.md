@@ -30,6 +30,23 @@ Config sources:
 - Base library defaults: `profuse/conf/`
 - Experiment presets: `experiments/configs/`
 
+## Construction Path Guidance
+
+The recommended canonical constructor path is `BaseModel.create(...)` (or
+`instantiate_model(...)` internally), because it centralizes model resolution,
+config normalization, and registry integration.
+
+Supported entrypoints:
+- `BaseModel.create(...)` with class/config references (recommended)
+- Direct model class construction (valid for explicit Python orchestration)
+- Preset builders like `build_deepgoplus(...)` and `build_embedding_mlp(...)`
+
+Edge cases to keep in mind:
+- Keep encoder and featuriser feature keys aligned for precomputed embeddings.
+- Prefer config-based loading for checkpoints when applying config overrides.
+- Preset builders are convenience wrappers; convert to full configs for complex
+  override scenarios and reproducible experiment tracking.
+
 ## 1) Hydra model config approach
 
 This is the standard workflow for reproducible experiments.

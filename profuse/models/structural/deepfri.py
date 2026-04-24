@@ -17,9 +17,17 @@ from profuse.models.encoders.structure.gnn import GNNEncoder, GNNEncoderConfig
 # -----------------------------
 @dataclass
 class DeepFRIConfig:
-    protein_encoder: GNNEncoderConfig = GNNEncoderConfig()
-    pooling: ReducePoolingConfig = ReducePoolingConfig("sum")            # DeepFRI uses sum readout
-    head: FunctionHeadConfig = FunctionHeadConfig(output_dim=1, hidden_dims=[512], dropout=0.3)
+    protein_encoder: GNNEncoderConfig = field(default_factory=GNNEncoderConfig)
+    pooling: ReducePoolingConfig = field(
+        default_factory=lambda: ReducePoolingConfig("sum")
+    )  # DeepFRI uses sum readout
+    head: FunctionHeadConfig = field(
+        default_factory=lambda: FunctionHeadConfig(
+            output_dim=1,
+            hidden_dims=[512],
+            dropout=0.3,
+        )
+    )
 
     # optional extras
     featuriser: Optional[Dict[str, Any]] = None

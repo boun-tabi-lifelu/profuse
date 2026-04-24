@@ -31,15 +31,23 @@ from profuse.features.featurizer import (
 # ==============================
 @dataclass
 class ESMMLPConfig:
-    protein_encoder: ESMEncoderConfig = ESMEncoderConfig(
-        path="~/.cache/profuse/esm",
-        model="ESM-2-8M",
-        finetune=False,
-        layers=None,  # layers=None → last layer
+    protein_encoder: ESMEncoderConfig = field(
+        default_factory=lambda: ESMEncoderConfig(
+            path="~/.cache/profuse/esm",
+            model="ESM-2-8M",
+            finetune=False,
+            layers=None,  # layers=None -> last layer
+        )
     )
-    pooling: ReducePoolingConfig = ReducePoolingConfig("mean")  # "mean" | "max"
-    head: FunctionHeadConfig = FunctionHeadConfig(
-        output_dim=1, hidden_dims=[512], dropout=0.1
+    pooling: ReducePoolingConfig = field(
+        default_factory=lambda: ReducePoolingConfig("mean")
+    )  # "mean" | "max"
+    head: FunctionHeadConfig = field(
+        default_factory=lambda: FunctionHeadConfig(
+            output_dim=1,
+            hidden_dims=[512],
+            dropout=0.1,
+        )
     )
     # if layers is a list, set layer_merge: "concat" | "mean"
     layer_merge: str = "concat"
