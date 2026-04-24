@@ -1,0 +1,24 @@
+defaults:
+  - /pooling@pooling: reduce
+  - /fusion@fusion: po2go_latent
+  - /prediction_head@head: po2go_refine
+  - /go_featuriser@go_featuriser: default
+  - _self_
+
+# PO2GO with OneHotGOFeaturizer + SimpleGOEncoder
+_target_: profuse.models.sequential.po2go.PO2GO
+
+protein_encoder:
+  _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
+  model: ESM-2-8M
+  path: ~/.cache/profuse/esm
+  finetune: false
+  layers: null
+  save_backbone: null
+
+go_encoder:
+  _target_: profuse.models.encoders.go.simple.SimpleGOEncoder
+  num_embeddings: ${dataset.num_classes}
+  embedding_dim: 256
+  feature_key: indices
+  freeze: false
