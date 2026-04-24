@@ -113,9 +113,7 @@ def build_embedding_mlp(cfg: EmbeddingMLPPresetConfig) -> "EmbeddingMLP":
     return EmbeddingMLP.from_config(full)
 
 
-# ==============================
-# Model Definition
-# ==============================
+@register_model("embedding_mlp")
 class EmbeddingMLP(HubBaseModel):
     """
     MLP classifier over *precomputed* protein-level ESM embeddings.

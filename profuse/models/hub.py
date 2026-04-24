@@ -95,6 +95,7 @@ MODEL_REGISTRY: Dict[str, Type[nn.Module]] = {}
 MODEL_IMPORT_PATHS: Dict[str, str] = {
     "protein_cnn": "profuse.models.sequential.protein_cnn",
     "protein_sequence_transformer_mlp": "profuse.models.sequential.esm_mlp",
+    "embedding_mlp": "profuse.models.sequential.emb_mlp",
     "protein_embedding_mlp": "profuse.models.sequential.emb_mlp",
     "protein_layer_fusion": "profuse.models.sequential.interlabelgo",
     "protein_go_fusion": "profuse.models.sequential.protein_go_fusion",

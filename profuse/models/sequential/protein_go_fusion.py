@@ -8,7 +8,7 @@ import torch.nn as nn
 from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.schema.inputs import BatchProteinInput, BatchGOInput
 from profuse.models.schema.outputs import BatchAnnotationOutput
-from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
+from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder, PrecomputedProteinEncoder
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead
 from profuse.models.fusion.latent_fusion import LatentFusion
 from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
@@ -132,7 +132,11 @@ class ProteinGOFusion(HubBaseModel):
             pooling = pooling_cfg
 
         if pooling is None:
-            pooling_cfg = None
+            if isinstance(protein_encoder, PrecomputedProteinEncoder):
+                pooling_cfg = None
+            else:
+                pooling_cfg = {"reduce_fn": "mean"}
+                pooling = ReducePooling(**pooling_cfg)
         elif isinstance(pooling, dict):
             pooling_cfg = dict(pooling)
             pooling = ReducePooling(**pooling)
