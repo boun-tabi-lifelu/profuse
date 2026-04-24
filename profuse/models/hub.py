@@ -420,7 +420,7 @@ def is_saved_pretrained_dir(model_dir: Union[str, Path]) -> bool:
     model_dir = Path(model_dir)
     return (model_dir / "config.json").is_file() and any(
         (model_dir / filename).is_file()
-        for filename in ("pytorch_model.safetensors", "model.pt")
+        for filename in ("pytorch_model.safetensors", "model.pt", "pytorch_model.bin")
     )
 
 
