@@ -73,47 +73,48 @@ profuse create-split random \
   --output $ROOT/data/benchmarks/profuse-cafa5-l-min10_random_tv
 ```
 
-## One-Command Runner
+## Linear Runner
 
-The accompanying script can prepare datasets, train, infer, and evaluate.
+The accompanying script follows the same linear style as the drift runner: set
+shell variables, then it optionally prepares datasets, trains, runs inference,
+and evaluates.
 
 Dry-run the command grid first:
 
 ```bash
-bash experiments/scripts/run_profuse_cafa5_component_ablation.sh --dry-run
+DRY_RUN=1 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 ```
 
 Run the full grid for one aspect:
 
 ```bash
-ASPECTS=MFO CUDA_VISIBLE_DEVICES=1 \
-  bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+ASPECT=MFO GPU=1 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 ```
 
 Run all aspects:
 
 ```bash
-ASPECTS="MFO BPO CCO" CUDA_VISIBLE_DEVICES=1 \
+ASPECTS="MFO BPO CCO" GPU=1 \
   bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 ```
 
-Useful switches:
+Useful variables:
 
 ```bash
 # create profuse-cafa5-l-min10 and profuse-cafa5-l-min10_random_tv first
-PREPARE_DATA=1 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+RUN_PREPARE_DATA=1 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 
 # train only one benchmark family
-BENCHMARK_SET=min10 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
-BENCHMARK_SET=random_tv bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+BENCHMARKS=min10 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+BENCHMARKS=random_tv bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 
 # train only one component
-COMPONENT_SET=protein_esm1b_mlp bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
-COMPONENT_SET=protein_esm1b_go_fusion bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+COMPONENTS=protein_esm1b_mlp bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+COMPONENTS=protein_esm1b_go_fusion bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 
 # skip long stages while testing commands
-STAGES=train bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
-STAGES="infer eval" bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+RUN_INFER=0 RUN_EVAL=0 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
+RUN_TRAIN=0 bash experiments/scripts/run_profuse_cafa5_component_ablation.sh
 ```
 
 ## Manual Training Commands

@@ -59,38 +59,40 @@ profuse create-split random \
   --output $ROOT/data/benchmarks/profuse-cafa5-l-min10_random_tv
 ```
 
-## Runner
+## Linear Runner
+
+The runner is intentionally linear: set shell variables, then it optionally
+prepares datasets, trains, runs inference, and evaluates.
 
 Dry-run the command grid first:
 
 ```bash
-bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash --dry-run
+DRY_RUN=1 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
 ```
 
 Run one aspect:
 
 ```bash
-ASPECTS=MFO CUDA_VISIBLE_DEVICES=1 \
-  bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+ASPECT=MFO GPU=1 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
 ```
 
 Run all aspects:
 
 ```bash
-ASPECTS="MFO BPO CCO" CUDA_VISIBLE_DEVICES=1 \
+ASPECTS="MFO BPO CCO" GPU=1 \
   bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
 ```
 
-Useful switches:
+Useful variables:
 
 ```bash
-PREPARE_DATA=1 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-BENCHMARK_SET=min10 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-BENCHMARK_SET=random_tv bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-COMPONENT_SET=protein_embedding_mlp bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-COMPONENT_SET=protein_go_fusion bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-STAGES=train bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-STAGES="infer eval" bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+RUN_PREPARE_DATA=1 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+BENCHMARKS=min10 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+BENCHMARKS=random_tv bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+COMPONENTS=protein_embedding_mlp bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+COMPONENTS=protein_go_fusion bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+RUN_INFER=0 RUN_EVAL=0 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
+RUN_TRAIN=0 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
 ```
 
 ## Output Layout
