@@ -15,11 +15,13 @@ def test_output_paths_covers_structured_and_single_modes(tmp_path):
     structured = evaluator._output_paths(tmp_path, structured=True, model_name="model_a", threshold_tag="val")
     assert structured["metrics_full"].name == "model_a_metrics_full.csv"
     assert structured["metrics_best"].name == "model_a_metrics_best.csv"
+    assert structured["metrics_summary"].name == "model_a_metrics_summary.csv"
     assert structured["metrics_best_tau"].name == "model_a_metrics_best_tau_val.csv"
 
     single = evaluator._output_paths(tmp_path, structured=False, model_name="", threshold_tag="val")
     assert single["metrics_full"].name == "metrics_full.csv"
     assert single["metrics_best"].name == "metrics_best.csv"
+    assert single["metrics_summary"].name == "metrics_summary.csv"
     assert single["metrics_best_tau"].name == "metrics_best_tau_val.csv"
 
 
@@ -81,6 +83,31 @@ def test_build_metrics_best_dataframe_includes_non_threshold_metric():
     assert {"f", "aupr_term_macro"}.issubset(set(best_df["best_metric"]))
     macro_row = best_df[best_df["best_metric"] == "aupr_term_macro"].iloc[0]
     assert float(macro_row["aupr_term_macro"]) == 0.42
+
+
+def test_build_metrics_summary_dataframe_only_includes_threshold_free_metrics():
+    evaluator = Evaluator.__new__(Evaluator)
+    results_struct = SimpleNamespace(
+        items=[
+            SimpleNamespace(
+                ns="MFO",
+                best_scores={"f": 0.8, "aupr": 0.61, "hierarchy_violation": 0.02},
+                best_taus={"f": 0.2, "aupr": np.nan, "hierarchy_violation": np.nan},
+            ),
+            SimpleNamespace(
+                ns="BPO",
+                best_scores={"f": 0.7, "aupr": 0.51, "hierarchy_violation": 0.03},
+                best_taus={"f": 0.4, "aupr": np.nan, "hierarchy_violation": np.nan},
+            ),
+        ]
+    )
+
+    summary_df = evaluator._build_metrics_summary_dataframe(results_struct)
+
+    assert set(summary_df["metric"]) == {"aupr", "hierarchy_violation"}
+    assert "f" not in set(summary_df["metric"])
+    total_aupr = summary_df[(summary_df["metric"] == "aupr") & (summary_df["ns"] == "Total")].iloc[0]
+    assert float(total_aupr["score"]) == pytest.approx(0.56)
 
 
 def test_build_metrics_best_dataframe_maps_selected_weighted_columns():

@@ -1102,6 +1102,7 @@ class Evaluator:
                 "best_dir": best_dir,
                 "metrics_full": all_dir / f"{model_name}_metrics_full.csv",
                 "metrics_best": best_dir / f"{model_name}_metrics_best.csv",
+                "metrics_summary": best_dir / f"{model_name}_metrics_summary.csv",
                 "metrics_terms_best": all_dir / f"{model_name}_metrics_terms_best.csv",
                 "metrics_best_tau": (
                     best_dir / f"{model_name}_metrics_best_tau_{threshold_tag}.csv" if threshold_tag else None
@@ -1117,6 +1118,7 @@ class Evaluator:
             "best_dir": save_dir,
             "metrics_full": save_dir / f"{prefix}metrics_full.csv",
             "metrics_best": save_dir / f"{prefix}metrics_best.csv",
+            "metrics_summary": save_dir / f"{prefix}metrics_summary.csv",
             "metrics_terms_best": save_dir / f"{prefix}metrics_terms_best.csv",
             "metrics_best_tau": save_dir / f"{prefix}metrics_best_tau_{threshold_tag}.csv" if threshold_tag else None,
             "metrics_full_threshold": (
@@ -1181,6 +1183,36 @@ class Evaluator:
         cols.remove("best_metric")
         return best_df[["best_metric"] + cols]
 
+    def _build_metrics_summary_dataframe(self, results_struct) -> pd.DataFrame:
+        """Build scalar metric rows that are not selected from a tau threshold."""
+        rows: List[Dict[str, object]] = []
+        metrics = set()
+
+        for ns_eval in results_struct.items:
+            for metric, best_score in ns_eval.best_scores.items():
+                best_tau = ns_eval.best_taus.get(metric)
+                if best_tau is not None and not np.isnan(best_tau):
+                    continue
+                metrics.add(metric)
+                rows.append({"metric": metric, "ns": ns_eval.ns, "score": best_score})
+
+        for metric in sorted(metrics):
+            vals = []
+            for ns_eval in results_struct.items:
+                best_tau = ns_eval.best_taus.get(metric)
+                val = ns_eval.best_scores.get(metric)
+                if best_tau is not None and not np.isnan(best_tau):
+                    continue
+                if val is not None and not np.isnan(val):
+                    vals.append(float(val))
+            if len(vals) >= 2:
+                rows.append({"metric": metric, "ns": "Total", "score": float(np.mean(vals))})
+
+        if not rows:
+            return pd.DataFrame()
+
+        return pd.DataFrame(rows)
+
     def _persist_metrics(
         self,
         metrics_full_df: pd.DataFrame,
@@ -1191,8 +1223,10 @@ class Evaluator:
     ) -> None:
         """Persist full/best/term metrics files for one model evaluation run."""
         metrics_best_df = self._build_metrics_best_dataframe(metrics_full_df, results_struct)
+        metrics_summary_df = self._build_metrics_summary_dataframe(results_struct)
         self._save_formatted_metrics(metrics_full_df, out_paths.get("metrics_full"))
         self._save_formatted_metrics(metrics_best_df, out_paths.get("metrics_best"))
+        self._save_formatted_metrics(metrics_summary_df, out_paths.get("metrics_summary"))
         if metrics_terms_df is not None:
             self._save_formatted_metrics(metrics_terms_df, out_paths.get("metrics_terms_best"))
 
