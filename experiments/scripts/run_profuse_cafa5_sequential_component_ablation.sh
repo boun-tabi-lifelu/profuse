@@ -45,6 +45,7 @@ CAFA5_BASE_DIR="${CAFA5_BASE_DIR:-$ROOT/data/benchmarks/profuse-cafa5}"
 CAFA5_EMBED_DIR="${CAFA5_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-esm1b-all}"
 CAFA5_OBO="${CAFA5_OBO:-$ROOT/data/benchmarks/cafa5/go-basic.obo}"
 CAFA5_IA="${CAFA5_IA:-$ROOT/data/benchmarks/cafa5/IA.txt}"
+TERM_FILTERS="${TERM_FILTERS:-frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max}"
 
 run_cmd() {
   if [[ "$DRY_RUN" == "1" ]]; then
@@ -56,7 +57,7 @@ run_cmd() {
   fi
 }
 
-[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion"
+[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion protein_go_fusion_sbert"
 
 echo "ROOT=$ROOT"
 echo "ASPECTS=$ASPECTS"
@@ -143,6 +144,7 @@ for OBJECTIVE in $OBJECTIVES; do
           "$FEATURISER_PREFIX.local_dir=$CAFA5_EMBED_DIR" \
           trainer.max_epochs="$EPOCHS" \
           trainer.accelerator="$TRAINER_ACCELERATOR" \
+          scheduler=plateau \
           hydra.run.dir="$MODEL_DIR" \
           exp_name="$RUN" \
           test=false \
@@ -177,6 +179,7 @@ for OBJECTIVE in $OBJECTIVES; do
             --go-obo "$CAFA5_OBO" \
             --ia-file "$CAFA5_IA" \
             --n-cpu "$BENCHMARK_CPUS" \
+            --term-filters "$TERM_FILTERS" \
             --save-dir "$RESULT_DIR"
         fi
       done
