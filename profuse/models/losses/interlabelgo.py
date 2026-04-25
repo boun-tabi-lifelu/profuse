@@ -92,7 +92,6 @@ class ZLPRLoss(BaseClassificationObjective):
         if predictions.ndim != 2 or targets.ndim != 2 or predictions.shape != targets.shape:
             raise ValueError("predictions and targets must be [B, C] with equal shapes")
 
-        B, C = predictions.shape
         T = self.temperature
         s = predictions / T
         y = (targets > 0.5).to(s.dtype)
@@ -104,65 +103,22 @@ class ZLPRLoss(BaseClassificationObjective):
             if m.ndim == 1:
                 m = m.view(1, -1)
 
-        pos = y
-        neg = 1.0 - y
+        y_signed = (1.0 - 2.0 * y) * s
         if m is not None:
-            pos = pos * m
-            neg = neg * m
+            active = m > 0
+            y_signed_neg = y_signed.masked_fill((y > 0) | ~active, -1e16)
+            y_signed_pos = y_signed.masked_fill((y <= 0) | ~active, -1e16)
+        else:
+            y_signed_neg = y_signed - y * 1e16
+            y_signed_pos = y_signed - (1.0 - y) * 1e16
 
-        # # Zero-bounded terms wrt s0=0
-        # L_zb_pos = torch.log1p(torch.sum(torch.exp(-s) * pos, dim=1))  # [B]
-        # L_zb_neg = torch.log1p(torch.sum(torch.exp( s) * neg, dim=1))  # [B]
-        # L_zb = L_zb_pos + L_zb_neg
+        zeros = torch.zeros_like(y_signed[..., :1])
+        neg_loss = torch.logsumexp(torch.cat([y_signed_neg, zeros], dim=-1), dim=-1)
+        pos_loss = torch.logsumexp(torch.cat([y_signed_pos, zeros], dim=-1), dim=-1)
 
-
-        # sum over positives: Σ_pos exp(-s)
-        pos_sum = pos.sum(dim=1)
-        neg_sum = neg.sum(dim=1)
-
-        # mask out non-selected entries with -inf before logsumexp
-        pos_term = torch.where(pos > 0, -s, torch.full_like(s, -float("inf")))
-        neg_term = torch.where(neg > 0,  s, torch.full_like(s, -float("inf")))
-
-        # log Σ exp(...)
-        lse_pos = torch.logsumexp(pos_term, dim=1)  # = log Σ_pos exp(-s)
-        lse_neg = torch.logsumexp(neg_term, dim=1)  # = log Σ_neg exp( s)
-
-        # log(1 + Σ exp(...)) = softplus(lse)
-        L_zb_pos = torch.where(
-            pos_sum > 0,
-            F.softplus(lse_pos),
-            torch.zeros_like(lse_pos),
-        )
-        L_zb_neg = torch.where(
-            neg_sum > 0,
-            F.softplus(lse_neg),
-            torch.zeros_like(lse_neg),
-        )
-
-        L_zb = L_zb_pos + L_zb_neg
-
-        # Pairwise ranking term
-        L_pr_list = []
-        adj_margin = self.margin / T
-        for b in range(B):
-            sb = s[b]
-            pb = pos[b].bool()
-            nb = neg[b].bool()
-            if pb.sum() == 0 or nb.sum() == 0:
-                L_pr_list.append(sb.new_zeros(()))
-                continue
-            s_pos = sb[pb]   # [P]
-            s_neg = sb[nb]   # [N]
-            diff = s_pos.unsqueeze(1) - s_neg.unsqueeze(0) - adj_margin  # [P,N]
-            # L_pr_list.append(torch.log1p(torch.exp(-diff)).sum())
-            # diff = diff.clamp(min=-50.0, max=50.0)
-            # log(1 + exp(-diff)) in a stable way
-            L_pr_list.append(F.softplus(-diff).sum())
-
-        L_pr = torch.stack(L_pr_list, dim=0)  # [B]
-
-        L = L_zb + L_pr  # [B]
+        L_zb = neg_loss + pos_loss
+        L_pr = torch.zeros_like(L_zb)
+        L = L_zb  # [B]
         loss = L.sum() if self.reduction == "sum" else L.mean()
 
         if not return_components:
