@@ -1,10 +1,28 @@
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 import torch
-import torch.nn as nn
 from profuse.models.encoders.base import BaseGOEncoder
 from profuse.models.schema.inputs import BatchGOInput
 from profuse.models.schema.outputs import BatchGOEmbeddingOutput
 from transformers import AutoTokenizer, AutoModel
+import re
+from typing import Dict
+
+def _clean_def(defn: str) -> str:
+    """
+    Clean GO definition string:
+    - remove surrounding quotes
+    - remove trailing [GOC:..., PMID:...] blocks
+    """
+    if not defn:
+        return ""
+
+    # Remove trailing [ ... ]
+    defn = re.sub(r"\s*\[.*?\]\s*$", "", defn)
+
+    # Remove surrounding quotes
+    defn = defn.strip().strip('"')
+
+    return defn
 
 def load_term2desc_from_obo(obo_path: str) -> Dict[str, str]:
     """
@@ -12,8 +30,24 @@ def load_term2desc_from_obo(obo_path: str) -> Dict[str, str]:
     Returns a dictionary mapping GO term IDs to their descriptions.
     """
     from goatools.obo_parser import GODag
-    go_dag = GODag(obo_path)
-    return {go_id: go_term.name for go_id, go_term in go_dag.items()}
+
+    go_dag = GODag(obo_path, optional_attrs=["def", "name"])
+    term2desc = {}
+
+    for go_id, go_term in go_dag.items():
+        name = getattr(go_term, "name", "")
+        defn = getattr(go_term, "defn", "")
+
+        defn_clean = _clean_def(defn)
+
+        if defn_clean:
+            text = f"{name}. {defn_clean}" if name else defn_clean
+        else:
+            text = name if name else go_id
+
+        term2desc[go_id] = text
+
+    return term2desc
             
 class SBertGOEncoder(BaseGOEncoder):
     """
@@ -26,15 +60,18 @@ class SBertGOEncoder(BaseGOEncoder):
                  use_cache: bool = True,
                  device: Optional[str] = None,
                  term2desc: Optional[Dict[str, str]] = None,
-                 obo_path: Optional[str] = None):
+                 obo_path: Optional[str] = None,
+                 deduplicate_terms: bool = False):
         super().__init__()
         self.model_name = model_name
         self.use_cache = use_cache
         self.device_arg = device
+        self.deduplicate_terms = bool(deduplicate_terms)
         self.term2desc = term2desc
         if term2desc is None and obo_path is not None:
+            print(f"Loading term2desc mapping from OBO file: {obo_path}")
             self.term2desc = load_term2desc_from_obo(obo_path)
-        
+          
         # Cache: maps description string -> embedding tensor (on CPU to save GPU memory)
         self._cache = {} 
         
@@ -44,8 +81,12 @@ class SBertGOEncoder(BaseGOEncoder):
         if freeze:
             for param in self.model.parameters():
                 param.requires_grad = False
+
+        if device is not None:
+            self.to(device)
                 
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
+        print(go_input)
         if go_input.descriptions is None:
             if self.term2desc is None:
                 raise ValueError("SBertGOEncoder requires descriptions in BatchGOInput.")
@@ -53,6 +94,7 @@ class SBertGOEncoder(BaseGOEncoder):
                 raise ValueError(
                     "SBertGOEncoder requires go_terms when descriptions are not provided."
                 )
+
             # Map GO IDs to descriptions
             go_input = BatchGOInput(
                 go_terms=go_input.go_terms,
@@ -61,6 +103,14 @@ class SBertGOEncoder(BaseGOEncoder):
                     for go_list in go_input.go_terms
                 ],
             )
+        if self.deduplicate_terms and go_input.go_terms is not None:
+            unique_terms, unique_descs = self._deduplicate_terms_and_descriptions(go_input)
+            return BatchGOEmbeddingOutput(
+                embeddings=self._encode_descriptions(unique_descs),
+                sources=[self.model_name],
+                term_ids=[unique_terms],
+            )
+
         all_descs = []
         lengths = []
         
@@ -72,52 +122,8 @@ class SBertGOEncoder(BaseGOEncoder):
         if not all_descs:
             return BatchGOEmbeddingOutput(embeddings=torch.tensor([]), sources=[self.model_name])
             
-        first_param = next(iter(self.parameters()), None)
-        device = first_param.device if first_param is not None else (self.device_arg or 'cpu')
-        
-        final_embeddings_list = []
-        descs_to_encode = []
-        indices_to_update = []
-        
-        if self.use_cache:
-            # Check cache
-            for i, desc in enumerate(all_descs):
-                if desc in self._cache:
-                    # Cache hit
-                    emb = self._cache[desc]
-                    # Ensure it's on the right device
-                    final_embeddings_list.append(emb.to(device))
-                else:
-                    # Cache miss
-                    final_embeddings_list.append(None) # Placeholder
-                    descs_to_encode.append(desc)
-                    indices_to_update.append(i)
-        else:
-            descs_to_encode = all_descs
-            indices_to_update = list(range(len(all_descs)))
-            final_embeddings_list = [None] * len(all_descs)
-            
-        # Encode missing descriptions
-        if descs_to_encode:
-            inputs = self.tokenizer(descs_to_encode, return_tensors="pt", padding=True, truncation=True, max_length=512)
-            inputs = {k: v.to(device) for k, v in inputs.items()}
-            
-            with torch.set_grad_enabled(not self.use_cache): 
-                outputs = self.model(**inputs)
-                embeddings = self._mean_pool(outputs.last_hidden_state, inputs['attention_mask'])
-                
-            # Update list and cache
-            for idx_in_batch, idx_in_final in enumerate(indices_to_update):
-                emb = embeddings[idx_in_batch]
-                final_embeddings_list[idx_in_final] = emb
-                
-                if self.use_cache:
-                    # Store on CPU to save VRAM? Or user prefers speed?
-                    # Generally caches grow large. CPU is safer.
-                    self._cache[descs_to_encode[idx_in_batch]] = emb.detach().cpu()
-
-        # Stack
-        all_embeddings = torch.stack(final_embeddings_list) # (TotalTerms, D)
+        all_embeddings = self._encode_descriptions(all_descs)
+        device = all_embeddings.device
         
         # Reshape back to (B, N, D)
         max_len = max(lengths)
@@ -133,8 +139,72 @@ class SBertGOEncoder(BaseGOEncoder):
                 
         return BatchGOEmbeddingOutput(
             embeddings=padded_embeddings,
-            sources=[self.model_name]
+            sources=[self.model_name],
+            term_ids=go_input.go_terms,
         )
+
+    def _encode_descriptions(self, descriptions: List[str]) -> torch.Tensor:
+        if not descriptions:
+            return torch.tensor([])
+
+        device = self._device()
+
+        final_embeddings_list = []
+        descs_to_encode = []
+        indices_to_update = []
+
+        if self.use_cache:
+            for i, desc in enumerate(descriptions):
+                if desc in self._cache:
+                    final_embeddings_list.append(self._cache[desc].to(device))
+                else:
+                    final_embeddings_list.append(None)
+                    descs_to_encode.append(desc)
+                    indices_to_update.append(i)
+        else:
+            descs_to_encode = descriptions
+            indices_to_update = list(range(len(descriptions)))
+            final_embeddings_list = [None] * len(descriptions)
+
+        if descs_to_encode:
+            inputs = self.tokenizer(descs_to_encode, return_tensors="pt", padding=True, truncation=True, max_length=512)
+            inputs = {k: v.to(device) for k, v in inputs.items()}
+
+            with torch.set_grad_enabled(not self.use_cache):
+                outputs = self.model(**inputs)
+                embeddings = self._mean_pool(outputs.last_hidden_state, inputs['attention_mask'])
+
+            for idx_in_batch, idx_in_final in enumerate(indices_to_update):
+                emb = embeddings[idx_in_batch]
+                final_embeddings_list[idx_in_final] = emb
+                if self.use_cache:
+                    self._cache[descs_to_encode[idx_in_batch]] = emb.detach().cpu()
+
+        return torch.stack(final_embeddings_list)
+
+    def _deduplicate_terms_and_descriptions(self, go_input: BatchGOInput) -> Tuple[List[str], List[str]]:
+        unique_terms = list(dict.fromkeys(
+            go_id for go_list in go_input.go_terms for go_id in go_list
+        ))
+
+        term_to_desc = {}
+        if go_input.descriptions is not None:
+            for terms, descs in zip(go_input.go_terms, go_input.descriptions):
+                for go_id, desc in zip(terms, descs):
+                    term_to_desc.setdefault(go_id, desc)
+
+        unique_descs = [
+            term_to_desc.get(
+                go_id,
+                self.term2desc.get(go_id, "unknown") if self.term2desc is not None else "unknown",
+            )
+            for go_id in unique_terms
+        ]
+        return unique_terms, unique_descs
+
+    def _device(self):
+        first_param = next(iter(self.parameters()), None)
+        return first_param.device if first_param is not None else torch.device(self.device_arg or "cpu")
 
     def _mean_pool(self, hidden_states, attention_mask):
         mask = attention_mask.unsqueeze(-1).expand(hidden_states.size()).float()
@@ -146,6 +216,16 @@ class SBertGOEncoder(BaseGOEncoder):
         config = super().get_config()
         config.update({
             "model_name": self.model_name,
-            "use_cache": self.use_cache
+            "use_cache": self.use_cache,
+            "deduplicate_terms": self.deduplicate_terms,
         })
         return config
+
+if __name__ == "__main__":
+    # Example usage
+    encoder = SBertGOEncoder(obo_path="data/benchmarks/cafa5/go-basic.obo", use_cache=True)
+    go_input = BatchGOInput(
+        go_terms=[["GO:0008150", "GO:0003674"], ["GO:0019318"]]
+    )
+    output = encoder(go_input)
+    print(output.embeddings.shape)  # Should be (2, max_len, embedding_dim)
