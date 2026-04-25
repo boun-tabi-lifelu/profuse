@@ -69,6 +69,55 @@ def one_hot_aa(
 
     return F.one_hot(idx_tensor, num_classes=num_classes).float()
 
+
+def _node_one_hot_from_sequence_graph(
+    x: Union["Batch", "Data"],
+    num_classes: int,
+    device: torch.device,
+) -> Optional[torch.Tensor]:
+    """Build per-node amino-acid features for structure graphs."""
+    if not hasattr(x, "sequence") or not hasattr(x, "residue_idx"):
+        return None
+
+    residue_idx = getattr(x, "residue_idx")
+    if not isinstance(residue_idx, torch.Tensor):
+        return None
+
+    sequences = getattr(x, "sequence")
+    if isinstance(sequences, str):
+        sequences = [sequences]
+    elif not isinstance(sequences, Sequence):
+        return None
+
+    residue_idx = residue_idx.to(device=device, dtype=torch.long)
+    node_aa_idx = torch.full(
+        residue_idx.shape,
+        fill_value=UNK_IDX,
+        dtype=torch.long,
+        device=device,
+    )
+
+    if hasattr(x, "batch") and isinstance(getattr(x, "batch"), torch.Tensor):
+        batch = getattr(x, "batch").to(device=device, dtype=torch.long)
+    elif hasattr(x, "ptr") and isinstance(getattr(x, "ptr"), torch.Tensor):
+        ptr = getattr(x, "ptr").to(device=device, dtype=torch.long)
+        counts = ptr[1:] - ptr[:-1]
+        batch = torch.repeat_interleave(
+            torch.arange(len(counts), device=device, dtype=torch.long),
+            counts,
+        )
+    else:
+        batch = torch.zeros_like(residue_idx)
+
+    encoded = encode_sequences(sequences, device=device)
+    for graph_idx, seq in enumerate(sequences):
+        seq_len = len(str(seq))
+        mask = (batch == graph_idx) & (residue_idx >= 0) & (residue_idx < seq_len)
+        if mask.any():
+            node_aa_idx[mask] = encoded[graph_idx, residue_idx[mask]]
+
+    return F.one_hot(node_aa_idx, num_classes=num_classes).float()
+
 # --- Public API used by your code -------------------------------------------
 def amino_acid_one_hot(
     x: Union["Batch", "Data", torch.Tensor, Sequence[str]],
@@ -86,10 +135,24 @@ def amino_acid_one_hot(
     """
     device = _to_device(x if isinstance(x, torch.Tensor) else getattr(x, "x", None))
 
+    graph_node_features = _node_one_hot_from_sequence_graph(x, num_classes, device)
+    if graph_node_features is not None:
+        return graph_node_features
+
     # PyG objects with sequences as list[str]
     if hasattr(x, "sequences"):
         seqs = getattr(x, "sequences")
         return one_hot_aa(seqs, num_classes=num_classes, max_len=max_len, device=device)
+
+    # PyG Data objects may carry a single full protein sequence as `sequence`.
+    if hasattr(x, "sequence"):
+        seq = getattr(x, "sequence")
+        return one_hot_aa(
+            [seq] if isinstance(seq, str) else seq,
+            num_classes=num_classes,
+            max_len=max_len,
+            device=device,
+        )
 
     # PyG objects with residue types as LongTensor
     if hasattr(x, "residue_types"):
