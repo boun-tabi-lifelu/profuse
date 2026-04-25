@@ -19,7 +19,7 @@ from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
 CLASSWISE_REFINEMENT_HIDDEN_DIMS = [512]
 CLASSWISE_REFINEMENT_DROPOUT = 0.1
 CLASSWISE_REFINEMENT_ACTIVATION = "relu"
-CLASSWISE_REFINEMENT_RESIDUAL = True
+CLASSWISE_REFINEMENT_RESIDUAL = False
 
 
 def _load_json_if_path(value: Optional[Union[str, Dict[str, Any]]]) -> Optional[Union[str, Dict[str, Any]]]:

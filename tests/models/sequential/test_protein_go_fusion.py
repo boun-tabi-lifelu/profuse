@@ -311,4 +311,4 @@ def test_protein_go_fusion_default_refinement_head_defaults():
     assert head_cfg["hidden_dims"] == [512]
     assert head_cfg["dropout"] == 0.1
     assert head_cfg["activation"] == "relu"
-    assert head_cfg["residual"] is True
+    assert head_cfg["residual"] is False
