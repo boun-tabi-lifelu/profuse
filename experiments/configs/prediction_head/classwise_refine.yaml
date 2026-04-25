@@ -4,4 +4,4 @@ output_dim: ${dataset.num_classes}
 hidden_dims: [512]
 dropout: 0.1
 activation: relu
-residual: true
+residual: false
