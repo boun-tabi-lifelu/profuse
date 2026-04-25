@@ -86,7 +86,6 @@ class SBertGOEncoder(BaseGOEncoder):
             self.to(device)
                 
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
-        print(go_input)
         if go_input.descriptions is None:
             if self.term2desc is None:
                 raise ValueError("SBertGOEncoder requires descriptions in BatchGOInput.")
