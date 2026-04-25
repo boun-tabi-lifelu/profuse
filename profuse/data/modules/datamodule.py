@@ -190,6 +190,7 @@ class ProteinDataModule(LightningDataModule):
     
     def train_dataloader(self) -> DataLoader:
         logger.info("Creating train DataLoader...")
+        drop_last = len(self._train) > self.batch_size
         loader_kwargs = dict(
             batch_size=self.batch_size,
             num_workers=self.num_workers,
@@ -197,6 +198,7 @@ class ProteinDataModule(LightningDataModule):
             shuffle=self.shuffle_train,
             collate_fn=self._train.collate_fn,
             persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            drop_last=drop_last,
         )
         if self.num_workers > 0 and self.prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = self.prefetch_factor
