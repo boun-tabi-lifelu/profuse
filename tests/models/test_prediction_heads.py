@@ -170,6 +170,23 @@ class TestFunctionPredictionHead:
         assert config["hidden_dims"] == [64, 32]
         assert config["dropout"] == 0.3
         assert config["activation"] == "relu"
+        assert config["residual"] is False
+
+    def test_function_prediction_head_residual_adds_input(self, mock_protein_embeddings):
+        """Residual mode refines classwise scores instead of replacing them."""
+        head = FunctionPredictionHead(
+            input_dim=128,
+            output_dim=128,
+            hidden_dims=[],
+            residual=True,
+        )
+        for parameter in head.architecture.parameters():
+            parameter.data.zero_()
+
+        result = head(mock_protein_embeddings)
+
+        assert torch.allclose(result.logits, mock_protein_embeddings.embeddings)
+        assert head.get_config()["residual"] is True
     
     def test_function_prediction_head_invalid_input_dim(self, mock_protein_embeddings):
         """Test function prediction head with invalid input dimension."""
@@ -322,6 +339,16 @@ class TestPredictionHeadErrorHandling:
                 input_dim=128,
                 output_dim=0,
                 hidden_dims=[64]
+            )
+
+    def test_residual_requires_matching_dimensions(self):
+        """Residual prediction heads can only add same-shaped logits."""
+        with pytest.raises(ValueError, match="residual mode requires input_dim == output_dim"):
+            FunctionPredictionHead(
+                input_dim=128,
+                output_dim=10,
+                hidden_dims=[64],
+                residual=True,
             )
 
 

@@ -47,6 +47,12 @@ class MockGOEncoder(BaseGOEncoder):
         return {"output_dim": self.output_dim}
 
 
+class MarkingProteinFeaturiser(nn.Module):
+    def forward(self, protein_input):
+        protein_input.features = {"featurised": True}
+        return protein_input
+
+
 def test_protein_go_fusion_integration():
     """Test end-to-end ProteinGOFusion: encoders → LatentFusion → FunctionPredictionHead."""
     protein_dim = 32
@@ -89,6 +95,41 @@ def test_protein_go_fusion_integration():
     assert output.logits.shape == (2, num_candidates), (
         f"Expected (2, {num_candidates}), got {output.logits.shape}"
     )
+
+
+def test_protein_go_fusion_accepts_protein_featuriser():
+    protein_dim = 32
+    label_dim = 16
+    num_candidates = 5
+
+    class FeatureCheckingProteinEncoder(MockProteinEncoder):
+        def forward(self, protein_input):
+            assert protein_input.features == {"featurised": True}
+            return super().forward(protein_input)
+
+    model = ProteinGOFusion(
+        protein_encoder=FeatureCheckingProteinEncoder(output_dim=protein_dim),
+        go_encoder=MockGOEncoder(output_dim=label_dim),
+        fusion=LatentFusion(
+            latent_dim=8,
+            hidden_dims=[24],
+            protein_dim=protein_dim,
+            label_dim=label_dim,
+            pre_norm="ln",
+        ),
+        head=FunctionPredictionHead(
+            input_dim=num_candidates,
+            output_dim=num_candidates,
+            hidden_dims=[16],
+        ),
+        featuriser=MarkingProteinFeaturiser(),
+    )
+
+    p_input = BatchProteinInput(sequences=["ACDEFGHIKLM"])
+    g_input = BatchGOInput(go_terms=[[f"GO:{i:04d}" for i in range(num_candidates)]])
+
+    output = model(protein_input=p_input, go_input=g_input)
+    assert output.logits.shape == (1, num_candidates)
 
 
 def test_latent_fusion_standalone():
@@ -206,6 +247,39 @@ def test_protein_go_fusion_with_go_featuriser():
     )
 
 
+def test_protein_go_fusion_auto_go_input_uses_go_featuriser_vocab():
+    from profuse.features.go_featurizer import OneHotGOFeaturizer
+    from profuse.models.encoders.go.simple import SimpleGOEncoder
+
+    protein_dim = 32
+    embedding_dim = 16
+    num_candidates = 5
+    term2id = {f"GO:{i:04d}": i for i in range(num_candidates)}
+
+    model = ProteinGOFusion(
+        protein_encoder=MockProteinEncoder(output_dim=protein_dim),
+        go_encoder=SimpleGOEncoder(num_embeddings=num_candidates, embedding_dim=embedding_dim),
+        go_featuriser=OneHotGOFeaturizer(term2id=term2id),
+        fusion=LatentFusion(
+            latent_dim=8,
+            hidden_dims=[24],
+            protein_dim=protein_dim,
+            label_dim=embedding_dim,
+            pre_norm="ln",
+        ),
+        head=FunctionPredictionHead(
+            input_dim=num_candidates,
+            output_dim=num_candidates,
+            hidden_dims=[16],
+        ),
+    )
+
+    output = model(BatchProteinInput(sequences=["ACDEFGHIKLM"]))
+
+    assert output.logits.shape == (1, num_candidates)
+    assert model.label2id == term2id
+
+
 def test_protein_go_fusion_default_refinement_head_defaults():
     """ProteinGOFusion should expose explicit defaults for the refinement head."""
     protein_dim = 32
@@ -237,3 +311,4 @@ def test_protein_go_fusion_default_refinement_head_defaults():
     assert head_cfg["hidden_dims"] == [512]
     assert head_cfg["dropout"] == 0.1
     assert head_cfg["activation"] == "relu"
+    assert head_cfg["residual"] is True
