@@ -34,6 +34,7 @@ def _reset_hydra():
         ("esm_precomputed", "cafa3"),
         ("protein_go_fusion", "cafa3"),
         ("protein_go_fusion_precomputed", "cafa3"),
+        ("protein_go_fusion_sbert", "profuse-cafa5"),
         ("protein_go_fusion_onehot", "cafa3"),
         ("protein_go_fusion_transformer", "cafa3"),
         ("protein_cnn_preset", "cafa3"),
