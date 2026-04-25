@@ -5,6 +5,8 @@ import torch
 import os
 from .base_model import BaseModel
 from .losses.base import BaseObjective
+from .metrics.fmax import MultilabelFmax
+from .metrics.smin import MultilabelSmin
 from .utils import load_torch_checkpoint
 from profuse.models.schema.inputs import BatchProteinInput
 from omegaconf import DictConfig
@@ -14,6 +16,7 @@ from hydra.utils import instantiate
 from pathlib import Path
 from pytorch_lightning.callbacks.model_checkpoint import ModelCheckpoint
 import logging
+from torchmetrics.classification import MultilabelAveragePrecision
 
 # set logging level to INFO
 logging.basicConfig(level=logging.INFO)
@@ -32,7 +35,31 @@ class BaseLightningModule(pl.LightningModule):
 
         self.model = BaseModel.from_config(cfg.model)
         self.objective = BaseObjective.from_config(cfg.objective)
+        num_labels = self._resolve_num_labels(cfg)
+        self.val_fmax = MultilabelFmax(num_labels=num_labels)
+        self.val_smin = MultilabelSmin(num_labels=num_labels)
+        self.val_aupr_macro = MultilabelAveragePrecision(
+            num_labels=num_labels,
+            average="macro",
+        )
         self.save_hyperparameters(OmegaConf.to_container(cfg, resolve=True))
+
+    @staticmethod
+    def _resolve_num_labels(cfg: DictConfig) -> int:
+        objective_classes = cfg.get("objective", {}).get("num_classes")
+        if objective_classes is not None:
+            return int(objective_classes)
+
+        heads = cfg.get("model", {}).get("heads", [])
+        for head in heads:
+            output_dim = head.get("output_dim")
+            if output_dim is not None:
+                return int(output_dim)
+
+        raise ValueError(
+            "Could not infer number of labels from cfg.objective.num_classes "
+            "or cfg.model.heads[*].output_dim"
+        )
 
     def transfer_batch_to_device(self, batch, device, dataloader_idx):
         if isinstance(batch, BatchProteinInput):
@@ -89,9 +116,31 @@ class BaseLightningModule(pl.LightningModule):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
+        self.val_fmax.update(outputs.logits, batch.labels)
+        self.val_smin.update(outputs.logits, batch.labels)
+        self.val_aupr_macro.update(outputs.logits, batch.labels.int())
         batch_size = len(batch.protein_ids) if batch.protein_ids else 1
         self.log("val_loss", loss, prog_bar=True, logger=True, batch_size=batch_size)
         return loss
+
+    def on_validation_epoch_end(self):
+        if not self.val_fmax.preds:
+            return
+
+        fmax = self.val_fmax.compute()
+        smin = self.val_smin.compute()
+        aupr_macro = self.val_aupr_macro.compute()
+
+        self.log("val_fmax", fmax, prog_bar=True, logger=True, sync_dist=True)
+        self.log("val_fmax_loss", 1.0 - fmax, prog_bar=True, logger=True, sync_dist=True)
+        self.log("val_smin", smin, prog_bar=True, logger=True, sync_dist=True)
+        self.log("val_smin_loss", smin, prog_bar=True, logger=True, sync_dist=True)
+        self.log("val_aupr_macro", aupr_macro, prog_bar=True, logger=True, sync_dist=True)
+        self.log("val_aupr_macro_loss", 1.0 - aupr_macro, prog_bar=True, logger=True, sync_dist=True)
+
+        self.val_fmax.reset()
+        self.val_smin.reset()
+        self.val_aupr_macro.reset()
     
     def test_step(self, batch: BatchProteinInput, batch_idx):
         # x, y = batch.sequences, batch.labels
