@@ -123,6 +123,11 @@ def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:
     if isinstance(model_label2id, dict) and model_label2id:
         return {int(v): str(k) for k, v in model_label2id.items()}
 
+    go_featuriser = getattr(model, "go_featuriser", None)
+    go_term2id = getattr(go_featuriser, "term2id", None)
+    if isinstance(go_term2id, dict) and go_term2id:
+        return {int(v): str(k) for k, v in go_term2id.items()}
+
     return None
 
 
@@ -464,6 +469,12 @@ def main(cfg: DictConfig) -> None:
                         f"inference.enforce_label_space_match=false. Details: {exc}"
                     ) from exc
                 logger.warning("Ignoring label-space mismatch: %s", exc)
+
+        if hasattr(model, "bind_dataset"):
+            model.bind_dataset(dm.mgr)
+            if model_label2id is None:
+                id_to_go = _extract_id_to_go_from_model(model)
+                model_label2id = id2label_to_label2id(id_to_go) if id_to_go is not None else None
 
         if dataset_split == "val":
             if hasattr(dm, "val_dataloader"):
