@@ -110,9 +110,8 @@ for OBJECTIVE in $OBJECTIVES; do
         MODEL_CONFIG=protein_go_fusion_anc2vec
         FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
         MODEL_EXTRA_ARGS=(
-          "model.go_encoder.local_dir=$ANC2VEC_GO_EMBED_DIR"
-          "model.go_encoder.parquet_path=$ANC2VEC_GO_EMBED_DIR/embeddings.parquet"
-          "model.go_encoder.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
+          "model.go_featuriser.local_dir=$ANC2VEC_GO_EMBED_DIR"
+          "model.go_featuriser.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
         )
         if [[ "$DRY_RUN" != "1" ]]; then
           [[ -d "$ANC2VEC_GO_EMBED_DIR" ]] || { echo "Missing anc2vec GO embedding dir: $ANC2VEC_GO_EMBED_DIR" >&2; exit 1; }

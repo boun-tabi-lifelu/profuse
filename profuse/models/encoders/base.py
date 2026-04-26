@@ -125,27 +125,41 @@ class BaseGOEncoder(nn.Module, ABC):
 
 class PrecomputedGOEncoder(BaseGOEncoder):
     """
-    A lightweight encoder that treats BatchGOInput.descriptions as the
-    GO term embeddings and wraps it in a BatchGOEmbeddingOutput.
+    A lightweight encoder that treats a GO feature tensor as precomputed
+    embeddings and wraps it in a BatchGOEmbeddingOutput.
 
     Use this in configs when you want to bypass heavy encoders and rely on
     precomputed embeddings loaded from Hugging Face or disk.
     """
 
-    def __init__(self, source_name: str = "precomputed"):
+    def __init__(
+        self,
+        source_name: str = "precomputed",
+        feature_key: str = "go_precomputed",
+        embedding_dim: Optional[int] = None,
+    ):
         super().__init__()
         self.source_name = source_name
+        self.feature_key = feature_key
+        self.output_dim = embedding_dim
 
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
-        if go_input.descriptions is None:
+        emb = None
+        if go_input.features is not None and self.feature_key in go_input.features:
+            emb = go_input.features[self.feature_key]
+        elif go_input.descriptions is not None:
+            # Backward-compatible fallback for older callers that placed
+            # precomputed tensors in the descriptions field.
+            emb = go_input.descriptions
+
+        if emb is None:
             raise ValueError(
-                "PrecomputedGOEncoder expects BatchGOInput.descriptions "
-                "to be set (precomputed embeddings). Got None."
+                "PrecomputedGOEncoder expects precomputed embeddings in "
+                f"BatchGOInput.features['{self.feature_key}']."
             )
-        emb = go_input.descriptions  # (B, d)
         if not isinstance(emb, torch.Tensor):
             raise TypeError(
-                f"PrecomputedGOEncoder expected descriptions to be a torch.Tensor, "
+                f"PrecomputedGOEncoder expected embeddings to be a torch.Tensor, "
                 f"but got {type(emb)}"
             )
             

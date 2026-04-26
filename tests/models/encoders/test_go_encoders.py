@@ -3,6 +3,7 @@ import pytest
 from profuse.models.encoders.go.simple import SimpleGOEncoder
 from profuse.models.encoders.go.pretrained import PretrainedGOEncoder
 from profuse.models.encoders.go.transformer_go import TransformerGOEncoder
+from profuse.models.encoders.base import PrecomputedGOEncoder
 from profuse.models.architectures.transformer import (
     TransformerEncoderArchitecture,
     TransformerDecoderArchitecture,
@@ -75,6 +76,53 @@ def test_pretrained_go_encoder_loads_parquet_archive_in_term2id_order(monkeypatc
     assert output.embeddings.shape == (1, 2, 2)
     assert torch.allclose(output.embeddings[0, 0], torch.tensor([1.0, 1.0]))
     assert torch.allclose(output.embeddings[0, 1], torch.tensor([2.0, 2.0]))
+
+
+def test_precomputed_go_encoder_reads_feature_tensor():
+    encoder = PrecomputedGOEncoder(
+        source_name="anc2vec",
+        feature_key="anc2vec",
+        embedding_dim=2,
+    )
+    embeddings = torch.tensor([[1.0, 1.0], [2.0, 2.0]])
+
+    output = encoder(
+        BatchGOInput(
+            go_terms=[["GO:0001", "GO:0002"]],
+            features={"anc2vec": embeddings},
+        )
+    )
+
+    assert torch.equal(output.embeddings, embeddings)
+    assert output.sources == ["anc2vec"]
+
+
+def test_precomputed_go_embedding_featurizer_loads_features_in_term_order():
+    from profuse.features.go_featurizer import PrecomputedGOEmbeddingFeaturizer
+
+    class FakeStore:
+        embedding_dim = 2
+
+        def get_batch(self, ids):
+            assert ids == ["GO:0001", "GO:0002"]
+            return torch.tensor([[1.0, 1.0], [2.0, 2.0]])
+
+    featurizer = PrecomputedGOEmbeddingFeaturizer(
+        term2id={"GO:0001": 0, "GO:0002": 1},
+        feature_key="anc2vec",
+        deduplicate=True,
+        store=FakeStore(),
+    )
+    go_input = BatchGOInput(go_terms=[["GO:0001", "GO:0002"], ["GO:0002"]])
+
+    output = featurizer(go_input)
+
+    assert output.descriptions is None
+    assert output.features["term_order"] == ["GO:0001", "GO:0002"]
+    assert torch.equal(
+        output.features["anc2vec"],
+        torch.tensor([[1.0, 1.0], [2.0, 2.0]]),
+    )
 
 
 # ── Transformer architecture tests ──────────────────────────────────────

@@ -27,15 +27,21 @@ featuriser:
       overwrite: false
       local_dir: data/embeddings/profuse-cafa5-esm1b-all
 
-go_encoder:
-  _target_: profuse.models.encoders.go.pretrained.PretrainedGOEncoder
+go_featuriser:
+  _target_: profuse.features.go_featurizer.PrecomputedGOEmbeddingFeaturizer
   local_dir: data/embeddings/profuse-cafa5-anc2vec-go
-  parquet_path: data/embeddings/profuse-cafa5-anc2vec-go/embeddings.parquet
   term2id: data/embeddings/profuse-cafa5-anc2vec-go/term2id.json
   id_column: go_id
   embedding_column: embedding
+  feature_key: anc2vec
+  backend: in_memory
+  deduplicate: true
+
+go_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedGOEncoder
+  feature_key: anc2vec
+  source_name: anc2vec
   embedding_dim: 256
-  freeze: true
 
 task_transform: null
 label2id: null
