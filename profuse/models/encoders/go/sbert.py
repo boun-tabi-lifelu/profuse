@@ -1,11 +1,10 @@
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 import torch
 from profuse.models.encoders.base import BaseGOEncoder
 from profuse.models.schema.inputs import BatchGOInput
 from profuse.models.schema.outputs import BatchGOEmbeddingOutput
 from transformers import AutoTokenizer, AutoModel
 import re
-from typing import Dict
 
 def _clean_def(defn: str) -> str:
     """
@@ -56,6 +55,7 @@ class SBertGOEncoder(BaseGOEncoder):
     """
     def __init__(self, 
                  model_name: str = "pritamdeka/S-BioBert-snli-multinli-stsb",
+                 model_type: Literal["sbert", "bert"] = "sbert",
                  freeze: bool = True,
                  use_cache: bool = True,
                  device: Optional[str] = None,
@@ -64,19 +64,37 @@ class SBertGOEncoder(BaseGOEncoder):
                  deduplicate_terms: bool = False):
         super().__init__()
         self.model_name = model_name
+        self.model_type = model_type
+        if self.model_type not in {"sbert", "bert"}:
+            raise ValueError(f"model_type must be 'sbert' or 'bert', got {model_type!r}")
+        self.freeze = freeze
         self.use_cache = use_cache
         self.device_arg = device
         self.deduplicate_terms = bool(deduplicate_terms)
         self.term2desc = term2desc
+        self.obo_path = obo_path
         if term2desc is None and obo_path is not None:
             print(f"Loading term2desc mapping from OBO file: {obo_path}")
             self.term2desc = load_term2desc_from_obo(obo_path)
           
         # Cache: maps description string -> embedding tensor (on CPU to save GPU memory)
         self._cache = {} 
-        
-        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
-        self.model = AutoModel.from_pretrained(model_name)
+
+        if self.model_type == "sbert":
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as exc:
+                raise ImportError(
+                    "SBertGOEncoder with model_type='sbert' requires sentence-transformers. "
+                    "Install the HF extras or add sentence-transformers to your environment."
+                ) from exc
+            self.tokenizer = None
+            self.model = SentenceTransformer(model_name)
+            self.output_dim = int(self.model.get_sentence_embedding_dimension())
+        else:
+            self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+            self.model = AutoModel.from_pretrained(model_name)
+            self.output_dim = int(getattr(self.model.config, "hidden_size"))
         
         if freeze:
             for param in self.model.parameters():
@@ -101,6 +119,8 @@ class SBertGOEncoder(BaseGOEncoder):
                     [self.term2desc.get(go_id, "unknown") for go_id in go_list]
                     for go_list in go_input.go_terms
                 ],
+                ontology_graphs=go_input.ontology_graphs,
+                features=go_input.features,
             )
         if self.deduplicate_terms and go_input.go_terms is not None:
             unique_terms, unique_descs = self._deduplicate_terms_and_descriptions(go_input)
@@ -166,12 +186,26 @@ class SBertGOEncoder(BaseGOEncoder):
             final_embeddings_list = [None] * len(descriptions)
 
         if descs_to_encode:
-            inputs = self.tokenizer(descs_to_encode, return_tensors="pt", padding=True, truncation=True, max_length=512)
-            inputs = {k: v.to(device) for k, v in inputs.items()}
+            if self.model_type == "sbert":
+                embeddings = self.model.encode(
+                    descs_to_encode,
+                    convert_to_tensor=True,
+                    device=str(device),
+                )
+                embeddings = embeddings.to(device)
+            else:
+                inputs = self.tokenizer(
+                    descs_to_encode,
+                    return_tensors="pt",
+                    padding=True,
+                    truncation=True,
+                    max_length=512,
+                )
+                inputs = {k: v.to(device) for k, v in inputs.items()}
 
-            with torch.set_grad_enabled(not self.use_cache):
-                outputs = self.model(**inputs)
-                embeddings = self._mean_pool(outputs.last_hidden_state, inputs['attention_mask'])
+                with torch.set_grad_enabled(not self.freeze and not self.use_cache):
+                    outputs = self.model(**inputs)
+                    embeddings = self._mean_pool(outputs.last_hidden_state, inputs["attention_mask"])
 
             for idx_in_batch, idx_in_final in enumerate(indices_to_update):
                 emb = embeddings[idx_in_batch]
@@ -215,8 +249,11 @@ class SBertGOEncoder(BaseGOEncoder):
         config = super().get_config()
         config.update({
             "model_name": self.model_name,
+            "model_type": self.model_type,
+            "freeze": self.freeze,
             "use_cache": self.use_cache,
             "deduplicate_terms": self.deduplicate_terms,
+            "obo_path": self.obo_path,
         })
         return config
 
