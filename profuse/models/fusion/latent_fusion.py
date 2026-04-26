@@ -103,6 +103,8 @@ class LatentFusion(BaseFusion):
         self.last_norm_regularization: Optional[torch.Tensor] = None
 
         self._built = False
+        self.protein_dim: Optional[int] = None
+        self.label_dim: Optional[int] = None
         self.protein_norm: Optional[nn.Module] = None
         self.label_norm: Optional[nn.Module] = None
         self.protein_branch: Optional[MLPArchitecture] = None
@@ -121,6 +123,8 @@ class LatentFusion(BaseFusion):
         return nn.Identity()
 
     def _build(self, protein_dim: int, label_dim: int):
+        self.protein_dim = int(protein_dim)
+        self.label_dim = int(label_dim)
         self.protein_norm = self._maybe_norm(protein_dim)
         self.label_norm = self._maybe_norm(label_dim)
 
@@ -247,3 +251,21 @@ class LatentFusion(BaseFusion):
                 f"{self.term_bias.numel()} terms, but received {num_terms} terms."
             )
         return scores + self.term_bias.to(device=scores.device, dtype=scores.dtype)
+
+    def get_config(self) -> Dict[str, Any]:
+        return {
+            "_target_": "profuse.models.fusion.latent_fusion.LatentFusion",
+            "latent_dim": self.latent_dim,
+            "hidden_dims": list(self.hidden_dims),
+            "dropout": self.dropout,
+            "activation": self.activation,
+            "pre_norm": self.pre_norm,
+            "protein_dim": self.protein_dim,
+            "label_dim": self.label_dim,
+            "scoring": self.scoring,
+            "learn_term_bias": self.learn_term_bias,
+            "term_bias_init": self.term_bias_init,
+            "term_bias_num_terms": self.term_bias_num_terms,
+            "norm_reg_weight": self.norm_reg_weight,
+            "norm_reg_target": self.norm_reg_target,
+        }

@@ -58,7 +58,7 @@ run_cmd() {
   fi
 }
 
-[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion protein_go_fusion_sbert protein_go_fusion_anc2vec"
+[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion protein_go_fusion_sbert protein_go_fusion_anc2vec protein_go_residual_fusion_anc2vec"
 
 echo "ROOT=$ROOT"
 echo "ASPECTS=$ASPECTS"
@@ -119,9 +119,23 @@ for OBJECTIVE in $OBJECTIVES; do
           [[ -f "$ANC2VEC_GO_EMBED_DIR/term2id.json" ]] || { echo "Missing anc2vec GO term2id: $ANC2VEC_GO_EMBED_DIR/term2id.json" >&2; exit 1; }
         fi
         ;;
+      protein_go_residual_fusion_anc2vec|residual_fusion_anc2vec|residual_anc2vec)
+        COMPONENT=protein_go_residual_fusion_anc2vec
+        MODEL_CONFIG=protein_go_residual_fusion_anc2vec
+        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
+        MODEL_EXTRA_ARGS=(
+          "model.go_featuriser.local_dir=$ANC2VEC_GO_EMBED_DIR"
+          "model.go_featuriser.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
+        )
+        if [[ "$DRY_RUN" != "1" ]]; then
+          [[ -d "$ANC2VEC_GO_EMBED_DIR" ]] || { echo "Missing anc2vec GO embedding dir: $ANC2VEC_GO_EMBED_DIR" >&2; exit 1; }
+          [[ -f "$ANC2VEC_GO_EMBED_DIR/embeddings.parquet" ]] || { echo "Missing anc2vec GO parquet: $ANC2VEC_GO_EMBED_DIR/embeddings.parquet" >&2; exit 1; }
+          [[ -f "$ANC2VEC_GO_EMBED_DIR/term2id.json" ]] || { echo "Missing anc2vec GO term2id: $ANC2VEC_GO_EMBED_DIR/term2id.json" >&2; exit 1; }
+        fi
+        ;;
       *)
         echo "Unknown COMPONENT: $COMPONENT" >&2
-        echo "Use: protein_embedding_mlp, protein_go_fusion, protein_go_fusion_matched_head, protein_go_fusion_sbert, protein_go_fusion_anc2vec, mlp, fusion, fusion_matched_head, fusion_sbert, sbert, fusion_anc2vec, anc2vec, or all" >&2
+        echo "Use: protein_embedding_mlp, protein_go_fusion, protein_go_fusion_matched_head, protein_go_fusion_sbert, protein_go_fusion_anc2vec, protein_go_residual_fusion_anc2vec, mlp, fusion, fusion_matched_head, fusion_sbert, sbert, fusion_anc2vec, anc2vec, residual_fusion_anc2vec, residual_anc2vec, or all" >&2
         exit 1
         ;;
     esac
