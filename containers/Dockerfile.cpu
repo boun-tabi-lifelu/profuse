@@ -33,10 +33,15 @@ RUN wget https://dev.mmseqs.com/foldseek/foldseek-linux-sse41.tar.gz \
 
 # Install CPU-specific PyTorch first
 RUN pip install --no-cache-dir \
-    torch>=2.0+cpu \
-    torchvision>=0.16.2+cpu \
-    torchaudio>=2.1.2+cpu \
+    "torch>=2.0+cpu" \
+    "torchvision>=0.16.2+cpu" \
+    "torchaudio>=2.1.2+cpu" \
     --index-url https://download.pytorch.org/whl/cpu
+
+# Install PyG compiled extensions from wheels matching the CPU PyTorch build.
+RUN TORCH_VERSION="$(python -c 'import torch; print(torch.__version__.split("+")[0])')" && \
+    pip install --no-cache-dir torch-cluster \
+    -f "https://data.pyg.org/whl/torch-${TORCH_VERSION}+cpu.html"
 
 # Add Foldseek to PATH
 ENV PATH="/usr/local/foldseek/bin:${PATH}"
@@ -49,7 +54,7 @@ COPY . /app/
 
 # Install project dependencies (without PyTorch since it's already installed)
 RUN pip install --no-cache-dir . --no-deps
-RUN pip install tqdm hydra-core numpy pandas scikit-learn transformers datasets tokenizers sentencepiece accelerate safetensors wandb huggingface-hub torch-geometric graphein click>=8.0.0 pytest>=6.0 pytest-cov>=2.0 sphinx>=4.0 sphinx-rtd-theme myst-parser sphinx-click
+RUN pip install tqdm hydra-core numpy pandas scikit-learn transformers datasets tokenizers sentencepiece accelerate safetensors wandb huggingface-hub torch-geometric graphein "click>=8.0.0" "pytest>=6.0" "pytest-cov>=2.0" "sphinx>=4.0" sphinx-rtd-theme myst-parser sphinx-click
 # Create data directory
 RUN mkdir -p /data
 

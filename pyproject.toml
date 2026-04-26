@@ -37,6 +37,7 @@ dependencies = [
     "scikit-learn",
     "torch>=2.0",
     "torch-geometric",
+    "torch-cluster",
     "click>=8.0.0",
     "goatools",
     "cafaeval",
@@ -150,4 +151,3 @@ ignore-init-module-imports = true
 [tool.sphinx]
 source_dir = "docs"
 build_dir = "docs/_build"
-
