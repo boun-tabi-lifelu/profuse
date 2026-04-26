@@ -103,13 +103,36 @@ class BaseLightningModule(pl.LightningModule):
     
     def forward(self, x):
         return self.model(x)
+
+    def _model_regularization_loss(self) -> torch.Tensor:
+        regularizers = [
+            module.last_norm_regularization
+            for module in self.model.modules()
+            if hasattr(module, "last_norm_regularization")
+            and isinstance(module.last_norm_regularization, torch.Tensor)
+        ]
+        if not regularizers:
+            return torch.zeros((), device=self.device)
+        return torch.stack([reg.to(self.device) for reg in regularizers]).sum()
     
     def training_step(self, batch: BatchProteinInput, batch_idx):
         # x, y = batch.sequences, batch.labels
         outputs = self(batch)
         loss = self.objective(outputs.logits, batch.labels)
+        reg_loss = self._model_regularization_loss()
+        loss = loss + reg_loss
         batch_size = len(batch.protein_ids) if batch.protein_ids else 1
         self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True, batch_size=batch_size)
+        if reg_loss.detach().abs() > 0:
+            self.log(
+                "train_norm_reg_loss",
+                reg_loss,
+                on_step=True,
+                on_epoch=True,
+                prog_bar=False,
+                logger=True,
+                batch_size=batch_size,
+            )
         return loss
     
     def validation_step(self, batch: BatchProteinInput, batch_idx):

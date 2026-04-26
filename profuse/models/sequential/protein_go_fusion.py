@@ -54,6 +54,25 @@ def _infer_label_dim(go_encoder: BaseGOEncoder) -> Optional[int]:
     return None
 
 
+def _infer_num_terms(
+    *,
+    candidate_go_terms: Optional[List[str]],
+    label2id: Optional[Dict[str, int]],
+    head_cfg: Optional[Dict[str, Any]] = None,
+) -> Optional[int]:
+    if candidate_go_terms is not None:
+        return len(candidate_go_terms)
+    if label2id is not None:
+        loaded = _load_json_if_path(label2id)
+        if isinstance(loaded, dict):
+            return len(loaded)
+    if head_cfg is not None:
+        output_dim = head_cfg.get("output_dim")
+        if output_dim not in (None, 0, "auto"):
+            return int(output_dim)
+    return None
+
+
 @dataclass
 class ProteinGOFusionConfig:
     protein_encoder: ESMEncoderConfig = field(default_factory=lambda: ESMEncoderConfig(
@@ -199,6 +218,16 @@ class ProteinGOFusion(HubBaseModel):
                     crossmodal_fusion["protein_dim"] = getattr(protein_encoder, "output_dim", None)
                 if crossmodal_fusion.get("label_dim") in (None, 0):
                     crossmodal_fusion["label_dim"] = _infer_label_dim(go_encoder)
+                if (
+                    crossmodal_fusion.get("learn_term_bias")
+                    and crossmodal_fusion.get("term_bias_num_terms") in (None, 0)
+                ):
+                    num_terms = _infer_num_terms(
+                        candidate_go_terms=candidate_go_terms,
+                        label2id=label2id,
+                    )
+                    if num_terms is not None:
+                        crossmodal_fusion["term_bias_num_terms"] = num_terms
                 target = crossmodal_fusion.get("_target_")
                 if target and target != "profuse.models.fusion.latent_fusion.LatentFusion":
                     fusion = instantiate(crossmodal_fusion)
@@ -221,6 +250,16 @@ class ProteinGOFusion(HubBaseModel):
                 fusion_cfg["protein_dim"] = getattr(protein_encoder, "output_dim", None)
             if fusion_cfg.get("label_dim") in (None, 0):
                 fusion_cfg["label_dim"] = _infer_label_dim(go_encoder)
+            if (
+                fusion_cfg.get("learn_term_bias")
+                and fusion_cfg.get("term_bias_num_terms") in (None, 0)
+            ):
+                num_terms = _infer_num_terms(
+                    candidate_go_terms=candidate_go_terms,
+                    label2id=label2id,
+                )
+                if num_terms is not None:
+                    fusion_cfg["term_bias_num_terms"] = num_terms
             target = fusion_cfg.get("_target_")
             if target and target != "profuse.models.fusion.latent_fusion.LatentFusion":
                 fusion = instantiate(fusion_cfg)

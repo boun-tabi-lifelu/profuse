@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from .base import BaseFusion, BaseFusionConfig
 from profuse.models.schema.outputs import EmbeddingOutput
@@ -19,6 +20,12 @@ class LatentFusionConfig(BaseFusionConfig):
     dropout: float = 0.2
     activation: str = "relu"
     pre_norm: Optional[str] = "bn"  # {"bn", "ln", None}
+    scoring: str = "dot"  # {"dot", "cosine"}
+    learn_term_bias: bool = False
+    term_bias_init: float = 0.0
+    term_bias_num_terms: Optional[int] = None
+    norm_reg_weight: float = 0.0
+    norm_reg_target: float = 1.0
 
     def to_kwargs(self) -> Dict[str, Any]:
         return {
@@ -27,6 +34,12 @@ class LatentFusionConfig(BaseFusionConfig):
             "dropout": self.dropout,
             "activation": self.activation,
             "pre_norm": self.pre_norm,
+            "scoring": self.scoring,
+            "learn_term_bias": self.learn_term_bias,
+            "term_bias_init": self.term_bias_init,
+            "term_bias_num_terms": self.term_bias_num_terms,
+            "norm_reg_weight": self.norm_reg_weight,
+            "norm_reg_target": self.norm_reg_target,
         }
 
 
@@ -49,6 +62,12 @@ class LatentFusion(BaseFusion):
         dropout: float = 0.2,
         activation: str = "relu",
         pre_norm: Optional[str] = "bn",
+        scoring: str = "dot",
+        learn_term_bias: bool = False,
+        term_bias_init: float = 0.0,
+        term_bias_num_terms: Optional[int] = None,
+        norm_reg_weight: float = 0.0,
+        norm_reg_target: float = 1.0,
         # If input dims are known upfront, build immediately
         protein_dim: Optional[int] = None,
         label_dim: Optional[int] = None,
@@ -60,6 +79,28 @@ class LatentFusion(BaseFusion):
         self.dropout = float(dropout)
         self.activation = activation
         self.pre_norm = pre_norm
+        self.scoring = str(scoring)
+        if self.scoring not in {"dot", "cosine"}:
+            raise ValueError(f"Unsupported latent scoring: {self.scoring!r}")
+        self.learn_term_bias = bool(learn_term_bias)
+        self.term_bias_init = float(term_bias_init)
+        self.term_bias_num_terms = (
+            int(term_bias_num_terms) if term_bias_num_terms is not None else None
+        )
+        self.norm_reg_weight = float(norm_reg_weight)
+        self.norm_reg_target = float(norm_reg_target)
+        if self.learn_term_bias and self.term_bias_num_terms is not None:
+            self.term_bias: Optional[nn.Parameter] = nn.Parameter(
+                torch.full((self.term_bias_num_terms,), self.term_bias_init)
+            )
+        else:
+            self.term_bias = None
+        if self.learn_term_bias and self.term_bias_num_terms is None:
+            raise ValueError(
+                "LatentFusion learn_term_bias=True requires term_bias_num_terms "
+                "so the bias parameter is registered before the optimizer is built."
+            )
+        self.last_norm_regularization: Optional[torch.Tensor] = None
 
         self._built = False
         self.protein_norm: Optional[nn.Module] = None
@@ -161,6 +202,19 @@ class LatentFusion(BaseFusion):
                 f"Expected 2D (C, d) or 3D (B, N, d)."
             )
 
+        self.last_norm_regularization = self._compute_norm_regularization(x, y)
+
+        if self.scoring == "cosine":
+            if y.dim() == 2:
+                scores = torch.matmul(F.normalize(x, dim=-1), F.normalize(y, dim=-1).T)
+            else:
+                scores = torch.sum(
+                    F.normalize(x, dim=-1).unsqueeze(1) * F.normalize(y, dim=-1),
+                    dim=-1,
+                )
+
+        scores = self._add_term_bias(scores)
+
         srcs = []
         if embeddings.sources:
             srcs.extend(embeddings.sources if isinstance(embeddings.sources, list) else [embeddings.sources])
@@ -171,3 +225,25 @@ class LatentFusion(BaseFusion):
             embeddings=scores,
             sources="latent_fusion(" + ",".join(srcs) + ")" if srcs else "latent_fusion",
         )
+
+    def _compute_norm_regularization(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        if self.norm_reg_weight <= 0:
+            return x.new_zeros(())
+        target = self.norm_reg_target
+        x_penalty = (x.norm(dim=-1) - target).pow(2).mean()
+        y_penalty = (y.norm(dim=-1) - target).pow(2).mean()
+        return self.norm_reg_weight * (x_penalty + y_penalty)
+
+    def _add_term_bias(self, scores: torch.Tensor) -> torch.Tensor:
+        if not self.learn_term_bias:
+            return scores
+
+        num_terms = scores.shape[-1]
+        if self.term_bias is None:
+            raise RuntimeError("LatentFusion term_bias was not initialized.")
+        if self.term_bias.numel() != num_terms:
+            raise ValueError(
+                "LatentFusion learned term bias was initialized for "
+                f"{self.term_bias.numel()} terms, but received {num_terms} terms."
+            )
+        return scores + self.term_bias.to(device=scores.device, dtype=scores.dtype)
