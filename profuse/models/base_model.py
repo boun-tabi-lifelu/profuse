@@ -586,16 +586,35 @@ class BaseModel(nn.Module, abc.ABC):
             # plain torch.save(model.state_dict()) case
             state_dict = ckpt
 
-        # Fix prefixes:
-        #    - when model was stored as `self.model` in LightningModule → "model."
-        #    - (optionally) when using DDP → "module."
-        def strip_prefix(d, prefix):
-            if any(k.startswith(prefix) for k in d.keys()):
-                return {k[len(prefix):]: v for k, v in d.items()}
-            return d
+        # Fix wrapper prefixes:
+        #    - DDP may store every key under "module."
+        #    - LightningModule stores the actual model under "model." alongside
+        #      objective/metric state; keep only the model subtree in that case.
+        def strip_matching_prefix(d, prefix, *, keep_unmatched=True):
+            if not any(k.startswith(prefix) for k in d.keys()):
+                return d
 
-        state_dict = strip_prefix(state_dict, "model.")
-        state_dict = strip_prefix(state_dict, "module.")
+            stripped = {}
+            dropped = []
+            for key, value in d.items():
+                if key.startswith(prefix):
+                    stripped[key[len(prefix):]] = value
+                elif keep_unmatched:
+                    stripped[key] = value
+                else:
+                    dropped.append(key)
+
+            if dropped:
+                logger.debug(
+                    "Dropped %d non-model checkpoint keys while extracting prefix '%s': %s",
+                    len(dropped),
+                    prefix,
+                    dropped[:10],
+                )
+            return stripped
+
+        state_dict = strip_matching_prefix(state_dict, "module.")
+        state_dict = strip_matching_prefix(state_dict, "model.", keep_unmatched=False)
 
         # Load weights (set strict=False if you expect minor key mismatches)
         missing, unexpected = model.load_state_dict(state_dict, strict=strict)
