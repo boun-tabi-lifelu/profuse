@@ -316,6 +316,7 @@ class StructureDataset(Dataset):
             )
 
         g: Data = torch.load(gpath, weights_only=False, map_location="cpu")
+        g.id = r.uid
         # make labels optional
         if r.labels is not None:
             assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
