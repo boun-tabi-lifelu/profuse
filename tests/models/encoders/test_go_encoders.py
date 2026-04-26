@@ -44,6 +44,39 @@ def test_pretrained_go_encoder():
     assert output.sources == ["pretrained_go_embedding"]
 
 
+def test_pretrained_go_encoder_loads_parquet_archive_in_term2id_order(monkeypatch, tmp_path):
+    from profuse.features.precomputed_store import BaseEmbeddingStore
+
+    def fake_collect_dense_embeddings(**kwargs):
+        assert kwargs["local_dir"] == tmp_path
+        assert kwargs["id_column"] == "go_id"
+        assert kwargs["embedding_column"] == "embedding"
+        return (
+            ["GO:0002", "GO:0001"],
+            [torch.tensor([2.0, 2.0]), torch.tensor([1.0, 1.0])],
+        )
+
+    monkeypatch.setattr(
+        BaseEmbeddingStore,
+        "collect_dense_embeddings",
+        staticmethod(fake_collect_dense_embeddings),
+    )
+
+    encoder = PretrainedGOEncoder(
+        local_dir=tmp_path,
+        term2id={"GO:0001": 0, "GO:0002": 1},
+        id_column="go_id",
+        embedding_column="embedding",
+        freeze=True,
+    )
+
+    output = encoder(BatchGOInput(go_terms=[["GO:0001", "GO:0002"]]))
+
+    assert output.embeddings.shape == (1, 2, 2)
+    assert torch.allclose(output.embeddings[0, 0], torch.tensor([1.0, 1.0]))
+    assert torch.allclose(output.embeddings[0, 1], torch.tensor([2.0, 2.0]))
+
+
 # ── Transformer architecture tests ──────────────────────────────────────
 
 def test_transformer_encoder_architecture():

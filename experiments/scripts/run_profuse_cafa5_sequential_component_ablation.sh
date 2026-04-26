@@ -43,6 +43,7 @@ OBJECTIVES="${OBJECTIVES:-bce zlpr}"
 CAFA5_BASE_DIR="${CAFA5_BASE_DIR:-$ROOT/data/benchmarks/profuse-cafa5}"
 
 CAFA5_EMBED_DIR="${CAFA5_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-esm1b-all}"
+ANC2VEC_GO_EMBED_DIR="${ANC2VEC_GO_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-anc2vec-go}"
 CAFA5_OBO="${CAFA5_OBO:-$ROOT/data/benchmarks/cafa5/go-basic.obo}"
 CAFA5_IA="${CAFA5_IA:-$ROOT/data/benchmarks/cafa5/IA.txt}"
 TERM_FILTERS="${TERM_FILTERS:-frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max}"
@@ -57,7 +58,7 @@ run_cmd() {
   fi
 }
 
-[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion protein_go_fusion_sbert"
+[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion protein_go_fusion_sbert protein_go_fusion_anc2vec"
 
 echo "ROOT=$ROOT"
 echo "ASPECTS=$ASPECTS"
@@ -69,6 +70,7 @@ echo "RUN_TRAIN=$RUN_TRAIN"
 echo "RUN_INFER=$RUN_INFER"
 echo "RUN_EVAL=$RUN_EVAL"
 echo "CAFA5_EMBED_DIR=$CAFA5_EMBED_DIR"
+echo "ANC2VEC_GO_EMBED_DIR=$ANC2VEC_GO_EMBED_DIR"
 echo "CAFA5_OBO=$CAFA5_OBO"
 echo "CAFA5_IA=$CAFA5_IA"
 
@@ -81,6 +83,7 @@ fi
 
 for OBJECTIVE in $OBJECTIVES; do
   for COMPONENT in $COMPONENTS; do
+    MODEL_EXTRA_ARGS=()
     case "$COMPONENT" in
       protein_embedding_mlp|mlp)
         COMPONENT=protein_embedding_mlp
@@ -102,9 +105,24 @@ for OBJECTIVE in $OBJECTIVES; do
         MODEL_CONFIG=protein_go_fusion_sbert
         FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
         ;;
+      protein_go_fusion_anc2vec|fusion_anc2vec|anc2vec)
+        COMPONENT=protein_go_fusion_anc2vec
+        MODEL_CONFIG=protein_go_fusion_anc2vec
+        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
+        MODEL_EXTRA_ARGS=(
+          "model.go_encoder.local_dir=$ANC2VEC_GO_EMBED_DIR"
+          "model.go_encoder.parquet_path=$ANC2VEC_GO_EMBED_DIR/embeddings.parquet"
+          "model.go_encoder.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
+        )
+        if [[ "$DRY_RUN" != "1" ]]; then
+          [[ -d "$ANC2VEC_GO_EMBED_DIR" ]] || { echo "Missing anc2vec GO embedding dir: $ANC2VEC_GO_EMBED_DIR" >&2; exit 1; }
+          [[ -f "$ANC2VEC_GO_EMBED_DIR/embeddings.parquet" ]] || { echo "Missing anc2vec GO parquet: $ANC2VEC_GO_EMBED_DIR/embeddings.parquet" >&2; exit 1; }
+          [[ -f "$ANC2VEC_GO_EMBED_DIR/term2id.json" ]] || { echo "Missing anc2vec GO term2id: $ANC2VEC_GO_EMBED_DIR/term2id.json" >&2; exit 1; }
+        fi
+        ;;
       *)
         echo "Unknown COMPONENT: $COMPONENT" >&2
-        echo "Use: protein_embedding_mlp, protein_go_fusion, protein_go_fusion_matched_head, protein_go_fusion_sbert, mlp, fusion, fusion_matched_head, fusion_sbert, sbert, or all" >&2
+        echo "Use: protein_embedding_mlp, protein_go_fusion, protein_go_fusion_matched_head, protein_go_fusion_sbert, protein_go_fusion_anc2vec, mlp, fusion, fusion_matched_head, fusion_sbert, sbert, fusion_anc2vec, anc2vec, or all" >&2
         exit 1
         ;;
     esac
@@ -148,7 +166,8 @@ for OBJECTIVE in $OBJECTIVES; do
           hydra.run.dir="$MODEL_DIR" \
           exp_name="$RUN" \
           test=false \
-          objective="$OBJECTIVE"
+          objective="$OBJECTIVE" \
+          "${MODEL_EXTRA_ARGS[@]}"
       fi
 
       for SPLIT in val test; do
