@@ -106,6 +106,7 @@ class TestConfigStructure:
         yaml_files = [f.name for f in dir_path.glob("*.yaml")]
         assert "default.yaml" in yaml_files, "Missing default objective config"
         assert "bce.yaml" in yaml_files, "Missing bce objective config"
+        assert "asl.yaml" in yaml_files, "Missing asl objective config"
         assert "zlpr.yaml" in yaml_files, "Missing zlpr objective config"
         assert "interlabelgo.yaml" in yaml_files, "Missing interlabelgo objective config"
         assert "interlabelgo_paper.yaml" in yaml_files, "Missing interlabelgo_paper objective config"

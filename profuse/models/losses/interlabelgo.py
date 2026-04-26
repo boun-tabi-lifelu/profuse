@@ -5,6 +5,8 @@ import torch
 import torch.nn.functional as F
 
 from profuse.models.losses.classification import BaseClassificationObjective
+from profuse.models.losses.fbeta import SoftFBetaLoss
+from profuse.models.losses.zlpr import ZLPRLoss
 
 
 def _load_label2id(label2id: Optional[Dict[str, int] | str]) -> Optional[Dict[str, int]]:
@@ -42,215 +44,6 @@ def _build_class_weight_from_ia(
             raise ValueError(f"label2id index out of bounds for {go_term}: {idx}")
         weights[idx] = float(ia_map.get(go_term, 0.0)) + float(ia_floor)
     return weights
-
-
-class ZLPRLoss(BaseClassificationObjective):
-    r"""
-    Zero-bounded LogSumExp + Pairwise Rank loss (Su et al., 2022 style).
-
-    Per-sample:
-      L_zb = log(1 + Σ_pos exp(-(s_i)/T)) + log(1 + Σ_neg exp( (s_j)/T))
-      L_pr = log(1 + Σ_{i∈pos} Σ_{j∈neg} exp(-(s_i - s_j - margin)/T))
-      L    = L_zb + L_pr
-
-    Args:
-      temperature: softening temperature T (>0)
-      margin: optional additive margin on (s_i - s_j)
-      reduction: "mean" or "sum" across batch
-    """
-    def __init__(
-        self,
-        num_classes: int,
-        temperature: float = 1.0,
-        margin: float = 0.0,
-        reduction: Literal["mean", "sum"] = "mean",
-        **kwargs,
-    ):
-        super().__init__(num_classes=num_classes, **kwargs)
-        if temperature <= 0:
-            raise ValueError("temperature must be > 0")
-        if reduction not in ("mean", "sum"):
-            raise ValueError("reduction must be 'mean' or 'sum'")
-        self.temperature = float(temperature)
-        self.margin = float(margin)
-        self.reduction = reduction
-
-    @staticmethod
-    def _apply_mask(x: torch.Tensor, mask: Optional[torch.Tensor]) -> torch.Tensor:
-        if mask is None:
-            return x
-        return x * mask.to(dtype=x.dtype, device=x.device)
-
-    def compute_loss(
-        self,
-        predictions: torch.Tensor,  # logits [B, C]
-        targets: torch.Tensor,      # {0,1} [B, C]
-        *,
-        label_mask: Optional[torch.Tensor] = None,  # [C] or [B,C]
-        return_components: bool = False,
-    ) -> torch.Tensor | Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        if predictions.ndim != 2 or targets.ndim != 2 or predictions.shape != targets.shape:
-            raise ValueError("predictions and targets must be [B, C] with equal shapes")
-
-        T = self.temperature
-        s = predictions / T
-        y = (targets > 0.5).to(s.dtype)
-
-        # Broadcast mask
-        m = None
-        if label_mask is not None:
-            m = label_mask.to(dtype=s.dtype, device=s.device)
-            if m.ndim == 1:
-                m = m.view(1, -1)
-
-        y_signed = (1.0 - 2.0 * y) * s
-        if m is not None:
-            active = m > 0
-            y_signed_neg = y_signed.masked_fill((y > 0) | ~active, -1e16)
-            y_signed_pos = y_signed.masked_fill((y <= 0) | ~active, -1e16)
-        else:
-            y_signed_neg = y_signed - y * 1e16
-            y_signed_pos = y_signed - (1.0 - y) * 1e16
-
-        zeros = torch.zeros_like(y_signed[..., :1])
-        neg_loss = torch.logsumexp(torch.cat([y_signed_neg, zeros], dim=-1), dim=-1)
-        pos_loss = torch.logsumexp(torch.cat([y_signed_pos, zeros], dim=-1), dim=-1)
-
-        L_zb = neg_loss + pos_loss
-        L_pr = torch.zeros_like(L_zb)
-        L = L_zb  # [B]
-        loss = L.sum() if self.reduction == "sum" else L.mean()
-
-        if not return_components:
-            return loss
-        comps = {
-            "zlpr_total": loss.detach(),
-            "zlpr_zb": L_zb.mean().detach(),
-            "zlpr_pr": L_pr.mean().detach(),
-        }
-        return loss, comps
-
-    def get_config(self) -> Dict[str, Any]:
-        cfg = super().get_config()
-        cfg.update({
-            "temperature": self.temperature,
-            "margin": self.margin,
-            "reduction": self.reduction,
-        })
-        return cfg
-
-
-class SoftFBetaLoss(BaseClassificationObjective):
-    r"""
-    Differentiable Fβ surrogate (returns a **loss** = 1 - Fβ).
-
-    mode:
-      - "protein": protein-centric (micro): compute Fβ per-sample across labels, then mean over batch
-      - "go":      GO-centric (macro):     compute Fβ per-label across batch, then mean over labels
-
-    You can pass logits and set probs_from_logits=True, or pass probabilities.
-    Optional weights/masks are broadcast consistently.
-
-    Returns:
-      scalar loss = 1 - Fβ_mode
-    """
-    def __init__(
-        self,
-        num_classes: int,
-        mode: Literal["protein", "go"] = "protein",
-        beta: float = 1.0,
-        reduction: Literal["mean", "sum"] = "mean",
-        eps: float = 1e-8,
-        **kwargs,
-    ):
-        super().__init__(num_classes=num_classes, **kwargs)
-        if mode not in ("protein", "go"):
-            raise ValueError("mode must be 'protein' or 'go'")
-        if reduction not in ("mean", "sum"):
-            raise ValueError("reduction must be 'mean' or 'sum'")
-        self.mode = mode
-        self.beta = float(beta)
-        self.reduction = reduction
-        self.eps = float(eps)
-
-    @staticmethod
-    def _apply_mask(x: torch.Tensor, mask: Optional[torch.Tensor]) -> torch.Tensor:
-        if mask is None:
-            return x
-        return x * mask.to(dtype=x.dtype, device=x.device)
-
-    def _reduce_scalar(self, x: torch.Tensor) -> torch.Tensor:
-        return x.sum() if self.reduction == "sum" else x.mean()
-
-    def compute_loss(
-        self,
-        predictions: torch.Tensor,          # [B, C] logits or probs
-        targets: torch.Tensor,              # [B, C]
-        *,
-        probs_from_logits: bool = True,
-        class_weight: Optional[torch.Tensor] = None,    # [C] or [B,C]
-        sample_weight: Optional[torch.Tensor] = None,   # [B] or [B,C]
-        label_mask: Optional[torch.Tensor] = None,      # [C] or [B,C]
-        return_components: bool = False,
-    ) -> torch.Tensor | Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
-        if predictions.ndim != 2 or targets.ndim != 2 or predictions.shape != targets.shape:
-            raise ValueError("predictions and targets must be [B, C] with equal shapes")
-
-        p = torch.sigmoid(predictions) if probs_from_logits else predictions.clamp(0, 1)
-        t = targets.to(p)
-
-        # broadcast weights
-        if class_weight is not None and class_weight.ndim == 1:
-            class_weight = class_weight.view(1, -1)
-        if sample_weight is not None and sample_weight.ndim == 1:
-            sample_weight = sample_weight.view(-1, 1)
-        if label_mask is not None and label_mask.ndim == 1:
-            label_mask = label_mask.view(1, -1)
-
-        # apply mask/weights to both p and t symmetrically
-        if label_mask is not None:
-            p = self._apply_mask(p, label_mask)
-            t = self._apply_mask(t, label_mask)
-        if class_weight is not None:
-            p = p * class_weight.to(p)
-            t = t * class_weight.to(t)
-        if sample_weight is not None:
-            p = p * sample_weight.to(p)
-            t = t * sample_weight.to(t)
-
-        # reduce axis by mode
-        axis = 1 if self.mode == "protein" else 0
-        tp = (p * t).sum(dim=axis)
-        fp = (p * (1.0 - t)).sum(dim=axis)
-        fn = ((1.0 - p) * t).sum(dim=axis)
-
-        beta2 = self.beta * self.beta
-        num = (1.0 + beta2) * tp
-        den = (1.0 + beta2) * tp + beta2 * fn + fp + self.eps
-        fbeta = num / den
-        fbeta = torch.nan_to_num(fbeta, 0.0, 0.0, 0.0)
-
-        # turn into loss
-        loss_vec = 1.0 - fbeta
-        loss = self._reduce_scalar(loss_vec)
-
-        if not return_components:
-            return loss
-        comps = {
-            "fbeta": fbeta.mean().detach(),
-            "loss_fbeta": loss.detach(),
-        }
-        return loss, comps
-
-    def get_config(self) -> Dict[str, Any]:
-        cfg = super().get_config()
-        cfg.update({
-            "mode": self.mode,
-            "beta": self.beta,
-            "reduction": self.reduction,
-            "eps": self.eps,
-        })
-        return cfg
 
 
 class InterLabelCompositeLoss(BaseClassificationObjective):
@@ -417,7 +210,13 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
             primary_val = self.lambda_ce * primary_val
             comps["loss_ce"] = primary_val.detach()
         elif self.primary == "zlpr":
-            zlpr_val = self.zlpr.compute_loss(predictions, targets, label_mask=label_mask)
+            zlpr_val = self.zlpr.compute_loss(
+                predictions,
+                targets,
+                label_mask=label_mask,
+                class_weight=effective_class_weight,
+                sample_weight=sample_weight,
+            )
             primary_val = self.lambda_zlpr * zlpr_val
             comps["loss_zlpr"] = primary_val.detach()
         else:
