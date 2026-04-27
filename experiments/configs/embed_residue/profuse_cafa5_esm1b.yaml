@@ -18,7 +18,13 @@ embedding:
   write_manifest: true
   write_index: true
   write_parquet: false
+  write_train_cache: true
+  train_cache_backend: memmap
+  train_cache_dir: data/embedding_store/cafa5_esm1b_residue_all
+  train_cache_base_name: embeddings
+  train_cache_overwrite: false
   push_to_hub: false
+  resume: true
   hf_repo_id: null
   hf_repo_type: dataset
   hf_private: true
