@@ -36,6 +36,12 @@ def _plain_config(value: Any) -> Any:
     return value
 
 
+def _instantiate_if_target(value: Any) -> Any:
+    if isinstance(value, dict) and value.get("_target_"):
+        return instantiate(value)
+    return value
+
+
 def _default_classwise_refinement_head_config() -> Dict[str, Any]:
     return {
         "hidden_dims": list(CLASSWISE_REFINEMENT_HIDDEN_DIMS),
@@ -192,7 +198,11 @@ class ProteinGOFusion(HubBaseModel):
                 pooling = ReducePooling(**pooling_cfg)
         elif isinstance(pooling, dict):
             pooling_cfg = dict(pooling)
-            pooling = ReducePooling(**pooling)
+            target = pooling_cfg.get("_target_")
+            if target:
+                pooling = instantiate(pooling_cfg)
+            else:
+                pooling = ReducePooling(**pooling)
         elif isinstance(pooling, nn.Module):
             reduce_fn = getattr(pooling, "reduce_fn", None)
             pooling_cfg = {"reduce_fn": reduce_fn} if reduce_fn is not None else None
@@ -318,6 +328,9 @@ class ProteinGOFusion(HubBaseModel):
             # output_dim = same C (refine scores)
             # These must be set by the user or inferred from candidate_go_terms
             num_classes = head_cfg.get("output_dim", 0)
+            if num_classes in (None, "", "auto"):
+                num_classes = 0
+            num_classes = int(num_classes)
             if num_classes <= 0 and candidate_go_terms is not None:
                 num_classes = len(candidate_go_terms)
             if num_classes <= 0 and label2id is not None:
@@ -330,8 +343,10 @@ class ProteinGOFusion(HubBaseModel):
                     "FunctionPredictionHead requires output_dim > 0. "
                     "Provide it in head config, or supply candidate_go_terms / label2id."
                 )
-            head_cfg.setdefault("input_dim", num_classes)
-            head_cfg.setdefault("output_dim", num_classes)
+            if head_cfg.get("input_dim") in (None, 0, "", "auto"):
+                head_cfg["input_dim"] = num_classes
+            if head_cfg.get("output_dim") in (None, 0, "", "auto"):
+                head_cfg["output_dim"] = num_classes
             head_cfg.setdefault("hidden_dims", list(CLASSWISE_REFINEMENT_HIDDEN_DIMS))
             head_cfg.setdefault("dropout", CLASSWISE_REFINEMENT_DROPOUT)
             head_cfg.setdefault("activation", CLASSWISE_REFINEMENT_ACTIVATION)
@@ -339,17 +354,9 @@ class ProteinGOFusion(HubBaseModel):
             head_cfg.pop("_target_", None)
             head = FunctionPredictionHead(**head_cfg)
 
-        featuriser = instantiate(featuriser) if isinstance(featuriser, dict) and featuriser.get("_target_") else featuriser
-        go_featuriser = (
-            instantiate(go_featuriser)
-            if isinstance(go_featuriser, dict) and go_featuriser.get("_target_")
-            else go_featuriser
-        )
-        task_transform = (
-            instantiate(task_transform)
-            if isinstance(task_transform, dict) and task_transform.get("_target_")
-            else task_transform
-        )
+        featuriser = _instantiate_if_target(featuriser)
+        go_featuriser = _instantiate_if_target(go_featuriser)
+        task_transform = _instantiate_if_target(task_transform)
 
         super().__init__(
             protein_encoder=protein_encoder,
