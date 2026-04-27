@@ -388,7 +388,8 @@ def main(cfg: DictConfig) -> None:
 
     # ------------------------ Instantiate model + DM ------------------------ #
     protein_encoder = instantiate(cfg.encoder)
-    pooling = instantiate(cfg.pooling) if "pooling" in cfg and cfg.pooling is not None else None
+    pooling_cfg = cfg.get("pooling")
+    pooling = instantiate(pooling_cfg) if pooling_cfg else None
 
     logger.info("Using protein encoder: %s", protein_encoder.__class__.__name__)
     if pooling is not None:
