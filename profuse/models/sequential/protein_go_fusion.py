@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, asdict, is_dataclass
 import json
 import torch.nn as nn
 from hydra.utils import instantiate
+from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.schema.inputs import BatchProteinInput, BatchGOInput
@@ -26,6 +27,12 @@ def _load_json_if_path(value: Optional[Union[str, Dict[str, Any]]]) -> Optional[
     if isinstance(value, str) and value.endswith(".json"):
         with open(value, "r") as f:
             return json.load(f)
+    return value
+
+
+def _plain_config(value: Any) -> Any:
+    if isinstance(value, (DictConfig, ListConfig)):
+        return OmegaConf.to_container(value, resolve=True)
     return value
 
 
@@ -131,6 +138,18 @@ class ProteinGOFusion(HubBaseModel):
         id2label: Optional[Dict[int, str]] = None,
         candidate_go_terms: Optional[List[str]] = None,
     ):
+        protein_encoder = _plain_config(protein_encoder)
+        pooling = _plain_config(pooling)
+        go_encoder = _plain_config(go_encoder)
+        fusion = _plain_config(fusion)
+        head = _plain_config(head)
+        featuriser = _plain_config(featuriser)
+        go_featuriser = _plain_config(go_featuriser)
+        task_transform = _plain_config(task_transform)
+        label2id = _plain_config(label2id)
+        id2label = _plain_config(id2label)
+        candidate_go_terms = _plain_config(candidate_go_terms)
+
         # --------------------------
         # Normalize protein encoder
         # --------------------------
@@ -143,7 +162,11 @@ class ProteinGOFusion(HubBaseModel):
 
         if isinstance(protein_encoder, dict):
             protein_encoder_cfg = dict(protein_encoder)
-            protein_encoder = ESMProteinEncoder(**protein_encoder)
+            target = protein_encoder_cfg.get("_target_")
+            if target:
+                protein_encoder = instantiate(protein_encoder_cfg)
+            else:
+                protein_encoder = ESMProteinEncoder(**protein_encoder)
         elif isinstance(protein_encoder, nn.Module):
             protein_encoder_cfg = (
                 protein_encoder.get_config() if hasattr(protein_encoder, "get_config") else {}
@@ -187,7 +210,11 @@ class ProteinGOFusion(HubBaseModel):
             )
         elif isinstance(go_encoder, dict):
             go_encoder_cfg = dict(go_encoder)
-            go_encoder = SBertGOEncoder(**go_encoder)
+            target = go_encoder_cfg.get("_target_")
+            if target:
+                go_encoder = instantiate(go_encoder_cfg)
+            else:
+                go_encoder = SBertGOEncoder(**go_encoder)
         elif isinstance(go_encoder, nn.Module):
             go_encoder_cfg = go_encoder.get_config() if hasattr(go_encoder, "get_config") else {}
         else:
@@ -309,7 +336,20 @@ class ProteinGOFusion(HubBaseModel):
             head_cfg.setdefault("dropout", CLASSWISE_REFINEMENT_DROPOUT)
             head_cfg.setdefault("activation", CLASSWISE_REFINEMENT_ACTIVATION)
             head_cfg.setdefault("residual", CLASSWISE_REFINEMENT_RESIDUAL)
+            head_cfg.pop("_target_", None)
             head = FunctionPredictionHead(**head_cfg)
+
+        featuriser = instantiate(featuriser) if isinstance(featuriser, dict) and featuriser.get("_target_") else featuriser
+        go_featuriser = (
+            instantiate(go_featuriser)
+            if isinstance(go_featuriser, dict) and go_featuriser.get("_target_")
+            else go_featuriser
+        )
+        task_transform = (
+            instantiate(task_transform)
+            if isinstance(task_transform, dict) and task_transform.get("_target_")
+            else task_transform
+        )
 
         super().__init__(
             protein_encoder=protein_encoder,
