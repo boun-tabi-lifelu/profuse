@@ -108,7 +108,7 @@ class BatchGOInput:
     @classmethod
     def from_list(cls, inputs: List[GOInput]) -> "BatchGOInput":
         return cls(
-            go_ids=[inp.go_ids for inp in inputs if inp.go_ids is not None],
+            go_terms=[inp.go_terms for inp in inputs if inp.go_terms is not None],
             descriptions=[inp.descriptions for inp in inputs if inp.descriptions is not None],
             ontology_graphs=[inp.ontology_graph for inp in inputs if inp.ontology_graph is not None],
         )

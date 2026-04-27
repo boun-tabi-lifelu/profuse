@@ -33,7 +33,7 @@ class ProteinCNNConfig:
         return {
             "protein_encoder": self.protein_encoder,
             "head": self.head,
-            "featurizer": self.featurizer,
+            "featuriser": self.featuriser,
             "task_transform": self.task_transform,
             "aspect": self.aspect,
             "label2id": self.label2id,
