@@ -53,7 +53,7 @@ class SBertGOEncoder(BaseGOEncoder):
     GO Encoder using Sentence-BERT or similar Transformer models to encode GO term descriptions.
     Supports caching to avoid redundant computation of embeddings.
     """
-    def __init__(self, 
+    def __init__(self,
                  model_name: str = "pritamdeka/S-BioBert-snli-multinli-stsb",
                  model_type: Literal["sbert", "bert"] = "sbert",
                  freeze: bool = True,
@@ -61,8 +61,9 @@ class SBertGOEncoder(BaseGOEncoder):
                  device: Optional[str] = None,
                  term2desc: Optional[Dict[str, str]] = None,
                  obo_path: Optional[str] = None,
-                 deduplicate_terms: bool = False):
-        super().__init__()
+                 deduplicate_terms: bool = False,
+                 **kwargs):
+        super().__init__(**kwargs)
         self.model_name = model_name
         self.model_type = model_type
         if self.model_type not in {"sbert", "bert"}:
@@ -124,10 +125,11 @@ class SBertGOEncoder(BaseGOEncoder):
             )
         if self.deduplicate_terms and go_input.go_terms is not None:
             unique_terms, unique_descs = self._deduplicate_terms_and_descriptions(go_input)
+            # term_ids shape matches the non-deduplicate path: List[List[str]]
             return BatchGOEmbeddingOutput(
                 embeddings=self._encode_descriptions(unique_descs),
                 sources=[self.model_name],
-                term_ids=[unique_terms],
+                term_ids=[[t for t in unique_terms]],
             )
 
         all_descs = []
@@ -203,7 +205,7 @@ class SBertGOEncoder(BaseGOEncoder):
                 )
                 inputs = {k: v.to(device) for k, v in inputs.items()}
 
-                with torch.set_grad_enabled(not self.freeze and not self.use_cache):
+                with torch.set_grad_enabled(not self.freeze):
                     outputs = self.model(**inputs)
                     embeddings = self._mean_pool(outputs.last_hidden_state, inputs["attention_mask"])
 
