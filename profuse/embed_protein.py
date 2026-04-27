@@ -211,6 +211,15 @@ def _iter_encode_loader(
                     f"Expected BatchProteinInput from DataLoader.collate_fn, got {type(batch)}"
                 )
 
+            if already_done:
+                keep_indices = [
+                    i for i, pid in enumerate(batch.protein_ids)
+                    if pid not in already_done
+                ]
+                if not keep_indices:
+                    continue
+                batch = _filter_batch_by_ids(batch, keep_indices)
+
             emb_out = _encode_batch(
                 protein_encoder=protein_encoder,
                 pooling=pooling,
@@ -602,17 +611,6 @@ def main(cfg: DictConfig) -> None:
             level=level,
             already_done=already_done,
         ):
-            if already_done:
-                pairs = [
-                    (pid, emb)
-                    for pid, emb in zip(batch_ids, batch_embs)
-                    if pid not in already_done
-                ]
-                if not pairs:
-                    continue
-                batch_ids, batch_embs = zip(*pairs)
-                batch_ids, batch_embs = list(batch_ids), list(batch_embs)
-
             infer_embedding_dim_if_needed(batch_embs)
 
             current_ids.extend(batch_ids)
