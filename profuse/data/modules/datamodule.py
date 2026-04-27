@@ -42,8 +42,18 @@ def compute_pos_weight_from_records(records: Sequence) -> Optional[torch.Tensor]
 
     num_pos = labels.sum(dim=0)
     num_neg = labels.shape[0] - num_pos
-    ratio = num_neg / num_pos.clamp_min(1.0)
-    weight = torch.log1p(ratio).clamp(min=0.5, max=5.0)
+    # ratio = num_neg / num_pos.clamp_min(1.0)
+    # weight = torch.log1p(ratio).clamp(min=0.5, max=5.0)
+
+    pos = num_pos.clamp_min(1.0)
+    neg = num_neg.clamp_min(1.0)
+
+    ratio = neg / pos
+
+    weight = torch.log1p(ratio)
+    weight = weight / weight.median().clamp_min(1e-8)
+    weight = weight.pow(2.0) 
+    weight = weight.clamp(min=0.5, max=3.0)
     return weight.detach()
 
 class ProteinDataModule(LightningDataModule):
