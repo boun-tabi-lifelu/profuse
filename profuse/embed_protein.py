@@ -21,8 +21,10 @@ from profuse.models.schema.outputs import (
     ResidueEmbeddingOutput,
     ProteinEmbeddingOutput
 )
-from profuse.features.embedding_archive import push_local_embedding_archive_to_hub
 
+from profuse.features.embedding_archive import push_local_embedding_archive_to_hub
+from profuse.features.precomputed_store import MemmapEmbeddingStore
+from profuse.features.residue_store import ResidueMemmapStore
 
 
 logging.basicConfig(level=logging.INFO)
@@ -157,23 +159,46 @@ def _encode_batch(
     )
 
 
+def _filter_batch_by_ids(
+    batch: BatchProteinInput,
+    keep_indices: List[int],
+) -> BatchProteinInput:
+    """
+    Return a smaller BatchProteinInput containing only keep_indices.
+
+    This assumes BatchProteinInput is a dataclass-like object.
+    Adjust field names if your schema differs.
+    """
+    if len(keep_indices) == len(batch.protein_ids):
+        return batch
+
+    idx = torch.as_tensor(keep_indices, dtype=torch.long)
+
+    kwargs = {}
+    for key, value in batch.__dict__.items():
+        if key == "protein_ids":
+            kwargs[key] = [value[i] for i in keep_indices]
+        elif torch.is_tensor(value) and value.size(0) == len(batch.protein_ids):
+            kwargs[key] = value.index_select(0, idx.to(value.device))
+        elif isinstance(value, list) and len(value) == len(batch.protein_ids):
+            kwargs[key] = [value[i] for i in keep_indices]
+        else:
+            kwargs[key] = value
+
+    return BatchProteinInput(**kwargs)
+
+
 def _iter_encode_loader(
     protein_encoder: torch.nn.Module,
     pooling: torch.nn.Module | None,
     loader: DataLoader,
     device: str,
     level: str,
+    already_done: set | None = None,
 ) -> Iterator[Tuple[List[str], List[torch.Tensor]]]:
-    """
-    Streaming version of the encoding loop.
 
-    Yields per-batch (protein_ids, embeddings):
+    already_done = already_done or set()
 
-      - protein_ids: List[str] of length B
-      - embeddings:  List[Tensor]
-          * protein-level: Tensor[D] per protein
-          * residue-level: Tensor[L_i, D] per protein
-    """
     protein_encoder.eval()
     protein_encoder.to(device)
     if pooling is not None:
@@ -198,19 +223,16 @@ def _iter_encode_loader(
             batch_embs: List[torch.Tensor] = []
 
             if isinstance(emb, torch.Tensor):
-                # Typically protein-level: (B, D)
                 emb_cpu = emb.detach().cpu()
                 for pid, e in zip(batch.protein_ids, emb_cpu):
                     batch_ids.append(pid)
                     batch_embs.append(e)
             else:
-                # Ragged list-of-tensors (e.g. residue-level: [L_i, D])
                 for pid, e in zip(batch.protein_ids, emb):
                     batch_ids.append(pid)
                     batch_embs.append(e.detach().cpu())
 
             yield batch_ids, batch_embs
-
 
 # --------------------------------------------------------------------------- #
 # Parquet export (protein-level only)
@@ -578,6 +600,7 @@ def main(cfg: DictConfig) -> None:
             loader=dl,
             device=device,
             level=level,
+            already_done=already_done,
         ):
             if already_done:
                 pairs = [
@@ -658,14 +681,61 @@ def main(cfg: DictConfig) -> None:
             id_column="protein_id",
             embedding_column="embedding",
         )
+    
+    # ------------------------ Training-friendly cache export ------------------------ #
+    write_train_cache: bool = bool(embed_cfg.get("write_train_cache", False))
+    train_cache_backend: str = str(embed_cfg.get("train_cache_backend", "memmap"))
+    train_cache_dir = Path(embed_cfg.get("train_cache_dir", output_dir / "cache"))
+    train_cache_base_name: str = str(embed_cfg.get("train_cache_base_name", "embeddings"))
+    train_cache_overwrite: bool = bool(embed_cfg.get("train_cache_overwrite", False))
 
-    # ------------------------ Unsupported: memmap here ------------------------ #
-    if embed_cfg.get("write_memmap", False):
-        raise NotImplementedError(
-            "embed_protein.py (streaming version) does not build memmaps directly.\n"
-            "Use MemmapEmbeddingStore.build_from_dataset / build_from_archive "
-            "on the generated shards or parquet instead."
-        )
+    if write_train_cache:
+        train_cache_dir.mkdir(parents=True, exist_ok=True)
+
+        if level == "protein":
+            if train_cache_backend != "memmap":
+                raise ValueError(
+                    "Protein-level training cache currently supports only backend='memmap'."
+                )
+
+            MemmapEmbeddingStore.build_from_dataset(
+                local_dir=output_dir,
+                out_dir=train_cache_dir,
+                base_name=train_cache_base_name,
+                id_column="protein_id",
+                embedding_column="embedding",
+                overwrite=train_cache_overwrite,
+            )
+
+            logger.info(
+                "Wrote protein-level memmap training cache to %s with base_name=%s",
+                train_cache_dir,
+                train_cache_base_name,
+            )
+
+        elif level == "residue":
+            manifest_path = output_dir / "manifest.json"
+
+            if train_cache_backend == "memmap":
+                ResidueMemmapStore.build_from_shards(
+                    manifest_path=manifest_path,
+                    out_dir=train_cache_dir,
+                    base_name=train_cache_base_name,
+                    overwrite=train_cache_overwrite,
+                )
+
+                logger.info(
+                    "Wrote residue-level memmap training cache to %s with base_name=%s",
+                    train_cache_dir,
+                    train_cache_base_name,
+                )
+
+            else:
+                raise ValueError(
+                    f"Unsupported residue training cache backend: {train_cache_backend}. "
+                    "Use 'memmap' for now."
+                )
+
 
     # ------------------------ Push to HF Hub (optional) ------------------------ #
     if push_to_hub:
