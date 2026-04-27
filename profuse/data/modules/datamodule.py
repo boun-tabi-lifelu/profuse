@@ -77,7 +77,7 @@ class ProteinDataModule(LightningDataModule):
         go_obo_path: Optional[Path] = None,
         label_map_path: Optional[Path] = None,
         exclude_terms: Optional[List[str]] = None,
-        exclude_generic: bool = False,
+        exclude_generic: bool = True,
          
         # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
