@@ -15,13 +15,12 @@ from profuse.models.pooling.base import ReducePoolingConfig
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 from profuse.models.encoders.sequence.esm import ESMEncoderConfig
 from profuse.models.encoders.structure.gnn import GNNEncoderConfig
-from profuse.models.encoders.go.sbert import SBertGOEncoder
 from profuse.models.fusion.mlp_fusion import MLPFusionConfig
-from profuse.models.sequential.deepgoplus import (
-    DeepGOPlus,
-    DeepGOPlusConfig,
-    DeepGOPlusPresetConfig,
-    build_deepgoplus,
+from profuse.models.sequential.protein_cnn import (
+    ProteinCNN,
+    ProteinCNNConfig,
+    ProteinCNNPresetConfig,
+    build_protein_cnn,
 )
 from profuse.models.sequential.emb_mlp import (
     EmbeddingMLP,
@@ -35,18 +34,18 @@ from profuse.models.sequential.esm_mlp import (
     ESMMLPPresetConfig,
     build_esm_mlp,
 )
-from profuse.models.sequential.interlabelgo import (
-    InterLabelGOConfig,
-    InterLabelGOModel,
-    InterLabelGOPresetConfig,
-    build_interlabelgo,
+from profuse.models.sequential.protein_layer_fusion import (
+    ProteinLayerFusion,
+    ProteinLayerFusionConfig,
+    ProteinLayerFusionPresetConfig,
+    build_protein_layer_fusion,
 )
-from profuse.models.sequential.po2go import PO2GO, PO2GOConfig
-from profuse.models.structural.deepfri import (
-    DeepFRI,
-    DeepFRIConfig,
-    DeepFRIPresetConfig,
-    build_deepfri,
+from profuse.models.sequential.protein_go_fusion import ProteinGOFusion, ProteinGOFusionConfig
+from profuse.models.structural.protein_structure_gnn import (
+    ProteinStructureGNN,
+    ProteinStructureGNNConfig,
+    ProteinStructureGNNPresetConfig,
+    build_protein_structure_gnn,
 )
 
 
@@ -137,20 +136,20 @@ def _smoke_batch(feature_key: str = "seq"):
             EmbeddingMLP,
         ),
         (
-            "deepgoplus",
+            "protein_cnn",
             lambda: BaseModel.create(
-                DeepGOPlus,
-                config=DeepGOPlusConfig(
+                ProteinCNN,
+                config=ProteinCNNConfig(
                     protein_encoder=ProteinCNNEncoderConfig(nb_filters=16, max_kernel=8, step=8),
                     head=_embedding_head(),
                 ),
             ),
-            DeepGOPlus,
+            ProteinCNN,
         ),
         (
-            "deepgoplus_preset",
-            lambda: build_deepgoplus(
-                DeepGOPlusPresetConfig(
+            "protein_cnn_preset",
+            lambda: build_protein_cnn(
+                ProteinCNNPresetConfig(
                     nb_filters=16,
                     min_kernel=8,
                     max_kernel=8,
@@ -158,7 +157,7 @@ def _smoke_batch(feature_key: str = "seq"):
                     num_classes=3,
                 )
             ),
-            DeepGOPlus,
+            ProteinCNN,
         ),
         (
             "esm_mlp",
@@ -186,10 +185,10 @@ def _smoke_batch(feature_key: str = "seq"):
             ESMMLP,
         ),
         (
-            "deepfri",
+            "protein_structure_gnn",
             lambda: BaseModel.create(
-                DeepFRI,
-                config=DeepFRIConfig(
+                ProteinStructureGNN,
+                config=ProteinStructureGNNConfig(
                     protein_encoder=GNNEncoderConfig(
                         model_name="GCN",
                         n_hid=[8, 8],
@@ -200,12 +199,12 @@ def _smoke_batch(feature_key: str = "seq"):
                     head=_embedding_head(),
                 ),
             ),
-            DeepFRI,
+            ProteinStructureGNN,
         ),
         (
-            "deepfri_preset",
-            lambda: build_deepfri(
-                DeepFRIPresetConfig(
+            "protein_structure_gnn_preset",
+            lambda: build_protein_structure_gnn(
+                ProteinStructureGNNPresetConfig(
                     gnn_kind="GCN",
                     hidden=[8, 8],
                     activations=["relu", "relu"],
@@ -213,13 +212,13 @@ def _smoke_batch(feature_key: str = "seq"):
                     num_classes=3,
                 )
             ),
-            DeepFRI,
+            ProteinStructureGNN,
         ),
         (
-            "interlabel_go",
+            "protein_layer_fusion",
             lambda: BaseModel.create(
-                InterLabelGOModel,
-                config=InterLabelGOConfig(
+                ProteinLayerFusion,
+                config=ProteinLayerFusionConfig(
                     protein_encoder=ESMEncoderConfig(model="ESM-2-3B", layers=[34, 35, 36]),
                     pooling=ReducePoolingConfig("mean"),
                     fusion=MLPFusionConfig(
@@ -237,12 +236,12 @@ def _smoke_batch(feature_key: str = "seq"):
                     head=FunctionHeadConfig(output_dim=3, hidden_dims=[4], dropout=0.0),
                 ),
             ),
-            InterLabelGOModel,
+            ProteinLayerFusion,
         ),
         (
-            "interlabel_go_preset",
-            lambda: build_interlabelgo(
-                InterLabelGOPresetConfig(
+            "protein_layer_fusion_preset",
+            lambda: build_protein_layer_fusion(
+                ProteinLayerFusionPresetConfig(
                     esm_model="ESM-2-3B",
                     esm_layers=[34, 35, 36],
                     pooling="mean",
@@ -253,13 +252,13 @@ def _smoke_batch(feature_key: str = "seq"):
                     num_classes=3,
                 )
             ),
-            InterLabelGOModel,
+            ProteinLayerFusion,
         ),
         (
-            "po2go",
+            "protein_go_fusion",
             lambda: BaseModel.create(
-                PO2GO,
-                config=PO2GOConfig(
+                ProteinGOFusion,
+                config=ProteinGOFusionConfig(
                     protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=None),
                     pooling=ReducePoolingConfig("mean"),
                     go_encoder={},
@@ -268,7 +267,7 @@ def _smoke_batch(feature_key: str = "seq"):
                     candidate_go_terms=["GO:0000001", "GO:0000002", "GO:0000003"],
                 ),
             ),
-            PO2GO,
+            ProteinGOFusion,
         ),
     ],
 )

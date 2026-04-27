@@ -5,6 +5,7 @@ import torch.nn as nn
 from safetensors.torch import save_model as st_save_model, load_model as st_load_model
 from safetensors.torch import save_file as st_save_file, load_file as st_load_file
 import hashlib
+from pathlib import Path
 from typing import Dict, Any, Optional, Union, Type, Tuple
 import abc
 from omegaconf import DictConfig, OmegaConf
@@ -91,15 +92,34 @@ class ProfuseHubEstimatorMixin(ProfuseHubArtifactMixin):
 # Model Registry (models only)
 # ==============================
 MODEL_REGISTRY: Dict[str, Type[nn.Module]] = {}
-MODEL_IMPORT_PATHS: Dict[str, str] = {
-    "deepgoplus": "profuse.models.sequential.deepgoplus",
-    "esm_mlp": "profuse.models.sequential.esm_mlp",
+
+CANONICAL_MODEL_IMPORT_PATHS: Dict[str, str] = {
+    "protein_cnn": "profuse.models.sequential.protein_cnn",
+    "protein_sequence_transformer_mlp": "profuse.models.sequential.esm_mlp",
     "embedding_mlp": "profuse.models.sequential.emb_mlp",
-    "interlabel_go": "profuse.models.sequential.interlabelgo",
-    "po2go": "profuse.models.sequential.po2go",
-    "deepfri": "profuse.models.structural.deepfri",
+    "protein_embedding_mlp": "profuse.models.sequential.emb_mlp",
+    "protein_layer_fusion": "profuse.models.sequential.protein_layer_fusion",
+    "protein_go_fusion": "profuse.models.sequential.protein_go_fusion",
+    "protein_structure_gnn": "profuse.models.structural.protein_structure_gnn",
     "ensemble": "profuse.models.ensemble.hub",
 }
+
+LEGACY_MODEL_KEY_ALIASES: Dict[str, str] = {
+    "deepgoplus": "protein_cnn",          
+    "esm_mlp": "protein_sequence_transformer_mlp",
+    "deepfri": "protein_structure_gnn",  
+    "po2go": "protein_go_fusion",       
+    "interlabel_go": "protein_layer_fusion", 
+}
+
+MODEL_IMPORT_PATHS: Dict[str, str] = {
+    **CANONICAL_MODEL_IMPORT_PATHS,
+    **{
+        legacy_key: CANONICAL_MODEL_IMPORT_PATHS[new_key]
+        for legacy_key, new_key in LEGACY_MODEL_KEY_ALIASES.items()
+    },
+}
+
 SUPPORTED_CONFIG_FILES: Tuple[str, ...] = ("config.json", "config.yaml")
 
 def register_model(key: str):
@@ -110,21 +130,38 @@ def register_model(key: str):
     return deco
 
 
+def resolve_model_key(model_key: str) -> str:
+    return LEGACY_MODEL_KEY_ALIASES.get(model_key, model_key)
+
+
 def ensure_model_registered(model_key: str) -> None:
+    canonical_key = resolve_model_key(model_key)
+
     if model_key in MODEL_REGISTRY:
         return
 
-    module_path = MODEL_IMPORT_PATHS.get(model_key, None)
+    if canonical_key in MODEL_REGISTRY:
+        MODEL_REGISTRY[model_key] = MODEL_REGISTRY[canonical_key]
+        return
+
+    module_path = MODEL_IMPORT_PATHS.get(model_key)
     if module_path is None:
         raise ValueError(
             f"Unknown model_key '{model_key}' and no import path is registered for it."
         )
 
     importlib.import_module(module_path)
-    if model_key not in MODEL_REGISTRY:
-        raise ValueError(
-            f"Model key '{model_key}' was not registered after importing '{module_path}'."
-        )
+
+    if canonical_key in MODEL_REGISTRY:
+        MODEL_REGISTRY[model_key] = MODEL_REGISTRY[canonical_key]
+        return
+
+    if model_key in MODEL_REGISTRY:
+        return
+
+    raise ValueError(
+        f"Model key '{model_key}' was not registered after importing '{module_path}'."
+    )
 
 
 def _preferred_weight_filenames(config_name: str) -> Tuple[str, ...]:
@@ -374,6 +411,103 @@ def load_pretrained_model(
         config_path=config_path,
         weights_path=weights_path,
         label_map_path=label_map_path,
+        map_location=map_location,
+        strict=strict,
+    )
+
+
+def is_saved_pretrained_dir(model_dir: Union[str, Path]) -> bool:
+    model_dir = Path(model_dir)
+    return (model_dir / "config.json").is_file() and any(
+        (model_dir / filename).is_file()
+        for filename in ("pytorch_model.safetensors", "model.pt", "pytorch_model.bin")
+    )
+
+
+def push_saved_pretrained_dir_to_hub(
+    *,
+    model_dir: Union[str, Path],
+    repo_id: str,
+    private: bool = True,
+    token: Optional[str] = None,
+    commit_message: str = "Upload ProFuSE model",
+) -> None:
+    try:
+        from huggingface_hub import HfApi
+    except ImportError as exc:
+        raise RuntimeError(
+            "Pushing saved model directories requires `huggingface_hub`."
+        ) from exc
+
+    api = HfApi(token=token)
+    api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    api.upload_folder(
+        repo_id=repo_id,
+        repo_type="model",
+        folder_path=str(model_dir),
+        commit_message=commit_message,
+    )
+
+
+def push_checkpoint_model_to_hub(
+    *,
+    model_dir: Union[str, Path],
+    repo_id: str,
+    model_filename: Optional[str] = None,
+    private: bool = True,
+    token: Optional[str] = None,
+    commit_message: str = "Upload ProFuSE model",
+    map_location: str = "cpu",
+    strict: bool = True,
+) -> None:
+    resolved_model_filename = model_filename or BaseModel.discover_model_filename(model_dir)
+    model = BaseModel.load_from_dir(
+        str(model_dir),
+        filename=resolved_model_filename,
+        map_location=map_location,
+        strict=strict,
+    )
+    if not hasattr(model, "push_to_hub"):
+        raise TypeError(
+            f"Loaded model type {type(model).__name__} does not support push_to_hub()."
+        )
+
+    model.push_to_hub(
+        repo_id=repo_id,
+        private=private,
+        token=token,
+        commit_message=commit_message,
+    )
+
+
+def push_local_model_to_hub(
+    *,
+    model_dir: Union[str, Path],
+    repo_id: str,
+    model_filename: Optional[str] = None,
+    private: bool = True,
+    token: Optional[str] = None,
+    commit_message: str = "Upload ProFuSE model",
+    map_location: str = "cpu",
+    strict: bool = True,
+) -> None:
+    if is_saved_pretrained_dir(model_dir):
+        push_saved_pretrained_dir_to_hub(
+            model_dir=model_dir,
+            repo_id=repo_id,
+            private=private,
+            token=token,
+            commit_message=commit_message,
+        )
+        return
+
+    push_checkpoint_model_to_hub(
+        model_dir=model_dir,
+        repo_id=repo_id,
+        model_filename=model_filename,
+        private=private,
+        token=token,
+        commit_message=commit_message,
         map_location=map_location,
         strict=strict,
     )

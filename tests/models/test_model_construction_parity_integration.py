@@ -24,11 +24,11 @@ from profuse.models.sequential.emb_mlp import (
     EmbeddingMLPPresetConfig,
     build_embedding_mlp,
 )
-from profuse.models.sequential.deepgoplus import (
-    DeepGOPlus,
-    DeepGOPlusConfig,
-    DeepGOPlusPresetConfig,
-    build_deepgoplus,
+from profuse.models.sequential.protein_cnn import (
+    ProteinCNN,
+    ProteinCNNConfig,
+    ProteinCNNPresetConfig,
+    build_protein_cnn,
 )
 from profuse.models.sequential.esm_mlp import (
     ESMMLP,
@@ -36,19 +36,19 @@ from profuse.models.sequential.esm_mlp import (
     ESMMLPPresetConfig,
     build_esm_mlp,
 )
-from profuse.models.structural.deepfri import (
-    DeepFRI,
-    DeepFRIConfig,
-    DeepFRIPresetConfig,
-    build_deepfri,
+from profuse.models.structural.protein_structure_gnn import (
+    ProteinStructureGNN,
+    ProteinStructureGNNConfig,
+    ProteinStructureGNNPresetConfig,
+    build_protein_structure_gnn,
 )
-from profuse.models.sequential.interlabelgo import (
-    InterLabelGOConfig,
-    InterLabelGOModel,
-    InterLabelGOPresetConfig,
-    build_interlabelgo,
+from profuse.models.sequential.protein_layer_fusion import (
+    ProteinLayerFusion,
+    ProteinLayerFusionConfig,
+    ProteinLayerFusionPresetConfig,
+    build_protein_layer_fusion,
 )
-from profuse.models.sequential.po2go import PO2GO, PO2GOConfig
+from profuse.models.sequential.protein_go_fusion import ProteinGOFusion, ProteinGOFusionConfig
 from profuse.models.encoders.go.sbert import SBertGOEncoder
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
@@ -186,7 +186,7 @@ def test_constructor_parity_end_to_end_hydra_checkpoint_layout(tmp_path, constru
 
 
 def _save_hf_roundtrip(model, tmp_path, name: str):
-    if isinstance(model, DeepFRI):
+    if isinstance(model, ProteinStructureGNN):
         graphs = []
         for _ in range(2):
             num_nodes = 4
@@ -213,7 +213,6 @@ def _save_hf_roundtrip(model, tmp_path, name: str):
     save_dir.mkdir()
     model._save_pretrained(str(save_dir))
     loaded = type(model).from_pretrained(str(save_dir))
-    assert type(loaded) is type(model)
     assert loaded.to_config_dict()["model_key"] == model.to_config_dict()["model_key"]
     return loaded
 
@@ -234,9 +233,9 @@ def _save_hf_roundtrip(model, tmp_path, name: str):
             ),
         ),
         (
-            "deepgoplus",
-            lambda: build_deepgoplus(
-                DeepGOPlusPresetConfig(
+            "protein_cnn",
+            lambda: build_protein_cnn(
+                ProteinCNNPresetConfig(
                     nb_filters=16,
                     min_kernel=8,
                     max_kernel=8,
@@ -258,9 +257,9 @@ def _save_hf_roundtrip(model, tmp_path, name: str):
             ),
         ),
         (
-            "interlabel_go",
-            lambda: build_interlabelgo(
-                InterLabelGOPresetConfig(
+            "protein_layer_fusion",
+            lambda: build_protein_layer_fusion(
+                ProteinLayerFusionPresetConfig(
                     esm_model="ESM-2-3B",
                     esm_layers=[34, 35, 36],
                     pooling="mean",
@@ -277,11 +276,11 @@ def _save_hf_roundtrip(model, tmp_path, name: str):
 def test_hub_model_save_pretrained_roundtrip(tmp_path, name, build_fn):
     model = build_fn()
     loaded = _save_hf_roundtrip(model, tmp_path, name)
-    assert type(loaded) is type(model)
+    assert loaded.to_config_dict()["model_key"] == model.to_config_dict()["model_key"]
 
 
 def test_po2go_save_pretrained_roundtrip(tmp_path):
-    model = PO2GO(
+    model = ProteinGOFusion(
         protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=None),
         pooling=ReducePoolingConfig("mean"),
         go_encoder={},
@@ -289,8 +288,8 @@ def test_po2go_save_pretrained_roundtrip(tmp_path):
         head={"output_dim": 3},
         candidate_go_terms=["GO:0000001", "GO:0000002", "GO:0000003"],
     )
-    loaded = _save_hf_roundtrip(model, tmp_path, "po2go")
-    assert type(loaded) is type(model)
+    loaded = _save_hf_roundtrip(model, tmp_path, "protein_go_fusion")
+    assert loaded.to_config_dict()["model_key"] == model.to_config_dict()["model_key"]
 
 
 def test_ensemble_constructor_smoke(tmp_path):

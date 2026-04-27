@@ -475,7 +475,8 @@ class TestNaiveBaseline:
 class TestBlastBaseline:
     """Test the BlastBaseline implementation."""
 
-    def test_initialization(self):
+    @patch("profuse.models.baselines.blast.check_executable", return_value="/usr/bin/blastp")
+    def test_initialization(self, _mock_check_exec):
         """Test BlastBaseline initialization."""
         baseline = BlastBaseline(
             scoring_scheme="bitscore", k=5, evalue_threshold=1e-5, blast_exe="blastp"
@@ -485,8 +486,9 @@ class TestBlastBaseline:
         assert baseline.evalue_threshold == 1e-5
         assert baseline.blast_exe.endswith("blastp")
 
+    @patch("profuse.models.baselines.blast.check_executable", return_value="/usr/bin/blastp")
     @patch("subprocess.run")
-    def test_train_creates_database(self, mock_run, sample_protein_dataset):
+    def test_train_creates_database(self, mock_run, _mock_check_exec, sample_protein_dataset):
         """Test that training creates BLAST database."""
         mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
 
@@ -499,8 +501,9 @@ class TestBlastBaseline:
         fasta_path = f"{baseline.db_path}.fasta"
         assert Path(fasta_path).exists()
 
+    @patch("profuse.models.baselines.blast.check_executable", return_value="/usr/bin/blastp")
     @patch("subprocess.run")
-    def test_predict(self, mock_run, sample_protein_dataset):
+    def test_predict(self, mock_run, _mock_check_exec, sample_protein_dataset):
         """Test BlastBaseline prediction."""
         # Mock the subprocess calls - makeblastdb first, then blastp
         blastp_output = "TEST001\tP31946\t900\t1e-100\t95.0\t98.0\t100\t100\t100\n"
@@ -756,9 +759,10 @@ class TestErrorHandling:
         assert isinstance(predictions, list)
         assert len(predictions) == 0  # Empty dataset should return empty list
 
+    @patch("profuse.models.baselines.blast.check_executable", return_value="/usr/bin/blastp")
     @patch("subprocess.run")
     @pytest.mark.alignment
-    def test_subprocess_error_handling(self, mock_run, sample_protein_dataset):
+    def test_subprocess_error_handling(self, mock_run, _mock_check_exec, sample_protein_dataset):
         """Test handling of subprocess errors in alignment-based baselines."""
         mock_run.side_effect = subprocess.CalledProcessError(
             1, "makeblastdb", stderr=b"Database creation failed"

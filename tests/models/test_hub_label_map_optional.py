@@ -4,13 +4,13 @@ from omegaconf import OmegaConf
 import profuse.models.hub as hub_module
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
-from profuse.models.sequential.deepgoplus import DeepGOPlus, DeepGOPlusConfig
+from profuse.models.sequential.protein_cnn import ProteinCNN, ProteinCNNConfig
 from profuse.models.sequential.emb_mlp import EmbeddingMLP
 
 
 def test_from_pretrained_hub_works_without_label_map(monkeypatch, tmp_path):
-    model = DeepGOPlus.from_config(
-        DeepGOPlusConfig(
+    model = ProteinCNN.from_config(
+        ProteinCNNConfig(
             protein_encoder=ProteinCNNEncoderConfig(nb_filters=32, max_kernel=16, step=8),
             head=FunctionHeadConfig(output_dim=3, hidden_dims=[8], dropout=0.0),
         )
@@ -33,7 +33,7 @@ def test_from_pretrained_hub_works_without_label_map(monkeypatch, tmp_path):
 
     monkeypatch.setattr(hub_module, "hf_hub_download", fake_hf_hub_download)
 
-    loaded = DeepGOPlus._from_pretrained(
+    loaded = ProteinCNN._from_pretrained(
         model_id="org/repo",
         revision="main",
         cache_dir=str(tmp_path),
@@ -42,7 +42,7 @@ def test_from_pretrained_hub_works_without_label_map(monkeypatch, tmp_path):
         token=None,
     )
 
-    assert isinstance(loaded, DeepGOPlus)
+    assert isinstance(loaded, ProteinCNN)
 
     for (n1, p1), (n2, p2) in zip(model.named_parameters(), loaded.named_parameters()):
         assert n1 == n2

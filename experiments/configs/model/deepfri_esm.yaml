@@ -1,6 +1,6 @@
 defaults:
   - /pooling@pooling: sum
-  - /prediction_head@heads: deepfri_paper
+  - /prediction_head@heads: deepfri
   - _self_
 
 # DeepFRI variant with precomputed residue embeddings as node features.

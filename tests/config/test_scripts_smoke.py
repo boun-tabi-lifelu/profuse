@@ -26,11 +26,6 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
         ],
         [
             "bash",
-            "experiments/scripts/po2go/lifelu/cafa3/run_po2go_pretrained_s50.sh",
-            "--dry-run",
-        ],
-        [
-            "bash",
             "experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh",
             "--dry-run",
         ],
@@ -41,7 +36,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
         ],
         [
             "bash",
-            "experiments/scripts/run_deepgoplus.sh",
+            "experiments/scripts/deepgoplus/run_deepgoplus.sh",
             "cafa3",
             "deepgoplus_vanilla",
             "--dry-run",

@@ -155,6 +155,33 @@ def test_push_to_hub_accepts_legacy_repo_keys_and_pushes_parquet(tmp_path, monke
     assert len(_FakeDatasetDict.push_calls) == 0
 
 
+def test_push_to_hub_can_skip_raw_archive_uploads(tmp_path, monkeypatch):
+    _install_fake_hf_modules(monkeypatch)
+    output_dir, shard_paths, parquet_path = _prepare_embedding_files(tmp_path)
+
+    cfg = OmegaConf.create(
+        {
+            "hf_repo_id": "org/embeddings-repo",
+            "hf_private": False,
+        }
+    )
+
+    _push_to_hub_from_local(
+        output_dir=output_dir,
+        shard_paths=shard_paths,
+        model_name="ESM-1b",
+        level="protein",
+        embed_cfg=cfg,
+        parquet_path=parquet_path,
+        upload_archive_files=False,
+    )
+
+    assert len(_FakeHfApi.create_repo_calls) == 1
+    assert len(_FakeHfApi.upload_file_calls) == 0
+    assert len(_FakeDatasetsModule.load_dataset_calls) == 1
+    assert _FakeLoadedDataset.push_calls[0]["repo_id"] == "org/embeddings-repo"
+
+
 def test_push_to_hub_residue_falls_back_to_manifest_dataset(tmp_path, monkeypatch):
     _install_fake_hf_modules(monkeypatch)
     output_dir, shard_paths, _ = _prepare_embedding_files(tmp_path)

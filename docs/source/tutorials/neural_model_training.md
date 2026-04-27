@@ -39,7 +39,7 @@ config normalization, and registry integration.
 Supported entrypoints:
 - `BaseModel.create(...)` with class/config references (recommended)
 - Direct model class construction (valid for explicit Python orchestration)
-- Preset builders like `build_deepgoplus(...)` and `build_embedding_mlp(...)`
+- Preset builders like `build_protein_cnn(...)` and `build_embedding_mlp(...)`
 
 Edge cases to keep in mind:
 - Keep encoder and featuriser feature keys aligned for precomputed embeddings.
@@ -147,18 +147,18 @@ These preset configs map to builder-style APIs internally.
 ## 3) Builder-based preset approach (`build_*`)
 
 ProFuSE exposes Python builders for preset-like model construction:
-- `build_deepgoplus`
+- `build_protein_cnn`
 - `build_esm_mlp`
-- `build_interlabelgo`
+- `build_protein_layer_fusion`
 - `build_embedding_mlp`
-- `build_deepfri`
+- `build_protein_structure_gnn`
 
-### Example: DeepGOPlus builder
+### Example: ProteinCNN builder
 
 ```python
-from profuse.models.sequential.deepgoplus import DeepGOPlusPresetConfig, build_deepgoplus
+from profuse.models.sequential.protein_cnn import ProteinCNNPresetConfig, build_protein_cnn
 
-preset = DeepGOPlusPresetConfig(
+preset = ProteinCNNPresetConfig(
     nb_filters=512,
     min_kernel=8,
     max_kernel=128,
@@ -166,7 +166,7 @@ preset = DeepGOPlusPresetConfig(
     num_classes=7224,
     aspect="MFO",
 )
-model = build_deepgoplus(preset)
+  model = build_protein_cnn(preset)
 ```
 
 ### Example: ESM-MLP builder

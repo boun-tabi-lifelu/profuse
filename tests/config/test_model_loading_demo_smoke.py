@@ -197,6 +197,11 @@ def test_catalog_artifacts_dry_run_smoke(tmp_path: Path) -> None:
     planned = {item["model_key"] for item in payload["planned"]}
     skipped = {item["model_key"] for item in payload["skipped"]}
 
-    assert {"deepgoplus", "deepfri", "embedding_mlp"} <= planned
-    assert {"esm_mlp", "po2go", "interlabel_go", "ensemble"} <= skipped
+    assert {"protein_cnn", "protein_structure_gnn", "protein_embedding_mlp"} <= planned
+    assert {
+        "protein_sequence_transformer_mlp",
+        "protein_go_fusion",
+        "protein_layer_fusion",
+        "ensemble",
+    } <= skipped
     assert payload["created"] == []

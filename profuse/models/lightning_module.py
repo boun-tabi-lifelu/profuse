@@ -26,6 +26,8 @@ class BaseLightningModule(pl.LightningModule):
         super().__init__()
         logger.info("Initializing LightningModule")
         logger.info(f"Config: {cfg}")
+        
+        cfg = OmegaConf.create(OmegaConf.to_container(cfg, resolve=True))
         self.cfg = cfg
 
         self.model = BaseModel.from_config(cfg.model)
