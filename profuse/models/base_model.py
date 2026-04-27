@@ -260,7 +260,7 @@ class BaseModel(nn.Module, abc.ABC):
                 f"BatchProteinEmbeddingOutput, got {type(protein_repr)}"
             )
 
-    def encoder_go(
+    def encode_go(
         self,
         go_input: BatchGOInput,
     ) -> BatchGOEmbeddingOutput:
@@ -278,7 +278,7 @@ class BaseModel(nn.Module, abc.ABC):
         """
 
         if self.go_encoder is None:
-            raise ValueError("BaseModel.encoder_go() called but go_encoder is None.")
+            raise ValueError("BaseModel.encode_go() called but go_encoder is None.")
 
         if self.go_featuriser is not None:
             go_input = self.go_featuriser(go_input)
@@ -296,12 +296,21 @@ class BaseModel(nn.Module, abc.ABC):
         if "early" in self.fusions:
             protein_repr = self.fusions["early"](protein_repr)
 
-        if isinstance(protein_repr, BatchResidueEmbeddingOutput) and self.pooling is not None:
+        if isinstance(protein_repr, BatchResidueEmbeddingOutput):
+            if self.pooling is None:
+                raise ValueError(
+                    "protein_encoder returned residue-level embeddings but pooling is None. "
+                    "Set a pooling strategy in the model config."
+                )
             protein_repr = self.pooling(protein_repr)
-        elif isinstance(protein_repr, BatchProteinEmbeddingOutput) and self.pooling is None:
-            pass
+        elif isinstance(protein_repr, BatchProteinEmbeddingOutput):
+            if self.pooling is not None:
+                protein_repr = self.pooling(protein_repr)
         else:
-            raise ValueError(f"protein_encoder must return BatchResidueEmbeddingOutput or BatchProteinEmbeddingOutput, got {type(protein_repr)}")
+            raise ValueError(
+                f"protein_encoder must return BatchResidueEmbeddingOutput or "
+                f"BatchProteinEmbeddingOutput, got {type(protein_repr)}"
+            )
 
         # If crossmodal fusion is configured but no GO batch is provided,
         # auto-construct a shared candidate GO set from available vocab.
