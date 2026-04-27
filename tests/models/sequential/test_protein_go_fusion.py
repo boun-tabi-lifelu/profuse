@@ -1,10 +1,16 @@
 import torch
 import pytest
 import torch.nn as nn
+from omegaconf import OmegaConf
 from profuse.models.sequential.protein_go_fusion import ProteinGOFusion
 from profuse.models.fusion.latent_fusion import LatentFusion
 from profuse.models.prediction_heads.classifier import FunctionPredictionHead
-from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
+from profuse.models.encoders.base import (
+    BaseProteinEncoder,
+    BaseGOEncoder,
+    PrecomputedGOEncoder,
+    PrecomputedProteinEncoder,
+)
 from profuse.models.pooling.base import ReducePooling
 from profuse.models.schema.inputs import BatchProteinInput, BatchGOInput
 from profuse.models.schema.outputs import BatchResidueEmbeddingOutput, BatchGOEmbeddingOutput
@@ -312,3 +318,43 @@ def test_protein_go_fusion_default_refinement_head_defaults():
     assert head_cfg["dropout"] == 0.1
     assert head_cfg["activation"] == "relu"
     assert head_cfg["residual"] is False
+
+
+def test_protein_go_fusion_accepts_hydra_dictconfig_targets():
+    cfg = OmegaConf.create(
+        {
+            "protein_encoder": {
+                "_target_": "profuse.models.encoders.base.PrecomputedProteinEncoder",
+                "feature_key": "esm1b",
+            },
+            "go_encoder": {
+                "_target_": "profuse.models.encoders.base.PrecomputedGOEncoder",
+                "feature_key": "anc2vec",
+                "source_name": "anc2vec",
+                "embedding_dim": 256,
+            },
+            "fusion": {
+                "_target_": "profuse.models.fusion.latent_fusion.LatentFusion",
+                "protein_dim": 1280,
+                "label_dim": 256,
+                "latent_dim": 64,
+                "learn_term_bias": True,
+                "term_bias_num_terms": 3,
+            },
+            "head": {
+                "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                "input_dim": None,
+                "output_dim": 3,
+                "hidden_dims": [8],
+            },
+            "label2id": {"GO:0001": 0, "GO:0002": 1, "GO:0003": 2},
+        }
+    )
+
+    model = ProteinGOFusion(**cfg)
+
+    assert isinstance(model.protein_encoder, PrecomputedProteinEncoder)
+    assert model.protein_encoder.feature_key == "esm1b"
+    assert isinstance(model.go_encoder, PrecomputedGOEncoder)
+    assert model.go_encoder.feature_key == "anc2vec"
+    assert model.heads[0].get_config()["output_dim"] == 3
