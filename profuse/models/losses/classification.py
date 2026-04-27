@@ -81,10 +81,10 @@ class BCEWithLogitsPerClassPosWeightLoss(BaseClassificationObjective):
         targets = targets.to(dtype=predictions.dtype, device=predictions.device)
 
         if self.pos_weight is None:
-            # compute per-class from batch
-            num_pos = targets.sum(dim=0)          # (C,)
-            num_neg = (1.0 - targets).sum(dim=0)  # (C,)
-            pos_weight = (num_neg / num_pos.clamp_min(1.0)).detach()
+            num_pos = targets.sum(dim=0)
+            num_neg = (1.0 - targets).sum(dim=0)
+            ratio = (num_neg.clamp_min(1.0) / num_pos.clamp_min(1.0)).clamp(max=50.0)
+            pos_weight = torch.log(ratio + 1e-8).detach()
         else:
             pos_weight = self.pos_weight.to(predictions.device)
 

@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, Literal
 import torch
@@ -135,7 +136,11 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
             )
             self.set_class_weight(ia_weight)
 
-    def set_pos_weight(self, pos_weight: torch.Tensor) -> None:
+    def set_pos_weight(self, pos_weight) -> None:
+        if isinstance(pos_weight, Mapping):
+            pos_weight = [v for _, v in sorted(pos_weight.items(), key=lambda x: int(x[0]))]
+        if not isinstance(pos_weight, torch.Tensor):
+            pos_weight = torch.as_tensor(pos_weight, dtype=torch.float32)
         if pos_weight.ndim != 1 or pos_weight.numel() != self.num_classes:
             raise ValueError("pos_weight must be 1D with length=num_classes")
         self.register_buffer("pos_weight_buf", pos_weight.detach().clone())

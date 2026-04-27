@@ -1,7 +1,7 @@
 import torch 
 import logging
 from pathlib import Path
-from typing import Dict, Optional, Literal, Union, Sequence
+from typing import Dict, List, Optional, Literal, Union, Sequence
 from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
 from pytorch_lightning import LightningDataModule
@@ -42,7 +42,10 @@ def compute_pos_weight_from_records(records: Sequence) -> Optional[torch.Tensor]
 
     num_pos = labels.sum(dim=0)
     num_neg = labels.shape[0] - num_pos
-    return (num_neg / num_pos.clamp_min(1.0)).detach()
+    pos = num_pos.clamp_min(1.0)
+    neg = num_neg.clamp_min(1.0)
+    ratio = (neg / pos).clamp(max=50.0)
+    return torch.log(ratio + 1e-8).detach()
 
 class ProteinDataModule(LightningDataModule):
     """A thin wrapper around the manager to provide DataLoaders for training.
@@ -64,6 +67,8 @@ class ProteinDataModule(LightningDataModule):
         support_threshold: Optional[int] = None,
         go_obo_path: Optional[Path] = None,
         label_map_path: Optional[Path] = None,
+        exclude_terms: Optional[List[str]] = None,
+        exclude_generic: bool = False,
          
         # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
@@ -124,6 +129,8 @@ class ProteinDataModule(LightningDataModule):
                 report_stats=report_stats,
                 support_threshold=support_threshold,
                 go_obo_path=go_obo_path,
+                exclude_terms=exclude_terms,
+                exclude_generic=exclude_generic,
             )
         else:
             logger.info("Using provided ProteinDatasetManager.")

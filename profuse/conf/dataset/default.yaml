@@ -18,3 +18,5 @@ device: null
 label_map_path: null
 go_obo_path: null
 support_threshold: null
+exclude_terms: null
+exclude_generic: true

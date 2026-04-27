@@ -133,13 +133,19 @@ def _save_and_push_model_if_requested(model, run_dir: Path, save_cfg: DictConfig
     logger.info("Model pushed to HF Hub: %s", repo_id)
 
 
+_POS_WEIGHT_TARGETS = frozenset({
+    "profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss",
+    "profuse.models.losses.interlabelgo.InterLabelCompositeLoss",
+})
+
+
 def _resolve_objective_pos_weight(cfg: DictConfig, loader: ProteinDataModule) -> None:
     objective_cfg = cfg.get("objective")
     if objective_cfg is None:
         return
 
     target = objective_cfg.get("_target_", None)
-    if target != "profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss":
+    if target not in _POS_WEIGHT_TARGETS:
         return
     if objective_cfg.get("pos_weight", None) is not None:
         return
@@ -148,14 +154,14 @@ def _resolve_objective_pos_weight(cfg: DictConfig, loader: ProteinDataModule) ->
     if pos_weight is None:
         logger.warning(
             "Could not derive objective.pos_weight from train labels; "
-            "BCEWithLogitsPerClassPosWeightLoss will fall back to batch-local weights."
+            "falling back to batch-local weights."
         )
         return
 
     OmegaConf.update(
         cfg,
         "objective.pos_weight",
-        [float(value) for value in pos_weight.tolist()],
+        [float(v) for v in pos_weight.tolist()],
         force_add=True,
     )
     logger.info("Resolved objective.pos_weight from train split labels.")
