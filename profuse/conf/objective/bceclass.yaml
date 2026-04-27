@@ -1,0 +1,4 @@
+_target_: profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss
+
+num_classes: ${dataset.num_classes}
+pos_weight: null

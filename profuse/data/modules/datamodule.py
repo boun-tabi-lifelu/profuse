@@ -1,7 +1,7 @@
 import torch 
 import logging
 from pathlib import Path
-from typing import Dict, Optional, Literal, Union
+from typing import Dict, Optional, Literal, Union, Sequence
 from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
 from pytorch_lightning import LightningDataModule
@@ -22,6 +22,27 @@ DATASET_BY_TYPE: Dict[DatasetType, type] = {
     "sequence": SequenceDataset,
     "structure": StructureDataset,
 }
+
+
+def compute_pos_weight_from_records(records: Sequence) -> Optional[torch.Tensor]:
+    label_rows = []
+    for record in records:
+        if record.labels is None:
+            continue
+        label_rows.append(torch.as_tensor(record.labels, dtype=torch.float32))
+
+    if not label_rows:
+        return None
+
+    labels = torch.stack(label_rows)
+    if labels.ndim != 2:
+        raise ValueError(
+            "Expected train labels to be a 2D multi-hot matrix for pos_weight computation."
+        )
+
+    num_pos = labels.sum(dim=0)
+    num_neg = labels.shape[0] - num_pos
+    return (num_neg / num_pos.clamp_min(1.0)).detach()
 
 class ProteinDataModule(LightningDataModule):
     """A thin wrapper around the manager to provide DataLoaders for training.
@@ -131,6 +152,8 @@ class ProteinDataModule(LightningDataModule):
         self.structure_processed_dir = structure_processed_dir
         self.structure_build_if_missing = structure_build_if_missing
         self._train = self._val = self._test = None
+        self.class_weights = None
+        self.pos_weight = None
 
 
         if isinstance(self.dataset_type, str):
@@ -185,6 +208,7 @@ class ProteinDataModule(LightningDataModule):
             logger.warning("Test dataset is empty!")
 
         self.class_weights = self.mgr.dataset.get_class_weights() if self.mgr.dataset.has_labels() else None
+        self.pos_weight = compute_pos_weight_from_records(self._train.records)
         
 
     

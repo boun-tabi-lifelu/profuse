@@ -7,7 +7,7 @@ from omegaconf import DictConfig, OmegaConf
 from profuse.data.modules.loader_defaults import resolve_loader_settings
 from profuse.models.lightning_module import BaseLightningModule
 from profuse.models.utils import load_torch_checkpoint
-from profuse.data.modules.datamodule import ProteinDataModule
+from profuse.data.modules.datamodule import ProteinDataModule, compute_pos_weight_from_records
 from profuse.data.runtime_split import run_runtime_split
 from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
@@ -133,6 +133,34 @@ def _save_and_push_model_if_requested(model, run_dir: Path, save_cfg: DictConfig
     logger.info("Model pushed to HF Hub: %s", repo_id)
 
 
+def _resolve_objective_pos_weight(cfg: DictConfig, loader: ProteinDataModule) -> None:
+    objective_cfg = cfg.get("objective")
+    if objective_cfg is None:
+        return
+
+    target = objective_cfg.get("_target_", None)
+    if target != "profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss":
+        return
+    if objective_cfg.get("pos_weight", None) is not None:
+        return
+
+    pos_weight = compute_pos_weight_from_records(loader.mgr.get_split_records("train"))
+    if pos_weight is None:
+        logger.warning(
+            "Could not derive objective.pos_weight from train labels; "
+            "BCEWithLogitsPerClassPosWeightLoss will fall back to batch-local weights."
+        )
+        return
+
+    OmegaConf.update(
+        cfg,
+        "objective.pos_weight",
+        [float(value) for value in pos_weight.tolist()],
+        force_add=True,
+    )
+    logger.info("Resolved objective.pos_weight from train split labels.")
+
+
 @hydra.main(config_path="conf", config_name="train", version_base="1.1")
 def main(cfg: DictConfig):
 
@@ -205,6 +233,7 @@ def main(cfg: DictConfig):
         OmegaConf.update(cfg, "model.label2id", label2id, force_add=True)
         OmegaConf.update(cfg, "model.id2label", id2label, force_add=True)
 
+    _resolve_objective_pos_weight(cfg, loader)
 
     # Resolve dataset-dependent interpolations now that the dataset manager is ready.
     # This makes ${dataset.num_classes}, ${dataset.label_map_path}, etc. concrete.

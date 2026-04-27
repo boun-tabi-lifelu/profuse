@@ -1,5 +1,6 @@
 from .base import BaseObjective
-from typing import Dict, Any
+from collections.abc import Mapping
+from typing import Dict, Any, Optional
 import torch
 import torch.nn as nn
 
@@ -44,6 +45,55 @@ class BinaryCrossEntropyLoss(BaseClassificationObjective):
         return nn.functional.binary_cross_entropy_with_logits(predictions, targets)
 
 
+class BCEWithLogitsPerClassPosWeightLoss(BaseClassificationObjective):
+    def __init__(self, pos_weight: Optional[Any] = None, **kwargs):
+        super().__init__(**kwargs)
+        self.register_buffer("pos_weight", self._normalise_pos_weight(pos_weight))
+
+    def _normalise_pos_weight(self, pos_weight: Optional[Any]) -> Optional[torch.Tensor]:
+        if pos_weight is None:
+            return None
+
+        if isinstance(pos_weight, Mapping):
+            pos_weight = [
+                weight
+                for _, weight in sorted(
+                    pos_weight.items(),
+                    key=lambda item: int(item[0]),
+                )
+            ]
+
+        pos_weight = torch.as_tensor(pos_weight, dtype=torch.float32)
+        if pos_weight.ndim != 1 or pos_weight.numel() != self.num_classes:
+            raise ValueError(
+                "pos_weight must be 1D with length=num_classes, "
+                f"got shape={tuple(pos_weight.shape)} for num_classes={self.num_classes}"
+        )
+        return pos_weight.detach().clone()
+
+    def set_pos_weight(self, pos_weight: Any) -> None:
+        self.register_buffer("pos_weight", self._normalise_pos_weight(pos_weight))
+
+    def compute_loss(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        if predictions.ndim != 2 or targets.ndim != 2 or predictions.shape != targets.shape:
+            raise ValueError("predictions and targets must be [B, C] with equal shapes")
+
+        targets = targets.to(dtype=predictions.dtype, device=predictions.device)
+
+        if self.pos_weight is None:
+            # compute per-class from batch
+            num_pos = targets.sum(dim=0)          # (C,)
+            num_neg = (1.0 - targets).sum(dim=0)  # (C,)
+            pos_weight = (num_neg / num_pos.clamp_min(1.0)).detach()
+        else:
+            pos_weight = self.pos_weight.to(predictions.device)
+
+        return torch.nn.functional.binary_cross_entropy_with_logits(
+            predictions,
+            targets,
+            pos_weight=pos_weight
+        )
+    
 class AsymmetricLoss(BaseClassificationObjective):
     """Asymmetric loss for multi-label classification.
 
@@ -55,8 +105,8 @@ class AsymmetricLoss(BaseClassificationObjective):
     def __init__(
         self,
         gamma_pos: float = 0.0,
-        gamma_neg: float = 4.0,
-        clip: float = 0.05,
+        gamma_neg: float = 1.0,
+        clip: float = 0.00,
         eps: float = 1.0e-8,
         disable_torch_grad_focal_loss: bool = True,
         **kwargs,
@@ -77,26 +127,42 @@ class AsymmetricLoss(BaseClassificationObjective):
             raise ValueError("predictions and targets must be [B, C] with equal shapes")
 
         targets = targets.to(dtype=predictions.dtype, device=predictions.device)
+
+        print("logits pos mean", predictions[targets==1].mean().item())
+        print("logits neg mean", predictions[targets==0].mean().item())
         xs_pos = torch.sigmoid(predictions)
         xs_neg = 1.0 - xs_pos
+
+        pos_prob = xs_pos[targets == 1]
+        neg_prob = xs_neg[targets == 0]
+
+        print("pos mean", pos_prob.mean().item())
+        print("neg mean", neg_prob.mean().item())
+        print("pos median", pos_prob.median().item())
+        print("neg median", neg_prob.median().item())
+        print("num pos", targets.sum().item())
+        print("num neg", (1 - targets).sum().item())
 
         if self.clip > 0:
             xs_neg = (xs_neg + self.clip).clamp(max=1.0)
 
-        los_pos = targets * torch.log(xs_pos.clamp(min=self.eps))
-        los_neg = (1.0 - targets) * torch.log(xs_neg.clamp(min=self.eps))
-        loss = los_pos + los_neg
+        log_pos = torch.log(xs_pos.clamp(min=self.eps))
+        log_neg = torch.log(xs_neg.clamp(min=self.eps))
+
+        pos_loss = targets * log_pos
+        neg_loss = (1.0 - targets) * log_neg
+        loss = pos_loss + neg_loss
 
         if self.gamma_pos > 0 or self.gamma_neg > 0:
+            pt = xs_pos * targets + xs_neg * (1.0 - targets)
+            gamma = self.gamma_pos * targets + self.gamma_neg * (1.0 - targets)
+
             if self.disable_torch_grad_focal_loss:
                 with torch.no_grad():
-                    pt = xs_pos * targets + xs_neg * (1.0 - targets)
-                    gamma = self.gamma_pos * targets + self.gamma_neg * (1.0 - targets)
                     focal_weight = torch.pow(1.0 - pt, gamma)
             else:
-                pt = xs_pos * targets + xs_neg * (1.0 - targets)
-                gamma = self.gamma_pos * targets + self.gamma_neg * (1.0 - targets)
                 focal_weight = torch.pow(1.0 - pt, gamma)
+
             loss = loss * focal_weight
 
         return -loss.mean()
