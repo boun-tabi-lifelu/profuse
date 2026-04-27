@@ -415,6 +415,7 @@ def main(cfg: DictConfig) -> None:
     write_index: bool = bool(embed_cfg.get("write_index", True))
     write_parquet: bool = bool(embed_cfg.get("write_parquet", level == "protein"))
     push_to_hub: bool = bool(embed_cfg.get("push_to_hub", False))
+    resume: bool = bool(embed_cfg.get("resume", False))
 
     logger.info(
         "Embedding config: level=%s, model_name=%s, shard_size=%d, output_dir=%s",
@@ -451,6 +452,48 @@ def main(cfg: DictConfig) -> None:
 
     # Each entry: {"id": str, "shard": str, "local_idx": int}
     index_entries: List[Dict[str, Any]] = []
+
+    # Set of protein IDs already embedded (populated when resume=True)
+    already_done: set = set()
+
+    # ------------------------ Resume: scan existing shards ------------------------ #
+    if resume:
+        existing_shards = sorted(output_dir.glob("shard_*.pt"))
+        if existing_shards:
+            logger.info(
+                "Resume mode: found %d existing shard(s), scanning for saved protein IDs...",
+                len(existing_shards),
+            )
+            for existing_shard_path in existing_shards:
+                try:
+                    shard_data = torch.load(existing_shard_path, map_location="cpu")
+                    ids = shard_data.get("ids", [])
+                    already_done.update(ids)
+                    shard_rel = str(existing_shard_path.relative_to(output_dir))
+                    shard_paths.append(shard_rel)
+                    for local_idx, pid in enumerate(ids):
+                        index_entries.append(
+                            {"id": pid, "shard": existing_shard_path.name, "local_idx": int(local_idx)}
+                        )
+                    if inferred_embedding_dim is None:
+                        embs = shard_data.get("embeddings")
+                        if isinstance(embs, torch.Tensor) and embs.ndim == 2:
+                            inferred_embedding_dim = int(embs.size(-1))
+                        elif isinstance(embs, list) and embs and isinstance(embs[0], torch.Tensor):
+                            inferred_embedding_dim = int(embs[0].size(-1))
+                except Exception as exc:
+                    logger.warning("Could not load shard %s (skipping): %s", existing_shard_path, exc)
+            shard_idx = len(shard_paths)
+            logger.info(
+                "Resume: %d proteins already embedded across %d shard(s); continuing from shard %d.",
+                len(already_done),
+                shard_idx,
+                shard_idx,
+            )
+        else:
+            logger.info("Resume mode: no existing shards found, starting fresh.")
+
+    index_path = output_dir / "index.json"
 
     def infer_embedding_dim_if_needed(batch_embs: List[torch.Tensor]) -> None:
         nonlocal inferred_embedding_dim
@@ -515,6 +558,10 @@ def main(cfg: DictConfig) -> None:
         )
         shard_idx += 1
 
+        if write_index:
+            with index_path.open("w", encoding="utf-8") as f:
+                json.dump(index_entries, f, indent=2)
+
     # ------------------------ Iterate over splits, stream & shard ------------------------ #
     for split in split_names:
         if split not in split_to_loader:
@@ -532,6 +579,17 @@ def main(cfg: DictConfig) -> None:
             device=device,
             level=level,
         ):
+            if already_done:
+                pairs = [
+                    (pid, emb)
+                    for pid, emb in zip(batch_ids, batch_embs)
+                    if pid not in already_done
+                ]
+                if not pairs:
+                    continue
+                batch_ids, batch_embs = zip(*pairs)
+                batch_ids, batch_embs = list(batch_ids), list(batch_embs)
+
             infer_embedding_dim_if_needed(batch_embs)
 
             current_ids.extend(batch_ids)
@@ -579,8 +637,6 @@ def main(cfg: DictConfig) -> None:
         logger.info("Skipping manifest because write_shards or write_manifest is False")
 
     # ------------------------ Per-protein index ------------------------ #
-    index_path = output_dir / "index.json"
-
     if write_shards and write_index:
         with index_path.open("w", encoding="utf-8") as f:
             json.dump(index_entries, f, indent=2)
