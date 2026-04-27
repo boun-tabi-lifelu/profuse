@@ -15,6 +15,7 @@ from profuse.models.encoders.base import (
     PrecomputedGOEncoder,
     PrecomputedProteinEncoder,
 )
+from profuse.models.fusion.base import BaseFusion
 from profuse.models.fusion.latent_fusion import LatentFusion
 from profuse.models.hub import HubBaseModel, register_model
 from profuse.models.prediction_heads.classifier import (
@@ -137,8 +138,8 @@ class ProteinGOResidualFusion(HubBaseModel):
             else:
                 fusion_cfg.pop("_target_", None)
                 fusion = LatentFusion(**fusion_cfg)
-        if not isinstance(fusion, LatentFusion):
-            raise TypeError(f"fusion must be a LatentFusion instance or config, got {type(fusion)}")
+        if not isinstance(fusion, BaseFusion):
+            raise TypeError(f"fusion must be a BaseFusion instance or config dict, got {type(fusion)}")
 
         featuriser = instantiate(featuriser) if isinstance(featuriser, Mapping) else featuriser
         go_featuriser = instantiate(go_featuriser) if isinstance(go_featuriser, Mapping) else go_featuriser
