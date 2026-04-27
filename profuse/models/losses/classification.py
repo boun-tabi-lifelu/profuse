@@ -128,20 +128,8 @@ class AsymmetricLoss(BaseClassificationObjective):
 
         targets = targets.to(dtype=predictions.dtype, device=predictions.device)
 
-        print("logits pos mean", predictions[targets==1].mean().item())
-        print("logits neg mean", predictions[targets==0].mean().item())
         xs_pos = torch.sigmoid(predictions)
         xs_neg = 1.0 - xs_pos
-
-        pos_prob = xs_pos[targets == 1]
-        neg_prob = xs_neg[targets == 0]
-
-        print("pos mean", pos_prob.mean().item())
-        print("neg mean", neg_prob.mean().item())
-        print("pos median", pos_prob.median().item())
-        print("neg median", neg_prob.median().item())
-        print("num pos", targets.sum().item())
-        print("num neg", (1 - targets).sum().item())
 
         if self.clip > 0:
             xs_neg = (xs_neg + self.clip).clamp(max=1.0)
