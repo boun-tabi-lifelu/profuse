@@ -1,8 +1,9 @@
 # @package _global_
 
-dataset: profuse-cafa5
-encoder: esm1b
-pooling: mean
+defaults:
+  - override /dataset: profuse-cafa5
+  - override /encoder: esm1b
+  - override /pooling: mean
 
 device: cuda
 
