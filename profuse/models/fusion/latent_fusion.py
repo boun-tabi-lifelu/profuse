@@ -148,7 +148,6 @@ class LatentFusion(BaseFusion):
         self,
         embeddings: EmbeddingOutput,
         label_embeddings: Optional[EmbeddingOutput] = None,
-        **kwargs,
     ) -> EmbeddingOutput:
         """
         Parameters
@@ -171,11 +170,11 @@ class LatentFusion(BaseFusion):
 
         x = embeddings.embeddings
         if isinstance(x, list):
-            x = x if torch.is_tensor(x) else torch.stack(x)
+            x = torch.stack(x)
 
         y = label_embeddings.embeddings
         if isinstance(y, list):
-            y = y if torch.is_tensor(y) else torch.stack(y)
+            y = torch.stack(y)
 
         # Lazy build on first forward
         if not self._built:
@@ -190,7 +189,10 @@ class LatentFusion(BaseFusion):
         if y.dim() == 2:
             y = self.label_norm(y)
             y = self.label_branch(y)
-            scores = torch.matmul(x, y.T)  # (B, C)
+            if self.scoring == "cosine":
+                scores = torch.matmul(F.normalize(x, dim=-1), F.normalize(y, dim=-1).T)
+            else:
+                scores = torch.matmul(x, y.T)  # (B, C)
         elif y.dim() == 3:
             # Per-sample: (B, N, d_label)
             B, N, D = y.shape
@@ -198,8 +200,14 @@ class LatentFusion(BaseFusion):
             y_flat = self.label_norm(y_flat)
             y_flat = self.label_branch(y_flat)
             y = y_flat.reshape(B, N, self.latent_dim)
-            # (B, 1, latent) * (B, N, latent) -> sum -> (B, N)
-            scores = torch.sum(x.unsqueeze(1) * y, dim=-1)
+            if self.scoring == "cosine":
+                scores = torch.sum(
+                    F.normalize(x, dim=-1).unsqueeze(1) * F.normalize(y, dim=-1),
+                    dim=-1,
+                )
+            else:
+                # (B, 1, latent) * (B, N, latent) -> sum -> (B, N)
+                scores = torch.sum(x.unsqueeze(1) * y, dim=-1)
         else:
             raise ValueError(
                 f"Unexpected label embedding shape: {y.shape}. "
@@ -207,15 +215,6 @@ class LatentFusion(BaseFusion):
             )
 
         self.last_norm_regularization = self._compute_norm_regularization(x, y)
-
-        if self.scoring == "cosine":
-            if y.dim() == 2:
-                scores = torch.matmul(F.normalize(x, dim=-1), F.normalize(y, dim=-1).T)
-            else:
-                scores = torch.sum(
-                    F.normalize(x, dim=-1).unsqueeze(1) * F.normalize(y, dim=-1),
-                    dim=-1,
-                )
 
         scores = self._add_term_bias(scores)
 

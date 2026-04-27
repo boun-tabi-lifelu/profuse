@@ -178,11 +178,11 @@ class GOAttentionFusion(BaseFusion):
 
         x = embeddings.embeddings
         if isinstance(x, list):
-            x = x if torch.is_tensor(x) else torch.stack(x)
+            x = torch.stack(x)
 
         y = label_embeddings.embeddings
         if isinstance(y, list):
-            y = y if torch.is_tensor(y) else torch.stack(y)
+            y = torch.stack(y)
 
         if y.dim() != 2:
             raise ValueError(
