@@ -659,6 +659,8 @@ def create_dataset_from_request(
             logger.info("Propagating GO annotations using the GO ontology")
             dataset, stats_prop = dataset.propagate_go_annotations(go_ontology, inplace=True)
             logger.info("Updated %d annotations with corrected aspects", stats_prop["aspect_updates"])
+            dataset.filter_go_terms([], exclude_generic=True, inplace=True)
+            logger.info("Excluded generic root GO terms (GO:0003674, GO:0008150, GO:0005575) after propagation")
         else:
             logger.info("Mapping GO annotations to aspects without propagation")
             dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)

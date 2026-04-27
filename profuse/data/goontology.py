@@ -452,8 +452,9 @@ class GOOntology:
         gos: Iterable[str],
     ) -> Set[str]:
         """
-        Propagate a set of GO IDs to all ancestors within the aspect DAG (true-path rule),
-        then drop generic umbrella terms like BP root, cellular process, and MF root.
+        Propagate a set of GO IDs to all ancestors within the aspect DAG (true-path rule).
+        Root terms (GO:0003674, GO:0008150, GO:0005575) are included in the output;
+        callers that need them excluded must filter afterward.
 
         Args:
             aspect : {"MFO","BPO","CCO"}
@@ -462,7 +463,7 @@ class GOOntology:
 
         Returns:
             Set[str]
-                Propagated GO IDs
+                Propagated GO IDs including root terms
         """
         o = self._ont[aspect]
 
