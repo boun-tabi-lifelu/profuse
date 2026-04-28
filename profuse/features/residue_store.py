@@ -1,4 +1,5 @@
 import json
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -645,7 +646,37 @@ class ResidueHDF5Store(BaseEmbeddingStore):
             ids = [x.decode("utf-8") if isinstance(x, (bytes, np.bytes_)) else str(x) for x in ids]
             self._id_to_i: Dict[str, int] = {pid: i for i, pid in enumerate(ids)}
 
+        self._h5 = None
+        self._h5_pid: Optional[int] = None
         super().__init__(embedding_dim=self.embedding_dim)
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_h5"] = None
+        state["_h5_pid"] = None
+        return state
+
+    def close(self) -> None:
+        if self._h5 is not None:
+            self._h5.close()
+            self._h5 = None
+            self._h5_pid = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    @property
+    def h5(self):
+        pid = os.getpid()
+        if self._h5 is None or self._h5_pid != pid:
+            if self._h5 is not None:
+                self._h5.close()
+            self._h5 = h5py.File(self.h5_path, "r")
+            self._h5_pid = pid
+        return self._h5
 
     def __len__(self) -> int:
         return len(self._id_to_i)
@@ -658,29 +689,28 @@ class ResidueHDF5Store(BaseEmbeddingStore):
             raise KeyError(f"id '{protein_id}' not found in HDF5 store")
 
         i = self._id_to_i[protein_id]
-        with h5py.File(self.h5_path, "r") as f:
-            off = int(f["offsets"][i])
-            ln = int(f["lengths"][i])
-            arr = f["embeddings"][off : off + ln]  # (L, D), numpy
+        f = self.h5
+        off = int(f["offsets"][i])
+        ln = int(f["lengths"][i])
+        arr = f["embeddings"][off : off + ln]  # (L, D), numpy
         return torch.from_numpy(np.array(arr, copy=True))  # copy out of h5py
 
     def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
-        # Simple version: open once, do many reads
         missing = [pid for pid in ids if pid not in self._id_to_i]
         if missing:
             raise KeyError(f"{len(missing)} ids not found in HDF5 store. First: {missing[0]}")
 
         out: List[torch.Tensor] = []
-        with h5py.File(self.h5_path, "r") as f:
-            offsets = f["offsets"]
-            lengths = f["lengths"]
-            emb = f["embeddings"]
-            for pid in ids:
-                i = self._id_to_i[pid]
-                off = int(offsets[i])
-                ln = int(lengths[i])
-                arr = emb[off : off + ln]
-                out.append(torch.from_numpy(np.array(arr, copy=True)))
+        f = self.h5
+        offsets = f["offsets"]
+        lengths = f["lengths"]
+        emb = f["embeddings"]
+        for pid in ids:
+            i = self._id_to_i[pid]
+            off = int(offsets[i])
+            ln = int(lengths[i])
+            arr = emb[off : off + ln]
+            out.append(torch.from_numpy(np.array(arr, copy=True)))
         return out
 
     @classmethod
@@ -756,6 +786,74 @@ class ResidueHDF5Store(BaseEmbeddingStore):
             f.flush()
 
         return cls(out_path)
+
+
+class ResiduePTFileStore(BaseEmbeddingStore):
+    """
+    Residue-level embedding store backed by one ``.pt`` file per protein.
+
+    Disk layout:
+      - manifest.json:
+          {
+            "embedding_dim": D,
+            "level": "residue",
+            "index": {"P12345": "P1/P12345.pt", ...}
+          }
+      - <prefix>/<protein_id>.pt tensors with shape [L, D]
+    """
+
+    MANIFEST_FILENAME = "manifest.json"
+
+    def __init__(self, root_dir: Path) -> None:
+        self.root_dir = Path(root_dir)
+        manifest_path = self.root_dir / self.MANIFEST_FILENAME
+        if not manifest_path.exists():
+            raise FileNotFoundError(f"PT residue store manifest not found: {manifest_path}")
+
+        with manifest_path.open("r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+
+        self.embedding_dim = int(manifest["embedding_dim"])
+        self.level = manifest.get("level", "residue")
+        self.index: Dict[str, str] = dict(manifest["index"])
+        self._id_set = set(self.index)
+        super().__init__(embedding_dim=self.embedding_dim)
+
+    def __len__(self) -> int:
+        return len(self.index)
+
+    def has_id(self, protein_id: str) -> bool:
+        return protein_id in self._id_set
+
+    def get(self, protein_id: str) -> torch.Tensor:
+        rel_path = self.index.get(protein_id)
+        if rel_path is None:
+            raise KeyError(f"id '{protein_id}' not found in PT residue store")
+
+        path = self.root_dir / rel_path
+        try:
+            emb = torch.load(path, map_location="cpu", weights_only=True)
+        except TypeError:
+            emb = torch.load(path, map_location="cpu")
+
+        emb = torch.as_tensor(emb, dtype=torch.float32)
+        if emb.ndim != 2 or emb.shape[1] != self.embedding_dim:
+            raise ValueError(
+                f"Bad embedding shape for {protein_id}: {tuple(emb.shape)}, "
+                f"expected (*, {self.embedding_dim})"
+            )
+        return emb
+
+    def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        return [self.get(pid) for pid in ids]
+
+    @classmethod
+    def load_existing(
+        cls,
+        out_dir: Path,
+        base_name: str = "residue_embeddings",
+    ) -> "ResiduePTFileStore":
+        return cls(Path(out_dir) / f"{base_name}_pt")
     
 def _encode_array_f32(arr: np.ndarray) -> bytes:
     """
@@ -797,13 +895,10 @@ class ResidueLMDBStore(BaseEmbeddingStore):
         if not self.db_path.exists():
             raise FileNotFoundError(f"LMDB path not found: {self.db_path}")
 
-        self.env = lmdb.open(
-            str(self.db_path),
-            readonly=readonly,
-            lock=lock,
-            readahead=readonly,
-            max_readers=256,
-        )
+        self.readonly = bool(readonly)
+        self.lock = bool(lock)
+        self._env = None
+        self._env_pid: Optional[int] = None
 
         with self.env.begin(write=False) as txn:
             meta_raw = txn.get(self.META_KEY)
@@ -826,11 +921,40 @@ class ResidueLMDBStore(BaseEmbeddingStore):
 
         super().__init__(embedding_dim=self.embedding_dim)
 
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_env"] = None
+        state["_env_pid"] = None
+        return state
+
+    @property
+    def env(self):
+        pid = os.getpid()
+        if self._env is None or self._env_pid != pid:
+            if self._env is not None:
+                self._env.close()
+            self._env = lmdb.open(
+                str(self.db_path),
+                readonly=self.readonly,
+                lock=self.lock,
+                readahead=self.readonly,
+                max_readers=256,
+            )
+            self._env_pid = pid
+        return self._env
+
     def close(self) -> None:
+        if self._env is not None:
+            self._env.close()
+            self._env = None
+            self._env_pid = None
+
+    def __del__(self):
         try:
-            self.env.close()
+            self.close()
         except Exception:
             pass
+
 
     def __len__(self) -> int:
         if self._ids is None:

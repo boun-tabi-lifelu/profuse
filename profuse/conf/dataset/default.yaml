@@ -14,6 +14,8 @@ num_workers: null
 pin_memory: null
 persistent_workers: null
 prefetch_factor: null
+featurize_in_dataloader: false
+prebatched_cache_dir: null
 device: null
 label_map_path: null
 go_obo_path: null

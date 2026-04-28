@@ -10,7 +10,13 @@ from .precomputed_store import (
     InMemoryEmbeddingStore,
     MemmapEmbeddingStore,
 )
-from .residue_store import ResidueShardStore, ResidueMemmapStore, ResidueHDF5Store, ResidueLMDBStore
+from .residue_store import (
+    ResidueShardStore,
+    ResidueMemmapStore,
+    ResidueHDF5Store,
+    ResidueLMDBStore,
+    ResiduePTFileStore,
+)
 
 
 @dataclass
@@ -27,7 +33,7 @@ class PrecomputedEmbeddingConfig:
 
     feature_key: str = ""  # must be set explicitly; no implicit default
     level: Literal["protein", "residue"] = "protein"
-    backend: Literal["memmap", "in_memory", "shard", "hdf5", "lmdb"] = "memmap"
+    backend: Literal["memmap", "in_memory", "shard", "hdf5", "lmdb", "pt_files"] = "memmap"
 
     # Where caches live (memmap/hdf5/lmdb)
     cache_dir: Optional[str] = None
@@ -261,6 +267,17 @@ class PrecomputedEmbeddingConfig:
                 filter_ids=filter_ids,
                 overwrite=self.overwrite,
                 map_size_gb=float(getattr(self, "lmdb_map_size_gb", 64.0)),
+            )
+
+        if backend == "pt_files":
+            if self.cache_dir is None:
+                raise ValueError(
+                    "PrecomputedEmbeddingConfig: cache_dir must be set for "
+                    "backend='pt_files' and level='residue'."
+                )
+            return ResiduePTFileStore.load_existing(
+                out_dir=Path(self.cache_dir),
+                base_name=self.base_name,
             )
 
 
