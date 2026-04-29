@@ -236,6 +236,7 @@ class StructureDataset(Dataset):
                 chain_selection=chain,
                 keep_insertions=self.keep_insertions,
                 store_het=self.store_het,
+                max_sequence_length=1022,
             )
         except TypeError as e:
             logger.warning(f"[SKIP] protein_to_pyg failed for {si.structure_id} ({raw}): {e}")
