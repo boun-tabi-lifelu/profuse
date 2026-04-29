@@ -476,6 +476,22 @@ class ResidueMemmapStore(BaseEmbeddingStore):
         return torch.from_numpy(arr.copy())
 
     def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        missing = [pid for pid in ids if pid not in self.index]
+        if missing:
+            logger.warning(
+                "ResidueMemmapStore: %d ids missing from index; returning empty "
+                "zero residue embeddings for now. First missing id: %s",
+                len(missing),
+                missing[0],
+            )
+            zero = torch.from_numpy(
+                np.zeros((0, self.embedding_dim), dtype=self.dtype)
+            )
+            return [
+                self.get(pid) if pid in self.index else zero.clone()
+                for pid in ids
+            ]
+
         return [self.get(pid) for pid in ids]
 
     # ------------------------------------------------------------------ #

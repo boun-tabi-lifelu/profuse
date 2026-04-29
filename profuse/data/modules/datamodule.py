@@ -8,6 +8,7 @@ from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, O
 from pytorch_lightning import LightningDataModule
 from profuse.data.modules.base_dataset import SequenceDataset
 from profuse.data.modules.loader_defaults import resolve_loader_settings
+from profuse.data.modules.offset_sampler import OffsetAwareBatchSampler
 from profuse.data.modules.prebatched_dataset import PrebatchedProteinDataset
 from profuse.data.modules.structure_dataset import StructureDataset
 from sklearn.model_selection import train_test_split
@@ -112,6 +113,11 @@ class ProteinDataModule(LightningDataModule):
         shuffle_train: bool = True,
         device: Optional[str] = None,
         prebatched_cache_dir: Optional[str] = None,
+        offset_sampler_index_path: Optional[str] = None,
+        offset_sampler_chunk_size: int = 4096,
+        offset_sampler_shuffle_chunks: bool = True,
+        offset_sampler_shuffle_within_chunks: bool = False,
+        offset_sampler_seed: int = 42,
 
         # Structure-specific params (forwarded to StructureDataset)
         structure_raw_dir: Optional[str] = None,
@@ -148,6 +154,15 @@ class ProteinDataModule(LightningDataModule):
             prebatched_cache_dir: Directory containing serialized ready-to-use
                 BatchProteinInput objects. If set, normal dataset collation is
                 bypassed and each DataLoader item is one cached batch.
+            offset_sampler_index_path: Optional residue memmap index JSON used
+                to batch training ids by physical embedding offset.
+            offset_sampler_chunk_size: Number of offset-sorted examples per
+                locality chunk before chunk-level shuffling.
+            offset_sampler_shuffle_chunks: If True, shuffle locality chunks each
+                epoch.
+            offset_sampler_shuffle_within_chunks: If True, shuffle examples
+                inside each locality chunk. This improves stochasticity but
+                weakens read locality.
         """
         super().__init__()
         # TODO: support datasets as input directly without manager
@@ -193,6 +208,11 @@ class ProteinDataModule(LightningDataModule):
         self.shuffle_train = shuffle_train
         self.device = device
         self.prebatched_cache_dir = prebatched_cache_dir
+        self.offset_sampler_index_path = offset_sampler_index_path
+        self.offset_sampler_chunk_size = offset_sampler_chunk_size
+        self.offset_sampler_shuffle_chunks = offset_sampler_shuffle_chunks
+        self.offset_sampler_shuffle_within_chunks = offset_sampler_shuffle_within_chunks
+        self.offset_sampler_seed = offset_sampler_seed
         self.structure_raw_dir = structure_raw_dir
         self.structure_processed_dir = structure_processed_dir
         self.structure_build_if_missing = structure_build_if_missing
@@ -285,6 +305,36 @@ class ProteinDataModule(LightningDataModule):
             )
 
         drop_last = len(self._train) > self.batch_size
+        if self.offset_sampler_index_path is not None:
+            protein_ids = [
+                getattr(record, "uid", None)
+                for record in getattr(self._train, "records", [])
+            ]
+            if any(pid is None for pid in protein_ids):
+                raise ValueError(
+                    "offset_sampler_index_path requires training records with a 'uid' field."
+                )
+            batch_sampler = OffsetAwareBatchSampler(
+                protein_ids=protein_ids,
+                index_path=self.offset_sampler_index_path,
+                batch_size=self.batch_size,
+                chunk_size=self.offset_sampler_chunk_size,
+                drop_last=drop_last,
+                shuffle_chunks=self.offset_sampler_shuffle_chunks and self.shuffle_train,
+                shuffle_within_chunks=self.offset_sampler_shuffle_within_chunks,
+                seed=self.offset_sampler_seed,
+            )
+            loader_kwargs = dict(
+                batch_sampler=batch_sampler,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                collate_fn=self._collate_fn(self._train),
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            )
+            if self.num_workers > 0 and self.prefetch_factor is not None:
+                loader_kwargs["prefetch_factor"] = self.prefetch_factor
+            return DataLoader(self._train, **loader_kwargs)
+
         loader_kwargs = dict(
             batch_size=self.batch_size,
             num_workers=self.num_workers,
