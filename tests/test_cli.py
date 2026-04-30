@@ -2511,6 +2511,8 @@ class TestBenchmarkCommand(TestCLIBase):
         
         assert result.exit_code == 0
         assert "Recalculating statistics" in result.output
+        assert "Dataset Statistics (Manager-Processed)" in result.output
+        assert "Source: ProteinDatasetManager load path used for training" in result.output
         assert "Test benchmark" in result.output
         mock_compute_stats.assert_called_once()
     

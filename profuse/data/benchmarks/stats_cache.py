@@ -12,6 +12,8 @@ from datetime import datetime
 import json
 import logging
 
+from profuse.data.dataset_manager import ProteinDatasetManager as _ProteinDatasetManagerImpl
+
 logger = logging.getLogger(__name__)
 
 
@@ -52,6 +54,12 @@ class BenchmarkStats:
     
     # Split statistics
     splits: Dict[str, SplitStats] = field(default_factory=dict)
+
+    # Support-threshold variants (for example s10/s50 label spaces)
+    support_thresholds: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+
+    # Sequence/structure similarity manifests and metadata summaries
+    similarity_subsets: Dict[str, Any] = field(default_factory=dict)
     
     # File system information
     actual_size_bytes: int = 0
@@ -222,6 +230,48 @@ def _format_size(size_bytes: int) -> str:
     return f"{size_bytes:.1f} TB"
 
 
+def _split_stats_from_dict(data: Dict[str, Any]) -> SplitStats:
+    """Convert manager-produced split statistics into the cache dataclass."""
+    return SplitStats(
+        name=data.get("name", ""),
+        protein_count=int(data.get("protein_count", 0)),
+        annotation_count=int(data.get("annotation_count", 0)),
+        annotations_by_aspect=dict(data.get("annotations_by_aspect", {}) or {}),
+        unique_terms_by_aspect=dict(data.get("unique_terms_by_aspect", {}) or {}),
+        proteins_by_aspect=dict(data.get("proteins_by_aspect", {}) or {}),
+        proteins_with_structures=int(data.get("proteins_with_structures", 0)),
+        avg_annotations_per_protein=float(data.get("avg_annotations_per_protein", 0.0)),
+    )
+
+
+def _split_stats_dict_from_manager(data: Dict[str, Dict[str, Any]]) -> Dict[str, SplitStats]:
+    return {
+        split_name: _split_stats_from_dict(split_data)
+        for split_name, split_data in data.items()
+        if isinstance(split_data, dict)
+    }
+
+
+def _apply_dataset_summary(stats: BenchmarkStats, summary: Dict[str, Any]) -> None:
+    """Copy manager-produced dataset summary fields into BenchmarkStats."""
+    stats.total_proteins = int(summary.get("total_proteins", 0))
+    stats.total_annotations = int(summary.get("total_annotations", 0))
+    stats.annotations_by_aspect = dict(summary.get("annotations_by_aspect", {}) or {})
+    stats.unique_terms_by_aspect = dict(summary.get("unique_terms_by_aspect", {}) or {})
+    stats.proteins_by_aspect = dict(summary.get("proteins_by_aspect", {}) or {})
+    stats.proteins_with_structures = int(summary.get("proteins_with_structures", 0))
+    stats.proteins_sequence_only = int(summary.get("proteins_sequence_only", 0))
+    stats.structure_percentage = float(summary.get("structure_percentage", 0.0))
+    stats.avg_annotations_per_protein = float(summary.get("avg_annotations_per_protein", 0.0))
+
+
+def _with_default_aspects(values: Dict[str, int]) -> Dict[str, int]:
+    result = dict(values or {})
+    for aspect in ("MFO", "BPO", "CCO"):
+        result.setdefault(aspect, 0)
+    return result
+
+
 def compute_benchmark_stats(
     benchmark_name: str,
     dataset_dir: Path,
@@ -240,7 +290,6 @@ def compute_benchmark_stats(
     Returns:
         BenchmarkStats object with computed statistics
     """
-    from profuse.data.dataset import ProteinDataset
     from profuse.data.dataset_manager import ProteinDatasetManager
     
     logger.info(f"Computing statistics for benchmark: {benchmark_name}")
@@ -270,9 +319,10 @@ def compute_benchmark_stats(
         if matches:
             stats.key_files.extend([str(m.relative_to(dataset_dir)) for m in matches])
     
-    # Try to load dataset and compute statistics
+    # Try to load dataset and compute statistics. All dataset-derived
+    # calculations flow through ProteinDatasetManager so reporting matches the
+    # training/data-loading path.
     try:
-        # Use ProteinDatasetManager to load the dataset
         manager = ProteinDatasetManager(
             source=str(dataset_dir),
             format=dataset_format,
@@ -285,61 +335,29 @@ def compute_benchmark_stats(
         dataset = manager.dataset
         
         if dataset and dataset.records:
-            # Overall statistics
-            stats.total_proteins = len(dataset.records)
-            
-            # Count annotations and structures
-            total_annotations = 0
-            annotations_by_aspect = {}
-            unique_terms_by_aspect = {}
-            proteins_with_structures = 0
-            
-            for record in dataset.records.values():
-                # Count annotations
-                total_annotations += len(record.go_annotations)
-                
-                # Count by aspect
-                for ann in record.go_annotations:
-                    aspect = ann.aspect
-                    if aspect:
-                        annotations_by_aspect[aspect] = annotations_by_aspect.get(aspect, 0) + 1
-                        if aspect not in unique_terms_by_aspect:
-                            unique_terms_by_aspect[aspect] = set()
-                        unique_terms_by_aspect[aspect].add(ann.term_id)
-                
-                # Count structures
-                if record.structures:
-                    proteins_with_structures += 1
-            
-            stats.total_annotations = total_annotations
-            stats.annotations_by_aspect = annotations_by_aspect
-            stats.unique_terms_by_aspect = {k: len(v) for k, v in unique_terms_by_aspect.items()}
-            stats.proteins_with_structures = proteins_with_structures
-            stats.proteins_sequence_only = stats.total_proteins - proteins_with_structures
-            stats.structure_percentage = (proteins_with_structures / stats.total_proteins * 100) if stats.total_proteins > 0 else 0.0
-            stats.avg_annotations_per_protein = total_annotations / stats.total_proteins if stats.total_proteins > 0 else 0.0
-            
-            # Compute split statistics
-            split_names = ['train', 'test', 'val']
-            for split_name in split_names:
-                split_records = {}
-                
-                # Check if records have split metadata
-                for uid, record in dataset.records.items():
-                    metadata = getattr(record, 'metadata', {}) or {}
-                    splits_meta = metadata.get('splits', {}) or {}
-                    
-                    # Check if this record belongs to the split
-                    if splits_meta.get(split_name) or splits_meta.get('split') == split_name:
-                        split_records[uid] = record
-                
-                if split_records:
-                    split_stats = _compute_split_stats(split_name, split_records)
-                    stats.splits[split_name] = split_stats
-            
-            # If no split metadata found, check for split files
-            if not stats.splits:
-                stats.splits = _compute_split_stats_from_files(dataset_dir, dataset)
+            summary = manager.compute_dataset_statistics()
+            if not isinstance(summary, dict):
+                summary = _ProteinDatasetManagerImpl.compute_records_statistics(dataset.records)
+            _apply_dataset_summary(stats, summary)
+
+            split_summary = manager.compute_all_split_statistics()
+            if not isinstance(split_summary, dict):
+                split_summary = _ProteinDatasetManagerImpl.compute_split_statistics_from_files(
+                    dataset_dir,
+                    dataset,
+                )
+            stats.splits = _split_stats_dict_from_manager(split_summary)
+
+            support_summary = manager.compute_support_threshold_statistics()
+            if isinstance(support_summary, dict):
+                stats.support_thresholds = support_summary
+
+            similarity_summary = manager.compute_similarity_subset_statistics()
+            if (
+                isinstance(similarity_summary, dict)
+                and any(k != "thresholds" for k in similarity_summary)
+            ):
+                stats.similarity_subsets = similarity_summary
         
     except Exception as e:
         logger.warning(f"Could not load dataset for statistics computation: {e}")
@@ -349,99 +367,17 @@ def compute_benchmark_stats(
 
 
 def _compute_split_stats(split_name: str, records: Dict) -> SplitStats:
-    """Compute statistics for a single split."""
-    total_annotations = 0
-    annotations_by_aspect = {}
-    unique_terms_by_aspect = {}
-    proteins_by_aspect = {}  # Track unique proteins per aspect
-    proteins_with_structures = 0
-    
-    for record in records.values():
-        # Count annotations
-        total_annotations += len(record.go_annotations)
-        
-        # Count by aspect
-        for ann in record.go_annotations:
-            aspect = ann.aspect
-            if aspect:
-                annotations_by_aspect[aspect] = annotations_by_aspect.get(aspect, 0) + 1
-                if aspect not in unique_terms_by_aspect:
-                    unique_terms_by_aspect[aspect] = set()
-                unique_terms_by_aspect[aspect].add(ann.term_id)
-                
-                # Track unique proteins per aspect
-                if aspect not in proteins_by_aspect:
-                    proteins_by_aspect[aspect] = set()
-                proteins_by_aspect[aspect].add(record.uid)
-        
-        # Count structures
-        if record.structures:
-            proteins_with_structures += 1
-    
-    protein_count = len(records)
-    return SplitStats(
-        name=split_name,
-        protein_count=protein_count,
-        annotation_count=total_annotations,
-        annotations_by_aspect=annotations_by_aspect,
-        unique_terms_by_aspect={k: len(v) for k, v in unique_terms_by_aspect.items()},
-        proteins_by_aspect={k: len(v) for k, v in proteins_by_aspect.items()},
-        proteins_with_structures=proteins_with_structures,
-        avg_annotations_per_protein=total_annotations / protein_count if protein_count > 0 else 0.0
+    """Compute statistics for a single split via ProteinDatasetManager."""
+    return _split_stats_from_dict(
+        _ProteinDatasetManagerImpl.compute_split_statistics_for_records(split_name, records)
     )
 
 
 def _compute_split_stats_from_files(dataset_dir: Path, dataset) -> Dict[str, SplitStats]:
-    """Compute split statistics from train.txt, test.txt, val.txt files."""
-    import csv
-    splits = {}
-    
-    split_files = {
-        'train': 'train.txt',
-        'test': 'test.txt',
-        'val': 'val.txt'
-    }
-    
-    for split_name, filename in split_files.items():
-        split_file = dataset_dir / filename
-        if split_file.exists():
-            try:
-                protein_ids = set()
-                with open(split_file, 'r') as f:
-                    # Try to detect if it's CSV format
-                    first_line = f.readline().strip()
-                    f.seek(0)
-                    
-                    if ',' in first_line and first_line.lower().startswith('uid'):
-                        # CSV format with header
-                        reader = csv.DictReader(f)
-                        for row in reader:
-                            if 'uid' in row:
-                                protein_ids.add(row['uid'])
-                    else:
-                        # Plain text format (one ID per line)
-                        for line in f:
-                            line = line.strip()
-                            if line and not line.startswith('#'):
-                                protein_ids.add(line)
-                
-                # Filter records by split - handle both original and renamed IDs
-                split_records = {}
-                for uid, rec in dataset.records.items():
-                    # Check if uid matches directly or is a renamed version (uid_1, uid_2, etc.)
-                    base_uid = uid.rsplit('_', 1)[0] if '_' in uid and uid.rsplit('_', 1)[1].isdigit() else uid
-                    if uid in protein_ids or base_uid in protein_ids:
-                        split_records[uid] = rec
-                
-                if split_records:
-                    splits[split_name] = _compute_split_stats(split_name, split_records)
-                    logger.info(f"Computed split stats for {split_name}: {len(split_records)} proteins")
-                else:
-                    logger.warning(f"No matching proteins found for split {split_name} (split file has {len(protein_ids)} IDs)")
-            except Exception as e:
-                logger.warning(f"Error reading split file {split_file}: {e}")
-    
-    return splits
+    """Compute split statistics from train.txt, test.txt, val.txt files via manager helpers."""
+    return _split_stats_dict_from_manager(
+        _ProteinDatasetManagerImpl.compute_split_statistics_from_files(dataset_dir, dataset)
+    )
 
 
 @dataclass
@@ -476,34 +412,19 @@ def compute_propagated_stats(dataset) -> PropagatedStats:
     Returns:
         PropagatedStats object with computed statistics
     """
-    total_annotations = sum(len(r.go_annotations) for r in dataset.records.values())
-    annotations_by_aspect = {'MFO': 0, 'BPO': 0, 'CCO': 0}
-    unique_terms_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
-    proteins_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
-    
-    for record in dataset.records.values():
-        for ann in record.go_annotations:
-            aspect = ann.aspect
-            if aspect in annotations_by_aspect:
-                annotations_by_aspect[aspect] += 1
-                unique_terms_by_aspect[aspect].add(ann.term_id)
-                proteins_by_aspect[aspect].add(record.uid)
-    
-    total_proteins = len(dataset.records)
-    avg_annotations_per_protein = total_annotations / total_proteins if total_proteins > 0 else 0.0
-    
-    # Compute split stats if metadata available
-    split_stats_dict = {}
+    summary = _ProteinDatasetManagerImpl.compute_records_statistics(dataset.records)
+
+    split_stats_dict: Dict[str, SplitStats] = {}
     splits_meta = dataset.metadata.get('splits', {})
     if splits_meta:
         split_stats_dict = compute_split_stats_from_dataset(dataset, splits_meta)
     
     return PropagatedStats(
-        total_annotations=total_annotations,
-        annotations_by_aspect=annotations_by_aspect,
-        unique_terms_by_aspect={k: len(v) for k, v in unique_terms_by_aspect.items()},
-        proteins_by_aspect={k: len(v) for k, v in proteins_by_aspect.items()},
-        avg_annotations_per_protein=avg_annotations_per_protein,
+        total_annotations=summary["total_annotations"],
+        annotations_by_aspect=_with_default_aspects(summary["annotations_by_aspect"]),
+        unique_terms_by_aspect=_with_default_aspects(summary["unique_terms_by_aspect"]),
+        proteins_by_aspect=_with_default_aspects(summary["proteins_by_aspect"]),
+        avg_annotations_per_protein=summary["avg_annotations_per_protein"],
         split_stats=split_stats_dict
     )
 
@@ -519,51 +440,9 @@ def compute_split_stats_from_dataset(dataset, splits_meta: Dict[str, set]) -> Di
     Returns:
         Dictionary mapping split names to SplitStats
     """
-    split_stats_dict = {}
-    
-    for split_name in ['train', 'val', 'test']:
-        if split_name in splits_meta:
-            split_protein_ids = splits_meta[split_name]
-            
-            # Calculate aspect-specific stats for this split
-            aspect_stats = {
-                'MFO': {'proteins': set(), 'annotations': 0},
-                'BPO': {'proteins': set(), 'annotations': 0},
-                'CCO': {'proteins': set(), 'annotations': 0}
-            }
-            unique_terms_by_aspect = {'MFO': set(), 'BPO': set(), 'CCO': set()}
-            total_split_annotations = 0
-            proteins_with_structures = 0
-            
-            for uid in split_protein_ids:
-                if uid in dataset.records:
-                    record = dataset.records[uid]
-                    
-                    # Count structures
-                    if record.structures:
-                        proteins_with_structures += 1
-                    
-                    for ann in record.go_annotations:
-                        aspect = ann.aspect
-                        if aspect in aspect_stats:
-                            aspect_stats[aspect]['annotations'] += 1
-                            aspect_stats[aspect]['proteins'].add(uid)
-                            unique_terms_by_aspect[aspect].add(ann.term_id)
-                            total_split_annotations += 1
-            
-            protein_count = len(split_protein_ids)
-            split_stats_dict[split_name] = SplitStats(
-                name=split_name,
-                protein_count=protein_count,
-                annotation_count=total_split_annotations,
-                annotations_by_aspect={k: v['annotations'] for k, v in aspect_stats.items()},
-                unique_terms_by_aspect={k: len(v) for k, v in unique_terms_by_aspect.items()},
-                proteins_by_aspect={k: len(v['proteins']) for k, v in aspect_stats.items()},
-                proteins_with_structures=proteins_with_structures,
-                avg_annotations_per_protein=total_split_annotations / protein_count if protein_count > 0 else 0.0
-            )
-    
-    return split_stats_dict
+    return _split_stats_dict_from_manager(
+        _ProteinDatasetManagerImpl.compute_split_statistics_from_metadata(dataset, splits_meta)
+    )
 
 
 def format_aspect_distribution(proteins_by_aspect: Dict[str, int], annotations_by_aspect: Dict[str, int], 

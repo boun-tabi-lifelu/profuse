@@ -2,7 +2,7 @@ import csv
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Literal, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Set, Tuple
 import json
 import torch
 from torch.utils.data import Dataset, DataLoader
@@ -243,6 +243,648 @@ class ProteinDatasetManager:
         )
         return []
 
+    @staticmethod
+    def _normalize_records_mapping(
+        records: Dict[str, ProteinRecord] | Iterable[ProteinRecord],
+    ) -> Dict[str, ProteinRecord]:
+        if isinstance(records, dict):
+            return records
+
+        normalized: Dict[str, ProteinRecord] = {}
+        for idx, record in enumerate(records):
+            uid = str(getattr(record, "uid", "") or idx)
+            normalized[uid] = record
+        return normalized
+
+    @staticmethod
+    def _compute_support_by_aspect(
+        records: Dict[str, ProteinRecord] | Iterable[ProteinRecord],
+    ) -> Dict[str, Dict[str, int]]:
+        support: Dict[str, Dict[str, int]] = {}
+        for record in ProteinDatasetManager._normalize_records_mapping(records).values():
+            terms_by_aspect: Dict[str, Set[str]] = {}
+            for ann in getattr(record, "go_annotations", []) or []:
+                aspect = getattr(ann, "aspect", None)
+                term_id = getattr(ann, "term_id", None)
+                if not aspect or not term_id:
+                    continue
+                terms_by_aspect.setdefault(str(aspect), set()).add(str(term_id))
+
+            for aspect, terms in terms_by_aspect.items():
+                aspect_support = support.setdefault(aspect, {})
+                for term_id in terms:
+                    aspect_support[term_id] = aspect_support.get(term_id, 0) + 1
+
+        return support
+
+    @staticmethod
+    def _annotation_supported(
+        ann: Any,
+        *,
+        support_threshold: Optional[int],
+        support_by_aspect: Optional[Dict[str, Dict[str, int]]],
+    ) -> bool:
+        if support_threshold is None:
+            return True
+
+        aspect = getattr(ann, "aspect", None)
+        term_id = getattr(ann, "term_id", None)
+        if not aspect or not term_id:
+            return False
+
+        support = (support_by_aspect or {}).get(str(aspect), {}).get(str(term_id), 0)
+        return support >= int(support_threshold)
+
+    @classmethod
+    def compute_records_statistics(
+        cls,
+        records: Dict[str, ProteinRecord] | Iterable[ProteinRecord],
+        *,
+        support_threshold: Optional[int] = None,
+        support_by_aspect: Optional[Dict[str, Dict[str, int]]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Compute annotation and structure statistics for a record collection.
+
+        This is intentionally manager-owned so benchmark reporting, training
+        setup, and split diagnostics share the same record interpretation.
+        """
+        records_by_uid = cls._normalize_records_mapping(records)
+        if support_threshold is not None and support_by_aspect is None:
+            support_by_aspect = cls._compute_support_by_aspect(records_by_uid)
+
+        total_annotations = 0
+        annotations_by_aspect: Dict[str, int] = {}
+        unique_terms_by_aspect: Dict[str, Set[str]] = {}
+        proteins_by_aspect: Dict[str, Set[str]] = {}
+        proteins_with_structures = 0
+
+        for uid, record in records_by_uid.items():
+            if getattr(record, "structures", None):
+                proteins_with_structures += 1
+
+            for ann in getattr(record, "go_annotations", []) or []:
+                if not cls._annotation_supported(
+                    ann,
+                    support_threshold=support_threshold,
+                    support_by_aspect=support_by_aspect,
+                ):
+                    continue
+
+                total_annotations += 1
+                aspect = getattr(ann, "aspect", None)
+                term_id = getattr(ann, "term_id", None)
+                if not aspect:
+                    continue
+
+                aspect_key = str(aspect)
+                annotations_by_aspect[aspect_key] = annotations_by_aspect.get(aspect_key, 0) + 1
+                proteins_by_aspect.setdefault(aspect_key, set()).add(str(uid))
+                if term_id:
+                    unique_terms_by_aspect.setdefault(aspect_key, set()).add(str(term_id))
+
+        total_proteins = len(records_by_uid)
+        return {
+            "total_proteins": total_proteins,
+            "total_annotations": total_annotations,
+            "annotations_by_aspect": annotations_by_aspect,
+            "unique_terms_by_aspect": {
+                aspect: len(terms)
+                for aspect, terms in unique_terms_by_aspect.items()
+            },
+            "proteins_by_aspect": {
+                aspect: len(proteins)
+                for aspect, proteins in proteins_by_aspect.items()
+            },
+            "proteins_with_structures": proteins_with_structures,
+            "proteins_sequence_only": total_proteins - proteins_with_structures,
+            "structure_percentage": (
+                proteins_with_structures / total_proteins * 100.0
+                if total_proteins
+                else 0.0
+            ),
+            "avg_annotations_per_protein": (
+                total_annotations / total_proteins
+                if total_proteins
+                else 0.0
+            ),
+        }
+
+    @classmethod
+    def compute_split_statistics_for_records(
+        cls,
+        split_name: str,
+        records: Dict[str, ProteinRecord] | Iterable[ProteinRecord],
+        *,
+        support_threshold: Optional[int] = None,
+        support_by_aspect: Optional[Dict[str, Dict[str, int]]] = None,
+    ) -> Dict[str, Any]:
+        summary = cls.compute_records_statistics(
+            records,
+            support_threshold=support_threshold,
+            support_by_aspect=support_by_aspect,
+        )
+        return {
+            "name": split_name,
+            "protein_count": summary["total_proteins"],
+            "annotation_count": summary["total_annotations"],
+            "annotations_by_aspect": summary["annotations_by_aspect"],
+            "unique_terms_by_aspect": summary["unique_terms_by_aspect"],
+            "proteins_by_aspect": summary["proteins_by_aspect"],
+            "proteins_with_structures": summary["proteins_with_structures"],
+            "avg_annotations_per_protein": summary["avg_annotations_per_protein"],
+        }
+
+    @staticmethod
+    def _read_split_ids_file(split_file: Path) -> List[str]:
+        split_ids: List[str] = []
+        with split_file.open("r", encoding="utf-8") as f:
+            first_line = f.readline().strip()
+            f.seek(0)
+
+            if "," in first_line and first_line.lower().startswith("uid"):
+                reader = csv.DictReader(f)
+                for row in reader:
+                    uid = row.get("uid")
+                    if uid:
+                        split_ids.append(uid)
+            else:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        split_ids.append(line)
+        return split_ids
+
+    @classmethod
+    def _records_matching_ids(
+        cls,
+        records: Dict[str, ProteinRecord] | Iterable[ProteinRecord],
+        protein_ids: Iterable[str],
+    ) -> Dict[str, ProteinRecord]:
+        records_by_uid = cls._normalize_records_mapping(records)
+        wanted = {str(uid) for uid in protein_ids}
+        split_records: Dict[str, ProteinRecord] = {}
+        for uid, record in records_by_uid.items():
+            base_uid = cls._base_uid(str(uid))
+            if str(uid) in wanted or base_uid in wanted:
+                split_records[str(uid)] = record
+        return split_records
+
+    @classmethod
+    def compute_split_statistics_from_files(
+        cls,
+        dataset_dir: Path,
+        dataset: ProteinDataset,
+        *,
+        support_threshold: Optional[int] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        splits: Dict[str, Dict[str, Any]] = {}
+        support_by_aspect = (
+            cls._compute_support_by_aspect(dataset.records)
+            if support_threshold is not None
+            else None
+        )
+
+        for split_name in ("train", "test", "val"):
+            split_file = Path(dataset_dir) / f"{split_name}.txt"
+            if not split_file.exists():
+                continue
+
+            try:
+                protein_ids = cls._read_split_ids_file(split_file)
+            except Exception as exc:
+                logger.warning("Error reading split file %s: %s", split_file, exc)
+                continue
+
+            split_records = cls._records_matching_ids(dataset.records, protein_ids)
+            if split_records:
+                splits[split_name] = cls.compute_split_statistics_for_records(
+                    split_name,
+                    split_records,
+                    support_threshold=support_threshold,
+                    support_by_aspect=support_by_aspect,
+                )
+                logger.info(
+                    "Computed split stats for %s: %d proteins",
+                    split_name,
+                    len(split_records),
+                )
+            else:
+                logger.warning(
+                    "No matching proteins found for split %s (split file has %d IDs)",
+                    split_name,
+                    len(protein_ids),
+                )
+
+        return splits
+
+    @staticmethod
+    def _split_ids_from_metadata_value(raw: Any) -> List[str]:
+        if raw is None:
+            return []
+        if isinstance(raw, dict):
+            if "uids" in raw and isinstance(raw["uids"], (list, tuple, set)):
+                return [str(uid) for uid in raw["uids"]]
+            return [str(uid) for uid, include in raw.items() if include]
+        if isinstance(raw, (list, tuple, set)):
+            return [str(uid) for uid in raw]
+        return []
+
+    @classmethod
+    def compute_split_statistics_from_metadata(
+        cls,
+        dataset: ProteinDataset,
+        splits_meta: Dict[str, Any],
+        *,
+        support_threshold: Optional[int] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        split_stats: Dict[str, Dict[str, Any]] = {}
+        support_by_aspect = (
+            cls._compute_support_by_aspect(dataset.records)
+            if support_threshold is not None
+            else None
+        )
+
+        for split_name in ("train", "val", "test"):
+            if split_name not in splits_meta:
+                continue
+
+            split_ids = cls._split_ids_from_metadata_value(splits_meta.get(split_name))
+            split_records = cls._records_matching_ids(dataset.records, split_ids)
+            split_stats[split_name] = cls.compute_split_statistics_for_records(
+                split_name,
+                split_records,
+                support_threshold=support_threshold,
+                support_by_aspect=support_by_aspect,
+            )
+
+        return split_stats
+
+    def compute_dataset_statistics(
+        self,
+        *,
+        support_threshold: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        self.ensure_ready()
+        return self.compute_records_statistics(
+            self.dataset.records,
+            support_threshold=support_threshold,
+        )
+
+    def compute_all_split_statistics(
+        self,
+        *,
+        support_threshold: Optional[int] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        self.ensure_ready()
+        support_by_aspect = (
+            self._compute_support_by_aspect(self.dataset.records)
+            if support_threshold is not None
+            else None
+        )
+
+        splits: Dict[str, Dict[str, Any]] = {}
+        for split in ("train", "val", "test"):
+            records = self.get_split_records(split)
+            if not records:
+                continue
+            splits[split] = self.compute_split_statistics_for_records(
+                split,
+                records,
+                support_threshold=support_threshold,
+                support_by_aspect=support_by_aspect,
+            )
+        return splits
+
+    def compute_support_threshold_statistics(
+        self,
+        thresholds: Iterable[int] = (10, 50),
+    ) -> Dict[str, Dict[str, Any]]:
+        self.ensure_ready()
+        support_stats: Dict[str, Dict[str, Any]] = {}
+        for threshold in sorted({int(t) for t in thresholds}):
+            summary = self.compute_dataset_statistics(support_threshold=threshold)
+            summary["support_threshold"] = threshold
+            summary["splits"] = self.compute_all_split_statistics(
+                support_threshold=threshold,
+            )
+            support_stats[f"s{threshold}"] = summary
+        return support_stats
+
+    @staticmethod
+    def _coerce_similarity_score(value: Any) -> Optional[float]:
+        if value is None or value == "":
+            return None
+        try:
+            score = float(value)
+        except (TypeError, ValueError):
+            return None
+        if score != score:
+            return None
+        if score > 1.0:
+            score /= 100.0
+        return score
+
+    @staticmethod
+    def _threshold_label(threshold: float) -> str:
+        return f"{int(round(float(threshold) * 100))}"
+
+    @classmethod
+    def _similarity_threshold_counts(
+        cls,
+        scores: Dict[str, float],
+        thresholds: Iterable[float],
+    ) -> Dict[str, int]:
+        return {
+            f"lt_{cls._threshold_label(threshold)}": sum(
+                1 for score in scores.values() if score < float(threshold)
+            )
+            for threshold in sorted(float(t) for t in thresholds)
+        }
+
+    @classmethod
+    def _similarity_bin_counts(
+        cls,
+        scores: Dict[str, float],
+        thresholds: Iterable[float],
+    ) -> Dict[str, int]:
+        ordered = sorted(float(t) for t in thresholds)
+        if not ordered:
+            return {}
+
+        bins: Dict[str, int] = {}
+        previous: Optional[float] = None
+        for threshold in ordered:
+            label = f"lt_{cls._threshold_label(threshold)}" if previous is None else (
+                f"{cls._threshold_label(previous)}_{cls._threshold_label(threshold)}"
+            )
+            bins[label] = sum(
+                1
+                for score in scores.values()
+                if (previous is None or score >= previous) and score < threshold
+            )
+            previous = threshold
+
+        bins[f"ge_{cls._threshold_label(ordered[-1])}"] = sum(
+            1 for score in scores.values() if score >= ordered[-1]
+        )
+        return bins
+
+    @staticmethod
+    def _count_rows_in_split_file(path: Path) -> int:
+        with path.open("r", encoding="utf-8", newline="") as f:
+            first_line = f.readline()
+            f.seek(0)
+            if first_line.lower().startswith("uid,"):
+                return sum(1 for _ in csv.DictReader(f))
+            return sum(
+                1
+                for line in f
+                if line.strip() and not line.lstrip().startswith("#")
+            )
+
+    def _compute_similarity_manifest_statistics(self) -> Dict[str, Dict[str, Any]]:
+        if self.root is None:
+            return {}
+
+        root = self.root if self.root.is_dir() else self.root.parent
+        manifests: Dict[str, Dict[str, Any]] = {}
+        for path in sorted(root.glob("*.csv")):
+            try:
+                with path.open("r", encoding="utf-8", newline="") as f:
+                    reader = csv.DictReader(f)
+                    if not reader.fieldnames or "uid" not in reader.fieldnames:
+                        continue
+                    bool_columns = [col for col in reader.fieldnames if col != "uid"]
+                    counts = {col: 0 for col in bool_columns}
+                    row_count = 0
+                    for row in reader:
+                        row_count += 1
+                        for col in bool_columns:
+                            if ProteinDataset._parse_bool(row.get(col)):
+                                counts[col] += 1
+            except Exception as exc:
+                logger.warning("Could not parse similarity manifest %s: %s", path, exc)
+                continue
+
+            if row_count and counts:
+                manifests[path.name] = {
+                    "protein_count": row_count,
+                    "column_counts": counts,
+                }
+
+        return manifests
+
+    def _compute_similarity_subset_file_statistics(self) -> Dict[str, Dict[str, Any]]:
+        if self.root is None:
+            return {}
+
+        root = self.root if self.root.is_dir() else self.root.parent
+        subset_files: Dict[str, Dict[str, Any]] = {}
+        for partition in ("train", "val", "test"):
+            for path in sorted(root.glob(f"{partition}_*.txt")):
+                try:
+                    protein_count = self._count_rows_in_split_file(path)
+                except Exception as exc:
+                    logger.warning("Could not count similarity subset file %s: %s", path, exc)
+                    continue
+                subset_files[path.stem] = {
+                    "protein_count": protein_count,
+                    "path": str(path.relative_to(root)),
+                }
+        return subset_files
+
+    @staticmethod
+    def _is_similarity_metadata(split_type: str, split_meta: Dict[str, Any]) -> bool:
+        similarity_split_types = {
+            "sequence_similarity",
+            "structural_similarity",
+            "temporal_similarity_stratified",
+            "similarity_stratified",
+        }
+        similarity_keys = {
+            "seq_max_to_reference",
+            "seq_max_to_train",
+            "struct_max_to_reference",
+            "struct_max_to_train",
+            "difficulty_bucket",
+            "seq_difficulty_bucket",
+            "struct_difficulty_bucket",
+            "category",
+            "thresholds",
+            "min_threshold",
+            "subset",
+        }
+        return split_type in similarity_split_types or any(
+            key in split_meta for key in similarity_keys
+        )
+
+    @classmethod
+    def _empty_similarity_metadata_summary(cls) -> Dict[str, Any]:
+        return {
+            "protein_count": 0,
+            "sequence_score_count": 0,
+            "structure_score_count": 0,
+            "sequence_threshold_counts": {},
+            "sequence_bin_counts": {},
+            "structure_threshold_counts": {},
+            "structure_bin_counts": {},
+            "sequence_difficulty_counts": {},
+            "structure_difficulty_counts": {},
+            "combined_bucket_counts": {},
+            "subset_counts": {},
+            "missing_structure_count": 0,
+            "structure_score_missing_count": 0,
+            "has_usable_structure_count": 0,
+            "_sequence_scores": {},
+            "_structure_scores": {},
+        }
+
+    def _compute_similarity_metadata_statistics(
+        self,
+        thresholds: Iterable[float],
+    ) -> Dict[str, Dict[str, Any]]:
+        metadata_stats: Dict[str, Dict[str, Any]] = {}
+
+        for uid, record in self.dataset.records.items():
+            splits = getattr(record, "metadata", {}).get("splits", {}) or {}
+            for split_type, split_meta in splits.items():
+                if not isinstance(split_meta, dict):
+                    continue
+                split_type_key = str(split_type)
+                if not self._is_similarity_metadata(split_type_key, split_meta):
+                    continue
+
+                seq_score = self._coerce_similarity_score(
+                    split_meta.get("seq_max_to_reference", split_meta.get("seq_max_to_train"))
+                )
+
+                struct_score = self._coerce_similarity_score(
+                    split_meta.get(
+                        "struct_max_to_reference",
+                        split_meta.get("struct_max_to_train"),
+                    )
+                )
+
+                category = split_meta.get("category") or split_meta.get("difficulty_bucket")
+                seq_bucket = split_meta.get("seq_difficulty_bucket")
+                struct_bucket = split_meta.get("struct_difficulty_bucket")
+                subset = split_meta.get("subset")
+                has_similarity_detail = any(
+                    [
+                        seq_score is not None,
+                        struct_score is not None,
+                        bool(category),
+                        bool(seq_bucket),
+                        bool(struct_bucket),
+                        bool(subset),
+                        "missing_structure" in split_meta,
+                        "struct_score_missing" in split_meta,
+                        "has_usable_structure" in split_meta,
+                    ]
+                )
+                if not has_similarity_detail:
+                    continue
+
+                summary = metadata_stats.setdefault(
+                    split_type_key,
+                    self._empty_similarity_metadata_summary(),
+                )
+                summary["protein_count"] += 1
+
+                if seq_score is not None:
+                    summary["_sequence_scores"][str(uid)] = seq_score
+
+                if struct_score is not None:
+                    summary["_structure_scores"][str(uid)] = struct_score
+
+                if category:
+                    key = str(category)
+                    summary["combined_bucket_counts"][key] = (
+                        summary["combined_bucket_counts"].get(key, 0) + 1
+                    )
+
+                if seq_bucket:
+                    key = str(seq_bucket)
+                    summary["sequence_difficulty_counts"][key] = (
+                        summary["sequence_difficulty_counts"].get(key, 0) + 1
+                    )
+                elif split_type_key == "sequence_similarity" and split_meta.get("difficulty_bucket"):
+                    key = str(split_meta["difficulty_bucket"])
+                    summary["sequence_difficulty_counts"][key] = (
+                        summary["sequence_difficulty_counts"].get(key, 0) + 1
+                    )
+
+                if struct_bucket:
+                    key = str(struct_bucket)
+                    summary["structure_difficulty_counts"][key] = (
+                        summary["structure_difficulty_counts"].get(key, 0) + 1
+                    )
+                elif split_type_key == "structural_similarity" and split_meta.get("difficulty_bucket"):
+                    key = str(split_meta["difficulty_bucket"])
+                    summary["structure_difficulty_counts"][key] = (
+                        summary["structure_difficulty_counts"].get(key, 0) + 1
+                    )
+
+                if subset:
+                    key = str(subset)
+                    summary["subset_counts"][key] = summary["subset_counts"].get(key, 0) + 1
+
+                if ProteinDataset._parse_bool(split_meta.get("missing_structure")):
+                    summary["missing_structure_count"] += 1
+                if ProteinDataset._parse_bool(split_meta.get("struct_score_missing")):
+                    summary["structure_score_missing_count"] += 1
+                if ProteinDataset._parse_bool(split_meta.get("has_usable_structure")):
+                    summary["has_usable_structure_count"] += 1
+
+        for summary in metadata_stats.values():
+            seq_scores = summary.pop("_sequence_scores")
+            struct_scores = summary.pop("_structure_scores")
+            summary["sequence_score_count"] = len(seq_scores)
+            summary["structure_score_count"] = len(struct_scores)
+            summary["sequence_threshold_counts"] = self._similarity_threshold_counts(
+                seq_scores,
+                thresholds,
+            )
+            summary["sequence_bin_counts"] = self._similarity_bin_counts(
+                seq_scores,
+                thresholds,
+            )
+            summary["structure_threshold_counts"] = self._similarity_threshold_counts(
+                struct_scores,
+                thresholds,
+            )
+            summary["structure_bin_counts"] = self._similarity_bin_counts(
+                struct_scores,
+                thresholds,
+            )
+
+        return metadata_stats
+
+    def compute_similarity_subset_statistics(
+        self,
+        thresholds: Iterable[float] = (0.3, 0.4, 0.5, 0.7, 0.95),
+    ) -> Dict[str, Any]:
+        self.ensure_ready()
+        normalized_thresholds = tuple(sorted(float(t) / 100.0 if float(t) > 1.0 else float(t) for t in thresholds))
+        manifests = self._compute_similarity_manifest_statistics()
+        subset_files = self._compute_similarity_subset_file_statistics()
+        metadata = self._compute_similarity_metadata_statistics(normalized_thresholds)
+        if not manifests and not subset_files and not metadata:
+            return {}
+
+        stats = {
+            "thresholds": [self._threshold_label(t) for t in normalized_thresholds],
+            "manifests": manifests,
+            "subset_files": subset_files,
+            "metadata": metadata,
+        }
+        return {
+            key: value
+            for key, value in stats.items()
+            if key == "thresholds" or value
+        }
+
     # TODO: check if this is needed
     def get_ids_and_labels(self, split: Literal["train","val","test"]) -> Tuple[List[str], torch.Tensor]:
         self.ensure_ready()
@@ -378,9 +1020,14 @@ class ProteinDatasetManager:
             ds.load(source, format=fmt)  # type: ignore[arg-type]
             return ds
 
-        if fmt == "split_proteins":
+        if fmt in {"split_proteins", "profuse-cafa5", "profuse-cafa5-unfiltered"}:
             split_root = source if source.is_dir() else source.parent
-            return self._load_split_style_dataset(split_root)
+            dataset = self._load_split_style_dataset(split_root)
+            if fmt.startswith("profuse-cafa5"):
+                dataset.metadata.setdefault("name", self.dataset_name or fmt)
+                dataset.metadata.setdefault("type", "sequence")
+                dataset.metadata.setdefault("cafa_version", "5")
+            return dataset
 
         specific_loaders: Dict[str, Callable[[str], ProteinDataset]] = {
             "cafa": lambda p: load_cafa_auto(p, test_targets=self.test_targets),

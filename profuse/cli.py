@@ -2307,8 +2307,10 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 click.echo(f"  {line}")
             return
 
-    # Display comprehensive statistics
-    click.echo(f"\nDataset Statistics (Original):")
+    # Display comprehensive statistics from the same manager-processing path used by training.
+    click.echo(f"\nDataset Statistics (Manager-Processed):")
+    click.echo("  Source: ProteinDatasetManager load path used for training")
+    click.echo("  GO Processing: aspect fixing and propagation are applied when a GO OBO file is available")
     click.echo(f"  Total Proteins: {stats.total_proteins:,}")
     click.echo(f"  Total Annotations: {stats.total_annotations:,}")
     if stats.total_proteins > 0:
@@ -2322,11 +2324,33 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 count = stats.annotations_by_aspect[aspect]
                 unique = stats.unique_terms_by_aspect.get(aspect, 0)
                 click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms")
+
+    if getattr(stats, "support_thresholds", None):
+        click.echo(f"\n  Support-Threshold Variants:")
+        ordered_support = sorted(
+            stats.support_thresholds.items(),
+            key=lambda item: int(item[1].get("support_threshold", 0)),
+        )
+        for label, support_stats in ordered_support:
+            threshold = support_stats.get("support_threshold", label.lstrip("s"))
+            click.echo(
+                f"    S{threshold}: {support_stats.get('total_annotations', 0):,} annotations, "
+                f"avg {support_stats.get('avg_annotations_per_protein', 0.0):.2f}/protein"
+            )
+            for aspect in ['MFO', 'BPO', 'CCO']:
+                ann_count = support_stats.get("annotations_by_aspect", {}).get(aspect, 0)
+                term_count = support_stats.get("unique_terms_by_aspect", {}).get(aspect, 0)
+                protein_count = support_stats.get("proteins_by_aspect", {}).get(aspect, 0)
+                if ann_count or term_count or protein_count:
+                    click.echo(
+                        f"      {aspect}: {term_count:,} terms, "
+                        f"{protein_count:,} proteins, {ann_count:,} annotations"
+                    )
     
     # Apply GO propagation if requested
     if propagate:
         click.echo(f"\n{'=' * 80}")
-        click.echo("Applying GO Propagation...")
+        click.echo("Recomputing Manager-Processed Statistics With GO Propagation...")
         click.echo(f"{'=' * 80}")
         
         # Resolve GO OBO file
@@ -2351,7 +2375,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 from profuse.data.dataset_manager import ProteinDatasetManager
                 from profuse.data.goontology import GOOntology
                 
-                # Store original stats before propagation
+                # Store cached manager-processed stats before recomputing with the requested GO OBO.
                 original_annotation_count = stats.total_annotations
                 original_annotations_by_aspect = stats.annotations_by_aspect.copy()
                 
@@ -2372,8 +2396,8 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 
                 prop_stats = compute_propagated_stats(dataset)
                 
-                # Display propagated statistics
-                click.echo(f"\nDataset Statistics (After Propagation):")
+                # Display recomputed manager-processed statistics
+                click.echo(f"\nDataset Statistics (Manager-Processed With Requested GO OBO):")
                 click.echo(f"  Total Proteins: {stats.total_proteins:,}")
                 click.echo(f"  Total Annotations: {prop_stats.total_annotations:,}")
                 if stats.total_proteins > 0:
@@ -2387,7 +2411,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                     click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms, {prots:,} proteins")
                 
                 # Show comparison
-                click.echo(f"\n  Propagation Impact:")
+                click.echo(f"\n  Difference From Cached Manager-Processed Stats:")
                 increase = prop_stats.total_annotations - original_annotation_count
                 increase_pct = (increase / original_annotation_count * 100) if original_annotation_count > 0 else 0
                 click.echo(f"    Total increase: +{increase:,} annotations ({increase_pct:.1f}%)")
@@ -2421,7 +2445,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                                 click.echo(f"    By Aspect: {aspect_dist}")
                 
                 # Update stats with propagated values and save to cache
-                click.echo(f"\n  Saving propagated statistics to cache...")
+                click.echo(f"\n  Saving manager-processed statistics to cache...")
                 stats.total_annotations = prop_stats.total_annotations
                 stats.avg_annotations_per_protein = prop_stats.avg_annotations_per_protein
                 stats.annotations_by_aspect = prop_stats.annotations_by_aspect
@@ -2430,7 +2454,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 
                 # Save updated stats to cache
                 stats_cache.set(name, stats)
-                click.echo(f"  - Propagated statistics saved to cache")
+                click.echo(f"  - Manager-processed statistics saved to cache")
                 
             except Exception as e:
                 click.echo(f"Error during propagation: {e}")
@@ -2470,6 +2494,48 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                     # Fallback to old format if only annotations are available
                     aspects_str = ", ".join([f"{k}: {v:,}" for k, v in split.annotations_by_aspect.items()])
                     click.echo(f"    By Aspect: {aspects_str}")
+
+    if getattr(stats, "similarity_subsets", None):
+        def _format_counts(counts):
+            return ", ".join(f"{key}: {value:,}" for key, value in counts.items())
+
+        click.echo(f"\nSimilarity Subsets:")
+        manifests = stats.similarity_subsets.get("manifests", {})
+        for manifest_name, manifest_stats in sorted(manifests.items()):
+            click.echo(
+                f"  Manifest {manifest_name}: "
+                f"{manifest_stats.get('protein_count', 0):,} proteins"
+            )
+            counts = manifest_stats.get("column_counts", {})
+            if counts:
+                click.echo(f"    Columns: {_format_counts(counts)}")
+
+        metadata_stats = stats.similarity_subsets.get("metadata", {})
+        for split_type, split_stats in sorted(metadata_stats.items()):
+            click.echo(f"  {split_type}: {split_stats.get('protein_count', 0):,} proteins")
+            if split_stats.get("sequence_bin_counts"):
+                click.echo(f"    Sequence bins: {_format_counts(split_stats['sequence_bin_counts'])}")
+            if split_stats.get("structure_bin_counts"):
+                click.echo(f"    Structure bins: {_format_counts(split_stats['structure_bin_counts'])}")
+            if split_stats.get("combined_bucket_counts"):
+                click.echo(f"    Buckets: {_format_counts(split_stats['combined_bucket_counts'])}")
+            if split_stats.get("sequence_difficulty_counts"):
+                click.echo(f"    Sequence difficulty: {_format_counts(split_stats['sequence_difficulty_counts'])}")
+            if split_stats.get("structure_difficulty_counts"):
+                click.echo(f"    Structure difficulty: {_format_counts(split_stats['structure_difficulty_counts'])}")
+            if split_stats.get("structure_score_missing_count"):
+                click.echo(
+                    f"    Missing structure scores: "
+                    f"{split_stats['structure_score_missing_count']:,}"
+                )
+
+        subset_files = stats.similarity_subsets.get("subset_files", {})
+        if subset_files:
+            counts = {
+                name: subset_stats.get("protein_count", 0)
+                for name, subset_stats in sorted(subset_files.items())
+            }
+            click.echo(f"  Subset files: {_format_counts(counts)}")
     
     # File system information
     click.echo(f"\nFile System:")
