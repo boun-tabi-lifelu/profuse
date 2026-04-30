@@ -13,6 +13,7 @@ from .precomputed_store import (
 from .residue_store import (
     ResidueShardStore,
     ResidueMemmapStore,
+    ResidueTensorStore,
     ResidueHDF5Store,
     ResidueLMDBStore,
     ResiduePTFileStore,
@@ -64,6 +65,10 @@ class PrecomputedEmbeddingConfig:
 
     # (Optional) LMDB knobs
     lmdb_map_size_gb: float = 64.0
+
+    # (Optional) memmap RAM loading knobs
+    load_into_ram: bool = False
+    ram_dtype: Literal["float32", "fp32", "float16", "fp16", "bfloat16", "bf16"] = "float32"
     # ------------------------------------------------------------------ #
     # Public API
     # ------------------------------------------------------------------ #
@@ -159,19 +164,15 @@ class PrecomputedEmbeddingConfig:
 
         # --------------------------- shard --------------------------- #
         if backend == "shard":
-            raise DeprecationWarning(
-                "backend='shard' is deprecated for level='residue'. "
-                "Use 'memmap', 'hdf5', or 'lmdb' instead for better performance and flexibility."
+            if self.manifest_path is None:
+                raise ValueError(
+                    "PrecomputedEmbeddingConfig: manifest_path must be set for "
+                    "backend='shard' and level='residue'."
+                )
+            return ResidueShardStore(
+                manifest_path=Path(self.manifest_path),
+                max_cached_shards=self.max_cached_shards,
             )
-            # if self.manifest_path is None:
-            #     raise ValueError(
-            #         "PrecomputedEmbeddingConfig: manifest_path must be set for "
-            #         "backend='shard' and level='residue'."
-            #     )
-            # return ResidueShardStore(
-            #     manifest_path=Path(self.manifest_path),
-            #     max_cached_shards=self.max_cached_shards,
-            # )
         
         # --------------------------- memmap -------------------------- #
         if backend == "memmap":
@@ -184,6 +185,12 @@ class PrecomputedEmbeddingConfig:
             
 
             try:
+                if self.load_into_ram:
+                    return ResidueTensorStore.load_from_memmap(
+                        out_dir=cache_dir,
+                        base_name=self.base_name,
+                        ram_dtype=self.ram_dtype,
+                    )
                 return ResidueMemmapStore.load_existing(
                     out_dir=cache_dir,
                     base_name=self.base_name,
