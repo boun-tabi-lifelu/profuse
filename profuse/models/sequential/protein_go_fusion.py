@@ -324,9 +324,9 @@ class ProteinGOFusion(HubBaseModel):
             raise TypeError(f"head must be a module or config dict. Got {type(head)}")
 
         if isinstance(head, dict) or head is None:
-            # input_dim for the head = the number of GO terms (C) = output of latent fusion dot product
-            # output_dim = same C (refine scores)
-            # These must be set by the user or inferred from candidate_go_terms
+            # input_dim tracks the representation emitted by the configured fusion.
+            # Classwise fusions emit C scores, while representation fusions can emit
+            # a latent vector such as GOAwareProteinAttentionFusion.latent_dim.
             num_classes = head_cfg.get("output_dim", 0)
             if num_classes in (None, "", "auto"):
                 num_classes = 0
@@ -344,7 +344,12 @@ class ProteinGOFusion(HubBaseModel):
                     "Provide it in head config, or supply candidate_go_terms / label2id."
                 )
             if head_cfg.get("input_dim") in (None, 0, "", "auto"):
-                head_cfg["input_dim"] = num_classes
+                fusion_output_dim = getattr(fusion, "output_dim", None)
+                head_cfg["input_dim"] = (
+                    int(fusion_output_dim)
+                    if fusion_output_dim not in (None, 0)
+                    else num_classes
+                )
             if head_cfg.get("output_dim") in (None, 0, "", "auto"):
                 head_cfg["output_dim"] = num_classes
             head_cfg.setdefault("hidden_dims", list(CLASSWISE_REFINEMENT_HIDDEN_DIMS))
@@ -353,7 +358,7 @@ class ProteinGOFusion(HubBaseModel):
             head_cfg.setdefault("residual", CLASSWISE_REFINEMENT_RESIDUAL)
             head_cfg.pop("_target_", None)
             head = FunctionPredictionHead(**head_cfg)
-
+            
         featuriser = _instantiate_if_target(featuriser)
         go_featuriser = _instantiate_if_target(go_featuriser)
         task_transform = _instantiate_if_target(task_transform)
@@ -404,6 +409,13 @@ class ProteinGOFusion(HubBaseModel):
             "candidate_go_terms": candidate_go_terms,
         }
 
+        # print trainable modules for debugging 
+        trainable_modules = []
+        for name, param in self.named_parameters():
+            if param.requires_grad:
+                trainable_modules.append(name)
+        print(f"Trainable modules in ProteinGOFusion: {trainable_modules}")
+
     def bind_dataset(self, dataset_manager) -> None:
         """Inject label maps and go_featuriser vocab from dataset manager."""
         super().bind_dataset(dataset_manager)
@@ -433,7 +445,14 @@ class ProteinGOFusion(HubBaseModel):
                     "ProteinGOFusion requires go_input or label2id to provide GO term embeddings."
                 )
             all_terms = list(label2id.keys())
-            B = len(protein_input.sequences)
+            if protein_input.protein_ids is not None:
+                B = len(protein_input.protein_ids)
+            elif protein_input.sequences is not None:
+                B = len(protein_input.sequences)
+            else:
+                raise ValueError(
+                    "Cannot infer batch size to auto-construct GO input for ProteinGOFusion."
+                )
             go_input = BatchGOInput(go_terms=[all_terms] * B)
         return super().forward(protein_input, go_input)
 

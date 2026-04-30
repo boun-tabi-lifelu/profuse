@@ -21,6 +21,10 @@ offset_sampler_chunk_size: 4096
 offset_sampler_shuffle_chunks: true
 offset_sampler_shuffle_within_chunks: false
 offset_sampler_seed: 42
+shard_sampler_index_path: null
+shard_sampler_shuffle_shards: true
+shard_sampler_shuffle_within_shard: true
+shard_sampler_seed: 42
 device: null
 label_map_path: null
 go_obo_path: null
