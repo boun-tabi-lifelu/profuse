@@ -147,3 +147,13 @@ benchmark_registry.register(BenchmarkSpec(
     format="blast_knn", 
     loader_fn=None
 ))
+
+benchmark_registry.register(BenchmarkSpec(
+    name="profuse-blastknn-new",
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-blastknn-new.zip",
+    expected_size=65 * 1024 * 1024,
+    extracted_dir="profuse-blastknn-new",
+    description="profuse BlastKNN dataset - propagated with similarity buckets",
+    format="blast_knn",
+    loader_fn=None,
+))
