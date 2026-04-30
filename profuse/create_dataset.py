@@ -68,6 +68,7 @@ class DatasetCreationRequest:
     go_strategy: str = "remove"
     output_format: str = "json"
     filter_cafa5: bool = False
+    filter_terms_to_ontology: bool = True
     save_metadata: bool = True
     save_statistics: bool = True
 
@@ -299,6 +300,7 @@ def _save_dataset_metadata(
         "afdb_version": request.afdb_version if request.download_structures else None,
         "propagate_go": request.propagate_go,
         "go_strategy": request.go_strategy,
+        "filter_terms_to_ontology": request.filter_terms_to_ontology,
         "sifts_used": request.sifts,
         "sequence_only": sequence_only,
         "output_format": request.output_format,
@@ -386,6 +388,7 @@ def create_dataset_from_request(
         download_structures=request.download_structures,
         propagate_go=request.propagate_go,
         go_strategy=request.go_strategy,
+        filter_terms_to_ontology=request.filter_terms_to_ontology,
         output_format=request.output_format,
     )
     if existing_dataset_path:
@@ -666,6 +669,19 @@ def create_dataset_from_request(
             dataset, stats_map = dataset.align_go_aspects(go_ontology, inplace=True)
             logger.info("Updated %d annotations with corrected aspects", stats_map["aspect_updates"])
 
+        if request.filter_terms_to_ontology:
+            dataset, ontology_stats = dataset.filter_go_terms_to_allowed(
+                go_ontology.terms(),
+                inplace=True,
+            )
+            logger.info(
+                "Filtered labels to GO OBO terms: removed %d annotations across %d terms; "
+                "dropped %d proteins without remaining labels",
+                ontology_stats["removed_annotations"],
+                ontology_stats["removed_terms"],
+                ontology_stats["dropped_records"],
+            )
+
         unique_final = len(dataset.get_go_terms())
         logger.info("Unique GO terms after aspect mapping: %d", unique_final)
         logger.info("Net change in unique terms: %d", unique_final - unique_before)
@@ -868,6 +884,7 @@ class DatasetCreator:
             go_strategy=str(self.cfg.get("go_processing", {}).get("go_strategy", "remove")),
             output_format=str(self.cfg.get("output", {}).get("format", "json")),
             filter_cafa5=bool(dataset_cfg.get("filter_cafa5", False)),
+            filter_terms_to_ontology=bool(self.cfg.get("go_processing", {}).get("filter_terms_to_ontology", True)),
             save_metadata=bool(self.cfg.get("output", {}).get("save_metadata", False)),
             save_statistics=bool(self.cfg.get("output", {}).get("save_statistics", False)),
         )
@@ -1091,6 +1108,7 @@ class DatasetCreator:
             # GO processing options
             "propagate_go": go_processing.get('propagate', True),
             "go_strategy": go_processing.get('go_strategy', 'remove'),
+            "filter_terms_to_ontology": go_processing.get('filter_terms_to_ontology', True),
             
             # Output options
             "output_format": self.cfg.get('output', {}).get('format', 'json'),
