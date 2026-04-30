@@ -10,7 +10,7 @@ from typing import List, Tuple, Dict, Any
 import hydra
 import torch
 from hydra.core.hydra_config import HydraConfig
-from hydra.utils import to_absolute_path
+from hydra.utils import instantiate, to_absolute_path
 from omegaconf import DictConfig, ListConfig, OmegaConf
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -444,8 +444,17 @@ def main(cfg: DictConfig) -> None:
             )
 
         logger.info("Using dataset %s split for inference.", dataset_split)
-        # dataset_cfg is already a DictConfig with kwargs for ProteinDataModule
-        dm = ProteinDataModule(**dataset_cfg)
+        # Convert config to plain kwargs so instantiated objects can be passed
+        # without storing them back into an OmegaConf node.
+        dataset_kwargs = (
+            OmegaConf.to_container(dataset_cfg, resolve=True)
+            if isinstance(dataset_cfg, (DictConfig, ListConfig))
+            else copy.deepcopy(dataset_cfg)
+        )
+        input_featuriser_cfg = dataset_kwargs.get("input_featuriser", None)
+        if input_featuriser_cfg is not None and not callable(input_featuriser_cfg):
+            dataset_kwargs["input_featuriser"] = instantiate(input_featuriser_cfg)
+        dm = ProteinDataModule(**dataset_kwargs)
         dm.setup(stage=dataset_split)
 
         if model_label2id is not None:
