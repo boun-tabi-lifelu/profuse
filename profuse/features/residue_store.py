@@ -423,12 +423,14 @@ class ResidueMemmapStore(BaseEmbeddingStore):
         embedding_dim: int,
         total_residues: int,
         dtype: np.dtype = np.float32,
+        coalesce_max_gap_residues: int = 0, #8192,
     ) -> None:
         self.data_path = Path(data_path)
         self.index = index
         self.embedding_dim = int(embedding_dim)
         self.total_residues = int(total_residues)
         self.dtype = np.dtype(dtype)
+        self.coalesce_max_gap_residues = max(0, int(coalesce_max_gap_residues))
 
         super().__init__(embedding_dim=self.embedding_dim)
 
@@ -492,7 +494,51 @@ class ResidueMemmapStore(BaseEmbeddingStore):
                 for pid in ids
             ]
 
-        return [self.get(pid) for pid in ids]
+        locations = [
+            (out_idx, pid, int(self.index[pid][0]), int(self.index[pid][1]))
+            for out_idx, pid in enumerate(ids)
+        ]
+        locations.sort(key=lambda item: item[2])
+
+        out: List[Optional[torch.Tensor]] = [None] * len(ids)
+        group: List[Tuple[int, str, int, int]] = []
+        group_start = 0
+        group_end = 0
+
+        def flush_group() -> None:
+            if not group:
+                return
+            slab = np.array(self.memmap[group_start:group_end], copy=True)
+            slab_tensor = torch.from_numpy(slab)
+            for out_idx, _pid, offset, length in group:
+                rel = offset - group_start
+                out[out_idx] = slab_tensor[rel : rel + length]
+
+        for item in locations:
+            _out_idx, _pid, offset, length = item
+            end = offset + length
+            if not group:
+                group = [item]
+                group_start = offset
+                group_end = end
+                continue
+
+            if offset <= group_end + self.coalesce_max_gap_residues:
+                group.append(item)
+                group_end = max(group_end, end)
+                continue
+
+            flush_group()
+            group = [item]
+            group_start = offset
+            group_end = end
+
+        flush_group()
+
+        if any(tensor is None for tensor in out):
+            raise RuntimeError("ResidueMemmapStore failed to materialize a full batch.")
+
+        return [tensor for tensor in out if tensor is not None]
 
     # ------------------------------------------------------------------ #
     # Build from local shards (manifest + .pt files)
@@ -626,6 +672,105 @@ class ResidueMemmapStore(BaseEmbeddingStore):
             total_residues=total_residues,
             dtype=np.float32,
         )
+
+
+class ResidueTensorStore(BaseEmbeddingStore):
+    """CPU RAM tensor-backed residue store loaded from a memmap layout."""
+
+    def __init__(
+        self,
+        embeddings: torch.Tensor,
+        index: Dict[str, Tuple[int, int]],
+    ) -> None:
+        if embeddings.ndim != 2:
+            raise ValueError(
+                f"ResidueTensorStore expected 2D embeddings, got {tuple(embeddings.shape)}"
+            )
+        self.embeddings = embeddings.contiguous()
+        self.index = index
+        super().__init__(embedding_dim=int(self.embeddings.shape[1]))
+
+    def __len__(self) -> int:
+        return len(self.index)
+
+    def has_id(self, protein_id: str) -> bool:
+        return protein_id in self.index
+
+    def get(self, protein_id: str) -> torch.Tensor:
+        if protein_id not in self.index:
+            raise KeyError(f"id '{protein_id}' not found in ResidueTensorStore index")
+        offset, length = self.index[protein_id]
+        return self.embeddings[offset : offset + length]
+
+    def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        missing = [pid for pid in ids if pid not in self.index]
+        if missing:
+            logger.warning(
+                "ResidueTensorStore: %d ids missing from index; returning empty "
+                "zero residue embeddings for now. First missing id: %s",
+                len(missing),
+                missing[0],
+            )
+            zero = self.embeddings.new_zeros((0, self.embedding_dim))
+            return [
+                self.get(pid) if pid in self.index else zero.clone()
+                for pid in ids
+            ]
+        return [self.get(pid) for pid in ids]
+
+    @classmethod
+    def load_from_memmap(
+        cls,
+        out_dir: Path,
+        base_name: str = "residue_embeddings",
+        ram_dtype: str = "float32",
+    ) -> "ResidueTensorStore":
+        memmap_store = ResidueMemmapStore.load_existing(out_dir=out_dir, base_name=base_name)
+        dtype_name = str(ram_dtype).lower()
+        dtype_map = {
+            "float32": torch.float32,
+            "fp32": torch.float32,
+            "float": torch.float32,
+            "float16": torch.float16,
+            "fp16": torch.float16,
+            "half": torch.float16,
+            "bfloat16": torch.bfloat16,
+            "bf16": torch.bfloat16,
+        }
+        if dtype_name not in dtype_map:
+            raise ValueError(
+                f"Unsupported ram_dtype={ram_dtype!r}; expected one of {sorted(dtype_map)}"
+            )
+
+        logger.info(
+            "Loading residue memmap into CPU RAM: path=%s shape=(%d, %d) source_dtype=%s ram_dtype=%s",
+            memmap_store.data_path,
+            memmap_store.total_residues,
+            memmap_store.embedding_dim,
+            memmap_store.dtype,
+            dtype_name,
+        )
+        
+        arr = np.asarray(memmap_store.memmap)
+        target_dtype = dtype_map[dtype_name]
+
+        if target_dtype == torch.float32:
+            arr = np.array(arr, dtype=np.float32, copy=True)
+            embeddings = torch.from_numpy(arr)
+        elif target_dtype == torch.float16:
+            arr = np.array(arr, dtype=np.float16, copy=True)
+            embeddings = torch.from_numpy(arr)
+        elif target_dtype == torch.bfloat16:
+            arr = np.array(arr, dtype=np.float32, copy=True)
+            embeddings = torch.from_numpy(arr).to(dtype=torch.bfloat16)
+        else:
+            raise ValueError(f"Unsupported target dtype: {target_dtype}")
+
+        logger.info(
+            "Loaded residue embeddings into CPU RAM: %.1f GiB",
+            embeddings.numel() * embeddings.element_size() / 1024**3,
+        )
+        return cls(embeddings=embeddings, index=memmap_store.index)
 
 
 class ResidueHDF5Store(BaseEmbeddingStore):
