@@ -1073,6 +1073,62 @@ class ProteinDataset:
         else:
             return ProteinDataset(process(self.records))
 
+    def filter_go_terms_to_allowed(
+        self,
+        allowed_go_terms: Iterable[str],
+        inplace: bool = True,
+    ) -> Tuple["ProteinDataset", Dict[str, int]]:
+        """
+        Keep only GO annotations whose term IDs are present in an allowlist.
+
+        This is useful after loading a GO OBO file: label maps must only contain
+        terms that exist in the same ontology-derived embedding archive.
+        """
+        allowed_set = set(allowed_go_terms)
+        removed_terms: Set[str] = set()
+        kept_terms: Set[str] = set()
+        removed_annotations = 0
+        dropped_records = 0
+
+        def process(records: Dict[str, ProteinRecord]) -> Dict[str, ProteinRecord]:
+            nonlocal removed_annotations, dropped_records
+            out: Dict[str, ProteinRecord] = {}
+            for uid, record in records.items():
+                annotations = record.go_annotations or []
+                kept = [ann for ann in annotations if ann.term_id in allowed_set]
+                removed = [ann for ann in annotations if ann.term_id not in allowed_set]
+
+                if removed:
+                    removed_annotations += len(removed)
+                    removed_terms.update(ann.term_id for ann in removed)
+                kept_terms.update(ann.term_id for ann in kept)
+
+                if not kept:
+                    dropped_records += 1
+                    continue
+
+                if inplace:
+                    record.go_annotations = kept
+                    out[uid] = record
+                else:
+                    copied = copy.deepcopy(record)
+                    copied.go_annotations = kept
+                    out[uid] = copied
+            return out
+
+        if inplace:
+            self.records = process(self.records)
+            ds = self
+        else:
+            ds = ProteinDataset(process(self.records))
+
+        return ds, {
+            "removed_terms": len(removed_terms),
+            "kept_terms": len(kept_terms),
+            "removed_annotations": removed_annotations,
+            "dropped_records": dropped_records,
+        }
+
 
     def from_records(records: List[ProteinRecord]) -> "ProteinDataset":
         """
