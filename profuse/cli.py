@@ -726,6 +726,8 @@ def download_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[s
               type=click.Choice(['remove', 'replace', 'keep']), 
               default='remove',
               help='Strategy for handling obsolete GO terms: remove (default), replace with replaced_by term, or keep as-is')
+@click.option('--keep-terms-outside-ontology', is_flag=True, default=False,
+              help='Keep GO annotations absent from the loaded OBO. By default, these are removed so label maps match OBO-derived GO embeddings.')
 @click.option('--filter-cafa5', is_flag=True, default=False,
               help='If set, filters GOA annotations to only include proteins present in the CAFA5 training set and test super set.')
 @click.pass_context
@@ -736,7 +738,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
                    output_dir: Path, name: str, structure_source: Optional[str], 
                    structure_strategy: Optional[str], extract_pdb_chains: bool, 
                    structure_format: str, max_workers: int, afdb_version: int,  
-                   download_structures: bool, go_strategy: str, output_format: str, filter_cafa5: bool):
+                   download_structures: bool, go_strategy: str, output_format: str,
+                   keep_terms_outside_ontology: bool, filter_cafa5: bool):
     """
     This command creates datasets by downloading and processing data from UniProt, GO, PDB, and AlphaFold DB.
     It uses ProteinDataset schema for interoperability and provides a unified workflow from raw data to curated set.
@@ -814,6 +817,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             - replace: Replace with replaced_by term if available, else remove
             - keep: Keep obsolete terms as-is (aspect will be None)
 
+        --keep-terms-outside-ontology
+            Keep annotations whose GO IDs are not present in the loaded OBO.
+            By default, these annotations are removed so dataset label maps match
+            OBO-derived GO embedding archives.
+
         --output-format [json|parquet|hdf5|lmdb]
             Output format for the dataset file. Default: 'json'.
             - json: Human-readable nested JSON format
@@ -886,6 +894,7 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         download_structures=download_structures,
         go_strategy=go_strategy,
         output_format=output_format,
+        filter_terms_to_ontology=not keep_terms_outside_ontology,
         filter_cafa5=filter_cafa5,
         save_metadata=True,
         save_statistics=True,
