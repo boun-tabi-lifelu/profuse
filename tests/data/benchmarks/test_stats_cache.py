@@ -15,6 +15,8 @@ from profuse.data.benchmarks.stats_cache import (
     get_directory_size,
     get_file_tree,
     compute_benchmark_stats,
+    format_benchmark_stats_latex,
+    write_benchmark_stats_latex,
     _compute_split_stats,
     _compute_split_stats_from_files,
     _format_size
@@ -151,6 +153,70 @@ class TestBenchmarkStats:
         assert stats.total_proteins == 100
         assert isinstance(stats.splits["train"], SplitStats)
         assert stats.splits["train"].protein_count == 100
+
+
+class TestBenchmarkStatsLatex:
+    """Test LaTeX rendering for benchmark statistics."""
+
+    def test_format_benchmark_stats_latex(self):
+        split_stats = SplitStats(
+            name="train",
+            protein_count=800,
+            annotation_count=4000,
+            annotations_by_aspect={"MFO": 1600, "BPO": 2400},
+            unique_terms_by_aspect={"MFO": 80, "BPO": 120},
+            proteins_by_aspect={"MFO": 600, "BPO": 700},
+            proteins_with_structures=20,
+            avg_annotations_per_protein=5.0,
+        )
+        stats = BenchmarkStats(
+            name="test_benchmark",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="json",
+            total_proteins=1000,
+            total_annotations=5000,
+            annotations_by_aspect={"MFO": 2000, "BPO": 3000},
+            unique_terms_by_aspect={"MFO": 100, "BPO": 150},
+            proteins_by_aspect={"MFO": 700, "BPO": 900},
+            proteins_with_structures=25,
+            avg_annotations_per_protein=5.0,
+            splits={"train": split_stats},
+            support_thresholds={
+                "s10": {
+                    "support_threshold": 10,
+                    "annotations_by_aspect": {"MFO": 1200},
+                    "unique_terms_by_aspect": {"MFO": 60},
+                    "proteins_by_aspect": {"MFO": 500},
+                }
+            },
+        )
+
+        latex = format_benchmark_stats_latex(stats)
+
+        assert "\\begin{table}" in latex
+        assert "\\label{tab:test-benchmark-overview}" in latex
+        assert "All & 1,000 & 5,000 & 5.00 & 25 \\\\" in latex
+        assert "Train & 800 & 4,000 & 5.00 & 20 \\\\" in latex
+        assert "All & MFO & 700 & 100 & 2,000 \\\\" in latex
+        assert "Train & BPO & 700 & 120 & 2,400 \\\\" in latex
+        assert "S10 & MFO & 500 & 60 & 1,200 \\\\" in latex
+
+    def test_write_benchmark_stats_latex(self, tmp_path):
+        stats = BenchmarkStats(
+            name="copy_ready",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="json",
+            total_proteins=10,
+            total_annotations=25,
+            avg_annotations_per_protein=2.5,
+        )
+        output_path = tmp_path / "statistics.tex"
+
+        returned_path = write_benchmark_stats_latex(stats, output_path)
+
+        assert returned_path == output_path
+        assert output_path.exists()
+        assert "copy\\_ready benchmark dataset statistics" in output_path.read_text()
 
 
 class TestBenchmarkStatsCache:

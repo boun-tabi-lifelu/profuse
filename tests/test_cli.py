@@ -2626,6 +2626,72 @@ class TestBenchmarkCommand(TestCLIBase):
         assert "Total Proteins: 100" in result.output
         assert "Total Annotations: 500" in result.output
         mock_cache.get.assert_called_once_with('cafa5')
+
+    @patch('profuse.data.benchmarks.stats_cache.BenchmarkStatsCache')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_writes_latex_output(self, mock_get_root, mock_registry, mock_cache_cls, runner, tmp_output_dir):
+        """Test benchmark show can write statistics as LaTeX tables."""
+        mock_get_root.return_value = tmp_output_dir
+
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = None
+
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats, SplitStats
+
+        cached_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=100,
+            total_annotations=500,
+            annotations_by_aspect={"MFO": 200},
+            unique_terms_by_aspect={"MFO": 50},
+            proteins_by_aspect={"MFO": 80},
+            avg_annotations_per_protein=5.0,
+            splits={
+                "train": SplitStats(
+                    name="train",
+                    protein_count=80,
+                    annotation_count=400,
+                    annotations_by_aspect={"MFO": 160},
+                    unique_terms_by_aspect={"MFO": 40},
+                    proteins_by_aspect={"MFO": 70},
+                    avg_annotations_per_protein=5.0,
+                )
+            },
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=[],
+            key_files=[],
+        )
+
+        mock_cache = Mock()
+        mock_cache.get.return_value = cached_stats
+        mock_cache_cls.return_value = mock_cache
+        latex_path = tmp_output_dir / "cafa5_stats.tex"
+
+        result = runner.invoke(
+            cli,
+            ['benchmark', 'show', 'cafa5', '--latex-output', str(latex_path)],
+        )
+
+        assert result.exit_code == 0
+        assert "LaTeX statistics written to" in result.output
+        assert latex_path.exists()
+        latex = latex_path.read_text()
+        assert "\\label{tab:cafa5-overview}" in latex
+        assert "All & 100 & 500 & 5.00 & 0 \\\\" in latex
+        assert "All & MFO & 80 & 50 & 200 \\\\" in latex
     
     @patch('profuse.data.benchmarks.stats_cache.compute_benchmark_stats')
     @patch('profuse.data.benchmarks.registry.benchmark_registry')

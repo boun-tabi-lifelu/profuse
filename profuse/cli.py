@@ -2175,7 +2175,21 @@ def list():
 @click.option("--propagate", is_flag=True, help="Apply GO term propagation and show propagated statistics")
 @click.option("--go-obo", help="Path to GO OBO file for propagation (default: uses bundled file)")
 @click.option("--go-obo-version", help="GO OBO version to download (e.g., 2024-01-01)")
-def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str):
+@click.option("--latex", "print_latex", is_flag=True, help="Print LaTeX tables for the benchmark statistics")
+@click.option(
+    "--latex-output",
+    type=click.Path(path_type=Path, dir_okay=False, writable=True),
+    help="Write LaTeX tables for the benchmark statistics to a .tex file",
+)
+def show(
+    name,
+    refresh: bool,
+    propagate: bool,
+    go_obo: str,
+    go_obo_version: str,
+    print_latex: bool,
+    latex_output: Optional[Path],
+):
     """Show detailed metadata and statistics for a specific benchmark dataset.
     
     Displays comprehensive information about a registered benchmark including:
@@ -2202,6 +2216,12 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         
         --go-obo-version TEXT
             GO OBO version to download (e.g., '2024-01-01')
+
+        --latex
+            Print copy-paste-ready LaTeX tables in addition to the text report
+
+        --latex-output PATH
+            Save copy-paste-ready LaTeX tables to a .tex file
     
     Examples:
         # Show cached statistics for CAFA5
@@ -2212,6 +2232,9 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         
         # Show statistics with GO propagation
         profuse benchmark show cafa5 --propagate
+
+        # Save LaTeX tables for a manuscript
+        profuse benchmark show cafa5 --latex-output cafa5_dataset_stats.tex
     """
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
@@ -2451,6 +2474,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 stats.annotations_by_aspect = prop_stats.annotations_by_aspect
                 stats.unique_terms_by_aspect = prop_stats.unique_terms_by_aspect
                 stats.proteins_by_aspect = prop_stats.proteins_by_aspect
+                stats.splits = prop_stats.split_stats
                 
                 # Save updated stats to cache
                 stats_cache.set(name, stats)
@@ -2550,6 +2574,20 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
     click.echo(f"  {dataset_dir.name}/")
     for line in stats.file_structure:
         click.echo(f"  {line}")
+
+    if print_latex or latex_output:
+        from profuse.data.benchmarks.stats_cache import (
+            format_benchmark_stats_latex,
+            write_benchmark_stats_latex,
+        )
+
+        if latex_output:
+            written_path = write_benchmark_stats_latex(stats, latex_output)
+            click.echo(f"\nLaTeX statistics written to: {written_path}")
+
+        if print_latex:
+            click.echo(f"\nLaTeX Statistics:")
+            click.echo(format_benchmark_stats_latex(stats))
     
     click.echo("\n" + "=" * 80)
 

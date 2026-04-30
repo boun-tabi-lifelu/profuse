@@ -6,7 +6,7 @@ and cache them for efficient retrieval.
 """
 
 from dataclasses import dataclass, field, asdict
-from typing import Dict, Optional, List, Any
+from typing import Dict, Optional, List, Any, Iterable, Sequence
 from pathlib import Path
 from datetime import datetime
 import json
@@ -469,3 +469,264 @@ def format_aspect_distribution(proteins_by_aspect: Dict[str, int], annotations_b
             aspects_output.append(f"{aspect}: {prot_count:,} proteins/{ann_count:,} annots")
     
     return ', '.join(aspects_output)
+
+
+def _latex_escape(value: Any) -> str:
+    """Escape common LaTeX special characters in generated table text."""
+    replacements = {
+        "\\": r"\textbackslash{}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+    }
+    text = str(value)
+    return "".join(replacements.get(char, char) for char in text)
+
+
+def _latex_int(value: Any) -> str:
+    try:
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return "0"
+
+
+def _latex_float(value: Any, digits: int = 2) -> str:
+    try:
+        return f"{float(value):.{digits}f}"
+    except (TypeError, ValueError):
+        return f"{0.0:.{digits}f}"
+
+
+def _latex_label_fragment(value: str) -> str:
+    fragment = "".join(
+        char.lower() if char.isalnum() else "-"
+        for char in str(value)
+    ).strip("-")
+    while "--" in fragment:
+        fragment = fragment.replace("--", "-")
+    return fragment or "benchmark"
+
+
+def _latex_table(
+    *,
+    columns: Sequence[str],
+    rows: Iterable[Sequence[Any]],
+    caption: str,
+    label: str,
+    align: Optional[str] = None,
+) -> str:
+    rows = list(rows)
+    if align is None:
+        align = "l" + "r" * (len(columns) - 1)
+
+    lines = [
+        r"\begin{table}[htbp]",
+        r"\centering",
+        f"\\caption{{{_latex_escape(caption)}}}",
+        f"\\label{{{_latex_escape(label)}}}",
+        f"\\begin{{tabular}}{{{align}}}",
+        r"\hline",
+        " & ".join(_latex_escape(column) for column in columns) + r" \\",
+        r"\hline",
+    ]
+    for row in rows:
+        lines.append(" & ".join(str(cell) for cell in row) + r" \\")
+    lines.extend(
+        [
+            r"\hline",
+            r"\end{tabular}",
+            r"\end{table}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _split_display_name(split_name: str) -> str:
+    return {
+        "train": "Train",
+        "val": "Validation",
+        "test": "Test",
+    }.get(split_name, str(split_name).replace("_", " ").title())
+
+
+def _overview_rows(stats: BenchmarkStats) -> List[List[str]]:
+    rows = [
+        [
+            "All",
+            _latex_int(stats.total_proteins),
+            _latex_int(stats.total_annotations),
+            _latex_float(stats.avg_annotations_per_protein),
+            _latex_int(stats.proteins_with_structures),
+        ]
+    ]
+    for split_name in ("train", "val", "test"):
+        split = stats.splits.get(split_name)
+        if not split:
+            continue
+        rows.append(
+            [
+                _split_display_name(split_name),
+                _latex_int(split.protein_count),
+                _latex_int(split.annotation_count),
+                _latex_float(split.avg_annotations_per_protein),
+                _latex_int(split.proteins_with_structures),
+            ]
+        )
+    return rows
+
+
+def _aspect_rows(stats: BenchmarkStats, aspect_order: Sequence[str]) -> List[List[str]]:
+    rows: List[List[str]] = []
+
+    def append_scope_rows(
+        scope: str,
+        proteins_by_aspect: Dict[str, int],
+        unique_terms_by_aspect: Dict[str, int],
+        annotations_by_aspect: Dict[str, int],
+    ) -> None:
+        for aspect in aspect_order:
+            proteins = proteins_by_aspect.get(aspect, 0)
+            terms = unique_terms_by_aspect.get(aspect, 0)
+            annotations = annotations_by_aspect.get(aspect, 0)
+            if proteins or terms or annotations:
+                rows.append(
+                    [
+                        _latex_escape(scope),
+                        _latex_escape(aspect),
+                        _latex_int(proteins),
+                        _latex_int(terms),
+                        _latex_int(annotations),
+                    ]
+                )
+
+    append_scope_rows(
+        "All",
+        stats.proteins_by_aspect,
+        stats.unique_terms_by_aspect,
+        stats.annotations_by_aspect,
+    )
+
+    for split_name in ("train", "val", "test"):
+        split = stats.splits.get(split_name)
+        if not split:
+            continue
+        append_scope_rows(
+            _split_display_name(split_name),
+            split.proteins_by_aspect,
+            split.unique_terms_by_aspect,
+            split.annotations_by_aspect,
+        )
+
+    return rows
+
+
+def _support_threshold_rows(
+    stats: BenchmarkStats,
+    aspect_order: Sequence[str],
+) -> List[List[str]]:
+    rows: List[List[str]] = []
+    ordered_support = sorted(
+        (stats.support_thresholds or {}).items(),
+        key=lambda item: int(item[1].get("support_threshold", 0)),
+    )
+    for label, support_stats in ordered_support:
+        threshold = support_stats.get("support_threshold", label.lstrip("s"))
+        for aspect in aspect_order:
+            proteins = support_stats.get("proteins_by_aspect", {}).get(aspect, 0)
+            terms = support_stats.get("unique_terms_by_aspect", {}).get(aspect, 0)
+            annotations = support_stats.get("annotations_by_aspect", {}).get(aspect, 0)
+            if proteins or terms or annotations:
+                rows.append(
+                    [
+                        _latex_escape(f"S{threshold}"),
+                        _latex_escape(aspect),
+                        _latex_int(proteins),
+                        _latex_int(terms),
+                        _latex_int(annotations),
+                    ]
+                )
+    return rows
+
+
+def format_benchmark_stats_latex(
+    stats: BenchmarkStats,
+    *,
+    aspect_order: Optional[Sequence[str]] = None,
+    caption_prefix: Optional[str] = None,
+    label_prefix: Optional[str] = None,
+    include_support_thresholds: bool = True,
+) -> str:
+    """Render benchmark statistics as copy-paste-ready LaTeX tables."""
+    aspect_order = tuple(aspect_order or ("MFO", "BPO", "CCO"))
+    caption_prefix = caption_prefix or f"{stats.name} benchmark"
+    label_prefix = label_prefix or f"tab:{_latex_label_fragment(stats.name)}"
+
+    tables = [
+        "% Generated by ProFuSE. Requires only standard LaTeX tabular support.",
+        _latex_table(
+            columns=[
+                "Split",
+                "Proteins",
+                "GO annotations",
+                "Avg. annotations/protein",
+                "Proteins with structures",
+            ],
+            rows=_overview_rows(stats),
+            caption=f"{caption_prefix} dataset statistics.",
+            label=f"{label_prefix}-overview",
+            align="lrrrr",
+        ),
+    ]
+
+    aspect_rows = _aspect_rows(stats, aspect_order)
+    if aspect_rows:
+        tables.append(
+            _latex_table(
+                columns=[
+                    "Scope",
+                    "Aspect",
+                    "Proteins",
+                    "GO terms",
+                    "GO annotations",
+                ],
+                rows=aspect_rows,
+                caption=f"{caption_prefix} Gene Ontology aspect statistics.",
+                label=f"{label_prefix}-aspects",
+                align="llrrr",
+            )
+        )
+
+    if include_support_thresholds:
+        support_rows = _support_threshold_rows(stats, aspect_order)
+        if support_rows:
+            tables.append(
+                _latex_table(
+                    columns=[
+                        "Label space",
+                        "Aspect",
+                        "Proteins",
+                        "GO terms",
+                        "GO annotations",
+                    ],
+                    rows=support_rows,
+                    caption=f"{caption_prefix} support-threshold label-space statistics.",
+                    label=f"{label_prefix}-support",
+                    align="llrrr",
+                )
+            )
+
+    return "\n\n".join(tables).rstrip() + "\n"
+
+
+def write_benchmark_stats_latex(stats: BenchmarkStats, output_path: Path, **kwargs: Any) -> Path:
+    """Write benchmark statistics LaTeX tables and return the resolved path."""
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(format_benchmark_stats_latex(stats, **kwargs), encoding="utf-8")
+    return output_path
