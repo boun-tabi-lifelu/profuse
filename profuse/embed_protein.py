@@ -130,6 +130,33 @@ def _encode_batch(
         )
     if isinstance(protein_repr, BatchResidueEmbeddingOutput):
         if level == "residue":
+            if batch.sequences is not None:
+                if isinstance(protein_repr.embeddings, torch.Tensor) and protein_repr.embeddings.dim() == 3:
+                    lengths = [
+                        min(len(seq), protein_repr.embeddings.shape[1])
+                        for seq in batch.sequences
+                    ]
+                    protein_repr = BatchResidueEmbeddingOutput(
+                        embeddings=[
+                            protein_repr.embeddings[i, :length].detach()
+                            for i, length in enumerate(lengths)
+                        ],
+                        residue_indices=[list(range(length)) for length in lengths],
+                        sources=protein_repr.sources,
+                    )
+                elif isinstance(protein_repr.embeddings, list):
+                    lengths = [
+                        min(len(seq), emb.shape[0])
+                        for seq, emb in zip(batch.sequences, protein_repr.embeddings)
+                    ]
+                    protein_repr = BatchResidueEmbeddingOutput(
+                        embeddings=[
+                            emb[:length].detach()
+                            for emb, length in zip(protein_repr.embeddings, lengths)
+                        ],
+                        residue_indices=[list(range(length)) for length in lengths],
+                        sources=protein_repr.sources,
+                    )
             return protein_repr
         if level == "protein":
             if pooling is None:
