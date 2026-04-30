@@ -67,6 +67,7 @@ class BaseLightningModule(pl.LightningModule):
             structures = batch.structures
             labels = batch.labels
             features = batch.features
+            non_blocking = getattr(self.trainer, "training", False) and str(device).startswith("cuda")
 
             if hasattr(structures, "to"):
                 # Some PyG versions lose ._batch during .to(); preserve it.
@@ -76,11 +77,15 @@ class BaseLightningModule(pl.LightningModule):
                     structures.batch = _batch_bak.to(device)
 
             if isinstance(labels, torch.Tensor):
-                labels = labels.to(device)
+                labels = labels.to(device, non_blocking=non_blocking)
 
             if isinstance(features, dict):
                 features = {
-                    k: (v.to(device) if hasattr(v, "to") else v)
+                    k: (
+                        v.to(device, non_blocking=non_blocking)
+                        if isinstance(v, torch.Tensor)
+                        else (v.to(device) if hasattr(v, "to") else v)
+                    )
                     for k, v in features.items()
                 }
 
@@ -181,7 +186,31 @@ class BaseLightningModule(pl.LightningModule):
         logger.info("Instantiating optimiser...")
         optimizer = instantiate(self.cfg.optimizer)["optimizer"]
         logger.info(optimizer)
-        optimizer = optimizer(self.parameters())
+
+        decay_params = []
+        no_decay_params = []
+
+        for name, param in self.named_parameters():
+            if not param.requires_grad:
+                continue
+
+            if (
+                name.endswith(".bias")
+                or "norm" in name.lower()
+                or "layernorm" in name.lower()
+                or "layer_norm" in name.lower()
+            ):
+                no_decay_params.append(param)
+            else:
+                decay_params.append(param)
+
+        param_groups = [
+            {"params": decay_params},
+            {"params": no_decay_params, "weight_decay": 0.0},
+        ]
+
+        optimizer = optimizer(param_groups)
+        # optimizer = optimizer(self.parameters())
 
         scheduler_cfg = self.cfg.get("scheduler")
         has_scheduler = (
@@ -277,3 +306,34 @@ class BaseLightningModule(pl.LightningModule):
             )
 
         return module
+    
+    def on_after_backward(self):
+        for name, p in self.named_parameters():
+            if p.grad is not None and not torch.isfinite(p.grad).all():
+                print(f"[BAD GRAD] {name}", flush=True)
+                raise RuntimeError(f"NaN/Inf gradient in {name}")
+
+    def on_before_optimizer_step(self, optimizer):
+        torch.nn.utils.clip_grad_norm_(self.parameters(), max_norm=0.5)
+
+        for name, p in self.named_parameters():
+            if p.grad is not None and not torch.isfinite(p.grad).all():
+                print(f"[BAD GRAD BEFORE STEP] {name}", flush=True)
+                raise RuntimeError(f"NaN/Inf gradient before optimizer step in {name}")
+
+    def optimizer_step(self, epoch, batch_idx, optimizer, optimizer_closure=None):
+        optimizer_closure()
+
+        bad = False
+        for name, p in self.named_parameters():
+            if p.grad is not None and not torch.isfinite(p.grad).all():
+                print(f"[SKIP STEP] bad grad in {name}", flush=True)
+                bad = True
+
+        if bad:
+            optimizer.zero_grad(set_to_none=True)
+            return
+
+        torch.nn.utils.clip_grad_norm_(self.parameters(), 0.1)
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
