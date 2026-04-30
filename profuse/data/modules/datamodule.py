@@ -10,6 +10,7 @@ from profuse.data.modules.base_dataset import SequenceDataset
 from profuse.data.modules.loader_defaults import resolve_loader_settings
 from profuse.data.modules.offset_sampler import OffsetAwareBatchSampler
 from profuse.data.modules.prebatched_dataset import PrebatchedProteinDataset
+from profuse.data.modules.shard_sampler import ShardAwareBatchSampler
 from profuse.data.modules.structure_dataset import StructureDataset
 from sklearn.model_selection import train_test_split
 
@@ -118,6 +119,10 @@ class ProteinDataModule(LightningDataModule):
         offset_sampler_shuffle_chunks: bool = True,
         offset_sampler_shuffle_within_chunks: bool = False,
         offset_sampler_seed: int = 42,
+        shard_sampler_index_path: Optional[str] = None,
+        shard_sampler_shuffle_shards: bool = True,
+        shard_sampler_shuffle_within_shard: bool = True,
+        shard_sampler_seed: int = 42,
 
         # Structure-specific params (forwarded to StructureDataset)
         structure_raw_dir: Optional[str] = None,
@@ -163,6 +168,11 @@ class ProteinDataModule(LightningDataModule):
             offset_sampler_shuffle_within_chunks: If True, shuffle examples
                 inside each locality chunk. This improves stochasticity but
                 weakens read locality.
+            shard_sampler_index_path: Optional ResidueShardStore index JSON used
+                to batch training ids by shard.
+            shard_sampler_shuffle_shards: If True, shuffle shard order each epoch.
+            shard_sampler_shuffle_within_shard: If True, shuffle examples inside
+                each shard before batching.
         """
         super().__init__()
         # TODO: support datasets as input directly without manager
@@ -213,6 +223,10 @@ class ProteinDataModule(LightningDataModule):
         self.offset_sampler_shuffle_chunks = offset_sampler_shuffle_chunks
         self.offset_sampler_shuffle_within_chunks = offset_sampler_shuffle_within_chunks
         self.offset_sampler_seed = offset_sampler_seed
+        self.shard_sampler_index_path = shard_sampler_index_path
+        self.shard_sampler_shuffle_shards = shard_sampler_shuffle_shards
+        self.shard_sampler_shuffle_within_shard = shard_sampler_shuffle_within_shard
+        self.shard_sampler_seed = shard_sampler_seed
         self.structure_raw_dir = structure_raw_dir
         self.structure_processed_dir = structure_processed_dir
         self.structure_build_if_missing = structure_build_if_missing
@@ -305,6 +319,35 @@ class ProteinDataModule(LightningDataModule):
             )
 
         drop_last = len(self._train) > self.batch_size
+        if self.shard_sampler_index_path is not None:
+            protein_ids = [
+                getattr(record, "uid", None)
+                for record in getattr(self._train, "records", [])
+            ]
+            if any(pid is None for pid in protein_ids):
+                raise ValueError(
+                    "shard_sampler_index_path requires training records with a 'uid' field."
+                )
+            batch_sampler = ShardAwareBatchSampler(
+                protein_ids=protein_ids,
+                index_path=self.shard_sampler_index_path,
+                batch_size=self.batch_size,
+                drop_last=drop_last,
+                shuffle_shards=self.shard_sampler_shuffle_shards and self.shuffle_train,
+                shuffle_within_shard=self.shard_sampler_shuffle_within_shard,
+                seed=self.shard_sampler_seed,
+            )
+            loader_kwargs = dict(
+                batch_sampler=batch_sampler,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                collate_fn=self._collate_fn(self._train),
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            )
+            if self.num_workers > 0 and self.prefetch_factor is not None:
+                loader_kwargs["prefetch_factor"] = self.prefetch_factor
+            return DataLoader(self._train, **loader_kwargs)
+
         if self.offset_sampler_index_path is not None:
             protein_ids = [
                 getattr(record, "uid", None)
