@@ -670,6 +670,10 @@ class MetricsCalculator:
 
     def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray, n_proteins: int = None, n_terms: int = None, compute_tn: bool = True) -> pd.DataFrame:
         """Normalize metrics per CAFA convention and compute additional metrics like TN and FPR."""
+        raw_tp = metrics["tp"].to_numpy(dtype=float, copy=True)
+        raw_fp = metrics["fp"].to_numpy(dtype=float, copy=True)
+        raw_fn = metrics["fn"].to_numpy(dtype=float, copy=True)
+
         for column in metrics.columns:
             if column != "n":
                 denominator = ne
@@ -687,13 +691,14 @@ class MetricsCalculator:
         metrics['f'] = self._compute_f(metrics['pr'], metrics['rc'])
         metrics['s'] = self._compute_s(metrics['ru'], metrics['mi'])
 
-        # Micro-average
-        metrics['pr_micro'] = np.divide(metrics['tp'], metrics['tp'] + metrics['fp'],
-                                        out=np.zeros_like(metrics['tp'], dtype=float),
-                                        where=(metrics['tp'] + metrics['fp']) > 0)
-        metrics['rc_micro'] = np.divide(metrics['tp'], metrics['tp'] + metrics['fn'],
-                                        out=np.zeros_like(metrics['tp'], dtype=float),
-                                        where=(metrics['tp'] + metrics['fn']) > 0)
+        # Micro-average and ROC rates must use raw confusion counts. The CAFA
+        # normalization above rescales tp/fp/fn for ru/mi reporting.
+        metrics['pr_micro'] = np.divide(raw_tp, raw_tp + raw_fp,
+                                        out=np.zeros_like(raw_tp, dtype=float),
+                                        where=(raw_tp + raw_fp) > 0)
+        metrics['rc_micro'] = np.divide(raw_tp, raw_tp + raw_fn,
+                                        out=np.zeros_like(raw_tp, dtype=float),
+                                        where=(raw_tp + raw_fn) > 0)
         metrics['f_micro'] = self._compute_f(metrics['pr_micro'], metrics['rc_micro'])
         
         # TPR (True Positive Rate) = recall = TP / (TP + FN)
@@ -706,11 +711,12 @@ class MetricsCalculator:
             # Total possible cases = N_proteins × N_terms
             T = n_proteins * n_terms
             # TN = Total - TP - FP - FN (only valid for unweighted counts)
-            metrics['tn'] = T - metrics['tp'] - metrics['fp'] - metrics['fn']
+            raw_tn = T - raw_tp - raw_fp - raw_fn
+            metrics['tn'] = raw_tn
             # FPR (False Positive Rate) = FP / (FP + TN)
-            metrics['fpr'] = np.divide(metrics['fp'], metrics['fp'] + metrics['tn'],
-                                      out=np.zeros_like(metrics['fp'], dtype=float),
-                                      where=(metrics['fp'] + metrics['tn']) > 0)
+            metrics['fpr'] = np.divide(raw_fp, raw_fp + raw_tn,
+                                      out=np.zeros_like(raw_fp, dtype=float),
+                                      where=(raw_fp + raw_tn) > 0)
 
         return metrics
 

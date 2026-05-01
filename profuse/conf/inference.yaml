@@ -95,6 +95,7 @@ inference:
   # --- THRESHOLD FOR FILTERING PREDICTIONS ---
   # Keep only scores >= threshold
   ######################################################################
+  apply_sigmoid: true
   threshold: 0.0
 
   ######################################################################

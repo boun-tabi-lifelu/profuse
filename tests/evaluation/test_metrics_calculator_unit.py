@@ -729,6 +729,32 @@ def test_compute_auc_two_points():
     assert auc == pytest.approx(0.5, abs=1e-6)
 
 
+def test_normalize_computes_roc_rates_from_raw_counts():
+    """ROC rates should use raw confusion counts, not CAFA-normalized fp/fn."""
+    mc = MetricsCalculator(tau_step=0.5)
+    metrics = pd.DataFrame(
+        {
+            "n": [2.0],
+            "tp": [2.0],
+            "fp": [2.0],
+            "fn": [1.0],
+            "pr": [1.0],
+            "rc": [1.0],
+        }
+    )
+
+    normalized = mc._normalize(
+        metrics,
+        namespace="MFO",
+        ne=np.array([2.0]),
+        n_proteins=2,
+        n_terms=4,
+    )
+
+    assert normalized["tpr"].iloc[0] == pytest.approx(2.0 / 3.0)
+    assert normalized["fpr"].iloc[0] == pytest.approx(2.0 / 5.0)
+
+
 def test_aupr_vs_auc_comparison():
     """Test that AUPR and AUC can be computed and compared."""
     recall = np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
