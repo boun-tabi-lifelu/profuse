@@ -9,11 +9,15 @@ from torch.utils.data import Dataset, DataLoader
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
 from profuse.data.io import load_cafa3, load_cafa5, load_cafa6, load_cafa_auto, load_pdbch
-from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
 from profuse.data.benchmarks.registry import benchmark_registry
 from profuse.data.goontology import GOOntology
 from profuse.label_space import load_dataset_metadata
+
+try:
+    from profuse.data.benchmarks.downloader import BenchmarkDownloader
+except ModuleNotFoundError:
+    BenchmarkDownloader = None  # type: ignore[assignment]
 
 logging.basicConfig(
     level=logging.INFO,
@@ -123,8 +127,11 @@ class ProteinDatasetManager:
                 benchmarks_dir = get_data_root() / "benchmarks" / self.dataset_name
             else:
                 benchmarks_dir = self.root
+            downloader_cls = BenchmarkDownloader
+            if downloader_cls is None:
+                from profuse.data.benchmarks.downloader import BenchmarkDownloader as downloader_cls
             logger.info("Dataset not found at %s — invoking BenchmarkDownloader('%s')", self.root, self.dataset_name)
-            dl = BenchmarkDownloader(benchmarks_dir)
+            dl = downloader_cls(benchmarks_dir)
             extracted = dl.download(self.dataset_name)
             # For benchmarks, use the benchmark root directory (where files are actually located after flattening)
             # not the extracted subdirectory path

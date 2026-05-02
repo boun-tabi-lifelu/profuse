@@ -12,9 +12,14 @@ from Bio.SeqRecord import SeqRecord
 from Bio.Seq import Seq
 from Bio import SeqIO
 import copy
-from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
 from profuse.data.sequence_utils import cdhit_wrapper
 from profuse.data.goontology import GOOntology
+
+try:
+    from graphein.protein.utils import download_pdb_multiprocessing, download_alphafold_structure
+except ModuleNotFoundError:
+    download_pdb_multiprocessing = None  # type: ignore[assignment]
+    download_alphafold_structure = None  # type: ignore[assignment]
 
 try:
     import h5py
@@ -2138,6 +2143,10 @@ class ProteinDataset:
             )
 
         if pdb_codes and structure_source != "afdb":
+            if download_pdb_multiprocessing is None:
+                raise ModuleNotFoundError(
+                    "Downloading PDB structures requires the optional 'graphein' dependency."
+                )
             download_pdb_multiprocessing(
                 pdb_codes=pdb_codes,
                 out_dir=output_path,
@@ -2148,6 +2157,10 @@ class ProteinDataset:
             )
 
         if afdb_codes:
+            if download_alphafold_structure is None:
+                raise ModuleNotFoundError(
+                    "Downloading AlphaFold structures requires the optional 'graphein' dependency."
+                )
             is_mmcif = format in ("mmcif", "cif", "bcif")
             ext = ".cif" if is_mmcif else ".pdb"
             pending = (

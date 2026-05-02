@@ -4,11 +4,16 @@ from pathlib import Path
 from typing import Dict, List, Optional, Literal, Union, Sequence
 from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
-from pytorch_lightning import LightningDataModule
 from profuse.data.modules.base_dataset import SequenceDataset
 from profuse.data.modules.loader_defaults import resolve_loader_settings
-from profuse.data.modules.structure_dataset import StructureDataset
 from sklearn.model_selection import train_test_split
+
+try:
+    from pytorch_lightning import LightningDataModule
+except ModuleNotFoundError:
+    class LightningDataModule:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs) -> None:
+            pass
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,7 +25,6 @@ logger = logging.getLogger(__name__)
 DatasetType = Literal["sequence", "structure"]
 DATASET_BY_TYPE: Dict[DatasetType, type] = {
     "sequence": SequenceDataset,
-    "structure": StructureDataset,
 }
 
 
@@ -190,7 +194,12 @@ class ProteinDataModule(LightningDataModule):
             logger.info("Dataset type is a string, converting to lowercase...")
             self.dataset_type = self.dataset_type.lower()
         
-        ds_cls = DATASET_BY_TYPE[self.dataset_type]
+        if self.dataset_type == "structure":
+            from profuse.data.modules.structure_dataset import StructureDataset
+
+            ds_cls = StructureDataset
+        else:
+            ds_cls = DATASET_BY_TYPE[self.dataset_type]
         logger.info(f"Using dataset class: {ds_cls.__name__} for type: {self.dataset_type}")
         logger.info("Preparing train, val, test datasets...")
 
