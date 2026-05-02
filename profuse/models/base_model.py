@@ -1,4 +1,5 @@
 import abc
+import dataclasses
 import torch
 import torch.nn as nn
 import logging
@@ -23,6 +24,44 @@ from .schema.outputs import BatchAnnotationOutput, BatchResidueEmbeddingOutput, 
 from .utils import load_torch_checkpoint
 
 class BaseModel(nn.Module, abc.ABC):
+    @staticmethod
+    def _move_prediction_batch_to_device(batch, device: str):
+        if isinstance(batch, BatchProteinInput):
+            structures = batch.structures
+            labels = batch.labels
+            features = batch.features
+
+            if hasattr(structures, "to"):
+                batch_backup = getattr(structures, "batch", None)
+                structures = structures.to(device)
+                if getattr(structures, "batch", None) is None and batch_backup is not None:
+                    structures.batch = batch_backup.to(device)
+
+            if isinstance(labels, torch.Tensor):
+                labels = labels.to(device)
+
+            if isinstance(features, dict):
+                features = {
+                    key: (
+                        value.to(device)
+                        if isinstance(value, torch.Tensor)
+                        else (value.to(device) if hasattr(value, "to") else value)
+                    )
+                    for key, value in features.items()
+                }
+
+            return dataclasses.replace(
+                batch,
+                structures=structures,
+                labels=labels,
+                features=features,
+            )
+
+        if hasattr(batch, "to"):
+            return batch.to(device)
+
+        return batch
+
     @staticmethod
     def _infer_function_head_input_dim(
         protein_encoder: Union[BaseProteinEncoder, MultiModalEncoder],
@@ -296,13 +335,23 @@ class BaseModel(nn.Module, abc.ABC):
         if "early" in self.fusions:
             protein_repr = self.fusions["early"](protein_repr)
 
+        residue_fusion_keys = [
+            name
+            for name, fusion in self.fusions.items()
+            if getattr(fusion, "consumes_residue_embeddings", False)
+        ]
+
         if isinstance(protein_repr, BatchResidueEmbeddingOutput):
-            if self.pooling is None:
+            if residue_fusion_keys:
+                pass
+            elif self.pooling is None:
                 raise ValueError(
                     "protein_encoder returned residue-level embeddings but pooling is None. "
-                    "Set a pooling strategy in the model config."
+                    "Set a pooling strategy in the model config, or configure a fusion "
+                    "module that consumes residue embeddings."
                 )
-            protein_repr = self.pooling(protein_repr)
+            else:
+                protein_repr = self.pooling(protein_repr)
         elif isinstance(protein_repr, BatchProteinEmbeddingOutput):
             if self.pooling is not None:
                 protein_repr = self.pooling(protein_repr)
@@ -357,8 +406,8 @@ class BaseModel(nn.Module, abc.ABC):
             if self.go_featuriser is not None:
                 go_input = self.go_featuriser(go_input)
             go_repr = self.go_encoder(go_input)
-            if "crossmodal" in self.fusions:
-                protein_repr = self.fusions["crossmodal"](protein_repr, go_repr)
+        if "crossmodal" in self.fusions:
+            protein_repr = self.fusions["crossmodal"](protein_repr, go_repr)
     
         if "late" in self.fusions:
             protein_repr = self.fusions["late"](protein_repr)
@@ -408,8 +457,7 @@ class BaseModel(nn.Module, abc.ABC):
 
         with torch.no_grad():
             for batch in tqdm(loader):
-                if hasattr(batch, "to"):
-                    batch = batch.to(device)
+                batch = self._move_prediction_batch_to_device(batch, device)
 
                 out = self.predict(batch)  # BatchAnnotationOutput
                 logits = out.logits  # (B, num_labels)

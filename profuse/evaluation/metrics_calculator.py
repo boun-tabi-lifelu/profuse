@@ -97,6 +97,46 @@ class MetricsCalculator:
         return float(auc)
 
     @staticmethod
+    def _compute_rank_auc(ground_truth: np.ndarray, predictions: np.ndarray) -> float:
+        """
+        Compute micro-AUROC over flattened protein-term pairs.
+
+        This is equivalent to sklearn.metrics.roc_auc_score on
+        ``ground_truth.ravel()`` and ``predictions.ravel()``, with average ranks
+        for tied scores. It is independent of the threshold sweep grid.
+        """
+        if ground_truth.size == 0 or predictions.size == 0:
+            return 0.0
+
+        y_true = np.asarray(ground_truth, dtype=bool).ravel()
+        y_score = np.asarray(predictions, dtype=np.float64).ravel()
+        if y_true.shape != y_score.shape:
+            raise ValueError("ground_truth and predictions must have the same shape")
+
+        n = y_true.size
+        n_pos = int(y_true.sum())
+        n_neg = n - n_pos
+        if n_pos == 0 or n_neg == 0:
+            return 0.0
+
+        order = np.argsort(y_score, kind="mergesort")
+        sorted_scores = y_score[order]
+        ranks = np.empty(n, dtype=np.float64)
+
+        start = 0
+        while start < n:
+            end = start + 1
+            while end < n and sorted_scores[end] == sorted_scores[start]:
+                end += 1
+            # Average 1-based ranks for ties in [start, end).
+            ranks[order[start:end]] = 0.5 * (start + 1 + end)
+            start = end
+
+        pos_rank_sum = ranks[y_true].sum(dtype=np.float64)
+        auc = (pos_rank_sum - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg)
+        return float(auc)
+
+    @staticmethod
     def _compute_term_macro_aupr(
         ground_truth: np.ndarray,
         predictions: np.ndarray,
@@ -670,6 +710,10 @@ class MetricsCalculator:
 
     def _normalize(self, metrics: pd.DataFrame, namespace: str, ne: np.ndarray, n_proteins: int = None, n_terms: int = None, compute_tn: bool = True) -> pd.DataFrame:
         """Normalize metrics per CAFA convention and compute additional metrics like TN and FPR."""
+        raw_tp = metrics["tp"].to_numpy(dtype=float, copy=True)
+        raw_fp = metrics["fp"].to_numpy(dtype=float, copy=True)
+        raw_fn = metrics["fn"].to_numpy(dtype=float, copy=True)
+
         for column in metrics.columns:
             if column != "n":
                 denominator = ne
@@ -687,13 +731,14 @@ class MetricsCalculator:
         metrics['f'] = self._compute_f(metrics['pr'], metrics['rc'])
         metrics['s'] = self._compute_s(metrics['ru'], metrics['mi'])
 
-        # Micro-average
-        metrics['pr_micro'] = np.divide(metrics['tp'], metrics['tp'] + metrics['fp'],
-                                        out=np.zeros_like(metrics['tp'], dtype=float),
-                                        where=(metrics['tp'] + metrics['fp']) > 0)
-        metrics['rc_micro'] = np.divide(metrics['tp'], metrics['tp'] + metrics['fn'],
-                                        out=np.zeros_like(metrics['tp'], dtype=float),
-                                        where=(metrics['tp'] + metrics['fn']) > 0)
+        # Micro-average and ROC rates must use raw confusion counts. The CAFA
+        # normalization above rescales tp/fp/fn for ru/mi reporting.
+        metrics['pr_micro'] = np.divide(raw_tp, raw_tp + raw_fp,
+                                        out=np.zeros_like(raw_tp, dtype=float),
+                                        where=(raw_tp + raw_fp) > 0)
+        metrics['rc_micro'] = np.divide(raw_tp, raw_tp + raw_fn,
+                                        out=np.zeros_like(raw_tp, dtype=float),
+                                        where=(raw_tp + raw_fn) > 0)
         metrics['f_micro'] = self._compute_f(metrics['pr_micro'], metrics['rc_micro'])
         
         # TPR (True Positive Rate) = recall = TP / (TP + FN)
@@ -706,11 +751,12 @@ class MetricsCalculator:
             # Total possible cases = N_proteins × N_terms
             T = n_proteins * n_terms
             # TN = Total - TP - FP - FN (only valid for unweighted counts)
-            metrics['tn'] = T - metrics['tp'] - metrics['fp'] - metrics['fn']
+            raw_tn = T - raw_tp - raw_fp - raw_fn
+            metrics['tn'] = raw_tn
             # FPR (False Positive Rate) = FP / (FP + TN)
-            metrics['fpr'] = np.divide(metrics['fp'], metrics['fp'] + metrics['tn'],
-                                      out=np.zeros_like(metrics['fp'], dtype=float),
-                                      where=(metrics['fp'] + metrics['tn']) > 0)
+            metrics['fpr'] = np.divide(raw_fp, raw_fp + raw_tn,
+                                      out=np.zeros_like(raw_fp, dtype=float),
+                                      where=(raw_fp + raw_tn) > 0)
 
         return metrics
 
@@ -880,19 +926,6 @@ class MetricsCalculator:
                 if valid_mask_w.sum() > 1:
                     ns_eval.aupr_w = self._compute_aupr(pr_w_vals[valid_mask_w], rc_w_vals[valid_mask_w])
 
-            if "fpr" in ns_data.columns and "tpr" in ns_data.columns:
-                fpr_vals = ns_data["fpr"].values
-                tpr_vals = ns_data["tpr"].values
-                valid_mask = ~(np.isnan(fpr_vals) | np.isnan(tpr_vals))
-                if valid_mask.sum() > 1:
-                    ns_eval.auc_roc = self._compute_auc(fpr_vals[valid_mask], tpr_vals[valid_mask])
-
-            if "fpr_w" in ns_data.columns and "tpr_w" in ns_data.columns:
-                fpr_w_vals = ns_data["fpr_w"].values
-                tpr_w_vals = ns_data["tpr_w"].values
-                valid_mask_w = ~(np.isnan(fpr_w_vals) | np.isnan(tpr_w_vals))
-                if valid_mask_w.sum() > 1:
-                    ns_eval.auc_roc_w = self._compute_auc(fpr_w_vals[valid_mask_w], tpr_w_vals[valid_mask_w])
             try:
                 ont = go_ontology.get_ontology(namespace)
                 gt_ns = ground_truth[namespace]
@@ -908,15 +941,13 @@ class MetricsCalculator:
                 pred_matrix_prop = pred_ns.propagated_matrix[:, pred_idx]
 
                 grade_metrics: Dict[str, float] = {}
+                ns_eval.auc_roc = self._compute_rank_auc(gt_matrix_prop, pred_matrix_prop)
+                grade_metrics["auc_roc"] = ns_eval.auc_roc
 
                 if ns_eval.aupr is not None:
                     grade_metrics["aupr"] = ns_eval.aupr
                 if ns_eval.aupr_w is not None:
                     grade_metrics["aupr_w"] = ns_eval.aupr_w
-                if ns_eval.auc_roc is not None:
-                    grade_metrics["auc_roc"] = ns_eval.auc_roc
-                if ns_eval.auc_roc_w is not None:
-                    grade_metrics["auc_roc_w"] = ns_eval.auc_roc_w
 
                 ns_eval.aupr_term_macro = self._compute_term_macro_aupr(
                     gt_matrix_prop,

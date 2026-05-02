@@ -3,6 +3,7 @@ import logging
 import copy
 from typing import Optional
 from hydra.core.hydra_config import HydraConfig
+from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 from profuse.data.modules.loader_defaults import resolve_loader_settings
 from profuse.models.lightning_module import BaseLightningModule
@@ -197,7 +198,21 @@ def main(cfg: DictConfig):
 
 
     logger.info("Loading dataset with config: %s", cfg.dataset)
-    loader = ProteinDataModule(**cfg.dataset)
+    input_featuriser = None
+    if bool(cfg.dataset.get("featurize_in_dataloader", False)):
+        featuriser_cfg = OmegaConf.select(cfg, "model.featuriser")
+        if featuriser_cfg is not None:
+            input_featuriser = instantiate(featuriser_cfg)
+            OmegaConf.update(cfg, "model.featuriser", None, force_add=True)
+            logger.info(
+                "Moved model.featuriser into DataLoader workers; disabled model.featuriser."
+            )
+
+    dataset_kwargs = OmegaConf.to_container(cfg.dataset, resolve=True)
+    for hydra_key in ("_target_", "_recursive_", "_convert_"):
+        dataset_kwargs.pop(hydra_key, None)
+    dataset_kwargs["input_featuriser"] = input_featuriser
+    loader = ProteinDataModule(**dataset_kwargs)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
 
@@ -261,9 +276,9 @@ def main(cfg: DictConfig):
     trainer = Trainer(**cfg.trainer,
         callbacks=callbacks,
         logger=trainer_logger,
-        # limit_train_batches=3,    #  only 10 training batches
-        # limit_val_batches=3,       # only 10 validation batches
-        # limit_test_batches=10,      # only 10 test batches
+        #limit_train_batches=10,    #  only 10 training batches
+        #limit_val_batches=10,       # only 10 validation batches
+        #limit_test_batches=10,      # only 10 test batches
     )
 
     trainer_logger.log_hyperparams(cfg)

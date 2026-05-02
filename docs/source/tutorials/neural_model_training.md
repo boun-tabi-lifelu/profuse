@@ -86,20 +86,31 @@ For models that consume saved residue embeddings, ProFuSE now defaults
 - `prefetch_factor=null`
 - `pin_memory=false`
 
-The recommended residue runtime backend is `memmap`, with the training cache kept
-in a separate `cache_dir`. Example:
+For high-throughput shuffled training, prefer the `pt_files` residue backend on
+fast storage and use multiple DataLoader workers. Example:
 
 ```bash
 python -m profuse.train \
   model=deepgoplus_w_esm1b \
   dataset=profuse-cafa5 \
   dataset.aspect=MFO \
-  model.featuriser.cfg.precomputed_cfg.manifest_path=$RES_EMBED_DIR/manifest.json \
-  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_EMBED_DIR/cache \
+  model.featuriser.cfg.precomputed_cfg.backend=pt_files \
+  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_PT_STORE \
+  model.featuriser.cfg.precomputed_cfg.base_name=embeddings \
+  dataset.loader_profile=standard \
+  dataset.num_workers=16 \
+  dataset.persistent_workers=true \
+  dataset.prefetch_factor=4 \
   exp_name=deepgoplus_w_esm1b_mfo
 ```
 
-If you want higher dataloader throughput and can afford the RAM, switch back to:
+Use `hdf5` for compact single-file conversion/inspection, `lmdb` for a single
+key-value deployment artifact, `memmap` for a simple local contiguous cache, and
+prebatched caches when fixed batch composition is acceptable and input loading
+still dominates training.
+
+If you want higher dataloader throughput and can afford the RAM with any residue
+backend, switch back to:
 
 ```bash
 dataset.loader_profile=standard
