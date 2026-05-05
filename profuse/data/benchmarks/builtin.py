@@ -80,7 +80,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa3-l-min10",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-L-min10.zip",
-    expected_size=42.1 * 1024 * 1024,
+    expected_size=42 * 1024 * 1024,
     extracted_dir="profuse-cafa3-l-min10",
     description="profuse CAFA3 dataset filtered labels with at least 10 annotations",
     format="split_proteins",
@@ -90,7 +90,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa3-l-min10_random_tv",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-l-min10_random_tv.zip",
-    expected_size=42.4 * 1024 * 1024,
+    expected_size=42 * 1024 * 1024,
     extracted_dir="profuse-cafa3-l-min10_random_tv",
     description="profuse CAFA3 min10 dataset with preserved-test random train/val split",
     format="split_proteins",
@@ -110,7 +110,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa3-l-min50",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-L-min50.zip",
-    expected_size=41.4 * 1024 * 1024,
+    expected_size=41 * 1024 * 1024,
     extracted_dir="profuse-cafa3-l-min50",
     description="profuse CAFA3 dataset filtered labels with at least 50 annotations",
     format="split_proteins",
@@ -120,7 +120,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa3-l-min50_random_tv",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-l-min50_random_tv.zip",
-    expected_size=41.8 * 1024 * 1024,
+    expected_size=42 * 1024 * 1024,
     extracted_dir="profuse-cafa3-l-min50_random_tv",
     description="profuse CAFA3 min50 dataset with preserved-test random train/val split",
     format="split_proteins",
@@ -130,7 +130,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa3-l-min50_seqsim_s30_tv",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3-l-min50_seqsim_s30_tv.zip",
-    expected_size=33.4 * 1024 * 1024,
+    expected_size=33 * 1024 * 1024,
     extracted_dir="profuse-cafa3-l-min50_seqsim_s30_tv",
     description="profuse CAFA3 min50 dataset with preserved-test sequence-similarity train/val split at 30% identity",
     format="split_proteins",
@@ -170,7 +170,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa5-l-min10",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5-l-min10.zip",
-    expected_size=73.3 * 1024 * 1024,
+    expected_size=73 * 1024 * 1024,
     extracted_dir="profuse-cafa5-l-min10",
     description="profuse CAFA5 dataset filtered labels with at least 10 annotations",
     format="hdf5",
@@ -180,7 +180,7 @@ benchmark_registry.register(BenchmarkSpec(
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-cafa5-l-min50",
     url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5-l-min50.zip",
-    expected_size=66.5 * 1024 * 1024,
+    expected_size=67 * 1024 * 1024,
     extracted_dir="profuse-cafa5-l-min50",
     description="profuse CAFA5 dataset filtered labels with at least 50 annotations",
     format="split_proteins",
