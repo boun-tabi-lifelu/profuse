@@ -2384,14 +2384,14 @@ def show(
         
         # If no GO OBO provided, check for bundled file
         if resolved_go_obo is None:
-            bundled_obo = dataset_dir / "go-basic.obo"
-            if bundled_obo.exists():
-                resolved_go_obo = str(bundled_obo)
-                click.echo(f"Using bundled GO OBO: {bundled_obo}")
-            else:
+            bundled_obo = _resolve_bundled_or_variant_go_obo(dataset_dir)
+            if bundled_obo is None:
                 click.echo("Error: No GO OBO file found. Provide --go-obo or --go-obo-version")
                 click.echo("Skipping propagation analysis.")
                 resolved_go_obo = None
+            else:
+                resolved_go_obo = str(bundled_obo)
+                click.echo(f"Using bundled GO OBO: {bundled_obo}")
         
         if resolved_go_obo:
             try:
@@ -2716,6 +2716,33 @@ def _get_data_root():
 
     return get_data_root()
 
+
+def _resolve_bundled_or_variant_go_obo(benchmark_root: Path) -> Optional[Path]:
+    """Find a benchmark OBO, including sibling-base OBOs for derived variants."""
+    for candidate in (
+        benchmark_root / "go.obo",
+        benchmark_root / "go-basic.obo",
+    ):
+        if candidate.exists():
+            return candidate
+
+    for suffix in (
+        "_seqsim_s30_tv",
+        "_seqsim_tv",
+        "_random_tv",
+    ):
+        if benchmark_root.name.endswith(suffix):
+            base_root = benchmark_root.with_name(benchmark_root.name[: -len(suffix)])
+            for candidate in (
+                base_root / "go.obo",
+                base_root / "go-basic.obo",
+            ):
+                if candidate.exists():
+                    return candidate
+
+    return None
+
+
 def _resolve_benchmark_resources(
     *,
     name: str,
@@ -2782,11 +2809,7 @@ def _resolve_benchmark_resources(
     # GO OBO: explicit path > download by version > bundled file
     resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)
     if resolved_go_obo is None:
-        bundled_candidates = [
-            benchmark_root / "go.obo",
-            benchmark_root / "go-basic.obo",
-        ]
-        bundled = next((p for p in bundled_candidates if p.exists()), None)
+        bundled = _resolve_bundled_or_variant_go_obo(benchmark_root)
         if bundled is None:
             raise click.BadParameter(
                 "No GO OBO provided and no bundled go.obo/go-basic.obo found in the benchmark. "

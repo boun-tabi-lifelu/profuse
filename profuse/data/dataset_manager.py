@@ -969,6 +969,27 @@ class ProteinDatasetManager:
                 return True
         return False
 
+    @staticmethod
+    def _default_go_obo_path(go_base: Path) -> Path:
+        """Resolve a bundled or sibling-base GO OBO for benchmark variants."""
+        for candidate in (go_base / "go.obo", go_base / "go-basic.obo"):
+            if candidate.exists():
+                return candidate
+
+        variant_suffixes = (
+            "_seqsim_s30_tv",
+            "_seqsim_tv",
+            "_random_tv",
+        )
+        for suffix in variant_suffixes:
+            if go_base.name.endswith(suffix):
+                base_dir = go_base.with_name(go_base.name[: -len(suffix)])
+                for candidate in (base_dir / "go.obo", base_dir / "go-basic.obo"):
+                    if candidate.exists():
+                        return candidate
+
+        return go_base / "go-basic.obo"
+
     def _load_split_style_dataset(self, root: Path) -> ProteinDataset:
         """
         Load split-wise files:
@@ -1132,7 +1153,7 @@ class ProteinDatasetManager:
         logger.info("go_obo_path from spec: %s", self.go_obo_path)
         go_base = self.root if self.root.is_dir() else self.root.parent
         if self.go_obo_path is None:
-            self.go_obo_path = go_base / "go-basic.obo"
+            self.go_obo_path = self._default_go_obo_path(go_base)
         elif not self.go_obo_path.is_absolute():
             self.go_obo_path = go_base / self.go_obo_path
 

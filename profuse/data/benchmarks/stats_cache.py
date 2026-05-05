@@ -312,7 +312,7 @@ def compute_benchmark_stats(
     key_patterns = ['train.txt', 'test.txt', 'val.txt', 
                     'train_annotations.tsv', 'val_annotations.tsv','test_annotations.tsv',
                     'dataset.json', 'dataset.parquet', "train_sequences.fasta", "val_sequences.fasta", "test_sequences.fasta", 
-                    'go-basic.obo', 'IA.txt', 'metadata.json']
+                    'go.obo', 'go-basic.obo', 'IA.txt', 'metadata.json']
     stats.key_files = []
     for pattern in key_patterns:
         matches = list(dataset_dir.rglob(pattern))
