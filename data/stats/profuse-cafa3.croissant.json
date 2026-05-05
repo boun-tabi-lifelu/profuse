@@ -1,0 +1,114 @@
+{
+  "@context": "https://mlcommons.org/croissant/1.0/context.json",
+  "@type": "Dataset",
+  "name": "ProFuSE-CAFA3",
+  "description": "Profuse CAFA3 benchmark. Distributed as a ZIP release asset for protein function prediction benchmarking.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3.zip",
+  "sameAs": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0",
+  "identifier": "profuse-cafa3",
+  "version": "v1.0.0",
+  "dateCreated": "2026-05-05",
+  "keywords": [
+    "protein function prediction",
+    "Gene Ontology",
+    "CAFA",
+    "ProFuSE",
+    "CAFA3"
+  ],
+  "distribution": [
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3 release ZIP",
+      "contentUrl": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3.zip",
+      "encodingFormat": "application/zip",
+      "description": "Release archive for ProFuSE-CAFA3.",
+      "additionalProperty": [
+        {
+          "name": "expected_size_bytes",
+          "value": 68157440
+        }
+      ]
+    }
+  ],
+  "variableMeasured": [
+    {
+      "name": "protein_id",
+      "description": "Protein identifier, usually UniProt accession or benchmark target identifier."
+    },
+    {
+      "name": "sequence",
+      "description": "Amino-acid sequence for the protein record when included in the asset."
+    },
+    {
+      "name": "go_terms",
+      "description": "Gene Ontology annotations associated with the protein."
+    },
+    {
+      "name": "go_aspect",
+      "description": "GO aspect for an annotation: MFO, BPO, or CCO."
+    },
+    {
+      "name": "split",
+      "description": "Dataset split membership."
+    },
+    {
+      "name": "train_split",
+      "description": "Training split records or membership file when present."
+    },
+    {
+      "name": "validation_split",
+      "description": "Validation split records or membership file when present."
+    },
+    {
+      "name": "test_split",
+      "description": "Test split records or membership file when present."
+    }
+  ],
+  "additionalProperty": [
+    {
+      "name": "benchmark_name",
+      "value": "profuse-cafa3"
+    },
+    {
+      "name": "display_name",
+      "value": "ProFuSE-CAFA3"
+    },
+    {
+      "name": "release_version",
+      "value": "v1.0.0"
+    },
+    {
+      "name": "release_page",
+      "value": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0"
+    },
+    {
+      "name": "source_dataset",
+      "value": "CAFA3"
+    },
+    {
+      "name": "dataset_format",
+      "value": "split_proteins"
+    },
+    {
+      "name": "archive_root",
+      "value": "profuse-cafa3"
+    },
+    {
+      "name": "download_url",
+      "value": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3.zip"
+    },
+    {
+      "name": "expected_size_bytes",
+      "value": 68157440
+    },
+    {
+      "name": "split_strategy",
+      "value": "benchmark-defined split"
+    },
+    {
+      "name": "statistics_available",
+      "value": false
+    }
+  ]
+}
