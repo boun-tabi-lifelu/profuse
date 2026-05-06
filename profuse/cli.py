@@ -2261,12 +2261,6 @@ def show(
         click.echo(f"Benchmark '{name}' not found or benchmarks not yet registered.")
         return
 
-    if subsets_dir is not None and not propagate:
-        click.echo(
-            "Warning: --subsets-dir is ignored without --propagate. "
-            "Re-run with --propagate to include subset rows."
-        )
-        subsets_dir = None
 
     # Display basic metadata
     click.echo("=" * 80)
@@ -2325,7 +2319,8 @@ def show(
                 benchmark_name=name,
                 dataset_dir=dataset_dir,
                 dataset_format=benchmark_spec.format,
-                loader_fn=benchmark_spec.loader_fn
+                loader_fn=benchmark_spec.loader_fn,
+                subsets_dir=Path(subsets_dir) if subsets_dir is not None else None,
             )
             stats_cache.set(name, stats)
             click.echo(f"   Statistics computed and cached")

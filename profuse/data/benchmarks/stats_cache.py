@@ -317,7 +317,8 @@ def compute_benchmark_stats(
     benchmark_name: str,
     dataset_dir: Path,
     dataset_format: str,
-    loader_fn: Optional[callable] = None
+    loader_fn: Optional[callable] = None,
+    subsets_dir: Optional[Path] = None,
 ) -> BenchmarkStats:
     """
     Compute comprehensive statistics for a benchmark dataset.
@@ -399,7 +400,12 @@ def compute_benchmark_stats(
                 and any(k != "thresholds" for k in similarity_summary)
             ):
                 stats.similarity_subsets = similarity_summary
-        
+
+            if subsets_dir is not None:
+                subset_stats = compute_subset_split_stats(dataset, Path(subsets_dir))
+                if subset_stats:
+                    stats.splits = {**stats.splits, **subset_stats}
+
     except Exception as e:
         logger.warning(f"Could not load dataset for statistics computation: {e}")
         logger.warning("File system statistics computed, but dataset statistics unavailable")
@@ -603,7 +609,7 @@ def _split_display_name(split_name: str) -> str:
     m = re.match(r"^(train|val|test)_lt_(\d+)$", split_name)
     if m:
         partition, threshold = m.group(1), int(m.group(2))
-        return f"{_BASE_SPLIT_NAMES[partition]} (struct $<$ 0.{threshold:02d})"
+        return f"{_BASE_SPLIT_NAMES[partition]} (struct < 0.{threshold:02d})"
     return str(split_name).replace("_", " ").title()
 
 
