@@ -252,6 +252,47 @@ def _split_stats_dict_from_manager(data: Dict[str, Dict[str, Any]]) -> Dict[str,
     }
 
 
+def compute_subset_split_stats(dataset, subsets_dir: Path) -> Dict[str, SplitStats]:
+    """
+    Compute per-aspect SplitStats for subset ID files in subsets_dir.
+
+    Picks up files of the form ``<partition>_<suffix>.txt`` (e.g. ``test_lt_40.txt``)
+    where partition ∈ {train, val, test}. The base partition files (``train.txt``,
+    ``val.txt``, ``test.txt``) are skipped — those are handled by the regular
+    split-statistics path.
+    """
+    if not subsets_dir.exists() or not subsets_dir.is_dir():
+        return {}
+
+    base_partitions = {"train", "val", "test"}
+    records_by_uid = dataset.records or {}
+    if not records_by_uid:
+        return {}
+
+    subset_stats: Dict[str, SplitStats] = {}
+    for path in sorted(subsets_dir.glob("*.txt")):
+        stem = path.stem
+        if stem in base_partitions:
+            continue
+        if not any(stem.startswith(f"{p}_") for p in base_partitions):
+            continue
+
+        ids = {line.strip() for line in path.read_text().splitlines() if line.strip()}
+        if not ids:
+            continue
+
+        filtered = _ProteinDatasetManagerImpl._records_matching_ids(records_by_uid, ids)
+        if not filtered:
+            continue
+
+        summary = _ProteinDatasetManagerImpl.compute_split_statistics_for_records(
+            stem, filtered,
+        )
+        subset_stats[stem] = _split_stats_from_dict(summary)
+
+    return subset_stats
+
+
 def _apply_dataset_summary(stats: BenchmarkStats, summary: Dict[str, Any]) -> None:
     """Copy manager-produced dataset summary fields into BenchmarkStats."""
     stats.total_proteins = int(summary.get("total_proteins", 0))
@@ -547,12 +588,39 @@ def _latex_table(
     return "\n".join(lines)
 
 
+_BASE_SPLIT_NAMES = {
+    "train": "Train",
+    "val": "Validation",
+    "test": "Test",
+}
+
+
 def _split_display_name(split_name: str) -> str:
-    return {
-        "train": "Train",
-        "val": "Validation",
-        "test": "Test",
-    }.get(split_name, str(split_name).replace("_", " ").title())
+    if split_name in _BASE_SPLIT_NAMES:
+        return _BASE_SPLIT_NAMES[split_name]
+    # subset names like "test_lt_40" → "Test (struct $<$ 0.40)"
+    import re
+    m = re.match(r"^(train|val|test)_lt_(\d+)$", split_name)
+    if m:
+        partition, threshold = m.group(1), int(m.group(2))
+        return f"{_BASE_SPLIT_NAMES[partition]} (struct $<$ 0.{threshold:02d})"
+    return str(split_name).replace("_", " ").title()
+
+
+def _ordered_split_names(splits: Dict[str, "SplitStats"]) -> List[str]:
+    """Order: train, val, test, then test_lt_* sorted by threshold descending."""
+    base_order = [s for s in ("train", "val", "test") if s in splits]
+    extras = [s for s in splits.keys() if s not in _BASE_SPLIT_NAMES]
+
+    import re
+    def threshold_key(name: str):
+        m = re.match(r"^(train|val|test)_lt_(\d+)$", name)
+        if m:
+            return (("train", "val", "test").index(m.group(1)), -int(m.group(2)))
+        return (99, name)
+
+    extras.sort(key=threshold_key)
+    return base_order + extras
 
 
 def _overview_rows(stats: BenchmarkStats) -> List[List[str]]:
@@ -565,7 +633,7 @@ def _overview_rows(stats: BenchmarkStats) -> List[List[str]]:
             _latex_int(stats.proteins_with_structures),
         ]
     ]
-    for split_name in ("train", "val", "test"):
+    for split_name in _ordered_split_names(stats.splits):
         split = stats.splits.get(split_name)
         if not split:
             continue
@@ -612,7 +680,7 @@ def _aspect_rows(stats: BenchmarkStats, aspect_order: Sequence[str]) -> List[Lis
         stats.annotations_by_aspect,
     )
 
-    for split_name in ("train", "val", "test"):
+    for split_name in _ordered_split_names(stats.splits):
         split = stats.splits.get(split_name)
         if not split:
             continue

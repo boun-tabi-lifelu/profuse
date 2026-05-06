@@ -2181,6 +2181,14 @@ def list():
     type=click.Path(path_type=Path, dir_okay=False, writable=True),
     help="Write LaTeX tables for the benchmark statistics to a .tex file",
 )
+@click.option(
+    "--subsets-dir",
+    type=click.Path(path_type=Path, file_okay=False, exists=True, readable=True),
+    help=(
+        "Directory with subset ID files (e.g. test_lt_40.txt) to include as "
+        "additional rows. Requires --propagate to use the same pipeline as training."
+    ),
+)
 def show(
     name,
     refresh: bool,
@@ -2189,6 +2197,7 @@ def show(
     go_obo_version: str,
     print_latex: bool,
     latex_output: Optional[Path],
+    subsets_dir: Optional[Path],
 ):
     """Show detailed metadata and statistics for a specific benchmark dataset.
     
@@ -2251,6 +2260,13 @@ def show(
     except ValueError:
         click.echo(f"Benchmark '{name}' not found or benchmarks not yet registered.")
         return
+
+    if subsets_dir is not None and not propagate:
+        click.echo(
+            "Warning: --subsets-dir is ignored without --propagate. "
+            "Re-run with --propagate to include subset rows."
+        )
+        subsets_dir = None
 
     # Display basic metadata
     click.echo("=" * 80)
@@ -2484,6 +2500,16 @@ def show(
                     split_summary = mgr.compute_all_split_statistics()
                     if isinstance(split_summary, dict) and split_summary:
                         stats.splits = _split_stats_dict_from_manager(split_summary)
+
+                # Optional: append per-subset rows from subsets_dir
+                if subsets_dir is not None:
+                    from profuse.data.benchmarks.stats_cache import compute_subset_split_stats
+                    subset_stats = compute_subset_split_stats(dataset, Path(subsets_dir))
+                    if subset_stats:
+                        stats.splits = {**stats.splits, **subset_stats}
+                        click.echo(
+                            f"  - Added {len(subset_stats)} subset rows from {subsets_dir}"
+                        )
 
                 # Save updated stats to cache
                 stats_cache.set(name, stats)
