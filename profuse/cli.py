@@ -2475,7 +2475,16 @@ def show(
                 stats.unique_terms_by_aspect = prop_stats.unique_terms_by_aspect
                 stats.proteins_by_aspect = prop_stats.proteins_by_aspect
                 stats.splits = prop_stats.split_stats
-                
+
+                # Fallback for datasets whose splits live in train.txt/val.txt/test.txt
+                # rather than dataset.metadata["splits"]: recompute through the manager
+                # so Train/Val/Test rows still appear in the propagated table.
+                if not stats.splits:
+                    from profuse.data.benchmarks.stats_cache import _split_stats_dict_from_manager
+                    split_summary = mgr.compute_all_split_statistics()
+                    if isinstance(split_summary, dict) and split_summary:
+                        stats.splits = _split_stats_dict_from_manager(split_summary)
+
                 # Save updated stats to cache
                 stats_cache.set(name, stats)
                 click.echo(f"  - Manager-processed statistics saved to cache")
