@@ -277,7 +277,7 @@ def compute_subset_split_stats(dataset, subsets_dir: Path) -> Dict[str, SplitSta
         if not any(stem.startswith(f"{p}_") for p in base_partitions):
             continue
 
-        ids = {line.strip() for line in path.read_text().splitlines() if line.strip()}
+        ids = _ProteinDatasetManagerImpl._read_split_ids_file(path)
         if not ids:
             continue
 
