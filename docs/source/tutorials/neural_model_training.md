@@ -166,7 +166,7 @@ preset = ProteinCNNPresetConfig(
     num_classes=7224,
     aspect="MFO",
 )
-  model = build_protein_cnn(preset)
+model = build_protein_cnn(preset)
 ```
 
 ### Example: ESM-MLP builder
