@@ -56,48 +56,6 @@ from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
 pytestmark = [pytest.mark.model_parity, pytest.mark.integration]
 
 
-class _DummyESMAlphabet:
-    def get_batch_converter(self):
-        def _converter(data):
-            return None, None, torch.zeros(len(data), 4, dtype=torch.long)
-
-        return _converter
-
-
-class _DummyESMModel(torch.nn.Module):
-    def forward(self, *args, **kwargs):
-        return {"representations": {6: torch.zeros(1, 4, 320)}}
-
-
-class _DummyTokenizer:
-    def __call__(self, texts, **kwargs):
-        return {"input_ids": torch.zeros(len(texts), 4, dtype=torch.long), "attention_mask": torch.ones(len(texts), 4, dtype=torch.long)}
-
-
-class _DummyHFModel(torch.nn.Module):
-    def forward(self, input_ids=None, attention_mask=None, **kwargs):
-        batch = input_ids.shape[0] if input_ids is not None else 1
-        seq_len = input_ids.shape[1] if input_ids is not None else 4
-        hidden = torch.zeros(batch, seq_len, 768)
-        return type("_DummyOutput", (), {"last_hidden_state": hidden})()
-
-
-@pytest.fixture(autouse=True)
-def _patch_external_loaders(monkeypatch):
-    monkeypatch.setattr(
-        "profuse.models.encoders.sequence.esm.ESMArchitecture._load_esm_model",
-        lambda self: (_DummyESMModel(), _DummyESMAlphabet()),
-    )
-    monkeypatch.setattr(
-        "profuse.models.encoders.go.sbert.AutoTokenizer.from_pretrained",
-        lambda *args, **kwargs: _DummyTokenizer(),
-    )
-    monkeypatch.setattr(
-        "profuse.models.encoders.go.sbert.AutoModel.from_pretrained",
-        lambda *args, **kwargs: _DummyHFModel(),
-    )
-
-
 def _make_batch(feature_key: str, batch_size: int = 2, dim: int = 8):
     return BatchProteinInput(
         protein_ids=[f"p{i}" for i in range(batch_size)],
