@@ -40,10 +40,12 @@ class EmbeddingMLPConfig:
     """
     encoder_dim: int = 1280
     source_name: str = "hf"  # points to your precomputed source
-    head: FunctionHeadConfig = FunctionHeadConfig(
-        output_dim=1,
-        hidden_dims=[512],
-        dropout=0.1,
+    head: FunctionHeadConfig = field(
+        default_factory=lambda: FunctionHeadConfig(
+            output_dim=1,
+            hidden_dims=[512],
+            dropout=0.1,
+        )
     )
     featuriser: Optional[ProteinFeaturizerConfig] = None
     task_transform: Optional[nn.Module] = None
