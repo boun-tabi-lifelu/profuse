@@ -113,8 +113,8 @@ def test_inject_node_features_all_resolved():
 # ---------------------------------------------------------------------------
 
 def test_inject_node_features_oob_raises():
-    """residue_idx >= sequence length must raise ValueError."""
-    transform = InjectNodeFeatures(source_key="esm", graph_key="struct")
+    """residue_idx >= sequence length must raise ValueError in strict mode."""
+    transform = InjectNodeFeatures(source_key="esm", graph_key="struct", strict=True)
 
     D = 4
     L = 3

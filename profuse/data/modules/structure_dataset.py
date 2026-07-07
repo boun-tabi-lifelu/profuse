@@ -236,6 +236,7 @@ class StructureDataset(Dataset):
                 chain_selection=chain,
                 keep_insertions=self.keep_insertions,
                 store_het=self.store_het,
+                max_sequence_length=1022,
             )
         except TypeError as e:
             logger.warning(f"[SKIP] protein_to_pyg failed for {si.structure_id} ({raw}): {e}")
@@ -316,6 +317,7 @@ class StructureDataset(Dataset):
             )
 
         g: Data = torch.load(gpath, weights_only=False, map_location="cpu")
+        g.id = r.uid
         # make labels optional
         if r.labels is not None:
             assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
