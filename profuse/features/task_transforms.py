@@ -60,10 +60,10 @@ class InjectNodeFeatures(nn.Module):
         else:
             lengths = torch.full((B,), Lmax, device=g.device, dtype=torch.long)
 
-        # Positive out-of-range residue indices indicate a broken alignment and
-        # should always fail fast, regardless of strict mode.
+        # Positive out-of-range residue indices (e.g. ESM1b truncation at 1022):
+        # in strict mode raise; otherwise treat like -1 nodes and fill with fill_value.
         oob = r >= lengths[g]
-        if oob.any():
+        if oob.any() and self.strict:
             bad = oob.nonzero(as_tuple=False).squeeze(-1)
             i0 = int(bad[0].item())
             raise ValueError(
