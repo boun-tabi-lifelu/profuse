@@ -13,7 +13,7 @@ from profuse.logger import BaseLogger
 from profuse.callback import BaseCallback
 from profuse.evaluation.utils import save_predictions_to_csv
 from profuse.label_space import normalize_label2id
-from pytorch_lightning import Trainer
+from pytorch_lightning import Trainer, seed_everything
 from pathlib import Path
 
 
@@ -135,6 +135,13 @@ def _save_and_push_model_if_requested(model, run_dir: Path, save_cfg: DictConfig
 
 @hydra.main(config_path="conf", config_name="train", version_base="1.1")
 def main(cfg: DictConfig):
+
+    # Seed everything before any RNG use (model init, dropout, dataloader shuffle).
+    # null => keep legacy non-seeded behaviour.
+    seed = cfg.get("seed", None)
+    if seed is not None:
+        seed_everything(int(seed), workers=True)
+        logger.info("Global seed set to %d (workers=True)", int(seed))
 
     # Hydra run dir ---
     run_dir = Path(HydraConfig.get().run.dir)
