@@ -1,10 +1,15 @@
 defaults:
-  - /pooling@pooling: mean
+  - /pooling@pooling: sum
   - /prediction_head@heads: deepfri
   - _self_
 
 # DeepFRI variant with precomputed residue embeddings as node features.
 _target_: profuse.models.base_model.BaseModel
+
+# Normalize the pooled protein vector before the head. With SumPooling this
+# removes the length-dependent scale that otherwise destabilises training.
+heads:
+  input_norm: true
 
 protein_encoder:
   _target_: profuse.models.encoders.structure.gnn.GNNEncoder
