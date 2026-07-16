@@ -1,5 +1,5 @@
 defaults:
-  - /pooling@pooling: sum
+  - /pooling@pooling: mean
   - /prediction_head@heads: deepfri
   - _self_
 
@@ -18,6 +18,7 @@ protein_encoder:
   use_edge_features: false
   heads: 4
   return_concat: true
+  use_layernorm: true
   source_tag: deepfri_esm
 
 go_encoder: null
