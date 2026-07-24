@@ -1,5 +1,5 @@
 defaults:
-  - /pooling@pooling: sum
+  - /pooling@pooling: mean
   - /prediction_head@heads: deepfri
   - _self_
 
