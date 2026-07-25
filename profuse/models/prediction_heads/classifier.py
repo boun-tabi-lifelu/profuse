@@ -1,6 +1,7 @@
 from ..prediction_heads.base import BasePredictionHead
 from ..architectures.mlp import MLPArchitecture
 import torch
+import torch.nn as nn
 from collections.abc import Mapping
 from typing import Dict, Any, List, Optional, Union, Mapping
 from dataclasses import asdict, dataclass, field, is_dataclass
@@ -28,9 +29,9 @@ class FunctionHeadConfig:
 class FunctionPredictionHead(BasePredictionHead):
     """Function prediction head."""
     
-    def __init__(self, input_dim: int, output_dim: int, 
+    def __init__(self, input_dim: int, output_dim: int,
                  hidden_dims: List[int], dropout: float = 0.1,
-                 activation: str = "relu", **kwargs):
+                 activation: str = "relu", input_norm: bool = False, **kwargs):
         super().__init__()
         if input_dim is None or int(input_dim) <= 0:
             raise ValueError(
@@ -43,13 +44,20 @@ class FunctionPredictionHead(BasePredictionHead):
             raise ValueError(
                 f"FunctionPredictionHead.output_dim must be positive, got {output_dim}."
             )
+        # Optional LayerNorm on the pooled protein vector (before the MLP).
+        # Removes the length-dependent scale that SumPooling introduces, so the
+        # head sees a stable input regardless of protein length / aggregation.
+        self.input_norm = nn.LayerNorm(int(input_dim)) if input_norm else None
         self.architecture = MLPArchitecture(input_dim, output_dim, hidden_dims, dropout, activation, **kwargs)
         self.config = self.architecture.get_config()
-    
+
     def forward(self, embeddings: BatchEmbeddingOutput, go_embeddings: Optional[BatchEmbeddingOutput] = None) -> BatchAnnotationOutput:
         if isinstance(embeddings.embeddings, torch.Tensor):
+            x = embeddings.embeddings
+            if self.input_norm is not None:
+                x = self.input_norm(x)
             return BatchAnnotationOutput(
-                logits=self.architecture(embeddings.embeddings),
+                logits=self.architecture(x),
             )
         else:
             raise ValueError("BatchEmbeddingOutput must contain a single tensor. But got: {}".format(type(embeddings.embeddings)))

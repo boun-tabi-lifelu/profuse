@@ -31,6 +31,7 @@ class GNNEncoderConfig:
     use_edge_features: bool = False
     heads: Optional[int] = 4
     return_concat: bool = True
+    use_layernorm: bool = False
     source_tag: str = "gnn"
 
     def __post_init__(self):
@@ -55,6 +56,7 @@ class GNNEncoderConfig:
             "use_edge_features": bool(self.use_edge_features),
             "heads": self.heads,
             "return_concat": bool(self.return_concat),
+            "use_layernorm": bool(self.use_layernorm),
             "source_tag": str(self.source_tag),
         }
 
@@ -82,6 +84,7 @@ class GNNEncoder(nn.Module):
         use_edge_features: bool = False,   # use edge_attr
         heads: Optional[int] = None,       # for GAT/GATv2/TransformerConv
         return_concat: bool = True,        # also return concat per protein
+        use_layernorm: bool = False,       # per-layer LayerNorm after each conv (stabilises training)
         source_tag: str = "gnn",
     ):
         super().__init__()
@@ -129,6 +132,13 @@ class GNNEncoder(nn.Module):
             self.convs.append(self._conv_ctor(self.model_name, self.n_hid[-2], self.n_hid[-1]))
             self.acts.append(get_activation(self.activations[-1]))
             self.drops.append(nn.Dropout(0.0))
+
+        # Optional per-layer LayerNorm applied after each conv (before activation).
+        # Stabilises activations/gradients; one norm per conv (dims == n_hid).
+        self.use_layernorm = use_layernorm
+        self.norms = (
+            nn.ModuleList([nn.LayerNorm(h) for h in self.n_hid]) if use_layernorm else None
+        )
 
     def _conv_ctor(self, kind: GNNLayerType, in_dim: int, out_dim: int):
         C = _get_gnn_class(kind)
@@ -187,13 +197,15 @@ class GNNEncoder(nn.Module):
 
         layer_acts: List[torch.Tensor] = []
         # run stack and record per-layer activations (node embeddings for all graphs)
-        for conv, act, drop in zip(self.convs, self.acts, self.drops):
+        for i, (conv, act, drop) in enumerate(zip(self.convs, self.acts, self.drops)):
             if self.use_edge_weight:
                 x = conv(x, b.edge_index, b.edge_weight)
             elif self.use_edge_features:
                 x = conv(x, b.edge_index, getattr(b, "edge_attr"))
             else:
                 x = conv(x, b.edge_index)
+            if self.norms is not None:
+                x = self.norms[i](x)
             x = act(x)
             x = drop(x)
             layer_acts.append(x)
