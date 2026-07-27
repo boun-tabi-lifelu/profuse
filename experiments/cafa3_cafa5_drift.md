@@ -148,6 +148,19 @@ ASPECT=BPO \
 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
 ```
 
+The script also allows running with seeds. For example, the full matrix can be run as follows: 
+
+```bash
+for SEED in 1 2 3; do
+  for CONDITION in ref_d3o3_min10 d3o3_to_d5o5_min10 ref_d5o5_min10; do
+    for ASPECT in BPO CCO MFO; do
+      SEED=$SEED CONDITION=$CONDITION ASPECT=$ASPECT CUDA_VISIBLE_DEVICES=2 \
+        bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+    done
+  done
+done
+```
+
 ## Manual pattern
 
 For CAFA3-min10 conditions, use `common_mlp_deep` for every aspect:
