@@ -7,6 +7,7 @@
 #   CONDITION=ref_d3o3_min10 ASPECT=MFO bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift_v3.sh
 #   CONDITION=ref_d5o5_min10 ASPECT=BPO CUDA_VISIBLE_DEVICES=0 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift_v3.sh
 #   CONDITION=d3o3_to_d5o5_min10 ASPECT=CCO DRY_RUN=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift_v3.sh
+#   CONDITION=ref_d3o3_min10 ASPECT=MFO SEED=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
 
 set -euo pipefail
 
@@ -16,6 +17,7 @@ cd "$ROOT"
 CONDITION="${CONDITION:-${1:-ref_d3o3_min10}}"
 ASPECT="${ASPECT:-${2:-MFO}}"
 EPOCHS="${EPOCHS:-50}"
+SEED="${SEED:-}"
 DRY_RUN="${DRY_RUN:-0}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
@@ -171,7 +173,12 @@ else
   HEAD_DROPOUT=0.1
 fi
 
-RUN="esm1b_mlp_${HEAD_PRESET}_${CONDITION}_${ASPECT_DIR}"
+SEED_TAG=""
+if [[ -n "$SEED" ]]; then
+  SEED_TAG="_seed${SEED}"
+fi
+
+RUN="esm1b_mlp_${HEAD_PRESET}_${CONDITION}${SEED_TAG}_${ASPECT_DIR}"
 MODEL_DIR="$ROOT/models/$TRAIN_DATASET_ID/$ASPECT/$RUN/checkpoints"
 PRED_FILE="$ROOT/predictions/$CONDITION/$RUN/test/predictions_${ASPECT}_${RUN}.csv"
 RESULT_DIR="$ROOT/results/$CONDITION/$RUN/test/$ASPECT_DIR"
@@ -184,10 +191,16 @@ echo "TEST_DATASET_ID=$TEST_DATASET_ID"
 echo "TEST_OBO=$TEST_OBO"
 echo "TEST_IA=$TEST_IA"
 echo "HEAD_PRESET=$HEAD_PRESET"
+echo "SEED=${SEED:-none}"
 echo "RUN=$RUN"
 echo "RUN_TRAIN=$RUN_TRAIN"
 echo "RUN_INFER=$RUN_INFER"
 echo "RUN_EVAL=$RUN_EVAL"
+
+TRAIN_SEED_ARGS=()
+if [[ -n "$SEED" ]]; then
+  TRAIN_SEED_ARGS=(seed="$SEED")
+fi
 
 # Train.
 if [[ "$RUN_TRAIN" == "1" ]]; then
@@ -210,6 +223,7 @@ if [[ "$RUN_TRAIN" == "1" ]]; then
     model.head.dropout="$HEAD_DROPOUT" \
     trainer.max_epochs="$EPOCHS" \
     trainer.accelerator="$TRAINER_ACCELERATOR" \
+    "${TRAIN_SEED_ARGS[@]}" \
     hydra.run.dir="$ROOT/models/$TRAIN_DATASET_ID/$ASPECT/$RUN" \
     exp_name="$RUN" \
     test=false
@@ -219,7 +233,7 @@ fi
 # embedding manifest. This keeps the original checkpoint untouched.
 INFERENCE_MODEL_DIR="$MODEL_DIR"
 if [[ "$RUN_INFER" == "1" && "$TRAIN_EMBED_DIR" != "$TEST_EMBED_DIR" ]]; then
-  INFERENCE_MODEL_DIR="$ROOT/.runtime_model_configs/$CONDITION/$ASPECT"
+  INFERENCE_MODEL_DIR="$ROOT/.runtime_model_configs/$CONDITION/$ASPECT/$RUN"
   if [[ "$DRY_RUN" == "1" ]]; then
     echo "DRY_RUN: patch config $MODEL_DIR -> $INFERENCE_MODEL_DIR with $TEST_EMBED_DIR"
   else
