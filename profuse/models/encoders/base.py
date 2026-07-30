@@ -48,7 +48,14 @@ class PrecomputedProteinEncoder(BaseProteinEncoder):
         *feature_key* when not provided.
     """
 
-    def __init__(self, feature_key: str, source_name: Optional[str] = None):
+    def __init__(
+        self,
+        feature_key: str,
+        source_name: Optional[str] = None,
+        level: str = "protein",
+        output_dim: Optional[int] = None,
+        embedding_dim: Optional[int] = None,
+    ):
         super().__init__()
         if not feature_key:
             raise ValueError(
@@ -58,6 +65,13 @@ class PrecomputedProteinEncoder(BaseProteinEncoder):
             )
         self.feature_key = feature_key
         self.source_name = source_name or feature_key
+        if level not in {"protein", "residue"}:
+            raise ValueError(
+                f"PrecomputedProteinEncoder level must be 'protein' or 'residue', got {level!r}."
+            )
+        self.level = level
+        dim = output_dim if output_dim is not None else embedding_dim
+        self.output_dim = int(dim) if dim is not None else None
 
     # ------------------------------------------------------------------ #
     # Config serialisation
@@ -68,12 +82,14 @@ class PrecomputedProteinEncoder(BaseProteinEncoder):
         return {
             "feature_key": self.feature_key,
             "source_name": self.source_name,
+            "level": self.level,
+            "output_dim": self.output_dim,
         }
 
     # ------------------------------------------------------------------ #
     # Forward
     # ------------------------------------------------------------------ #
-    def forward(self, protein_input: BatchProteinInput) -> BatchProteinEmbeddingOutput:
+    def forward(self, protein_input: BatchProteinInput) -> BatchProteinEmbeddingOutput | BatchResidueEmbeddingOutput:
         feats = protein_input.features
         if not isinstance(feats, dict) or self.feature_key not in feats:
             available = list(feats.keys()) if isinstance(feats, dict) else None
@@ -85,7 +101,29 @@ class PrecomputedProteinEncoder(BaseProteinEncoder):
                 f"protein_encoder.feature_key='{self.feature_key}'."
             )
         emb = feats[self.feature_key]
-        if not isinstance(emb, torch.Tensor) or emb.dim() != 2:
+        if not isinstance(emb, torch.Tensor):
+            raise ValueError(
+                f"Expected tensor for features['{self.feature_key}'], "
+                f"got {type(emb)} with shape {getattr(emb, 'shape', None)}"
+            )
+
+        if self.level == "residue":
+            if emb.dim() != 3:
+                raise ValueError(
+                    f"Expected (B, L, d) tensor for residue features['{self.feature_key}'], "
+                    f"got shape {getattr(emb, 'shape', None)}"
+                )
+            lengths = feats.get(f"{self.feature_key}__lengths")
+            residue_indices = None
+            if isinstance(lengths, torch.Tensor):
+                residue_indices = [list(range(int(length.item()))) for length in lengths]
+            return BatchResidueEmbeddingOutput(
+                embeddings=emb,
+                residue_indices=residue_indices,
+                sources=[self.source_name],
+            )
+
+        if emb.dim() != 2:
             raise ValueError(
                 f"Expected (B, d) tensor for features['{self.feature_key}'], "
                 f"got {type(emb)} with shape {getattr(emb, 'shape', None)}"
@@ -125,27 +163,41 @@ class BaseGOEncoder(nn.Module, ABC):
 
 class PrecomputedGOEncoder(BaseGOEncoder):
     """
-    A lightweight encoder that treats BatchGOInput.descriptions as the
-    GO term embeddings and wraps it in a BatchGOEmbeddingOutput.
+    A lightweight encoder that treats a GO feature tensor as precomputed
+    embeddings and wraps it in a BatchGOEmbeddingOutput.
 
     Use this in configs when you want to bypass heavy encoders and rely on
     precomputed embeddings loaded from Hugging Face or disk.
     """
 
-    def __init__(self, source_name: str = "precomputed"):
+    def __init__(
+        self,
+        source_name: str = "precomputed",
+        feature_key: str = "go_precomputed",
+        embedding_dim: Optional[int] = None,
+    ):
         super().__init__()
         self.source_name = source_name
+        self.feature_key = feature_key
+        self.output_dim = embedding_dim
 
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
-        if go_input.descriptions is None:
+        emb = None
+        if go_input.features is not None and self.feature_key in go_input.features:
+            emb = go_input.features[self.feature_key]
+        elif go_input.descriptions is not None:
+            # Backward-compatible fallback for older callers that placed
+            # precomputed tensors in the descriptions field.
+            emb = go_input.descriptions
+
+        if emb is None:
             raise ValueError(
-                "PrecomputedGOEncoder expects BatchGOInput.descriptions "
-                "to be set (precomputed embeddings). Got None."
+                "PrecomputedGOEncoder expects precomputed embeddings in "
+                f"BatchGOInput.features['{self.feature_key}']."
             )
-        emb = go_input.descriptions  # (B, d)
         if not isinstance(emb, torch.Tensor):
             raise TypeError(
-                f"PrecomputedGOEncoder expected descriptions to be a torch.Tensor, "
+                f"PrecomputedGOEncoder expected embeddings to be a torch.Tensor, "
                 f"but got {type(emb)}"
             )
             
