@@ -21,8 +21,10 @@ from profuse.models.schema.outputs import (
     ResidueEmbeddingOutput,
     ProteinEmbeddingOutput
 )
-from profuse.features.embedding_archive import push_local_embedding_archive_to_hub
 
+from profuse.features.embedding_archive import push_local_embedding_archive_to_hub
+from profuse.features.precomputed_store import MemmapEmbeddingStore
+from profuse.features.residue_store import ResidueMemmapStore
 
 
 logging.basicConfig(level=logging.INFO)
@@ -128,6 +130,33 @@ def _encode_batch(
         )
     if isinstance(protein_repr, BatchResidueEmbeddingOutput):
         if level == "residue":
+            if batch.sequences is not None:
+                if isinstance(protein_repr.embeddings, torch.Tensor) and protein_repr.embeddings.dim() == 3:
+                    lengths = [
+                        min(len(seq), protein_repr.embeddings.shape[1])
+                        for seq in batch.sequences
+                    ]
+                    protein_repr = BatchResidueEmbeddingOutput(
+                        embeddings=[
+                            protein_repr.embeddings[i, :length].detach()
+                            for i, length in enumerate(lengths)
+                        ],
+                        residue_indices=[list(range(length)) for length in lengths],
+                        sources=protein_repr.sources,
+                    )
+                elif isinstance(protein_repr.embeddings, list):
+                    lengths = [
+                        min(len(seq), emb.shape[0])
+                        for seq, emb in zip(batch.sequences, protein_repr.embeddings)
+                    ]
+                    protein_repr = BatchResidueEmbeddingOutput(
+                        embeddings=[
+                            emb[:length].detach()
+                            for emb, length in zip(protein_repr.embeddings, lengths)
+                        ],
+                        residue_indices=[list(range(length)) for length in lengths],
+                        sources=protein_repr.sources,
+                    )
             return protein_repr
         if level == "protein":
             if pooling is None:
@@ -157,23 +186,46 @@ def _encode_batch(
     )
 
 
+def _filter_batch_by_ids(
+    batch: BatchProteinInput,
+    keep_indices: List[int],
+) -> BatchProteinInput:
+    """
+    Return a smaller BatchProteinInput containing only keep_indices.
+
+    This assumes BatchProteinInput is a dataclass-like object.
+    Adjust field names if your schema differs.
+    """
+    if len(keep_indices) == len(batch.protein_ids):
+        return batch
+
+    idx = torch.as_tensor(keep_indices, dtype=torch.long)
+
+    kwargs = {}
+    for key, value in batch.__dict__.items():
+        if key == "protein_ids":
+            kwargs[key] = [value[i] for i in keep_indices]
+        elif torch.is_tensor(value) and value.size(0) == len(batch.protein_ids):
+            kwargs[key] = value.index_select(0, idx.to(value.device))
+        elif isinstance(value, list) and len(value) == len(batch.protein_ids):
+            kwargs[key] = [value[i] for i in keep_indices]
+        else:
+            kwargs[key] = value
+
+    return BatchProteinInput(**kwargs)
+
+
 def _iter_encode_loader(
     protein_encoder: torch.nn.Module,
     pooling: torch.nn.Module | None,
     loader: DataLoader,
     device: str,
     level: str,
+    already_done: set | None = None,
 ) -> Iterator[Tuple[List[str], List[torch.Tensor]]]:
-    """
-    Streaming version of the encoding loop.
 
-    Yields per-batch (protein_ids, embeddings):
+    already_done = already_done or set()
 
-      - protein_ids: List[str] of length B
-      - embeddings:  List[Tensor]
-          * protein-level: Tensor[D] per protein
-          * residue-level: Tensor[L_i, D] per protein
-    """
     protein_encoder.eval()
     protein_encoder.to(device)
     if pooling is not None:
@@ -185,6 +237,15 @@ def _iter_encode_loader(
                 raise TypeError(
                     f"Expected BatchProteinInput from DataLoader.collate_fn, got {type(batch)}"
                 )
+
+            if already_done:
+                keep_indices = [
+                    i for i, pid in enumerate(batch.protein_ids)
+                    if pid not in already_done
+                ]
+                if not keep_indices:
+                    continue
+                batch = _filter_batch_by_ids(batch, keep_indices)
 
             emb_out = _encode_batch(
                 protein_encoder=protein_encoder,
@@ -198,19 +259,16 @@ def _iter_encode_loader(
             batch_embs: List[torch.Tensor] = []
 
             if isinstance(emb, torch.Tensor):
-                # Typically protein-level: (B, D)
                 emb_cpu = emb.detach().cpu()
                 for pid, e in zip(batch.protein_ids, emb_cpu):
                     batch_ids.append(pid)
                     batch_embs.append(e)
             else:
-                # Ragged list-of-tensors (e.g. residue-level: [L_i, D])
                 for pid, e in zip(batch.protein_ids, emb):
                     batch_ids.append(pid)
                     batch_embs.append(e.detach().cpu())
 
             yield batch_ids, batch_embs
-
 
 # --------------------------------------------------------------------------- #
 # Parquet export (protein-level only)
@@ -388,7 +446,8 @@ def main(cfg: DictConfig) -> None:
 
     # ------------------------ Instantiate model + DM ------------------------ #
     protein_encoder = instantiate(cfg.encoder)
-    pooling = instantiate(cfg.pooling) if "pooling" in cfg and cfg.pooling is not None else None
+    pooling_cfg = cfg.get("pooling")
+    pooling = instantiate(pooling_cfg) if pooling_cfg else None
 
     logger.info("Using protein encoder: %s", protein_encoder.__class__.__name__)
     if pooling is not None:
@@ -414,6 +473,7 @@ def main(cfg: DictConfig) -> None:
     write_index: bool = bool(embed_cfg.get("write_index", True))
     write_parquet: bool = bool(embed_cfg.get("write_parquet", level == "protein"))
     push_to_hub: bool = bool(embed_cfg.get("push_to_hub", False))
+    resume: bool = bool(embed_cfg.get("resume", False))
 
     logger.info(
         "Embedding config: level=%s, model_name=%s, shard_size=%d, output_dir=%s",
@@ -450,6 +510,48 @@ def main(cfg: DictConfig) -> None:
 
     # Each entry: {"id": str, "shard": str, "local_idx": int}
     index_entries: List[Dict[str, Any]] = []
+
+    # Set of protein IDs already embedded (populated when resume=True)
+    already_done: set = set()
+
+    # ------------------------ Resume: scan existing shards ------------------------ #
+    if resume:
+        existing_shards = sorted(output_dir.glob("shard_*.pt"))
+        if existing_shards:
+            logger.info(
+                "Resume mode: found %d existing shard(s), scanning for saved protein IDs...",
+                len(existing_shards),
+            )
+            for existing_shard_path in existing_shards:
+                try:
+                    shard_data = torch.load(existing_shard_path, map_location="cpu")
+                    ids = shard_data.get("ids", [])
+                    already_done.update(ids)
+                    shard_rel = str(existing_shard_path.relative_to(output_dir))
+                    shard_paths.append(shard_rel)
+                    for local_idx, pid in enumerate(ids):
+                        index_entries.append(
+                            {"id": pid, "shard": existing_shard_path.name, "local_idx": int(local_idx)}
+                        )
+                    if inferred_embedding_dim is None:
+                        embs = shard_data.get("embeddings")
+                        if isinstance(embs, torch.Tensor) and embs.ndim == 2:
+                            inferred_embedding_dim = int(embs.size(-1))
+                        elif isinstance(embs, list) and embs and isinstance(embs[0], torch.Tensor):
+                            inferred_embedding_dim = int(embs[0].size(-1))
+                except Exception as exc:
+                    logger.warning("Could not load shard %s (skipping): %s", existing_shard_path, exc)
+            shard_idx = len(shard_paths)
+            logger.info(
+                "Resume: %d proteins already embedded across %d shard(s); continuing from shard %d.",
+                len(already_done),
+                shard_idx,
+                shard_idx,
+            )
+        else:
+            logger.info("Resume mode: no existing shards found, starting fresh.")
+
+    index_path = output_dir / "index.json"
 
     def infer_embedding_dim_if_needed(batch_embs: List[torch.Tensor]) -> None:
         nonlocal inferred_embedding_dim
@@ -514,6 +616,10 @@ def main(cfg: DictConfig) -> None:
         )
         shard_idx += 1
 
+        if write_index:
+            with index_path.open("w", encoding="utf-8") as f:
+                json.dump(index_entries, f, indent=2)
+
     # ------------------------ Iterate over splits, stream & shard ------------------------ #
     for split in split_names:
         if split not in split_to_loader:
@@ -530,6 +636,7 @@ def main(cfg: DictConfig) -> None:
             loader=dl,
             device=device,
             level=level,
+            already_done=already_done,
         ):
             infer_embedding_dim_if_needed(batch_embs)
 
@@ -578,8 +685,6 @@ def main(cfg: DictConfig) -> None:
         logger.info("Skipping manifest because write_shards or write_manifest is False")
 
     # ------------------------ Per-protein index ------------------------ #
-    index_path = output_dir / "index.json"
-
     if write_shards and write_index:
         with index_path.open("w", encoding="utf-8") as f:
             json.dump(index_entries, f, indent=2)
@@ -601,14 +706,61 @@ def main(cfg: DictConfig) -> None:
             id_column="protein_id",
             embedding_column="embedding",
         )
+    
+    # ------------------------ Training-friendly cache export ------------------------ #
+    write_train_cache: bool = bool(embed_cfg.get("write_train_cache", False))
+    train_cache_backend: str = str(embed_cfg.get("train_cache_backend", "memmap"))
+    train_cache_dir = Path(embed_cfg.get("train_cache_dir", output_dir / "cache"))
+    train_cache_base_name: str = str(embed_cfg.get("train_cache_base_name", "embeddings"))
+    train_cache_overwrite: bool = bool(embed_cfg.get("train_cache_overwrite", False))
 
-    # ------------------------ Unsupported: memmap here ------------------------ #
-    if embed_cfg.get("write_memmap", False):
-        raise NotImplementedError(
-            "embed_protein.py (streaming version) does not build memmaps directly.\n"
-            "Use MemmapEmbeddingStore.build_from_dataset / build_from_archive "
-            "on the generated shards or parquet instead."
-        )
+    if write_train_cache:
+        train_cache_dir.mkdir(parents=True, exist_ok=True)
+
+        if level == "protein":
+            if train_cache_backend != "memmap":
+                raise ValueError(
+                    "Protein-level training cache currently supports only backend='memmap'."
+                )
+
+            MemmapEmbeddingStore.build_from_dataset(
+                local_dir=output_dir,
+                out_dir=train_cache_dir,
+                base_name=train_cache_base_name,
+                id_column="protein_id",
+                embedding_column="embedding",
+                overwrite=train_cache_overwrite,
+            )
+
+            logger.info(
+                "Wrote protein-level memmap training cache to %s with base_name=%s",
+                train_cache_dir,
+                train_cache_base_name,
+            )
+
+        elif level == "residue":
+            manifest_path = output_dir / "manifest.json"
+
+            if train_cache_backend == "memmap":
+                ResidueMemmapStore.build_from_shards(
+                    manifest_path=manifest_path,
+                    out_dir=train_cache_dir,
+                    base_name=train_cache_base_name,
+                    overwrite=train_cache_overwrite,
+                )
+
+                logger.info(
+                    "Wrote residue-level memmap training cache to %s with base_name=%s",
+                    train_cache_dir,
+                    train_cache_base_name,
+                )
+
+            else:
+                raise ValueError(
+                    f"Unsupported residue training cache backend: {train_cache_backend}. "
+                    "Use 'memmap' for now."
+                )
+
 
     # ------------------------ Push to HF Hub (optional) ------------------------ #
     if push_to_hub:
