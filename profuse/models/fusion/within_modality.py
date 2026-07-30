@@ -6,27 +6,24 @@ from .base import BaseFusion
 
 class WithinModalityFusion(BaseFusion):
     """
-    Within-modality fusion of multiple embeddings. 
-    Support sum, mean, max, concat, linear.
+    Within-modality fusion of multiple embeddings.
+    Supports sum, mean, max, concat.
+
     Args:
         input_keys: List of input keys to be fused.
-        projection_dim: Dimension of the projected embedding.
-        method: Method of fusion.
-        - sum: Sum of embeddings.
-        - mean: Mean of embeddings.
-        - max: Max of embeddings.
-        - concat: Concatenate embeddings.
-        - linear: Linear fusion.
-        **kwargs: Additional arguments.
+        projection_dim: Optional output dimension after fusion. Uses
+            nn.LazyLinear so the parameter is registered at construction
+            time and will be picked up by the optimizer.
+        method: Fusion method — "sum", "mean", "max", or "concat".
     """
     def __init__(self, input_keys: List[str], projection_dim: Optional[int] = None, method: str = "sum", **kwargs):
         super().__init__()
         self.input_keys = input_keys
         self.method = method
-        self.projection = None
         self.projection_dim = projection_dim
-        self.input_dim = None  # Will be set on first forward pass
-        self.kwargs = kwargs
+        self.projection: Optional[nn.Module] = (
+            nn.LazyLinear(projection_dim) if projection_dim is not None else None
+        )
 
     def forward(
         self,
@@ -67,11 +64,7 @@ class WithinModalityFusion(BaseFusion):
         elif self.method == "linear":
             raise NotImplementedError("Linear fusion is not implemented yet.")
 
-        if self.projection_dim and self.projection is None:
-            self.input_dim = fused.size(-1)
-            self.projection = nn.Linear(self.input_dim, self.projection_dim).to(fused.device)
-
-        fused = self.projection(fused) if self.projection else fused
+        fused = self.projection(fused) if self.projection is not None else fused
 
         return EmbeddingOutput(
             embeddings=fused,
