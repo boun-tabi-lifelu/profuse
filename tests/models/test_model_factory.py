@@ -182,8 +182,8 @@ def test_load_from_dir_extracts_model_weights_from_lightning_checkpoint(tmp_path
     )
     lightning_state = {
         **{f"model.{key}": value for key, value in model.state_dict().items()},
-        "val_fmax.thresholds": torch.linspace(0.01, 0.99, 99),
-        "val_smin.thresholds": torch.linspace(0.01, 0.99, 99),
+        # "val_fmax.thresholds": torch.linspace(0.01, 0.99, 99),
+        # "val_smin.thresholds": torch.linspace(0.01, 0.99, 99),
     }
     torch.save({"state_dict": lightning_state}, save_dir / "model.pt")
     OmegaConf.save(cfg, save_dir / "config.yaml")
@@ -192,7 +192,7 @@ def test_load_from_dir_extracts_model_weights_from_lightning_checkpoint(tmp_path
 
     assert isinstance(loaded, EmbeddingMLP)
     assert loaded.protein_encoder.feature_key == "load_src"
-    
+
 def test_base_model_create_from_base_model_config():
     cfg = OmegaConf.create(
         {

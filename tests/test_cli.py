@@ -1237,6 +1237,7 @@ class TestCreateDatasetCommand(TestCLIBase):
             "go_strategy": "remove",
             "sifts_used": False,
             "output_format": "json",
+            "filter_terms_to_ontology": True,
         }
         with open(dataset_dir / "metadata.json", "w") as f:
             json.dump(metadata, f)
@@ -1259,6 +1260,7 @@ class TestCreateDatasetCommand(TestCLIBase):
             propagate_go=True,
             go_strategy="remove",
             output_format="json",
+            filter_terms_to_ontology=True
         )
 
         assert reused == dataset_dir / "dataset.json"
