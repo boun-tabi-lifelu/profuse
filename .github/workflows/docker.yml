@@ -1,17 +1,17 @@
 name: Docker
 
-on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-    paths:
-      - 'containers/Dockerfile.gpu'
-      - 'containers/Dockerfile.cpu'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'containers/Dockerfile.gpu'
-      - 'containers/Dockerfile.cpu'
+on: workflow_dispatch
+  # push:
+  #   branches: [ main ]
+  #   tags: [ 'v*' ]
+  #   paths:
+  #     - 'containers/Dockerfile.gpu'
+  #     - 'containers/Dockerfile.cpu'
+  # pull_request:
+  #   branches: [ main ]
+  #   paths:
+  #     - 'containers/Dockerfile.gpu'
+  #     - 'containers/Dockerfile.cpu'
 
 jobs:
   docker:
