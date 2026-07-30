@@ -95,20 +95,33 @@ Notes:
 
 ## 2.1) Residue storage strategy
 
-Use two different layouts for two different jobs:
+Residue embeddings are ragged and large, so the best storage layout depends on
+the training pattern.
 
-- Archival/shareable format: `shard_*.pt` + `manifest.json` + `index.json`
-- Training/runtime format: `backend=memmap` with a local `cache_dir`
+- `shard`: archival/shareable source of truth. This is what
+  `profuse.embed_protein` writes; keep it for long-term storage and Hub upload,
+  but do not use it for high-throughput training.
+- `pt_files`: one tensor file per protein. Use this for normal shuffled training
+  with many DataLoader workers on fast local/shared storage. It preserves
+  per-epoch protein reshuffling and is often fast enough in practice, but it
+  creates many files and depends on filesystem metadata performance.
+- `hdf5`: compact single-file layout. Use it for conversion, inspection, and
+  moderate-throughput runs. It avoids many files, but fully shuffled batches can
+  become random reads into one large file.
+- `lmdb`: single key-value database. Use it when you want one deployment artifact
+  with random per-protein lookup and worker-safe reads. Build time and disk space
+  are higher than `pt_files`.
+- `memmap`: contiguous local array plus index. Use it when reads are relatively
+  local or when you want a simple rebuildable cache. Fully shuffled residue
+  training may still be random-I/O bound.
+- prebatched cache: serialized ready-to-use batches. This is fastest when batch
+  size and composition are fixed, because training skips per-step embedding reads
+  and padding. It is less flexible because proteins do not reshuffle across
+  batches unless you rebuild or maintain multiple cached epochs.
 
-The shard layout is what `profuse.embed_protein` writes and what you should keep
-for long-term storage, sharing, or Hub upload. The memmap cache is derived from
-those shards and is meant for local training only; it can be deleted and rebuilt
-without losing the source embeddings.
-
-Other residue backends still exist:
-- `hdf5`: workable, but not the default recommendation for multi-epoch training
-- `lmdb`: useful when you specifically want an LMDB deployment
-- `shard`: archival/runtime compatibility only, not recommended for training
+For fast iteration on residue-attention models, start with `pt_files` and high
+`num_workers`. Move to the prebatched cache only when input preparation still
+dominates and fixed batch composition is acceptable.
 
 ## 3) Hugging Face Hub upload
 
@@ -181,20 +194,24 @@ Protein-level defaults:
 - move to `backend=memmap` when RAM pressure becomes the bottleneck
 - the archival directory is the source of truth; the memmap cache is disposable
 
-For residue-level training, switch to `backend: memmap` and keep the runtime
-cache separate from the archival directory:
+For residue-level training with per-protein tensor files, convert a compact HDF5
+store once and point the precomputed config at the generated store:
+
+```bash
+python scripts/convert_residue_hdf5_to_pt_files.py \
+  --hdf5 data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-hdf5/embeddings.h5 \
+  --out-dir data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-pt \
+  --base-name embeddings
+```
 
 ```yaml
 precomputed_cfg:
   _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
-  feature_key: hf
+  feature_key: esm1b
   level: residue
-  backend: memmap
-  manifest_path: data/embeddings/profuse-cafa5-esm1b-residue-all/manifest.json
-  cache_dir: data/embeddings/profuse-cafa5-esm1b-residue-all/cache
+  backend: pt_files
+  cache_dir: data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-pt
   base_name: embeddings
-  build_if_missing: true
-  overwrite: false
 ```
 
 Training defaults:
@@ -204,8 +221,18 @@ Training defaults:
 - use `dataset.loader_profile=standard` only when host RAM is ample and you want
   more dataloader concurrency
 
+For `pt_files`, typical high-throughput overrides are:
+
+```bash
+dataset.loader_profile=standard \
+dataset.num_workers=16 \
+dataset.persistent_workers=true \
+dataset.prefetch_factor=4
+```
+
 `local_dir` / `hf_repo_id` select the protein embedding archive source. Residue
-training instead uses `manifest_path` plus `cache_dir`.
+training instead uses backend-specific local stores such as `pt_files`, `hdf5`,
+`lmdb`, or `memmap`.
 
 ## 5) Quick validation checklist
 
