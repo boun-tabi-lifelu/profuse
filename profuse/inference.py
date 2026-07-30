@@ -2,6 +2,7 @@ import copy
 import logging
 import json
 import importlib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import List, Tuple, Dict, Any
 
@@ -114,16 +115,16 @@ def _load_model_from_hf(cfg: DictConfig, *, map_location: str):
 
 def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:
     model_id2label = getattr(model, "id2label", None)
-    if isinstance(model_id2label, dict) and model_id2label:
+    if isinstance(model_id2label, Mapping) and model_id2label:
         return {int(k): str(v) for k, v in model_id2label.items()}
 
     model_label2id = getattr(model, "label2id", None)
-    if isinstance(model_label2id, dict) and model_label2id:
+    if isinstance(model_label2id, Mapping) and model_label2id:
         return {int(v): str(k) for k, v in model_label2id.items()}
 
     go_featuriser = getattr(model, "go_featuriser", None)
     go_term2id = getattr(go_featuriser, "term2id", None)
-    if isinstance(go_term2id, dict) and go_term2id:
+    if isinstance(go_term2id, Mapping) and go_term2id:
         return {int(v): str(k) for k, v in go_term2id.items()}
 
     return None
