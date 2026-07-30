@@ -90,7 +90,7 @@ inference:
   # --- INFERENCE DEVICE ---
   ######################################################################
   device: "cuda"   # "cuda", "cpu", or "auto"
-
+  apply_sigmoid: true
   ######################################################################
   # --- THRESHOLD FOR FILTERING PREDICTIONS ---
   # Keep only scores >= threshold

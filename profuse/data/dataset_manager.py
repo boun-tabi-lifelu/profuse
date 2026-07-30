@@ -9,11 +9,11 @@ from torch.utils.data import Dataset, DataLoader
 
 from profuse.data.dataset import ProteinDataset, ProteinRecord, OntologyAspect
 from profuse.data.io import load_cafa3, load_cafa5, load_cafa6, load_cafa_auto, load_pdbch
-from profuse.data.benchmarks.downloader import BenchmarkDownloader  
 from profuse.data.io.loader_registry import get_loader
 from profuse.data.benchmarks.registry import benchmark_registry
 from profuse.data.goontology import GOOntology
 from profuse.label_space import load_dataset_metadata
+from profuse.data.benchmarks.downloader import BenchmarkDownloader
 
 logging.basicConfig(
     level=logging.INFO,
@@ -70,6 +70,10 @@ class ProteinDatasetManager:
         If provided, prunes GO terms with protein-level support below this threshold.
     go_obo_path : Optional[Path]
         Path to GO OBO file for annotation propagation.
+    filter_terms_to_ontology : bool
+        If True, removes GO annotations absent from the loaded OBO before
+        building the label map. This keeps labels compatible with OBO-derived
+        GO embedding archives.
     """
 
     def __init__(
@@ -86,6 +90,7 @@ class ProteinDatasetManager:
         go_obo_path: Optional[Path] = None,
         exclude_terms: Optional[List[str]] = None,
         exclude_generic: bool = True,
+        filter_terms_to_ontology: bool = True,
         test_targets: TestTargets = "annotated",
     ) -> None:
         self.root = Path(source) if source else None
@@ -99,6 +104,7 @@ class ProteinDatasetManager:
         self.go_obo_path = Path(go_obo_path) if go_obo_path else None
         self.exclude_terms: List[str] = exclude_terms if exclude_terms is not None else []
         self.exclude_generic: bool = exclude_generic
+        self.filter_terms_to_ontology = filter_terms_to_ontology
         self.support_threshold = support_threshold  
         self.test_targets: TestTargets = test_targets
 
@@ -123,8 +129,11 @@ class ProteinDatasetManager:
                 benchmarks_dir = get_data_root() / "benchmarks" / self.dataset_name
             else:
                 benchmarks_dir = self.root
+            downloader_cls = BenchmarkDownloader
+            if downloader_cls is None:
+                from profuse.data.benchmarks.downloader import BenchmarkDownloader as downloader_cls
             logger.info("Dataset not found at %s — invoking BenchmarkDownloader('%s')", self.root, self.dataset_name)
-            dl = BenchmarkDownloader(benchmarks_dir)
+            dl = downloader_cls(benchmarks_dir)
             extracted = dl.download(self.dataset_name)
             # For benchmarks, use the benchmark root directory (where files are actually located after flattening)
             # not the extracted subdirectory path
@@ -505,6 +514,20 @@ class ProteinDatasetManager:
             logger.info(f"Excluding specified GO terms from dataset...")
             self.dataset.filter_go_terms(self.exclude_terms, exclude_generic=self.exclude_generic, inplace=True)
             logger.info(f"Excluded {len(self.exclude_terms)} GO terms from dataset.")
+
+            if self.filter_terms_to_ontology:
+                allowed_terms = go_ontology.terms()
+                self.dataset, ontology_stats = self.dataset.filter_go_terms_to_allowed(
+                    allowed_terms,
+                    inplace=True,
+                )
+                logger.info(
+                    "Filtered labels to OBO terms: removed %d annotations across %d terms; "
+                    "dropped %d proteins without remaining labels",
+                    ontology_stats["removed_annotations"],
+                    ontology_stats["removed_terms"],
+                    ontology_stats["dropped_records"],
+                )
      
         if self.support_threshold is not None:
             logger.info(f"Pruning low-support GO terms (protein-level support ≥ {self.support_threshold})...")
