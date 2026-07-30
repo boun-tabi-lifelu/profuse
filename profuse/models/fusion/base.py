@@ -30,13 +30,21 @@ class BaseFusion(nn.Module, ABC):
                 raise ValueError(f"{name} is required for {self.__class__.__name__}")
 
 class ConcatFusion(BaseFusion):
-    """Concatenation fusion mechanism."""
-    def __init__(self, **kwargs):
+    """Concatenation fusion mechanism.
+
+    Parameters
+    ----------
+    output_dim : int or None
+        If the concatenated output dimension is known at construction time,
+        pass it here so callers (e.g. BaseModel._infer_function_head_input_dim)
+        can query it before the first forward pass. When None the value is
+        inferred and cached on the first call to forward().
+    """
+    def __init__(self, output_dim: Optional[int] = None, **kwargs):
         super().__init__(**kwargs)
-    
-    def forward(self, embeddings: EmbeddingOutput, **kwargs) -> EmbeddingOutput:
-        # embeddings.embeddings is a List[Tensor] or Tensor
-        
+        self.output_dim = output_dim
+
+    def forward(self, embeddings: EmbeddingOutput) -> EmbeddingOutput:
         if isinstance(embeddings.embeddings, torch.Tensor):
             fused = embeddings.embeddings
         else:
