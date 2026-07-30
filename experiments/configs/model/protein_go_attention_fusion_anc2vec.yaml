@@ -41,4 +41,4 @@ go_encoder:
   _target_: profuse.models.encoders.base.PrecomputedGOEncoder
   feature_key: anc2vec
   source_name: anc2vec
-  embedding_dim: 256
+  output_dim: 256
