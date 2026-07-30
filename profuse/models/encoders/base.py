@@ -46,15 +46,18 @@ class PrecomputedProteinEncoder(BaseProteinEncoder):
     source_name : str or None
         Human-readable name for provenance tracking.  Defaults to
         *feature_key* when not provided.
+    output_dim : int or None
+        Width of the precomputed embeddings, exposed to downstream modules.
+    level : {"protein", "residue"}
+        Whether the input tensor is protein-level or residue-level.
     """
 
     def __init__(
         self,
         feature_key: str,
         source_name: Optional[str] = None,
-        level: str = "protein",
         output_dim: Optional[int] = None,
-        embedding_dim: Optional[int] = None,
+        level: str = "protein",
     ):
         super().__init__()
         if not feature_key:
@@ -70,8 +73,11 @@ class PrecomputedProteinEncoder(BaseProteinEncoder):
                 f"PrecomputedProteinEncoder level must be 'protein' or 'residue', got {level!r}."
             )
         self.level = level
-        dim = output_dim if output_dim is not None else embedding_dim
-        self.output_dim = int(dim) if dim is not None else None
+        if output_dim is not None and int(output_dim) <= 0:
+            raise ValueError(
+                f"PrecomputedProteinEncoder.output_dim must be positive, got {output_dim}."
+            )
+        self.output_dim = int(output_dim) if output_dim is not None else None
 
     # ------------------------------------------------------------------ #
     # Config serialisation
@@ -168,18 +174,37 @@ class PrecomputedGOEncoder(BaseGOEncoder):
 
     Use this in configs when you want to bypass heavy encoders and rely on
     precomputed embeddings loaded from Hugging Face or disk.
+
+    ``feature_key`` selects the input tensor, ``source_name`` identifies its
+    provenance (defaulting to ``feature_key``), and ``output_dim`` exposes the
+    tensor width to downstream modules.
     """
 
     def __init__(
         self,
-        source_name: str = "precomputed",
-        feature_key: str = "go_precomputed",
-        embedding_dim: Optional[int] = None,
+        feature_key: str,
+        source_name: Optional[str] = None,
+        output_dim: Optional[int] = None,
     ):
         super().__init__()
-        self.source_name = source_name
+        if not feature_key:
+            raise ValueError(
+                "PrecomputedGOEncoder requires an explicit, non-empty feature_key."
+            )
+        if output_dim is not None and int(output_dim) <= 0:
+            raise ValueError(
+                f"PrecomputedGOEncoder.output_dim must be positive, got {output_dim}."
+            )
+        self.source_name = source_name or feature_key
         self.feature_key = feature_key
-        self.output_dim = embedding_dim
+        self.output_dim = int(output_dim) if output_dim is not None else None
+
+    def get_config(self) -> Dict[str, Any]:
+        return {
+            "feature_key": self.feature_key,
+            "source_name": self.source_name,
+            "output_dim": self.output_dim,
+        }
 
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
         emb = None
@@ -243,4 +268,3 @@ class MultiModalEncoder(nn.Module, ABC):
     
     def __str__(self):
         return self.__repr__()
-    
