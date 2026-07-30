@@ -151,6 +151,7 @@ class ProteinDataModule(LightningDataModule):
         structure_raw_dir: Optional[str] = None,
         structure_processed_dir: Optional[str] = None,
         structure_build_if_missing: bool = False,
+        structure_max_sequence_length: Optional[int] = 1022,
     ) -> None:
         """
         Args:
@@ -196,6 +197,9 @@ class ProteinDataModule(LightningDataModule):
             shard_sampler_shuffle_shards: If True, shuffle shard order each epoch.
             shard_sampler_shuffle_within_shard: If True, shuffle examples inside
                 each shard before batching.
+            structure_max_sequence_length: Maximum number of residues retained
+                when building structure graphs. Defaults to the ESM-1b limit of
+                1022; set to None to disable truncation.
         """
         super().__init__()
         # TODO: support datasets as input directly without manager
@@ -253,6 +257,7 @@ class ProteinDataModule(LightningDataModule):
         self.structure_raw_dir = structure_raw_dir
         self.structure_processed_dir = structure_processed_dir
         self.structure_build_if_missing = structure_build_if_missing
+        self.structure_max_sequence_length = structure_max_sequence_length
         self._train = self._val = self._test = None
         self.class_weights = None
         self.pos_weight = None
@@ -307,6 +312,7 @@ class ProteinDataModule(LightningDataModule):
             if self.structure_processed_dir is not None:
                 extra_kwargs["processed_dir"] = self.structure_processed_dir
             extra_kwargs["build_if_missing"] = self.structure_build_if_missing
+            extra_kwargs["max_sequence_length"] = self.structure_max_sequence_length
 
         self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device, **extra_kwargs)
         self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device, **extra_kwargs)

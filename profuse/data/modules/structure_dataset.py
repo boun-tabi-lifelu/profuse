@@ -126,6 +126,7 @@ class StructureDataset(Dataset):
         build_if_missing: bool = True,                    # build PyG graphs if .pt missing
         keep_insertions: bool = True,                     # whether to keep insertion codes in residue numbering
         store_het: bool = False,                          # whether to include HETATM residues in the graph
+        max_sequence_length: Optional[int] = 1022,        # ESM-1b residue limit; None disables truncation
     ):
         """Dataset that loads structure graphs as PyG Data objects.
 
@@ -137,6 +138,9 @@ class StructureDataset(Dataset):
             build_if_missing: Whether to build graphs from raw files if .pt missing.
             keep_insertions: Whether to keep insertion codes in residue numbering.
             store_het: Whether to store HETATM residues in the graph.
+            max_sequence_length: Maximum number of residues retained while
+                building a graph. Defaults to the ESM-1b limit of 1022. Set to
+                None to disable truncation.
         """
 
         self.records = records
@@ -150,6 +154,9 @@ class StructureDataset(Dataset):
         self.build_if_missing = build_if_missing
         self.keep_insertions = keep_insertions
         self.store_het = store_het
+        if max_sequence_length is not None and max_sequence_length <= 0:
+            raise ValueError("max_sequence_length must be positive or None.")
+        self.max_sequence_length = max_sequence_length
 
         if self.build_if_missing:
             if self.raw_dir is None or self.processed_dir is None:
@@ -236,7 +243,7 @@ class StructureDataset(Dataset):
                 chain_selection=chain,
                 keep_insertions=self.keep_insertions,
                 store_het=self.store_het,
-                max_sequence_length=1022,
+                max_sequence_length=self.max_sequence_length,
             )
         except TypeError as e:
             logger.warning(f"[SKIP] protein_to_pyg failed for {si.structure_id} ({raw}): {e}")
