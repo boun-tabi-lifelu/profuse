@@ -107,8 +107,9 @@ def build_split_cache(
     split_dir.mkdir(parents=True, exist_ok=True)
 
     batch_paths: list[str] = []
+    num_batches = (len(records) + batch_size - 1) // batch_size
     for batch_idx, batch_records in enumerate(
-        tqdm(list(batched(records, batch_size)), desc=f"write {split}")
+        tqdm(batched(records, batch_size), total=num_batches, desc=f"write {split}")
     ):
         protein_ids = [record.uid for record in batch_records]
         sequences = [record.sequence for record in batch_records]
