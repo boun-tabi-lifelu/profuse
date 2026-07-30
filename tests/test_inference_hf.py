@@ -228,6 +228,16 @@ def test_extract_id_to_go_from_model_falls_back_to_label2id():
     id_to_go = _extract_id_to_go_from_model(_Model())
     assert id_to_go == {0: "GO:0001111", 1: "GO:0002222"}
 
+def test_extract_id_to_go_from_model_falls_back_to_go_featuriser_term2id():
+    class _Model:
+        id2label = None
+        label2id = None
+        go_featuriser = types.SimpleNamespace(
+            term2id={"GO:0001111": 0, "GO:0002222": 1}
+        )
+
+    id_to_go = _extract_id_to_go_from_model(_Model())
+    assert id_to_go == {0: "GO:0001111", 1: "GO:0002222"}
 
 def test_main_resolves_local_model_and_dataset_paths_against_original_cwd(monkeypatch, tmp_path):
     repo_root = tmp_path

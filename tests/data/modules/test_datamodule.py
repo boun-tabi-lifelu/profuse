@@ -366,6 +366,9 @@ class TestProteinDataModule:
         )
         dm.setup()
         assert dm.train_dataloader().batch_size == 4
+        assert dm.train_dataloader().drop_last == (len(dm._train) > dm.batch_size)
+        assert dm.val_dataloader().drop_last is False
+        assert dm.test_dataloader().drop_last is False
 
         # with external manager
         mgr = ProteinDatasetManager(
