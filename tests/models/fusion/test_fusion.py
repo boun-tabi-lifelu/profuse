@@ -142,6 +142,53 @@ class TestLatentFusion:
         assert kw["latent_dim"] == 256
         assert kw["hidden_dims"] == [512]
 
+    def test_cosine_scoring_bounds_outputs(self):
+        fus = LatentFusion(
+            latent_dim=16,
+            hidden_dims=[32],
+            protein_dim=24,
+            label_dim=12,
+            scoring="cosine",
+        )
+        prot = EmbeddingOutput(embeddings=torch.randn(3, 24), sources=["prot"])
+        lbl = EmbeddingOutput(embeddings=torch.randn(7, 12), sources=["lbl"])
+        out = fus(prot, lbl)
+        assert out.embeddings.shape == (3, 7)
+        assert torch.all(out.embeddings <= 1.0 + 1e-6)
+        assert torch.all(out.embeddings >= -1.0 - 1e-6)
+
+    def test_learned_term_bias_is_registered_upfront(self):
+        fus = LatentFusion(
+            latent_dim=16,
+            hidden_dims=[32],
+            protein_dim=24,
+            label_dim=12,
+            scoring="cosine",
+            learn_term_bias=True,
+            term_bias_num_terms=7,
+            term_bias_init=-0.25,
+        )
+        assert "term_bias" in dict(fus.named_parameters())
+        assert fus.term_bias.shape == (7,)
+        assert torch.allclose(fus.term_bias, torch.full((7,), -0.25))
+
+    def test_norm_regularization_is_recorded(self):
+        fus = LatentFusion(
+            latent_dim=16,
+            hidden_dims=[32],
+            protein_dim=24,
+            label_dim=12,
+            scoring="cosine",
+            norm_reg_weight=0.1,
+            norm_reg_target=1.0,
+        )
+        prot = EmbeddingOutput(embeddings=torch.randn(3, 24), sources=["prot"])
+        lbl = EmbeddingOutput(embeddings=torch.randn(7, 12), sources=["lbl"])
+        fus(prot, lbl)
+        assert fus.last_norm_regularization is not None
+        assert fus.last_norm_regularization.dim() == 0
+        assert fus.last_norm_regularization >= 0
+
 
 # ── MLPFusion ────────────────────────────────────────────────────────────────
 
