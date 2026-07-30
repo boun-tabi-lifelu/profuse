@@ -331,7 +331,7 @@ def test_protein_go_fusion_accepts_hydra_dictconfig_targets():
                 "_target_": "profuse.models.encoders.base.PrecomputedGOEncoder",
                 "feature_key": "anc2vec",
                 "source_name": "anc2vec",
-                "embedding_dim": 256,
+                "output_dim": 256,
             },
             "fusion": {
                 "_target_": "profuse.models.fusion.latent_fusion.LatentFusion",

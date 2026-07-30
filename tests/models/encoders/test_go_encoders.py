@@ -82,7 +82,7 @@ def test_precomputed_go_encoder_reads_feature_tensor():
     encoder = PrecomputedGOEncoder(
         source_name="anc2vec",
         feature_key="anc2vec",
-        embedding_dim=2,
+        output_dim=2,
     )
     embeddings = torch.tensor([[1.0, 1.0], [2.0, 2.0]])
 
@@ -95,6 +95,18 @@ def test_precomputed_go_encoder_reads_feature_tensor():
 
     assert torch.equal(output.embeddings, embeddings)
     assert output.sources == ["anc2vec"]
+    assert encoder.get_config() == {
+        "feature_key": "anc2vec",
+        "source_name": "anc2vec",
+        "output_dim": 2,
+    }
+
+
+def test_precomputed_go_encoder_defaults_source_name_to_feature_key():
+    encoder = PrecomputedGOEncoder(feature_key="go_vectors")
+
+    assert encoder.source_name == "go_vectors"
+    assert encoder.output_dim is None
 
 
 def test_precomputed_go_embedding_featurizer_loads_features_in_term_order():

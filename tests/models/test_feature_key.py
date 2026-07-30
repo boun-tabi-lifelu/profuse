@@ -44,7 +44,12 @@ class TestPrecomputedProteinEncoderFeatureKey:
         """get_config must include feature_key and source_name."""
         enc = PrecomputedProteinEncoder(feature_key="hf", source_name="esm1b")
         cfg = enc.get_config()
-        assert cfg == {"feature_key": "hf", "source_name": "esm1b"}
+        assert cfg == {
+            "feature_key": "hf",
+            "source_name": "esm1b",
+            "level": "protein",
+            "output_dim": None,
+        }
 
     def test_forward_correct_key(self):
         """forward() succeeds when features contain the expected key."""

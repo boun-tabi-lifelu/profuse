@@ -18,7 +18,7 @@ def test_residual_fusion_outputs_match_num_terms():
             hidden_dims=[],
             dropout=0.0,
         ),
-        go_encoder=PrecomputedGOEncoder(feature_key="go", embedding_dim=3),
+        go_encoder=PrecomputedGOEncoder(feature_key="go", output_dim=3),
         fusion=LatentFusion(
             latent_dim=4,
             hidden_dims=[],
@@ -55,7 +55,7 @@ def test_zero_fusion_scale_returns_protein_head_logits():
             hidden_dims=[],
             dropout=0.0,
         ),
-        go_encoder=PrecomputedGOEncoder(feature_key="go", embedding_dim=3),
+        go_encoder=PrecomputedGOEncoder(feature_key="go", output_dim=3),
         fusion=LatentFusion(
             latent_dim=4,
             hidden_dims=[],
