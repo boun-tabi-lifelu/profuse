@@ -2,6 +2,7 @@ import hydra
 import logging
 import copy
 from typing import Optional
+from hydra.utils import instantiate
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
 from profuse.data.modules.loader_defaults import resolve_loader_settings
@@ -170,7 +171,21 @@ def main(cfg: DictConfig):
 
 
     logger.info("Loading dataset with config: %s", cfg.dataset)
-    loader = ProteinDataModule(**cfg.dataset)
+    input_featuriser = None
+    if bool(cfg.dataset.get("featurize_in_dataloader", False)):
+        featuriser_cfg = OmegaConf.select(cfg, "model.featuriser")
+        if featuriser_cfg is not None:
+            input_featuriser = instantiate(featuriser_cfg)
+            OmegaConf.update(cfg, "model.featuriser", None, force_add=True)
+            logger.info(
+                "Moved model.featuriser into DataLoader workers; disabled model.featuriser."
+            )
+
+    dataset_kwargs = OmegaConf.to_container(cfg.dataset, resolve=True)
+    for hydra_key in ("_target_", "_recursive_", "_convert_"):
+        dataset_kwargs.pop(hydra_key, None)
+    dataset_kwargs["input_featuriser"] = input_featuriser
+    loader = ProteinDataModule(**dataset_kwargs)
     if loader.device is None:
         loader.device = cfg.trainer.accelerator
 
