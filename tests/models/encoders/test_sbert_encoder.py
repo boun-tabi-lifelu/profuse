@@ -38,6 +38,7 @@ class _DummyModel(torch.nn.Module):
     def __init__(self, hidden_size=6, hidden_states=None):
         super().__init__()
         self.hidden_size = hidden_size
+        self.config = SimpleNamespace(hidden_size=hidden_size)
         self.hidden_states = hidden_states
         # Keep at least one parameter so encoder device detection works as expected.
         self.anchor = torch.nn.Parameter(torch.zeros(1))
@@ -106,7 +107,12 @@ def test_forward_uses_attention_mask_when_pooling_tokenized_descriptions(install
         ),
     )
     install_dummy_hf(tokenizer=tokenizer, model=model)
-    encoder = SBertGOEncoder(model_name="dummy-sbert", freeze=True, use_cache=False)
+    encoder = SBertGOEncoder(
+        model_name="dummy-sbert",
+        model_type="bert",
+        freeze=True,
+        use_cache=False,
+    )
 
     output = encoder(
         BatchGOInput(
@@ -127,6 +133,7 @@ def test_sbert_go_encoder_builds_descriptions_from_go_terms(monkeypatch):
 
     encoder = SBertGOEncoder(
         model_name="dummy-sbert",
+        model_type="bert",
         freeze=True,
         use_cache=True,
         term2desc={"GO:0001": "desc-one", "GO:0002": "desc-two"},
@@ -154,6 +161,7 @@ def test_sbert_go_encoder_loads_descriptions_from_obo_path(monkeypatch, install_
     monkeypatch.setattr(sbert_module, "load_term2desc_from_obo", fake_load_term2desc)
     encoder = SBertGOEncoder(
         model_name="dummy-sbert",
+        model_type="bert",
         freeze=True,
         use_cache=True,
         obo_path="/tmp/go-basic.obo",
@@ -179,6 +187,7 @@ def test_sbert_go_encoder_prefers_explicit_descriptions_over_term_lookup(install
     created = install_dummy_hf()
     encoder = SBertGOEncoder(
         model_name="dummy-sbert",
+        model_type="bert",
         freeze=True,
         use_cache=True,
         term2desc={"GO:0001": "from-term-map"},
@@ -199,6 +208,7 @@ def test_sbert_go_encoder_deduplicate_prefers_explicit_descriptions(install_dumm
     created = install_dummy_hf()
     encoder = SBertGOEncoder(
         model_name="dummy-sbert",
+        model_type="bert",
         freeze=True,
         use_cache=True,
         term2desc={"GO:0001": "from-term-map"},
@@ -225,6 +235,7 @@ def test_sbert_go_encoder_deduplicates_shared_candidate_terms(monkeypatch):
 
     encoder = SBertGOEncoder(
         model_name="dummy-sbert",
+        model_type="bert",
         freeze=True,
         use_cache=True,
         term2desc={"GO:0001": "desc-one", "GO:0002": "desc-two"},

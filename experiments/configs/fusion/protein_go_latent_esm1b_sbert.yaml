@@ -6,9 +6,3 @@ activation: relu
 pre_norm: ln
 protein_dim: 1280
 label_dim: 768
-scoring: cosine
-learn_term_bias: true
-term_bias_init: 0.0
-term_bias_num_terms: ${dataset.num_classes}
-norm_reg_weight: 0.0
-norm_reg_target: 1.0

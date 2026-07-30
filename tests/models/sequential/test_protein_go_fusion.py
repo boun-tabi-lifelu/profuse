@@ -338,8 +338,6 @@ def test_protein_go_fusion_accepts_hydra_dictconfig_targets():
                 "protein_dim": 1280,
                 "label_dim": 256,
                 "latent_dim": 64,
-                "learn_term_bias": True,
-                "term_bias_num_terms": 3,
             },
             "head": {
                 "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
