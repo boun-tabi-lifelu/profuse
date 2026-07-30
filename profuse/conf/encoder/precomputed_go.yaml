@@ -1,4 +1,5 @@
 # Lightweight GO encoder that treats BatchGOInput.descriptions as precomputed embeddings.
 _target_: profuse.models.encoders.base.PrecomputedGOEncoder
 source_name: precomputed_go
-
+feature_key: go_precomputed
+embedding_dim: null
