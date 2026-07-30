@@ -206,12 +206,14 @@ class EmbeddingMLP(HubBaseModel):
 
         # Encoder reads precomputed embeddings from source_name
         encoder = PrecomputedProteinEncoder(
-            feature_key=source_name, source_name=source_name
+            feature_key=source_name,
+            source_name=source_name,
+            output_dim=encoder_dim,
         )
 
         # Determine head input dimension:
         # if encoder has output_dim attribute, use it; otherwise fallback to encoder_dim
-        head_in = getattr(encoder, "output_dim", encoder_dim)
+        head_in = getattr(encoder, "output_dim", None) or encoder_dim
 
         prediction_head = FunctionPredictionHead(
             input_dim=head_in,
