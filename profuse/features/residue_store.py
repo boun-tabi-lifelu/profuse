@@ -1,4 +1,5 @@
 import json
+import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -422,12 +423,14 @@ class ResidueMemmapStore(BaseEmbeddingStore):
         embedding_dim: int,
         total_residues: int,
         dtype: np.dtype = np.float32,
+        coalesce_max_gap_residues: int = 0, #8192,
     ) -> None:
         self.data_path = Path(data_path)
         self.index = index
         self.embedding_dim = int(embedding_dim)
         self.total_residues = int(total_residues)
         self.dtype = np.dtype(dtype)
+        self.coalesce_max_gap_residues = max(0, int(coalesce_max_gap_residues))
 
         super().__init__(embedding_dim=self.embedding_dim)
 
@@ -475,7 +478,67 @@ class ResidueMemmapStore(BaseEmbeddingStore):
         return torch.from_numpy(arr.copy())
 
     def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
-        return [self.get(pid) for pid in ids]
+        missing = [pid for pid in ids if pid not in self.index]
+        if missing:
+            logger.warning(
+                "ResidueMemmapStore: %d ids missing from index; returning empty "
+                "zero residue embeddings for now. First missing id: %s",
+                len(missing),
+                missing[0],
+            )
+            zero = torch.from_numpy(
+                np.zeros((0, self.embedding_dim), dtype=self.dtype)
+            )
+            return [
+                self.get(pid) if pid in self.index else zero.clone()
+                for pid in ids
+            ]
+
+        locations = [
+            (out_idx, pid, int(self.index[pid][0]), int(self.index[pid][1]))
+            for out_idx, pid in enumerate(ids)
+        ]
+        locations.sort(key=lambda item: item[2])
+
+        out: List[Optional[torch.Tensor]] = [None] * len(ids)
+        group: List[Tuple[int, str, int, int]] = []
+        group_start = 0
+        group_end = 0
+
+        def flush_group() -> None:
+            if not group:
+                return
+            slab = np.array(self.memmap[group_start:group_end], copy=True)
+            slab_tensor = torch.from_numpy(slab)
+            for out_idx, _pid, offset, length in group:
+                rel = offset - group_start
+                out[out_idx] = slab_tensor[rel : rel + length]
+
+        for item in locations:
+            _out_idx, _pid, offset, length = item
+            end = offset + length
+            if not group:
+                group = [item]
+                group_start = offset
+                group_end = end
+                continue
+
+            if offset <= group_end + self.coalesce_max_gap_residues:
+                group.append(item)
+                group_end = max(group_end, end)
+                continue
+
+            flush_group()
+            group = [item]
+            group_start = offset
+            group_end = end
+
+        flush_group()
+
+        if any(tensor is None for tensor in out):
+            raise RuntimeError("ResidueMemmapStore failed to materialize a full batch.")
+
+        return [tensor for tensor in out if tensor is not None]
 
     # ------------------------------------------------------------------ #
     # Build from local shards (manifest + .pt files)
@@ -611,6 +674,105 @@ class ResidueMemmapStore(BaseEmbeddingStore):
         )
 
 
+class ResidueTensorStore(BaseEmbeddingStore):
+    """CPU RAM tensor-backed residue store loaded from a memmap layout."""
+
+    def __init__(
+        self,
+        embeddings: torch.Tensor,
+        index: Dict[str, Tuple[int, int]],
+    ) -> None:
+        if embeddings.ndim != 2:
+            raise ValueError(
+                f"ResidueTensorStore expected 2D embeddings, got {tuple(embeddings.shape)}"
+            )
+        self.embeddings = embeddings.contiguous()
+        self.index = index
+        super().__init__(embedding_dim=int(self.embeddings.shape[1]))
+
+    def __len__(self) -> int:
+        return len(self.index)
+
+    def has_id(self, protein_id: str) -> bool:
+        return protein_id in self.index
+
+    def get(self, protein_id: str) -> torch.Tensor:
+        if protein_id not in self.index:
+            raise KeyError(f"id '{protein_id}' not found in ResidueTensorStore index")
+        offset, length = self.index[protein_id]
+        return self.embeddings[offset : offset + length]
+
+    def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        missing = [pid for pid in ids if pid not in self.index]
+        if missing:
+            logger.warning(
+                "ResidueTensorStore: %d ids missing from index; returning empty "
+                "zero residue embeddings for now. First missing id: %s",
+                len(missing),
+                missing[0],
+            )
+            zero = self.embeddings.new_zeros((0, self.embedding_dim))
+            return [
+                self.get(pid) if pid in self.index else zero.clone()
+                for pid in ids
+            ]
+        return [self.get(pid) for pid in ids]
+
+    @classmethod
+    def load_from_memmap(
+        cls,
+        out_dir: Path,
+        base_name: str = "residue_embeddings",
+        ram_dtype: str = "float32",
+    ) -> "ResidueTensorStore":
+        memmap_store = ResidueMemmapStore.load_existing(out_dir=out_dir, base_name=base_name)
+        dtype_name = str(ram_dtype).lower()
+        dtype_map = {
+            "float32": torch.float32,
+            "fp32": torch.float32,
+            "float": torch.float32,
+            "float16": torch.float16,
+            "fp16": torch.float16,
+            "half": torch.float16,
+            "bfloat16": torch.bfloat16,
+            "bf16": torch.bfloat16,
+        }
+        if dtype_name not in dtype_map:
+            raise ValueError(
+                f"Unsupported ram_dtype={ram_dtype!r}; expected one of {sorted(dtype_map)}"
+            )
+
+        logger.info(
+            "Loading residue memmap into CPU RAM: path=%s shape=(%d, %d) source_dtype=%s ram_dtype=%s",
+            memmap_store.data_path,
+            memmap_store.total_residues,
+            memmap_store.embedding_dim,
+            memmap_store.dtype,
+            dtype_name,
+        )
+        
+        arr = np.asarray(memmap_store.memmap)
+        target_dtype = dtype_map[dtype_name]
+
+        if target_dtype == torch.float32:
+            arr = np.array(arr, dtype=np.float32, copy=True)
+            embeddings = torch.from_numpy(arr)
+        elif target_dtype == torch.float16:
+            arr = np.array(arr, dtype=np.float16, copy=True)
+            embeddings = torch.from_numpy(arr)
+        elif target_dtype == torch.bfloat16:
+            arr = np.array(arr, dtype=np.float32, copy=True)
+            embeddings = torch.from_numpy(arr).to(dtype=torch.bfloat16)
+        else:
+            raise ValueError(f"Unsupported target dtype: {target_dtype}")
+
+        logger.info(
+            "Loaded residue embeddings into CPU RAM: %.1f GiB",
+            embeddings.numel() * embeddings.element_size() / 1024**3,
+        )
+        return cls(embeddings=embeddings, index=memmap_store.index)
+
+
 class ResidueHDF5Store(BaseEmbeddingStore):
     """
     HDF5 store for residue-level embeddings.
@@ -645,7 +807,37 @@ class ResidueHDF5Store(BaseEmbeddingStore):
             ids = [x.decode("utf-8") if isinstance(x, (bytes, np.bytes_)) else str(x) for x in ids]
             self._id_to_i: Dict[str, int] = {pid: i for i, pid in enumerate(ids)}
 
+        self._h5 = None
+        self._h5_pid: Optional[int] = None
         super().__init__(embedding_dim=self.embedding_dim)
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_h5"] = None
+        state["_h5_pid"] = None
+        return state
+
+    def close(self) -> None:
+        if self._h5 is not None:
+            self._h5.close()
+            self._h5 = None
+            self._h5_pid = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    @property
+    def h5(self):
+        pid = os.getpid()
+        if self._h5 is None or self._h5_pid != pid:
+            if self._h5 is not None:
+                self._h5.close()
+            self._h5 = h5py.File(self.h5_path, "r")
+            self._h5_pid = pid
+        return self._h5
 
     def __len__(self) -> int:
         return len(self._id_to_i)
@@ -658,29 +850,28 @@ class ResidueHDF5Store(BaseEmbeddingStore):
             raise KeyError(f"id '{protein_id}' not found in HDF5 store")
 
         i = self._id_to_i[protein_id]
-        with h5py.File(self.h5_path, "r") as f:
-            off = int(f["offsets"][i])
-            ln = int(f["lengths"][i])
-            arr = f["embeddings"][off : off + ln]  # (L, D), numpy
+        f = self.h5
+        off = int(f["offsets"][i])
+        ln = int(f["lengths"][i])
+        arr = f["embeddings"][off : off + ln]  # (L, D), numpy
         return torch.from_numpy(np.array(arr, copy=True))  # copy out of h5py
 
     def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
-        # Simple version: open once, do many reads
         missing = [pid for pid in ids if pid not in self._id_to_i]
         if missing:
             raise KeyError(f"{len(missing)} ids not found in HDF5 store. First: {missing[0]}")
 
         out: List[torch.Tensor] = []
-        with h5py.File(self.h5_path, "r") as f:
-            offsets = f["offsets"]
-            lengths = f["lengths"]
-            emb = f["embeddings"]
-            for pid in ids:
-                i = self._id_to_i[pid]
-                off = int(offsets[i])
-                ln = int(lengths[i])
-                arr = emb[off : off + ln]
-                out.append(torch.from_numpy(np.array(arr, copy=True)))
+        f = self.h5
+        offsets = f["offsets"]
+        lengths = f["lengths"]
+        emb = f["embeddings"]
+        for pid in ids:
+            i = self._id_to_i[pid]
+            off = int(offsets[i])
+            ln = int(lengths[i])
+            arr = emb[off : off + ln]
+            out.append(torch.from_numpy(np.array(arr, copy=True)))
         return out
 
     @classmethod
@@ -756,6 +947,74 @@ class ResidueHDF5Store(BaseEmbeddingStore):
             f.flush()
 
         return cls(out_path)
+
+
+class ResiduePTFileStore(BaseEmbeddingStore):
+    """
+    Residue-level embedding store backed by one ``.pt`` file per protein.
+
+    Disk layout:
+      - manifest.json:
+          {
+            "embedding_dim": D,
+            "level": "residue",
+            "index": {"P12345": "P1/P12345.pt", ...}
+          }
+      - <prefix>/<protein_id>.pt tensors with shape [L, D]
+    """
+
+    MANIFEST_FILENAME = "manifest.json"
+
+    def __init__(self, root_dir: Path) -> None:
+        self.root_dir = Path(root_dir)
+        manifest_path = self.root_dir / self.MANIFEST_FILENAME
+        if not manifest_path.exists():
+            raise FileNotFoundError(f"PT residue store manifest not found: {manifest_path}")
+
+        with manifest_path.open("r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+
+        self.embedding_dim = int(manifest["embedding_dim"])
+        self.level = manifest.get("level", "residue")
+        self.index: Dict[str, str] = dict(manifest["index"])
+        self._id_set = set(self.index)
+        super().__init__(embedding_dim=self.embedding_dim)
+
+    def __len__(self) -> int:
+        return len(self.index)
+
+    def has_id(self, protein_id: str) -> bool:
+        return protein_id in self._id_set
+
+    def get(self, protein_id: str) -> torch.Tensor:
+        rel_path = self.index.get(protein_id)
+        if rel_path is None:
+            raise KeyError(f"id '{protein_id}' not found in PT residue store")
+
+        path = self.root_dir / rel_path
+        try:
+            emb = torch.load(path, map_location="cpu", weights_only=True)
+        except TypeError:
+            emb = torch.load(path, map_location="cpu")
+
+        emb = torch.as_tensor(emb, dtype=torch.float32)
+        if emb.ndim != 2 or emb.shape[1] != self.embedding_dim:
+            raise ValueError(
+                f"Bad embedding shape for {protein_id}: {tuple(emb.shape)}, "
+                f"expected (*, {self.embedding_dim})"
+            )
+        return emb
+
+    def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
+        return [self.get(pid) for pid in ids]
+
+    @classmethod
+    def load_existing(
+        cls,
+        out_dir: Path,
+        base_name: str = "residue_embeddings",
+    ) -> "ResiduePTFileStore":
+        return cls(Path(out_dir) / f"{base_name}_pt")
     
 def _encode_array_f32(arr: np.ndarray) -> bytes:
     """
@@ -797,13 +1056,10 @@ class ResidueLMDBStore(BaseEmbeddingStore):
         if not self.db_path.exists():
             raise FileNotFoundError(f"LMDB path not found: {self.db_path}")
 
-        self.env = lmdb.open(
-            str(self.db_path),
-            readonly=readonly,
-            lock=lock,
-            readahead=readonly,
-            max_readers=256,
-        )
+        self.readonly = bool(readonly)
+        self.lock = bool(lock)
+        self._env = None
+        self._env_pid: Optional[int] = None
 
         with self.env.begin(write=False) as txn:
             meta_raw = txn.get(self.META_KEY)
@@ -826,11 +1082,40 @@ class ResidueLMDBStore(BaseEmbeddingStore):
 
         super().__init__(embedding_dim=self.embedding_dim)
 
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_env"] = None
+        state["_env_pid"] = None
+        return state
+
+    @property
+    def env(self):
+        pid = os.getpid()
+        if self._env is None or self._env_pid != pid:
+            if self._env is not None:
+                self._env.close()
+            self._env = lmdb.open(
+                str(self.db_path),
+                readonly=self.readonly,
+                lock=self.lock,
+                readahead=self.readonly,
+                max_readers=256,
+            )
+            self._env_pid = pid
+        return self._env
+
     def close(self) -> None:
+        if self._env is not None:
+            self._env.close()
+            self._env = None
+            self._env_pid = None
+
+    def __del__(self):
         try:
-            self.env.close()
+            self.close()
         except Exception:
             pass
+
 
     def __len__(self) -> int:
         if self._ids is None:
