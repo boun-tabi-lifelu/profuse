@@ -14,6 +14,7 @@ from profuse.models.losses.classification import (
     BinaryCrossEntropyLoss,
 )
 from profuse.models.losses.interlabelgo import InterLabelCompositeLoss
+from profuse.models.losses.fbeta import SoftFBetaLoss
 from profuse.models.losses.zlpr import ZLPRLoss
 
 class TestBaseObjective:
@@ -119,6 +120,30 @@ class TestZLPRLoss:
         bad = torch.tensor([[-2.0, 4.0, -3.0, 3.0]])
 
         assert loss(good, targets) < loss(bad, targets)
+
+
+class TestSoftFBetaLoss:
+
+    def test_standalone_fbeta_returns_components_through_module_call(self):
+        loss = SoftFBetaLoss(num_classes=3, mode="protein", beta=1.0)
+        preds = torch.tensor([[4.0, -4.0, 4.0]])
+        targets = torch.tensor([[1.0, 0.0, 1.0]])
+
+        result, components = loss(preds, targets, return_components=True)
+
+        assert result.dim() == 0
+        assert set(components) == {"fbeta", "loss_fbeta"}
+        assert components["fbeta"] > 0.9
+
+    def test_go_mode_computes_one_fbeta_per_class_before_reduction(self):
+        loss = SoftFBetaLoss(num_classes=2, mode="go")
+        preds = torch.tensor([[4.0, -4.0], [4.0, 4.0]])
+        targets = torch.tensor([[1.0, 0.0], [1.0, 1.0]])
+
+        result = loss(preds, targets)
+
+        assert result.dim() == 0
+        assert result < 0.1
 
 class TestDatasetPosWeightInitialization:
 

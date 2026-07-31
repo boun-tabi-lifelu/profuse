@@ -38,7 +38,12 @@ class BaseObjective(nn.Module, ABC):
         """
         pass
     
-    def forward(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        predictions: torch.Tensor,
+        targets: torch.Tensor,
+        **kwargs,
+    ) -> torch.Tensor:
         """Forward pass through the objective.
         
         This is an alias for the compute_loss method to maintain PyTorch compatibility.
@@ -50,7 +55,7 @@ class BaseObjective(nn.Module, ABC):
         Returns:
             Loss tensor
         """
-        return self.compute_loss(predictions, targets)
+        return self.compute_loss(predictions, targets, **kwargs)
     
     def get_config(self) -> Dict[str, Any]:
         """Get the configuration of the objective.
