@@ -1,6 +1,7 @@
 """Base objective classes for the ProFuSE deep learning framework."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from typing import Any, Dict, List, Optional
 from hydra.utils import instantiate
 
@@ -60,6 +61,14 @@ class BaseObjective(nn.Module, ABC):
         return {
             "objective_type": self.__class__.__name__
         }
+
+    def initialize_from_training_records(self, records: Sequence) -> bool:
+        """Initialize optional dataset-dependent state.
+
+        Returns ``True`` when state was initialized. Objectives that do not
+        require dataset-level initialization use this no-op implementation.
+        """
+        return False
 
     @classmethod
     def from_config(cls, config):

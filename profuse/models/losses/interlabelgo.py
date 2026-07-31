@@ -4,10 +4,15 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, Literal
 import torch
 import torch.nn.functional as F
+import logging
 
 from profuse.models.losses.classification import BaseClassificationObjective
 from profuse.models.losses.fbeta import SoftFBetaLoss
 from profuse.models.losses.zlpr import ZLPRLoss
+from profuse.models.losses.weighting import compute_pos_weight_from_records
+
+
+logger = logging.getLogger(__name__)
 
 
 def _load_label2id(label2id: Optional[Dict[str, int] | str]) -> Optional[Dict[str, int]]:
@@ -144,6 +149,20 @@ class InterLabelCompositeLoss(BaseClassificationObjective):
         if pos_weight.ndim != 1 or pos_weight.numel() != self.num_classes:
             raise ValueError("pos_weight must be 1D with length=num_classes")
         self.register_buffer("pos_weight_buf", pos_weight.detach().clone())
+
+    def initialize_from_training_records(self, records) -> bool:
+        if self.primary != "bce" or self.pos_weight_buf is not None:
+            return False
+        pos_weight = compute_pos_weight_from_records(records)
+        if pos_weight is None:
+            logger.warning(
+                "Could not derive pos_weight from train labels; BCE will use "
+                "unweighted positive examples."
+            )
+            return False
+        self.set_pos_weight(pos_weight)
+        logger.info("Initialized %s.pos_weight from train labels.", type(self).__name__)
+        return True
 
     def set_class_weight(self, class_weight: torch.Tensor) -> None:
         if class_weight.ndim != 1 or class_weight.numel() != self.num_classes:

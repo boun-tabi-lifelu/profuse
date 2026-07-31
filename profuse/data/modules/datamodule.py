@@ -1,7 +1,7 @@
 import torch 
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Literal, Union, Sequence
+from typing import Dict, List, Optional, Literal, Union
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
@@ -11,6 +11,7 @@ from profuse.data.modules.offset_sampler import OffsetAwareBatchSampler
 from profuse.data.modules.prebatched_dataset import PrebatchedProteinDataset
 from profuse.data.modules.shard_sampler import ShardAwareBatchSampler
 from profuse.data.modules.structure_dataset import StructureDataset
+from profuse.models.losses.weighting import compute_pos_weight_from_records
 from sklearn.model_selection import train_test_split
 
 try:
@@ -68,38 +69,6 @@ class _CollateWithFeaturiser:
             protein_batch = self.input_featuriser(protein_batch)
         return protein_batch
 
-
-def compute_pos_weight_from_records(records: Sequence) -> Optional[torch.Tensor]:
-    label_rows = []
-    for record in records:
-        if record.labels is None:
-            continue
-        label_rows.append(torch.as_tensor(record.labels, dtype=torch.float32))
-
-    if not label_rows:
-        return None
-
-    labels = torch.stack(label_rows)
-    if labels.ndim != 2:
-        raise ValueError(
-            "Expected train labels to be a 2D multi-hot matrix for pos_weight computation."
-        )
-
-    num_pos = labels.sum(dim=0)
-    num_neg = labels.shape[0] - num_pos
-    # ratio = num_neg / num_pos.clamp_min(1.0)
-    # weight = torch.log1p(ratio).clamp(min=0.5, max=5.0)
-
-    pos = num_pos.clamp_min(1.0)
-    neg = num_neg.clamp_min(1.0)
-
-    ratio = neg / pos
-
-    weight = torch.log1p(ratio)
-    weight = weight / weight.median().clamp_min(1e-8)
-    weight = weight.pow(2.0) 
-    weight = weight.clamp(min=0.5, max=3.0)
-    return weight.detach()
 
 class ProteinDataModule(LightningDataModule):
     """A thin wrapper around the manager to provide DataLoaders for training.

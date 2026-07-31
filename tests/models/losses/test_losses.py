@@ -1,6 +1,7 @@
 """Tests for loss / objective functions."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -8,6 +9,7 @@ import torch
 from profuse.models.losses.base import BaseObjective
 from profuse.models.losses.classification import (
     BaseClassificationObjective,
+    BCEWithLogitsPerClassPosWeightLoss,
     BinaryCrossEntropyLoss,
 )
 from profuse.models.losses.interlabelgo import InterLabelCompositeLoss
@@ -70,6 +72,53 @@ class TestBinaryCrossEntropyLoss:
         result = loss(preds, targets)
         result.backward()
         assert preds.grad is not None
+
+
+class TestDatasetPosWeightInitialization:
+
+    @staticmethod
+    def records():
+        return [
+            SimpleNamespace(labels=[1, 0, 1]),
+            SimpleNamespace(labels=[0, 0, 1]),
+            SimpleNamespace(labels=[0, 1, 1]),
+            SimpleNamespace(labels=[0, 0, 0]),
+        ]
+
+    def test_bce_initializes_registered_buffer_from_training_records(self):
+        loss = BCEWithLogitsPerClassPosWeightLoss(num_classes=3)
+
+        assert loss.initialize_from_training_records(self.records()) is True
+        assert loss.pos_weight is not None
+        assert loss.pos_weight.shape == (3,)
+        assert "pos_weight" in dict(loss.named_buffers())
+
+    def test_explicit_bce_weights_are_not_overwritten(self):
+        explicit = torch.tensor([1.0, 2.0, 3.0])
+        loss = BCEWithLogitsPerClassPosWeightLoss(
+            num_classes=3,
+            pos_weight=explicit,
+        )
+
+        assert loss.initialize_from_training_records(self.records()) is False
+        torch.testing.assert_close(loss.pos_weight, explicit)
+
+    def test_interlabel_bce_initializes_but_zlpr_does_not(self):
+        bce = InterLabelCompositeLoss(num_classes=3, primary="bce")
+        zlpr = InterLabelCompositeLoss(num_classes=3, primary="zlpr")
+
+        assert bce.initialize_from_training_records(self.records()) is True
+        assert bce.pos_weight_buf is not None
+        assert zlpr.initialize_from_training_records(self.records()) is False
+        assert zlpr.pos_weight_buf is None
+
+    def test_missing_labels_preserves_fallback(self):
+        loss = BCEWithLogitsPerClassPosWeightLoss(num_classes=3)
+
+        assert loss.initialize_from_training_records(
+            [SimpleNamespace(labels=None)]
+        ) is False
+        assert loss.pos_weight is None
 
 
 class TestInterLabelCompositeLoss:

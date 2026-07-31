@@ -1,8 +1,14 @@
 from .base import BaseObjective
 from collections.abc import Mapping
 from typing import Dict, Any, Optional
+import logging
 import torch
 import torch.nn as nn
+
+from .weighting import compute_pos_weight_from_records
+
+
+logger = logging.getLogger(__name__)
 
 
 class BaseClassificationObjective(BaseObjective):
@@ -73,6 +79,20 @@ class BCEWithLogitsPerClassPosWeightLoss(BaseClassificationObjective):
 
     def set_pos_weight(self, pos_weight: Any) -> None:
         self.register_buffer("pos_weight", self._normalise_pos_weight(pos_weight))
+
+    def initialize_from_training_records(self, records) -> bool:
+        if self.pos_weight is not None:
+            return False
+        pos_weight = compute_pos_weight_from_records(records)
+        if pos_weight is None:
+            logger.warning(
+                "Could not derive pos_weight from train labels; falling back to "
+                "batch-local weights."
+            )
+            return False
+        self.set_pos_weight(pos_weight)
+        logger.info("Initialized %s.pos_weight from train labels.", type(self).__name__)
+        return True
 
     def compute_loss(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         if predictions.ndim != 2 or targets.ndim != 2 or predictions.shape != targets.shape:
