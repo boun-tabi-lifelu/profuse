@@ -9,11 +9,12 @@ import torch
 from profuse.models.losses.base import BaseObjective
 from profuse.models.losses.classification import (
     BaseClassificationObjective,
+    AsymmetricLoss,
     BCEWithLogitsPerClassPosWeightLoss,
     BinaryCrossEntropyLoss,
 )
 from profuse.models.losses.interlabelgo import InterLabelCompositeLoss
-
+from profuse.models.losses.zlpr import ZLPRLoss
 
 class TestBaseObjective:
 
@@ -73,6 +74,51 @@ class TestBinaryCrossEntropyLoss:
         result.backward()
         assert preds.grad is not None
 
+
+class TestAsymmetricLoss:
+
+    def test_computes_scalar(self):
+        loss = AsymmetricLoss(num_classes=5)
+        preds = torch.randn(3, 5)
+        targets = torch.zeros(3, 5)
+        result = loss(preds, targets)
+        assert result.dim() == 0
+
+    def test_perfect_prediction_low_loss(self):
+        loss = AsymmetricLoss(num_classes=3)
+        targets = torch.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        preds = torch.tensor([[10.0, -10.0, -10.0], [-10.0, 10.0, -10.0]])
+        result = loss(preds, targets)
+        assert result.item() < 0.01
+
+    def test_gradient_flow(self):
+        loss = AsymmetricLoss(num_classes=5)
+        preds = torch.randn(2, 5, requires_grad=True)
+        targets = torch.zeros(2, 5)
+        result = loss(preds, targets)
+        result.backward()
+        assert preds.grad is not None
+
+
+class TestZLPRLoss:
+
+    def test_pairwise_component_is_active(self):
+        loss = ZLPRLoss(num_classes=3, margin=0.5)
+        preds = torch.tensor([[0.2, -0.1, 0.4]])
+        targets = torch.tensor([[1.0, 0.0, 1.0]])
+
+        result, comps = loss(preds, targets, return_components=True)
+
+        assert result.dim() == 0
+        assert comps["zlpr_pr"].item() > 0.0
+
+    def test_better_ranking_has_lower_loss(self):
+        loss = ZLPRLoss(num_classes=4)
+        targets = torch.tensor([[1.0, 0.0, 1.0, 0.0]])
+        good = torch.tensor([[4.0, -2.0, 3.0, -3.0]])
+        bad = torch.tensor([[-2.0, 4.0, -3.0, 3.0]])
+
+        assert loss(good, targets) < loss(bad, targets)
 
 class TestDatasetPosWeightInitialization:
 

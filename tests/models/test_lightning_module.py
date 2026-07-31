@@ -138,6 +138,35 @@ class TestBaseLightningModule:
         loss = module.validation_step(batch, batch_idx=0)
         assert loss.dim() == 0
 
+    def test_validation_epoch_logs_epoch_metrics_and_losses(self, module, batch):
+        logged = {}
+
+        def fake_log(name, value, *args, **kwargs):
+            logged[name] = value
+
+        module.log = fake_log
+        loss = module.validation_step(batch, batch_idx=0)
+
+        assert loss.dim() == 0
+        assert len(module.val_fmax.preds) == 1
+        assert len(module.val_smin.preds) == 1
+
+        module.on_validation_epoch_end()
+
+        assert {
+            "val_fmax",
+            "val_fmax_loss",
+            "val_smin",
+            "val_smin_loss",
+            "val_aupr_macro",
+            "val_aupr_macro_loss",
+        } <= logged.keys()
+        assert torch.isclose(logged["val_fmax_loss"], 1.0 - logged["val_fmax"])
+        assert torch.isclose(logged["val_smin_loss"], logged["val_smin"])
+        assert torch.isclose(logged["val_aupr_macro_loss"], 1.0 - logged["val_aupr_macro"])
+        assert len(module.val_fmax.preds) == 0
+        assert len(module.val_smin.preds) == 0
+
     def test_configure_optimizers(self, module):
         optim = module.configure_optimizers()
         assert isinstance(optim, torch.optim.Optimizer)
