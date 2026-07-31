@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-# Sequential component ablation runner for profuse-cafa5 min10 data.
-# Set variables, optionally prepare datasets, train, infer, evaluate.
+# GO representation ablation on profuse-cafa5-l-min10 with the latent
+# protein-GO fusion model. Defaults reproduce the 3 x 2 matrix:
+#   anc2vec / index / SBERT  x  BCE / BCEClass
 #
 # Examples:
-#   ASPECT=MFO DRY_RUN=1 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-#   ASPECTS="MFO BPO CCO" GPU=0 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-#   BENCHMARKS=min10 COMPONENTS=protein_go_fusion RUN_INFER=0 RUN_EVAL=0 bash experiments/scripts/run_profuse_cafa5_sequential_component_ablation.bash
-
-set -euo pipefail
+#   DRY_RUN=1 ASPECTS=MFO SEED=1 bash experiments/scripts/run_profuse_cafa5_go_component_ablation.sh
+#   GPU=0 SEED=1 ASPECTS="BPO CCO MFO" bash experiments/scripts/run_profuse_cafa5_go_component_ablation.sh
 
 ROOT="${ROOT:-$(pwd)}"
 cd "$ROOT"
@@ -24,6 +23,7 @@ RUN_INFER="${RUN_INFER:-1}"
 RUN_EVAL="${RUN_EVAL:-1}"
 
 EPOCHS="${EPOCHS:-50}"
+SEED="${SEED:-}"
 TRAIN_BATCH_SIZE="${TRAIN_BATCH_SIZE:-128}"
 INFERENCE_BATCH_SIZE="${INFERENCE_BATCH_SIZE:-128}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
@@ -33,130 +33,146 @@ MAP_LOCATION="${MAP_LOCATION:-auto}"
 BENCHMARK_CPUS="${BENCHMARK_CPUS:-8}"
 
 ASPECTS="${ASPECTS:-${ASPECT:-MFO}}"
+GO_EMBEDDINGS="${GO_EMBEDDINGS:-${GO_EMBS:-anc2vec index sbert}}"
+OBJECTIVES="${OBJECTIVES:-bce bceclass}"
+SPLITS="${SPLITS:-val test}"
 
 BENCHMARK_ID="${BENCHMARK_ID:-profuse-cafa5-l-min10}"
 BENCHMARK_DIR="${BENCHMARK_DIR:-$ROOT/data/benchmarks/$BENCHMARK_ID}"
-COMPONENTS="${COMPONENTS:-${COMPONENT_SET:-protein_embedding_mlp protein_go_fusion}}"
-
-OBJECTIVES="${OBJECTIVES:-bce zlpr}"
-
-CAFA5_BASE_DIR="${CAFA5_BASE_DIR:-$ROOT/data/benchmarks/profuse-cafa5}"
 
 CAFA5_EMBED_DIR="${CAFA5_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-esm1b-all}"
 ANC2VEC_GO_EMBED_DIR="${ANC2VEC_GO_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-anc2vec-go}"
 CAFA5_OBO="${CAFA5_OBO:-$ROOT/data/benchmarks/cafa5/go-basic.obo}"
 CAFA5_IA="${CAFA5_IA:-$ROOT/data/benchmarks/cafa5/IA.txt}"
+
+MODELS_ROOT="${MODELS_ROOT:-$ROOT/models}"
+PREDICTIONS_ROOT="${PREDICTIONS_ROOT:-$ROOT/predictions}"
+RESULTS_ROOT="${RESULTS_ROOT:-$ROOT/results}"
+
 TERM_FILTERS="${TERM_FILTERS:-frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max}"
 
 run_cmd() {
   if [[ "$DRY_RUN" == "1" ]]; then
-    printf 'DRY_RUN: '
-    printf '%q ' "$@"
+    printf 'DRY_RUN:'
+    printf ' %q' "$@"
     printf '\n'
   else
     "$@"
   fi
 }
 
-[[ "$COMPONENTS" == "all" ]] && COMPONENTS="protein_embedding_mlp protein_go_fusion protein_go_fusion_sbert protein_go_fusion_anc2vec protein_go_residual_fusion_anc2vec"
+require_file() {
+  [[ "$DRY_RUN" == "1" || -f "$1" ]] || { echo "Missing file: $1" >&2; exit 1; }
+}
+
+require_dir() {
+  [[ "$DRY_RUN" == "1" || -d "$1" ]] || { echo "Missing dir: $1" >&2; exit 1; }
+}
+
+normalise_aspect() {
+  case "${1^^}" in
+    BPO|CCO|MFO) printf '%s\n' "${1^^}" ;;
+    *) echo "ASPECT must be BPO, CCO, or MFO; got: $1" >&2; exit 1 ;;
+  esac
+}
+
+normalise_go_embedding() {
+  case "${1,,}" in
+    anc2vec|fusion_anc2vec|protein_go_fusion_anc2vec)
+      printf 'anc2vec\n'
+      ;;
+    index|indices|precomputed|onehot|learned|learned_index|protein_go_fusion|fusion)
+      printf 'precomputed\n'
+      ;;
+    sbert|fusion_sbert|protein_go_fusion_sbert)
+      printf 'sbert\n'
+      ;;
+    all)
+      printf 'anc2vec precomputed sbert\n'
+      ;;
+    *)
+      echo "Unknown GO embedding: $1" >&2
+      echo "Use one of: anc2vec, index, precomputed, sbert, all" >&2
+      exit 1
+      ;;
+  esac
+}
+
+model_for_go_embedding() {
+  case "$1" in
+    anc2vec) printf 'protein_go_fusion_anc2vec\n' ;;
+    precomputed) printf 'protein_go_fusion_precomputed\n' ;;
+    sbert) printf 'protein_go_fusion_sbert\n' ;;
+    *) echo "Unknown normalized GO embedding: $1" >&2; exit 1 ;;
+  esac
+}
+
+validate_objective() {
+  case "${1,,}" in
+    bce|bceclass) printf '%s\n' "${1,,}" ;;
+    *) echo "OBJECTIVES supports bce and bceclass for this ablation; got: $1" >&2; exit 1 ;;
+  esac
+}
 
 echo "ROOT=$ROOT"
+echo "BENCHMARK_ID=$BENCHMARK_ID"
 echo "ASPECTS=$ASPECTS"
-echo "COMPONENTS=$COMPONENTS"
+echo "GO_EMBEDDINGS=$GO_EMBEDDINGS"
 echo "OBJECTIVES=$OBJECTIVES"
+echo "SPLITS=$SPLITS"
+echo "SEED=${SEED:-none}"
 echo "EPOCHS=$EPOCHS"
 echo "GPU=$GPU"
-echo "RUN_TRAIN=$RUN_TRAIN"
-echo "RUN_INFER=$RUN_INFER"
-echo "RUN_EVAL=$RUN_EVAL"
-echo "CAFA5_EMBED_DIR=$CAFA5_EMBED_DIR"
-echo "ANC2VEC_GO_EMBED_DIR=$ANC2VEC_GO_EMBED_DIR"
-echo "CAFA5_OBO=$CAFA5_OBO"
-echo "CAFA5_IA=$CAFA5_IA"
+echo "MODELS_ROOT=$MODELS_ROOT"
+echo "PREDICTIONS_ROOT=$PREDICTIONS_ROOT"
+echo "RESULTS_ROOT=$RESULTS_ROOT"
 
-if [[ "$DRY_RUN" != "1" ]]; then
-  [[ -d "$CAFA5_EMBED_DIR" ]] || { echo "Missing embedding dir: $CAFA5_EMBED_DIR" >&2; exit 1; }
-  [[ -f "$CAFA5_EMBED_DIR/manifest.json" ]] || { echo "Missing embedding manifest: $CAFA5_EMBED_DIR/manifest.json" >&2; exit 1; }
-  [[ -f "$CAFA5_OBO" ]] || { echo "Missing GO OBO: $CAFA5_OBO" >&2; exit 1; }
+require_dir "$BENCHMARK_DIR"
+require_dir "$CAFA5_EMBED_DIR"
+require_file "$CAFA5_EMBED_DIR/manifest.json"
+require_file "$CAFA5_OBO"
+require_file "$CAFA5_IA"
+
+TRAIN_SEED_ARGS=()
+SEED_TAG=""
+if [[ -n "$SEED" ]]; then
+  TRAIN_SEED_ARGS=(seed="$SEED")
+  SEED_TAG="_seed${SEED}"
 fi
 
+EXPANDED_GO_EMBEDDINGS=()
+for RAW_GO_EMB in $GO_EMBEDDINGS; do
+  for NORMALIZED in $(normalise_go_embedding "$RAW_GO_EMB"); do
+    EXPANDED_GO_EMBEDDINGS+=("$NORMALIZED")
+  done
+done
 
-for OBJECTIVE in $OBJECTIVES; do
-  for COMPONENT in $COMPONENTS; do
+for RAW_OBJECTIVE in $OBJECTIVES; do
+  OBJECTIVE="$(validate_objective "$RAW_OBJECTIVE")"
+
+  for GO_EMBEDDING in "${EXPANDED_GO_EMBEDDINGS[@]}"; do
+    MODEL_CONFIG="$(model_for_go_embedding "$GO_EMBEDDING")"
+    FEATURISER_PREFIX="model.featuriser.cfg.precomputed_cfg"
     MODEL_EXTRA_ARGS=()
-    case "$COMPONENT" in
-      protein_embedding_mlp|mlp)
-        COMPONENT=protein_embedding_mlp
-        MODEL_CONFIG=protein_embedding_mlp
-        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
-        ;;
-      protein_go_fusion|fusion)
-        COMPONENT=protein_go_fusion
-        MODEL_CONFIG=protein_go_fusion_precomputed
-        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
-        ;;
-      protein_go_fusion_matched_head|fusion_matched_head|fusion_matched)
-        COMPONENT=protein_go_fusion_matched_head
-        MODEL_CONFIG=protein_go_fusion_precomputed_matched_head
-        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
-        ;;
-      protein_go_fusion_sbert|fusion_sbert|sbert)
-        COMPONENT=protein_go_fusion_sbert
-        MODEL_CONFIG=protein_go_fusion_sbert
-        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
-        ;;
-      protein_go_fusion_anc2vec|fusion_anc2vec|anc2vec)
-        COMPONENT=protein_go_fusion_anc2vec
-        MODEL_CONFIG=protein_go_fusion_anc2vec
-        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
-        MODEL_EXTRA_ARGS=(
-          "model.go_featuriser.local_dir=$ANC2VEC_GO_EMBED_DIR"
-          "model.go_featuriser.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
-        )
-        if [[ "$DRY_RUN" != "1" ]]; then
-          [[ -d "$ANC2VEC_GO_EMBED_DIR" ]] || { echo "Missing anc2vec GO embedding dir: $ANC2VEC_GO_EMBED_DIR" >&2; exit 1; }
-          [[ -f "$ANC2VEC_GO_EMBED_DIR/embeddings.parquet" ]] || { echo "Missing anc2vec GO parquet: $ANC2VEC_GO_EMBED_DIR/embeddings.parquet" >&2; exit 1; }
-          [[ -f "$ANC2VEC_GO_EMBED_DIR/term2id.json" ]] || { echo "Missing anc2vec GO term2id: $ANC2VEC_GO_EMBED_DIR/term2id.json" >&2; exit 1; }
-        fi
-        ;;
-      protein_go_residual_fusion_anc2vec|residual_fusion_anc2vec|residual_anc2vec)
-        COMPONENT=protein_go_residual_fusion_anc2vec
-        MODEL_CONFIG=protein_go_residual_fusion_anc2vec
-        FEATURISER_PREFIX=model.featuriser.cfg.precomputed_cfg
-        MODEL_EXTRA_ARGS=(
-          "model.go_featuriser.local_dir=$ANC2VEC_GO_EMBED_DIR"
-          "model.go_featuriser.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
-        )
-        if [[ "$DRY_RUN" != "1" ]]; then
-          [[ -d "$ANC2VEC_GO_EMBED_DIR" ]] || { echo "Missing anc2vec GO embedding dir: $ANC2VEC_GO_EMBED_DIR" >&2; exit 1; }
-          [[ -f "$ANC2VEC_GO_EMBED_DIR/embeddings.parquet" ]] || { echo "Missing anc2vec GO parquet: $ANC2VEC_GO_EMBED_DIR/embeddings.parquet" >&2; exit 1; }
-          [[ -f "$ANC2VEC_GO_EMBED_DIR/term2id.json" ]] || { echo "Missing anc2vec GO term2id: $ANC2VEC_GO_EMBED_DIR/term2id.json" >&2; exit 1; }
-        fi
-        ;;
-      *)
-        echo "Unknown COMPONENT: $COMPONENT" >&2
-        echo "Use: protein_embedding_mlp, protein_go_fusion, protein_go_fusion_matched_head, protein_go_fusion_sbert, protein_go_fusion_anc2vec, protein_go_residual_fusion_anc2vec, mlp, fusion, fusion_matched_head, fusion_sbert, sbert, fusion_anc2vec, anc2vec, residual_fusion_anc2vec, residual_anc2vec, or all" >&2
-        exit 1
-        ;;
-    esac
 
-    for ASPECT in $ASPECTS; do
-      case "$ASPECT" in
-        MFO) ASPECT_DIR=mfo ;;
-        BPO) ASPECT_DIR=bpo ;;
-        CCO) ASPECT_DIR=cco ;;
-        *) echo "ASPECT must be MFO, BPO, or CCO; got: $ASPECT" >&2; exit 1 ;;
-      esac
+    if [[ "$GO_EMBEDDING" == "anc2vec" ]]; then
+      require_dir "$ANC2VEC_GO_EMBED_DIR"
+      require_file "$ANC2VEC_GO_EMBED_DIR/embeddings.parquet"
+      require_file "$ANC2VEC_GO_EMBED_DIR/term2id.json"
+      MODEL_EXTRA_ARGS=(
+        "model.go_featuriser.local_dir=$ANC2VEC_GO_EMBED_DIR"
+        "model.go_featuriser.term2id=$ANC2VEC_GO_EMBED_DIR/term2id.json"
+      )
+    fi
 
-      RUN="${COMPONENT}_${OBJECTIVE}_${ASPECT_DIR}"
-
-      [[ "$OBJECTIVE" == "zlpr" ]] && RUN="${RUN}_zlpr"
-
-
-      MODEL_DIR="$ROOT/models/$RUN"
+    for RAW_ASPECT in $ASPECTS; do
+      ASPECT="$(normalise_aspect "$RAW_ASPECT")"
+      ASPECT_DIR="${ASPECT,,}"
+      RUN="go_protein_go_fusion_${GO_EMBEDDING}_${OBJECTIVE}_${ASPECT_DIR}${SEED_TAG}"
+      MODEL_DIR="$MODELS_ROOT/$BENCHMARK_ID/$ASPECT/$RUN"
 
       echo
-      echo "=== model=$MODEL_CONFIG objective=$OBJECTIVE benchmark=$BENCHMARK_ID aspect=$ASPECT run=$RUN ==="
+      echo "=== go_embedding=$GO_EMBEDDING objective=$OBJECTIVE aspect=$ASPECT run=$RUN ==="
 
       if [[ "$RUN_TRAIN" == "1" ]]; then
         run_cmd env CUDA_VISIBLE_DEVICES="$GPU" "$PYTHON_BIN" -m profuse.train \
@@ -180,11 +196,12 @@ for OBJECTIVE in $OBJECTIVES; do
           exp_name="$RUN" \
           test=false \
           objective="$OBJECTIVE" \
+          "${TRAIN_SEED_ARGS[@]}" \
           "${MODEL_EXTRA_ARGS[@]}"
       fi
 
-      for SPLIT in val test; do
-        PRED_CSV="$ROOT/predictions/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv"
+      for SPLIT in $SPLITS; do
+        PRED_CSV="$PREDICTIONS_ROOT/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv"
 
         if [[ "$RUN_INFER" == "1" ]]; then
           echo "--- Inference: split=$SPLIT output=$PRED_CSV ---"
@@ -202,7 +219,7 @@ for OBJECTIVE in $OBJECTIVES; do
         fi
 
         if [[ "$RUN_EVAL" == "1" ]]; then
-          RESULT_DIR="$ROOT/results/$RUN/$SPLIT/$ASPECT_DIR"
+          RESULT_DIR="$RESULTS_ROOT/$RUN/$SPLIT/$ASPECT_DIR"
           echo "--- Evaluate: split=$SPLIT save_dir=$RESULT_DIR ---"
           run_cmd profuse benchmark run \
             "$BENCHMARK_DIR" \
