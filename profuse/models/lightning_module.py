@@ -313,8 +313,6 @@ class BaseLightningModule(pl.LightningModule):
                 raise RuntimeError(f"NaN/Inf gradient in {name}")
 
     def on_before_optimizer_step(self, optimizer):
-        torch.nn.utils.clip_grad_norm_(self.parameters(), max_norm=0.5)
-
         for name, p in self.named_parameters():
             if p.grad is not None and not torch.isfinite(p.grad).all():
                 raise RuntimeError(f"NaN/Inf gradient before optimizer step in {name}")
