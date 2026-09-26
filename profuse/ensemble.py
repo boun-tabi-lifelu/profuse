@@ -154,8 +154,10 @@ def main(cfg: DictConfig):
             num_workers = int(inf_cfg.get("num_workers", 4))
             logger.info("Inference source='fasta': loading queries from %s", fasta_path)
 
-            proto_ds: ProteinDataset = ProteinDataset.load_sequences(str(fasta_path))
-            records: List[ProteinRecord] = list(proto_ds.records.values())
+            records: List[ProteinRecord] = [
+                ProteinRecord(uid=uid, sequence=seq)
+                for uid, seq in ProteinDataset.load_sequences(str(fasta_path)).items()
+            ]
             logger.info("Loaded %d query proteins from FASTA.", len(records))
 
             seq_ds = SequenceDataset(

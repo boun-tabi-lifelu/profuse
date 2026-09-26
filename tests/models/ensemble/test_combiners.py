@@ -2,6 +2,7 @@
 Tests for ensemble combiners and weight resolvers.
 """
 
+import numpy as np
 import pytest
 import torch
 from profuse.models.ensemble.base import (
@@ -13,6 +14,9 @@ from profuse.models.ensemble.base import (
     AlphaWeightResolver,
     PrimaryFallbackWeightResolver,
     PrimaryFirstCombiner,
+    IdentityVetoWeightResolver,
+    LabelwiseReliabilityLogitCombiner,
+    MetaLearnerCombiner,
 )
 
 
@@ -323,6 +327,30 @@ class TestPrimaryFallbackWeightResolver:
         # protein 1: primary absent, secondary weight stays
         assert w[1, 1, 0].item() == 1.0
 
+    def test_silences_every_secondary_for_every_active_protein(self):
+        # Two secondaries, primary active on proteins 0 and 2: all four
+        # (secondary, protein) cells must be zeroed, not two paired ones.
+        resolver = PrimaryFallbackWeightResolver(primary_name="diamond", presence_eps=0.01)
+        diamond = torch.tensor([[0.9, 0.0], [0.0, 0.0], [0.5, 0.0]])
+        cnn_a = torch.full((3, 2), 0.3)
+        cnn_b = torch.full((3, 2), 0.6)
+
+        w = resolver.resolve(["cnn_a", "diamond", "cnn_b"], [1.0, 2.0, 3.0], [cnn_a, diamond, cnn_b])
+
+        torch.testing.assert_close(
+            w[:, :, 0],
+            torch.tensor([[0.0, 1.0, 0.0], [2.0, 2.0, 2.0], [0.0, 3.0, 0.0]]),
+        )
+
+    def test_secondaries_and_active_proteins_of_different_counts(self):
+        resolver = PrimaryFallbackWeightResolver(primary_name="diamond", presence_eps=0.01)
+        diamond = torch.tensor([[0.9], [0.8], [0.7]])  # active on all three proteins
+        others = [torch.ones(3, 1), torch.ones(3, 1)]
+
+        w = resolver.resolve(["diamond", "a", "b"], [1.0, 1.0, 1.0], [diamond, *others])
+
+        torch.testing.assert_close(w[:, :, 0], torch.tensor([[1.0] * 3, [0.0] * 3, [0.0] * 3]))
+
     def test_missing_primary_raises(self):
         resolver = PrimaryFallbackWeightResolver(primary_name="diamond")
         scores = [torch.zeros(1, 2)]
@@ -508,3 +536,204 @@ class TestScenarios:
         # 0.6*[0.8,0.2] + 0.4*[0.3,0.9] = [0.48+0.12, 0.12+0.36] = [0.6, 0.48]
         expected = torch.tensor([[0.6, 0.48]])
         torch.testing.assert_close(result, expected, atol=1e-5, rtol=1e-5)
+
+
+class _TensorResolver:
+    def __init__(self, weights):
+        self.weights = weights
+
+    def resolve(self, member_names, base_weights, member_scores):
+        return self.weights
+
+
+class _RecordingEstimator:
+    def fit(self, x, y):
+        self.fit_x = x
+        self.fit_y = y
+        return self
+
+    def predict_proba(self, x):
+        self.predict_x = x
+        return np.array([[0.25, 0.75], [0.80, 0.20]])
+
+
+class _ListProbaEstimator:
+    classes_ = [np.array([0, 1]), np.array([0, 1])]
+
+    def predict_proba(self, x):
+        return [
+            np.array([[0.9, 0.1], [0.2, 0.8]]),
+            np.array([[0.4, 0.6], [0.7, 0.3]]),
+        ]
+
+
+class _SingleClassListProbaEstimator:
+    classes_ = [np.array([0]), np.array([1])]
+
+    def predict_proba(self, x):
+        return [
+            np.ones((2, 1)),
+            np.ones((2, 1)),
+        ]
+
+
+class _PredictOnlyEstimator:
+    def predict(self, x):
+        return np.array([[0.0, 1.0], [1.0, 0.0]])
+
+
+class TestAdditionalCombinerRobustness:
+    def test_logit_mean_ignore_missing_returns_zero_for_all_missing_label(self):
+        combiner = LogitMeanCombiner(
+            normalize_weights=True,
+            ignore_missing=True,
+            presence_eps=1e-8,
+        )
+        scores = [
+            torch.tensor([[0.0, 0.8]]),
+            torch.tensor([[0.0, 0.0]]),
+        ]
+
+        result = combiner(scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.tensor([[0.0, 0.8]]), atol=1e-6, rtol=1e-5)
+
+    def test_labelwise_reliability_zero_weight_returns_zero_not_half(self):
+        combiner = LabelwiseReliabilityLogitCombiner(
+            reliability=[[0.0, 1.0], [0.0, 1.0]],
+            normalize_weights=True,
+        )
+        scores = [
+            torch.tensor([[0.8, 0.8]]),
+            torch.tensor([[0.4, 0.2]]),
+        ]
+
+        result = combiner(scores, [1.0, 1.0])
+
+        assert result[0, 0].item() == pytest.approx(0.0, abs=1e-7)
+        assert 0.0 < result[0, 1].item() < 1.0
+
+    def test_noisy_or_ignore_missing_all_missing_returns_zero(self):
+        combiner = NoisyORCombiner(ignore_missing=True, presence_eps=1e-8)
+        scores = [torch.zeros(1, 2), torch.zeros(1, 2)]
+
+        result = combiner(scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.zeros(1, 2))
+
+    def test_identity_veto_resolver_silences_standard_members_when_veto_active(self):
+        resolver = IdentityVetoWeightResolver(veto_members=["diamond"], presence_eps=0.01)
+        combiner = WeightedSumCombiner(
+            normalize_weights=True,
+            ignore_missing=True,
+            presence_eps=1e-8,
+            weight_resolver=resolver,
+        )
+        diamond = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
+        neural = torch.tensor([[0.9, 0.9], [0.4, 0.6]])
+
+        result = combiner(
+            [diamond, neural],
+            [1.0, 1.0],
+            member_names=["diamond", "neural"],
+        )
+
+        expected = torch.tensor([[0.2, 0.0], [0.4, 0.6]])
+        torch.testing.assert_close(result, expected)
+
+    def test_identity_veto_resolver_with_several_standard_members(self):
+        resolver = IdentityVetoWeightResolver(veto_members=["diamond"], presence_eps=0.01)
+        diamond = torch.tensor([[0.0], [0.9], [0.8]])  # veto on proteins 1 and 2
+        a, b = torch.ones(3, 1), torch.ones(3, 1)
+
+        w = resolver.resolve(["a", "b", "diamond"], [1.0, 1.0, 1.0], [a, b, diamond])
+
+        torch.testing.assert_close(
+            w[:, :, 0],
+            torch.tensor([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0]]),
+        )
+
+    def test_member_batch_label_weight_tensor_is_applied_elementwise(self):
+        weights = torch.tensor([
+            [[1.0, 0.1], [2.0, 0.2]],
+            [[0.5, 2.0], [1.5, 3.0]],
+        ])
+        combiner = WeightedSumCombiner(
+            normalize_weights=False,
+            weight_resolver=_TensorResolver(weights),
+        )
+        scores = [
+            torch.tensor([[1.0, 1.0], [2.0, 2.0]]),
+            torch.tensor([[4.0, 4.0], [8.0, 8.0]]),
+        ]
+
+        result = combiner(scores, [1.0, 1.0], member_names=["m1", "m2"])
+
+        expected = torch.tensor([[3.0, 8.1], [16.0, 24.4]])
+        torch.testing.assert_close(result, expected)
+
+
+class TestMetaLearnerCombiner:
+    def test_fit_concatenates_member_scores_and_returns_self(self):
+        estimator = _RecordingEstimator()
+        combiner = MetaLearnerCombiner(meta_estimator=estimator)
+        member_scores = [
+            torch.tensor([[0.1, 0.2], [0.3, 0.4]]),
+            torch.tensor([[0.5, 0.6], [0.7, 0.8]]),
+        ]
+        labels = torch.tensor([[0, 1], [1, 0]])
+
+        returned = combiner.fit(member_scores, labels)
+
+        assert returned is combiner
+        np.testing.assert_allclose(
+            estimator.fit_x,
+            np.array([[0.1, 0.2, 0.5, 0.6], [0.3, 0.4, 0.7, 0.8]], dtype=np.float32),
+        )
+        np.testing.assert_array_equal(estimator.fit_y, np.array([[0, 1], [1, 0]]))
+
+    def test_forward_handles_binary_predict_proba_for_single_label(self):
+        estimator = _RecordingEstimator()
+        combiner = MetaLearnerCombiner(meta_estimator=estimator)
+        member_scores = [torch.tensor([[0.1], [0.3]]), torch.tensor([[0.5], [0.7]])]
+
+        result = combiner(member_scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.tensor([[0.75], [0.20]]))
+        np.testing.assert_allclose(estimator.predict_x, np.array([[0.1, 0.5], [0.3, 0.7]], dtype=np.float32))
+
+    def test_forward_handles_multilabel_predict_proba_list(self):
+        combiner = MetaLearnerCombiner(meta_estimator=_ListProbaEstimator())
+        member_scores = [torch.zeros(2, 2), torch.ones(2, 2)]
+
+        result = combiner(member_scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.tensor([[0.1, 0.6], [0.8, 0.3]]))
+
+    def test_forward_handles_single_class_multilabel_outputs(self):
+        combiner = MetaLearnerCombiner(meta_estimator=_SingleClassListProbaEstimator())
+        member_scores = [torch.zeros(2, 2), torch.ones(2, 2)]
+
+        result = combiner(member_scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.tensor([[0.0, 1.0], [0.0, 1.0]]))
+
+    def test_forward_falls_back_to_predict_when_predict_proba_missing(self):
+        combiner = MetaLearnerCombiner(meta_estimator=_PredictOnlyEstimator())
+        member_scores = [torch.zeros(2, 2), torch.ones(2, 2)]
+
+        result = combiner(member_scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.tensor([[0.0, 1.0], [1.0, 0.0]]))
+
+    def test_fit_requires_estimator(self):
+        combiner = MetaLearnerCombiner()
+
+        with pytest.raises(ValueError, match="requires a meta_estimator"):
+            combiner.fit([torch.zeros(1, 1)], torch.zeros(1, 1))
+
+    def test_forward_rejects_mismatched_member_score_shapes(self):
+        combiner = MetaLearnerCombiner(meta_estimator=_PredictOnlyEstimator())
+
+        with pytest.raises(ValueError, match="member_scores\[1\] shape"):
+            combiner([torch.zeros(1, 2), torch.zeros(1, 3)], [1.0, 1.0])

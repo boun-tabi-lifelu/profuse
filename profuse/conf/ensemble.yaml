@@ -10,7 +10,13 @@ ensemble:
   _target_: profuse.models.ensemble.base.EnsembleModel
   members: ${ensemble_members.members}
   combiner: ${ensemble_combiner.combiner}
+  # Combiner groups that need a fixed label order (meta_rf*) define label_space;
+  # the others fall back to EnsembleModel's default (BatchLocalLabelSpace).
+  label_space: ${oc.select:ensemble_combiner.label_space,null}
   apply_sigmoid: false
+  diversity_bonuses: ${diversity_bonuses}
+  confidence_thresholds: ${confidence_thresholds}
+  noise_std: ${noise_std}
 
 diversity_bonuses: null
 confidence_thresholds: null

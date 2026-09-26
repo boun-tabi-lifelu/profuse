@@ -3,6 +3,7 @@ from typing import Dict, List, Any
 
 import os
 import json
+import logging
 from pathlib import Path
 from huggingface_hub import hf_hub_download
 
@@ -15,9 +16,12 @@ from profuse.models.ensemble import (
     FilePredictionEnsembleMember,
     LabelSpacePolicy,
     GlobalFixedLabelSpace,
+    GlobalDynamicLabelSpace,
     EnsembleCombiner,
     WeightedSumCombiner
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -217,17 +221,20 @@ class HubEnsembleModel(EnsembleModel, ProfuseHubMixin):
             raise NotImplementedError("Only WeightedSumCombiner supported in HF ensembles so far.")
 
         # -------- Load label map --------
-        try:
-            label_map_path = hf_hub_download(
-                cfg.get("source_repo_id", ""),
-                filename="label_map.json"
-            )
+        source_repo_id = cfg.get("source_repo_id")
+        label_space: LabelSpacePolicy
+        if source_repo_id:
+            label_map_path = hf_hub_download(source_repo_id, filename="label_map.json")
             with open(label_map_path) as f:
-                label_map = json.load(f)
-            label_space = GlobalFixedLabelSpace(label_map)
-        except:
-            # Last fallback: tiny placeholder (user must fill)
-            label_space = GlobalFixedLabelSpace({})
+                label_space = GlobalFixedLabelSpace(json.load(f))
+        else:
+            # An empty fixed map would silently drop every prediction; use the union
+            # of member labels instead (from_pretrained loads the saved label_map.json).
+            logger.warning(
+                "HubEnsembleModel.from_config_dict: no source_repo_id in config; "
+                "using a GlobalDynamicLabelSpace instead of the saved label map."
+            )
+            label_space = GlobalDynamicLabelSpace()
 
         return cls(
             members=members,

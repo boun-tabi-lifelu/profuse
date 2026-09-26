@@ -190,3 +190,87 @@ class TestFilePredictionEnsembleMember:
         member = FilePredictionEnsembleMember("my_baseline", str(csv_file))
         
         assert member.name == "my_baseline"
+
+
+class TestFilePredictionEnsembleMemberRobustness:
+    def test_preserves_leading_zero_protein_ids(self, tmp_path):
+        csv_file = tmp_path / "preds.csv"
+        csv_file.write_text(
+            "protein_id,go_term_id,score\n"
+            "00123,GO:0001,0.9\n"
+        )
+        member = FilePredictionEnsembleMember("baseline", str(csv_file))
+
+        triples = member.predict_triples(
+            BatchProteinInput(protein_ids=["00123"], sequences=["AAA"]),
+            go_input=None,
+        )
+
+        assert len(triples) == 1
+        assert triples[0].protein_id == "00123"
+
+    def test_matches_numeric_csv_ids_against_string_batch_ids(self, tmp_path):
+        csv_file = tmp_path / "preds.csv"
+        csv_file.write_text(
+            "protein_id,go_term_id,score\n"
+            "123,GO:0001,0.9\n"
+        )
+        member = FilePredictionEnsembleMember("baseline", str(csv_file))
+
+        triples = member.predict_triples(
+            BatchProteinInput(protein_ids=["123"], sequences=["AAA"]),
+            go_input=None,
+        )
+
+        assert len(triples) == 1
+        assert triples[0].protein_id == "123"
+
+    def test_drops_rows_missing_ids_terms_or_scores(self, tmp_path):
+        csv_file = tmp_path / "preds.csv"
+        csv_file.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.9\n"
+            ",GO:0002,0.8\n"
+            "P2,,0.7\n"
+            "P3,GO:0003,not-a-number\n"
+        )
+        member = FilePredictionEnsembleMember("baseline", str(csv_file))
+
+        assert len(member._preds) == 1
+        assert member._preds.iloc[0]["protein_id"] == "P1"
+
+    def test_predict_triples_sets_member_name(self, tmp_path):
+        csv_file = tmp_path / "preds.csv"
+        csv_file.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.9\n"
+        )
+        member = FilePredictionEnsembleMember("diamond", str(csv_file))
+
+        triples = member.predict_triples(
+            BatchProteinInput(protein_ids=["P1"], sequences=["AAA"]),
+            go_input=None,
+        )
+
+        assert triples[0].member_name == "diamond"
+
+    def test_to_config_preserves_load_parameters(self, tmp_path):
+        csv_file = tmp_path / "preds.psv"
+        csv_file.write_text(
+            "protein_id|go_term_id|score\n"
+            "P1|GO:0001|0.9\n"
+        )
+        member = FilePredictionEnsembleMember(
+            "baseline",
+            str(csv_file),
+            weight=0.25,
+            delimiter="|",
+        )
+
+        assert member.to_config() == {
+            "_target_": "profuse.models.ensemble.base.FilePredictionEnsembleMember",
+            "name": "baseline",
+            "filepath": str(csv_file),
+            "weight": 0.25,
+            "delimiter": "|",
+        }

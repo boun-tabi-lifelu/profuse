@@ -1,0 +1,20 @@
+# DeepGOPlus-style members: a DIAMOND DiamondScore baseline plus CNN predictions
+# read from a file. Use with ensemble_combiner=deepgoplus.
+#
+# The DIAMOND work_dir must already hold a database and train_records.pkl
+# (profuse train-baseline diamond ..., or DiamondBaseline.train). The DeepGOPlus
+# settings are the DIAMOND defaults: default mode, e-value 1e-3, 25 targets.
+members:
+  - _target_: profuse.models.ensemble.base.BaselineEnsembleMember
+    name: diamond
+    baseline:
+      _target_: profuse.models.baselines.diamond.DiamondBaseline
+      scoring_scheme: bitscore
+      k: 25
+      evalue_threshold: 0.001
+      sensitivity: default
+      work_dir: /path/to/diamond_work_dir
+
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: cnn
+    filepath: /path/to/cnn_predictions.csv

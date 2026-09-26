@@ -271,3 +271,31 @@ def test_alignment_baseline_weighted_scheme_truncates_to_top_terms(tmp_path):
 def test_unknown_scoring_scheme_raises_clear_error():
     with pytest.raises(ValueError, match="Unknown scoring scheme"):
         get_scoring_scheme("not_a_real_scheme")
+
+
+def test_duplicate_hsps_count_each_template_once(tmp_path):
+    # T1 reported twice (two HSPs); only its best HSP (bitscore 100) should count.
+    raw_hits = _build_raw_hits()
+    raw_hits.insert(1, {**raw_hits[0], "bitscore": 30.0})
+    baseline = StubAlignmentBaseline(
+        raw_hits=raw_hits,
+        scoring_scheme="bitscore",
+        work_dir=str(tmp_path / "dup"),
+    )
+    baseline.train_records = _build_train_records("MFO")
+
+    hits = baseline._convert_hits(raw_hits)
+    assert [(h.sseqid, h.bitscore) for h in hits] == [("T1", 100.0), ("T2", 40.0), ("T3", 10.0)]
+
+    scored = dict(baseline.predict_with_scores("QUERY1", ProteinRecord(uid="QUERY1", sequence="M" * 100)))
+    assert scored == pytest.approx(_expected_score_map("MFO", "bitscore"))
+
+
+def test_duplicate_hsps_keep_best_even_when_reported_later(tmp_path):
+    raw_hits = _build_raw_hits()
+    raw_hits.append({**raw_hits[2], "bitscore": 55.0})  # T3 again, better HSP last
+    baseline = StubAlignmentBaseline(raw_hits=raw_hits, work_dir=str(tmp_path / "dup_late"))
+    baseline.train_records = _build_train_records("MFO")
+
+    hits = baseline._convert_hits(raw_hits)
+    assert [(h.sseqid, h.bitscore) for h in hits] == [("T1", 100.0), ("T2", 40.0), ("T3", 55.0)]

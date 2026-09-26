@@ -5,6 +5,7 @@ End-to-end integration tests for the ensemble system.
 import pytest
 import torch
 from profuse.models.ensemble.base import (
+    AlphaWeightResolver,
     EnsembleModel,
     FilePredictionEnsembleMember,
     GlobalFixedLabelSpace,
@@ -252,3 +253,124 @@ class TestEnsembleIntegration:
         
         # Verify P2 predictions are same
         torch.testing.assert_close(output_12[1], output_21[0])
+
+
+class TestEnsembleModelRobustness:
+    def test_apply_sigmoid_converts_combined_logits_to_probabilities(self, tmp_path):
+        label_map = {"GO:0001": 0, "GO:0002": 1}
+        csv_file = tmp_path / "logits.csv"
+        csv_file.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,-2.0\n"
+            "P1,GO:0002,2.0\n"
+        )
+        ensemble = EnsembleModel(
+            members=[FilePredictionEnsembleMember("logits", str(csv_file))],
+            label_space=GlobalFixedLabelSpace(label_map, unknown_label_policy="error"),
+            combiner=WeightedSumCombiner(normalize_weights=True),
+            apply_sigmoid=True,
+        )
+
+        output = ensemble.forward(BatchProteinInput(protein_ids=["P1"], sequences=["AAA"]))
+
+        torch.testing.assert_close(output, torch.sigmoid(torch.tensor([[-2.0, 2.0]])))
+
+    def test_to_config_roundtrip_for_file_member_fixed_label_space(self, tmp_path):
+        label_map = {"GO:0001": 0, "GO:0002": 1}
+        csv_file = tmp_path / "preds.csv"
+        csv_file.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:0001,0.8\n"
+            "P1,GO:0002,0.2\n"
+        )
+        original = EnsembleModel(
+            members=[FilePredictionEnsembleMember("baseline", str(csv_file), weight=0.5)],
+            label_space=GlobalFixedLabelSpace(label_map, unknown_label_policy="error"),
+            combiner=WeightedSumCombiner(normalize_weights=True),
+            confidence_thresholds=[0.1],
+        )
+
+        restored = EnsembleModel.from_config(original.to_config())
+        batch = BatchProteinInput(protein_ids=["P1"], sequences=["AAA"])
+
+        torch.testing.assert_close(restored.forward(batch), original.forward(batch))
+        assert restored.label_space.label_map == label_map
+        assert restored.members[0].name == "baseline"
+
+
+class TestDeepGOPlusCombination:
+    """alpha * diamond + (1 - alpha) * cnn over the union of terms, missing = 0."""
+
+    def _members(self, tmp_path):
+        diamond_csv = tmp_path / "diamond.csv"
+        diamond_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:A,1.0\n"
+            "P1,GO:D,0.4\n"   # DIAMOND-only term (outside the CNN vocabulary)
+        )
+        cnn_csv = tmp_path / "cnn.csv"
+        cnn_csv.write_text(
+            "protein_id,go_term_id,score\n"
+            "P1,GO:A,0.2\nP1,GO:B,0.6\n"
+            "P2,GO:A,0.3\nP2,GO:B,0.1\n"   # P2 has no DIAMOND hit
+        )
+        return [
+            FilePredictionEnsembleMember("cnn", str(cnn_csv)),
+            FilePredictionEnsembleMember("diamond", str(diamond_csv)),
+        ]
+
+    def test_matches_deepgoplus_formula(self, tmp_path):
+        alpha = 0.55
+        ensemble = EnsembleModel(
+            members=self._members(tmp_path),
+            combiner=WeightedSumCombiner(
+                normalize_weights=False,
+                ignore_missing=False,
+                weight_resolver=AlphaWeightResolver({"diamond": alpha, "cnn": 1 - alpha}),
+            ),
+        )
+        batch = BatchProteinInput(protein_ids=["P1", "P2"], sequences=["M", "M"])
+
+        got = {(t.protein_id, t.go_term_id): t.score for t in ensemble.predict(batch, min_score=1e-9)}
+
+        expected = {
+            ("P1", "GO:A"): alpha * 1.0 + (1 - alpha) * 0.2,
+            ("P1", "GO:B"): (1 - alpha) * 0.6,
+            ("P1", "GO:D"): alpha * 0.4,
+            ("P2", "GO:A"): (1 - alpha) * 0.3,
+            ("P2", "GO:B"): (1 - alpha) * 0.1,
+        }
+        assert got.keys() == expected.keys()
+        for key, value in expected.items():
+            assert got[key] == pytest.approx(value, abs=1e-6)
+
+    def test_deepgoplus_config_resolves_alpha_per_aspect(self):
+        from pathlib import Path
+
+        from hydra.utils import instantiate
+        from omegaconf import OmegaConf
+
+        import profuse
+
+        conf = Path(profuse.__file__).parent / "conf" / "ensemble_combiner" / "deepgoplus.yaml"
+        for aspect, alpha in {"MFO": 0.55, "BPO": 0.59, "CCO": 0.46}.items():
+            cfg = OmegaConf.create(
+                {"ensemble_combiner": OmegaConf.load(conf), "dataset": {"aspect": aspect}}
+            )
+            combiner = instantiate(cfg.ensemble_combiner.combiner)
+            alpha_map = combiner.weight_resolver.alpha_map
+            assert alpha_map["diamond"] == pytest.approx(alpha)
+            assert alpha_map["diamond"] + alpha_map["cnn"] == pytest.approx(1.0)
+            assert combiner.normalize_weights is False and combiner.ignore_missing is False
+
+
+def test_collect_scores_requires_fixed_label_space(tmp_path):
+    csv = tmp_path / "m.csv"
+    csv.write_text("protein_id,go_term_id,score\nP1,GO:1,0.5\n")
+    ensemble = EnsembleModel(
+        members=[FilePredictionEnsembleMember("m", str(csv))],
+        combiner=WeightedSumCombiner(),
+    )
+    batch = BatchProteinInput(protein_ids=["P1"], sequences=["M"], labels=[[1]])
+    with pytest.raises(ValueError, match="GlobalFixedLabelSpace"):
+        ensemble.collect_scores_([batch])

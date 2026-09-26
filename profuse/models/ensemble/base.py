@@ -34,7 +34,13 @@ Scenario Quick-Reference
 | Conflict resolut.  | LogitMeanCombiner   | DefaultWeightResolver(normalize=True)        | normalize_weights |
 | Discovery/Recall   | MaxCombiner         | (N/A)                                        | ignore_missing    |
 | Alpha-weighting    | WeightedSumCombiner | AlphaWeightResolver(alpha_map={…})           | —                 |
+| DeepGOPlus         | WeightedSumCombiner | AlphaWeightResolver({"diamond": α,           | ignore_missing=F  |
+|                    |                     |                      "cnn": 1 − α})          | normalize=F       |
 +--------------------+---------------------+----------------------------------------------+-------------------+
+
+DeepGOPlus (Kulmanov & Hoehndorf, 2020) scores ``α·diamond + (1 − α)·cnn`` with a
+missing DIAMOND score counted as 0. ``ignore_missing=True`` would instead give a term
+with no DIAMOND support the full CNN score (weights renormalised per label).
 """
 
 
@@ -189,6 +195,10 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
     """
 
     def __init__(self, unknown_label_policy: UnknownLabelPolicy = "drop"):
+        if unknown_label_policy not in {"drop", "warn", "error"}:
+            raise ValueError(
+                "unknown_label_policy must be one of 'drop', 'warn', or 'error'."
+            )
         self.label_map: Dict[str, int] = {}
         self.idx_to_go: List[str] = []
         self.unknown_label_policy = unknown_label_policy
@@ -202,9 +212,11 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
 
     def map_triples_to_tensor(self, triples, batch_ids, device):
         B, L = len(batch_ids), len(self.label_map)
-        scores = torch.zeros(B, L, dtype=torch.float32, device=device)
         pid2idx = {pid: i for i, pid in enumerate(batch_ids)}
 
+        rows: List[int] = []
+        cols: List[int] = []
+        vals: List[float] = []
         for t in triples:
             b = pid2idx.get(t.protein_id)
             if b is None:
@@ -220,9 +232,19 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
                     logger.warning("Unknown label %s encountered; dropping.", t.go_term_id)
                     self._warned = True
                 continue
-            if t.score > scores[b, l]:
-                scores[b, l] = float(t.score)
-        return scores
+            rows.append(b)
+            cols.append(l)
+            vals.append(float(t.score))
+
+        scores = torch.zeros(B * L, dtype=torch.float32)
+        if rows:
+            # Duplicate (protein, label) triples keep the max score; include_self=False
+            # so a lone negative score (e.g. a logit) is not clipped to the zero fill.
+            flat = torch.tensor(rows, dtype=torch.long) * L + torch.tensor(cols, dtype=torch.long)
+            scores.scatter_reduce_(
+                0, flat, torch.tensor(vals, dtype=torch.float32), reduce="amax", include_self=False
+            )
+        return scores.view(B, L).to(device)
 
     # ── tensor → triples ──────────────────────────────────────
 
@@ -289,20 +311,54 @@ class GlobalFixedLabelSpace(_BaseLabelSpaceCore):
 
     def __init__(
         self,
-        label_map: Dict[str, int],
+        label_map: Union[str, Path, Dict[str, int]],
         unknown_label_policy: UnknownLabelPolicy = "warn",
     ):
         super().__init__(unknown_label_policy=unknown_label_policy)
-        self.label_map = label_map
-        self.idx_to_go = [""] * len(label_map)
-        for go_id, idx in label_map.items():
+        self.label_map = self._load_label_map(label_map)
+        self.idx_to_go = [""] * len(self.label_map)
+        for go_id, idx in self.label_map.items():
             self.idx_to_go[idx] = go_id
 
     def build_label_space(self, triples):
         pass  # no-op
 
+    @staticmethod
+    def _load_label_map(label_map: Union[str, Path, Dict[str, int]]) -> Dict[str, int]:
+        if isinstance(label_map, (str, Path)):
+            with open(label_map) as f:
+                label_map = json.load(f)
+        if not isinstance(label_map, dict):
+            raise TypeError("label_map must be a dict or path to a JSON dict.")
+
+        normalized: Dict[str, int] = {}
+        used_indices = set()
+        for go_id, idx in label_map.items():
+            try:
+                int_idx = int(idx)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Label index for {go_id!r} must be an integer.") from exc
+            if int_idx < 0:
+                raise ValueError(f"Label index for {go_id!r} must be non-negative.")
+            if int_idx in used_indices:
+                raise ValueError(f"Duplicate label index {int_idx} in label_map.")
+            used_indices.add(int_idx)
+            normalized[str(go_id)] = int_idx
+
+        expected = list(range(len(normalized)))
+        actual = sorted(normalized.values())
+        if actual != expected:
+            raise ValueError(
+                f"label_map indices must be contiguous 0..{len(normalized) - 1}; got {actual}."
+            )
+        return normalized
+
     def to_config(self):
-        return {"label_map": self.label_map}
+        return {
+            "_target_": f"{__name__}.GlobalFixedLabelSpace",
+            "label_map": self.label_map,
+            "unknown_label_policy": self.unknown_label_policy,
+        }
 
 
 class GlobalDynamicLabelSpace(_BaseLabelSpaceCore):
@@ -419,14 +475,53 @@ class NeuralEnsembleMember(EnsembleMember):
         self.model = model
         self.use_probabilities = use_probabilities
         if id2label is None and hasattr(model, "id2label"):
-            self.id2label = model.id2label
+            self.id2label = self._normalize_label_mapping(model.id2label)
         elif id2label is None:
             raise ValueError(f"NeuralEnsembleMember '{name}': id2label required.")
         elif isinstance(id2label, str):
             with open(id2label) as f:
-                self.id2label = json.load(f)
+                self.id2label = self._normalize_label_mapping(json.load(f))
         else:
-            self.id2label = id2label
+            self.id2label = self._normalize_label_mapping(id2label)
+
+    @staticmethod
+    def _is_int_like(value: Any) -> bool:
+        try:
+            int(value)
+        except (TypeError, ValueError):
+            return False
+        return True
+
+    @classmethod
+    def _normalize_label_mapping(cls, mapping: Dict[Any, Any]) -> Dict[str, int]:
+        """
+        Accept either GO -> index or index -> GO mappings and normalize to GO -> index.
+        BaseModel.id2label uses index -> GO, while older ensemble configs pass GO -> index.
+        """
+        if not isinstance(mapping, dict):
+            raise TypeError("id2label must be a dict or path to a JSON dict.")
+        if not mapping:
+            return {}
+
+        keys_are_int = all(cls._is_int_like(k) for k in mapping)
+        values_are_int = all(cls._is_int_like(v) for v in mapping.values())
+
+        if values_are_int and not keys_are_int:
+            normalized = {str(go_id): int(idx) for go_id, idx in mapping.items()}
+        elif keys_are_int and not values_are_int:
+            normalized = {str(go_id): int(idx) for idx, go_id in mapping.items()}
+        else:
+            raise ValueError(
+                "id2label must be either a GO->index mapping or an index->GO mapping."
+            )
+
+        expected = list(range(len(normalized)))
+        actual = sorted(normalized.values())
+        if actual != expected:
+            raise ValueError(
+                f"id2label indices must be contiguous 0..{len(normalized) - 1}; got {actual}."
+            )
+        return normalized
 
     def predict_triples(self, protein_input, *, go_input=None):
         self.model.eval()
@@ -446,9 +541,11 @@ class NeuralEnsembleMember(EnsembleMember):
 
     def to_config(self):
         return {
+            "_target_": f"{__name__}.NeuralEnsembleMember",
             "name": self.name,
             "weight": self.weight,
             "use_probabilities": self.use_probabilities,
+            "id2label": self.id2label,
             "model": self.model.to_config() if hasattr(self.model, "to_config") else None,
         }
 
@@ -505,12 +602,13 @@ class BaselineEnsembleMember(EnsembleMember):
     def baseline(self) -> Baseline:
         return self._baseline
 
+    def _record(self, protein_id: str, seq: Optional[str]) -> Optional[ProteinRecord]:
+        if seq is not None:
+            return ProteinRecord(uid=protein_id, sequence=seq)
+        return self.id_to_record.get(protein_id)
+
     def _predict_single(self, protein_id: str, seq: str = None) -> List[MemberPrediction]:
-        record = (
-            ProteinRecord(uid=protein_id, sequence=seq)
-            if seq is not None
-            else self.id_to_record.get(protein_id)
-        )
+        record = self._record(protein_id, seq)
         if hasattr(self.baseline, "predict_with_scores"):
             try:
                 preds = self.baseline.predict_with_scores(protein_id, record)
@@ -529,7 +627,28 @@ class BaselineEnsembleMember(EnsembleMember):
 
     def predict_triples(self, protein_input, *, go_input=None):
         triples: List[MemberPrediction] = []
-        for pid, seq in zip(protein_input.protein_ids, protein_input.sequences):
+        protein_ids = list(protein_input.protein_ids or [])
+        sequences = protein_input.sequences
+        if sequences is None:
+            sequences = [None] * len(protein_ids)
+        if len(sequences) != len(protein_ids):
+            raise ValueError(
+                f"{self.name}: sequences length {len(sequences)} != protein_ids length {len(protein_ids)}"
+            )
+        if hasattr(self.baseline, "predict_batch_with_scores"):
+            # One search for the whole batch (alignment baselines otherwise launch
+            # the aligner once per protein).
+            items = []
+            for pid, seq in zip(protein_ids, sequences):
+                record = self._record(pid, seq)
+                if record is not None and record.sequence:
+                    items.append((pid, record))
+            uid_to_pid = {record.uid: pid for pid, record in items}
+            return [
+                MemberPrediction(uid_to_pid.get(uid, uid), str(go), float(s), self.name)
+                for uid, go, s in self.baseline.predict_batch_with_scores(items)
+            ]
+        for pid, seq in zip(protein_ids, sequences):
             triples.extend(self._predict_single(pid, seq))
         return triples
 
@@ -560,7 +679,11 @@ class FilePredictionEnsembleMember(EnsembleMember):
                 f"FilePredictionEnsembleMember: '{filepath}' does not exist."
             )
         delim = delimiter or ("," if path.suffix.lower() == ".csv" else "\t")
-        df = pd.read_csv(path, sep=delim)
+        df = pd.read_csv(
+            path,
+            sep=delim,
+            dtype={"protein_id": "string", "go_term_id": "string"},
+        )
         missing = {"protein_id", "go_term_id", "score"} - set(df.columns)
         if missing:
             required = {"protein_id", "go_term_id", "score"}
@@ -569,7 +692,9 @@ class FilePredictionEnsembleMember(EnsembleMember):
             )
         n = len(df)
         df["score"] = pd.to_numeric(df["score"], errors="coerce")
-        df = df.dropna(subset=["score"])
+        df = df.dropna(subset=["protein_id", "go_term_id", "score"])
+        df["protein_id"] = df["protein_id"].astype(str)
+        df["go_term_id"] = df["go_term_id"].astype(str)
         logger.info("Loaded %d predictions from '%s' (%d invalid dropped).", n, filepath, n - len(df))
         return df
 
@@ -577,9 +702,18 @@ class FilePredictionEnsembleMember(EnsembleMember):
         batch_ids = {str(pid) for pid in protein_input.protein_ids}
         sub = self._preds[self._preds["protein_id"].isin(batch_ids)]
         return [
-            MemberPrediction(row.protein_id, row.go_term_id, float(row.score))
+            MemberPrediction(row.protein_id, row.go_term_id, float(row.score), self.name)
             for row in sub.itertuples(index=False)
         ]
+
+    def to_config(self):
+        return {
+            "_target_": f"{__name__}.FilePredictionEnsembleMember",
+            "name": self.name,
+            "filepath": self.filepath,
+            "weight": self.weight,
+            "delimiter": self.delimiter,
+        }
 
 
 # ════════════════════════════════════════════════════════════════
@@ -678,10 +812,12 @@ class PrimaryFallbackWeightResolver(WeightResolver):
             .expand(-1, B, 1)
             .clone()
         )
-        secondary_idx = [i for i in range(M) if i != primary_idx]
-        if secondary_idx:
-            w[secondary_idx, primary_active, :] = 0.0
-        return w
+        secondary = torch.ones(M, dtype=torch.bool, device=device)
+        secondary[primary_idx] = False
+        # Outer product (member x protein). Indexing w[list, bool_mask] would pair the
+        # two index sets element-wise instead.
+        silence = secondary.view(M, 1, 1) & primary_active.view(1, B, 1)
+        return w.masked_fill(silence, 0.0)
 
 
 class IdentityVetoWeightResolver(WeightResolver):
@@ -713,8 +849,10 @@ class IdentityVetoWeightResolver(WeightResolver):
         
         # 1. Map names to indices
         veto_indices = [i for i, name in enumerate(member_names) if name in self.veto_members]
-        standard_indices = [i for i, name in enumerate(member_names) if name not in self.veto_members]
-        
+        standard = torch.tensor(
+            [name not in self.veto_members for name in member_names], dtype=torch.bool, device=device
+        )
+
         # 2. Compute the Veto Signal (Protein-level)
         # Check if ANY veto member has a max score > eps for each protein in batch
         veto_active = torch.zeros(B, dtype=torch.bool, device=device)
@@ -726,13 +864,11 @@ class IdentityVetoWeightResolver(WeightResolver):
         # 3. Build [M, B, 1] weight tensor
         # Start with base weights broadcasted
         w = torch.tensor(base_weights, dtype=torch.float32, device=device).view(M, 1, 1).expand(-1, B, 1).clone()
-        
-        # 4. Apply Veto: If veto_active is True, set standard members to 0
-        if standard_indices:
-            # We use indexing to zero out the weights of secondary models
-            w[standard_indices, veto_active, :] = 0.0
-            
-        return w # Returns [M, B, 1] for the Combiner to use
+
+        # 4. Apply Veto: standard members are silenced for every vetoed protein
+        # (outer product; w[list, bool_mask] would pair the index sets element-wise).
+        silence = standard.view(M, 1, 1) & veto_active.view(1, B, 1)
+        return w.masked_fill(silence, 0.0)  # Returns [M, B, 1] for the Combiner to use
 
 
 # ════════════════════════════════════════════════════════════════
@@ -895,7 +1031,8 @@ class LogitMeanCombiner(_BaseWeightedCombiner):
         denom = w_eff.sum(dim=0)
         safe = torch.where(denom > 0, denom, torch.ones_like(denom))
         mean = torch.where(denom > 0, num / safe, torch.zeros_like(num))
-        return torch.sigmoid(mean)
+        probs = torch.sigmoid(mean)
+        return torch.where(denom > 0, probs, torch.zeros_like(probs))
 
     def to_config(self):
         return {**super().to_config(), "_target_": f"{__name__}.LogitMeanCombiner"}
@@ -1083,7 +1220,8 @@ class LabelwiseReliabilityLogitCombiner(_BaseWeightedCombiner):
         denom = w_eff.sum(dim=0)
         safe = torch.where(denom > 0, denom, torch.ones_like(denom))
         mean = torch.where(denom > 0, num / safe, torch.zeros_like(num))
-        return torch.sigmoid(mean)
+        probs = torch.sigmoid(mean)
+        return torch.where(denom > 0, probs, torch.zeros_like(probs))
 
     def forward(self, member_scores, member_weights, *, member_names=None):
         stacked, base_w = self._stack_and_resolve(member_scores, member_weights, member_names)
@@ -1106,12 +1244,95 @@ class MetaLearnerCombiner(EnsembleCombiner):
         else:
             self.meta_estimator = meta_estimator
 
-    def forward(self, member_scores, member_weights, *, member_names=None):
+    @staticmethod
+    def _feature_tensor(member_scores: List[torch.Tensor]) -> torch.Tensor:
         if not member_scores:
             raise ValueError("MetaLearnerCombiner: no member_scores.")
-        cat = torch.cat(member_scores, dim=1)
-        proba = self.meta_estimator.predict_proba(cat.detach().cpu().numpy())
-        return torch.from_numpy(proba).to(cat.device).float()
+        expected = member_scores[0].shape
+        for i, scores in enumerate(member_scores):
+            if scores.shape != expected:
+                raise ValueError(
+                    f"MetaLearnerCombiner: member_scores[{i}] shape {tuple(scores.shape)} "
+                    f"!= {tuple(expected)}."
+                )
+        return torch.cat(member_scores, dim=1)
+
+    def fit(self, member_scores, labels):
+        if self.meta_estimator is None:
+            raise ValueError("MetaLearnerCombiner.fit requires a meta_estimator.")
+        cat = self._feature_tensor(member_scores)
+        y = labels.detach().cpu().numpy() if isinstance(labels, torch.Tensor) else np.asarray(labels)
+        self.meta_estimator.fit(cat.detach().cpu().numpy(), y)
+        return self
+
+    @staticmethod
+    def _positive_class_column(proba: np.ndarray, classes: Optional[np.ndarray]) -> np.ndarray:
+        arr = np.asarray(proba)
+        if arr.ndim == 1:
+            return arr
+        if arr.ndim != 2:
+            raise ValueError(f"predict_proba output must be 1D or 2D per label, got {arr.shape}.")
+
+        if classes is not None:
+            classes = np.asarray(classes)
+            pos = np.where(classes == 1)[0]
+            if len(pos) > 0:
+                return arr[:, int(pos[0])]
+            return np.zeros(arr.shape[0], dtype=arr.dtype)
+
+        if arr.shape[1] == 1:
+            return arr[:, 0]
+        return arr[:, -1]
+
+    def _coerce_estimator_output(self, raw: Any, *, device: torch.device, num_labels: int) -> torch.Tensor:
+        if isinstance(raw, list):
+            classes = getattr(self.meta_estimator, "classes_", None)
+            cols = []
+            for i, proba in enumerate(raw):
+                cls = classes[i] if classes is not None and i < len(classes) else None
+                cols.append(self._positive_class_column(np.asarray(proba), cls))
+            arr = np.stack(cols, axis=1)
+        else:
+            arr = np.asarray(raw)
+            if arr.ndim == 3:
+                if arr.shape[-1] == 1:
+                    arr = arr[..., 0]
+                else:
+                    arr = arr[..., -1]
+            elif arr.ndim == 2:
+                if arr.shape[1] == num_labels:
+                    pass
+                elif num_labels == 1:
+                    arr = self._positive_class_column(arr, None).reshape(-1, 1)
+                else:
+                    raise ValueError(
+                        f"Estimator output shape {arr.shape} does not match {num_labels} labels."
+                    )
+            elif arr.ndim == 1 and num_labels == 1:
+                arr = arr.reshape(-1, 1)
+            else:
+                raise ValueError(
+                    f"Estimator output shape {arr.shape} does not match {num_labels} labels."
+                )
+
+        if arr.ndim != 2 or arr.shape[1] != num_labels:
+            raise ValueError(
+                f"Estimator output shape {arr.shape} does not match {num_labels} labels."
+            )
+        return torch.as_tensor(arr, dtype=torch.float32, device=device)
+
+    def forward(self, member_scores, member_weights, *, member_names=None):
+        if self.meta_estimator is None:
+            raise ValueError("MetaLearnerCombiner.forward requires a meta_estimator.")
+        cat = self._feature_tensor(member_scores)
+        x = cat.detach().cpu().numpy()
+        if hasattr(self.meta_estimator, "predict_proba"):
+            raw = self.meta_estimator.predict_proba(x)
+        elif hasattr(self.meta_estimator, "predict"):
+            raw = self.meta_estimator.predict(x)
+        else:
+            raise ValueError("meta_estimator must implement predict_proba or predict.")
+        return self._coerce_estimator_output(raw, device=cat.device, num_labels=member_scores[0].shape[1])
 
 
 # ════════════════════════════════════════════════════════════════
@@ -1218,7 +1439,7 @@ class EnsembleModel(nn.Module):
         names = [m.name for m in self.members]
         combined = self.combiner(scores, self.member_weights, member_names=names)
         if self.apply_sigmoid:
-            combined = torch.logit(combined.clamp(1e-6, 1 - 1e-6))
+            combined = torch.sigmoid(combined)
         return combined
 
     def predict(self, protein_input, go_input=None, min_score=0.0, topk=None):
@@ -1240,6 +1461,13 @@ class EnsembleModel(nn.Module):
 
     def collect_scores_(self, dataloader, *, go_input=None, device=None):
         """Collect per-member ``[N, L]`` score tensors and labels across all batches."""
+        if not isinstance(self.label_space, GlobalFixedLabelSpace):
+            # Batch-local / dynamic spaces give each batch its own columns, so the
+            # concatenated scores would not line up with each other or with batch.labels.
+            raise ValueError(
+                "collect_scores_ requires a GlobalFixedLabelSpace whose label order matches "
+                f"batch.labels; got {type(self.label_space).__name__}."
+            )
         device = device or self._device()
         self.eval().to(device)
         n = len(self.members)

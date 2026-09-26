@@ -2,9 +2,16 @@
 Comprehensive tests for GlobalFixedLabelSpace and label space policies.
 """
 
+import json
+
 import pytest
 import torch
-from profuse.models.ensemble.base import GlobalFixedLabelSpace, MemberPrediction
+from profuse.models.ensemble.base import (
+    BatchLocalLabelSpace,
+    GlobalDynamicLabelSpace,
+    GlobalFixedLabelSpace,
+    MemberPrediction,
+)
 
 
 class TestGlobalFixedLabelSpace:
@@ -175,6 +182,19 @@ class TestGlobalFixedLabelSpace:
         
         # Should take max score
         assert tensor[0, 0].item() == pytest.approx(0.9)
+
+    def test_negative_predictions_are_preserved_and_max_pooled(self):
+        """Observed negative logits should not be confused with missing zero scores."""
+        label_map = {"GO:0001": 0}
+        ls = GlobalFixedLabelSpace(label_map)
+
+        triples = [
+            MemberPrediction("P1", "GO:0001", -2.0),
+            MemberPrediction("P1", "GO:0001", -1.0),
+        ]
+        tensor = ls.map_triples_to_tensor(triples, ["P1", "P2"], torch.device("cpu"))
+
+        torch.testing.assert_close(tensor, torch.tensor([[-1.0], [0.0]]))
     
     def test_empty_triples(self):
         """Verify handling of empty triple list."""
@@ -204,3 +224,94 @@ class TestGlobalFixedLabelSpace:
         
         assert tensor.shape == (1, 1)
         assert tensor[0, 0].item() == pytest.approx(0.9)  # Only P1's prediction
+
+
+class TestAdditionalLabelSpacePolicies:
+    def test_fixed_label_space_loads_json_path_and_string_indices(self, tmp_path):
+        label_map_path = tmp_path / "label_map.json"
+        label_map_path.write_text(json.dumps({"GO:0002": "1", "GO:0001": "0"}))
+
+        ls = GlobalFixedLabelSpace(label_map_path, unknown_label_policy="error")
+
+        assert ls.label_map == {"GO:0002": 1, "GO:0001": 0}
+        assert ls.idx_to_go == ["GO:0001", "GO:0002"]
+
+    def test_fixed_label_space_rejects_duplicate_indices(self):
+        with pytest.raises(ValueError, match="Duplicate label index"):
+            GlobalFixedLabelSpace({"GO:0001": 0, "GO:0002": 0})
+
+    def test_fixed_label_space_rejects_non_contiguous_indices(self):
+        with pytest.raises(ValueError, match="contiguous"):
+            GlobalFixedLabelSpace({"GO:0001": 1})
+
+    def test_invalid_unknown_label_policy_raises(self):
+        with pytest.raises(ValueError, match="unknown_label_policy"):
+            GlobalFixedLabelSpace({"GO:0001": 0}, unknown_label_policy="ignore")
+
+    def test_global_dynamic_label_space_grows_without_reordering(self):
+        ls = GlobalDynamicLabelSpace()
+        first = [
+            MemberPrediction("P1", "GO:0002", 0.4),
+            MemberPrediction("P1", "GO:0001", 0.8),
+        ]
+        ls.build_label_space(first)
+        assert ls.label_map == {"GO:0002": 0, "GO:0001": 1}
+
+        second = [MemberPrediction("P2", "GO:0003", 0.7)]
+        ls.build_label_space(second)
+        assert ls.label_map == {"GO:0002": 0, "GO:0001": 1, "GO:0003": 2}
+
+        tensor = ls.map_triples_to_tensor(second, ["P2"], torch.device("cpu"))
+        torch.testing.assert_close(tensor, torch.tensor([[0.0, 0.0, 0.7]]))
+
+    def test_batch_local_label_space_resets_each_batch(self):
+        ls = BatchLocalLabelSpace()
+        ls.build_label_space([
+            MemberPrediction("P1", "GO:0001", 0.5),
+            MemberPrediction("P1", "GO:0002", 0.6),
+        ])
+        assert ls.label_map == {"GO:0001": 0, "GO:0002": 1}
+
+        ls.build_label_space([MemberPrediction("P2", "GO:9999", 0.9)])
+
+        assert ls.label_map == {"GO:9999": 0}
+        tensor = ls.map_triples_to_tensor(
+            [MemberPrediction("P2", "GO:9999", 0.9)],
+            ["P2"],
+            torch.device("cpu"),
+        )
+        torch.testing.assert_close(tensor, torch.tensor([[0.9]]))
+
+    def test_tensor_to_triples_honors_min_score_and_topk(self):
+        ls = GlobalFixedLabelSpace({"GO:0001": 0, "GO:0002": 1, "GO:0003": 2})
+        triples = ls.tensor_to_triples(
+            torch.tensor([[0.1, 0.9, 0.3]]),
+            ["P1"],
+            min_score=0.2,
+            topk=2,
+        )
+
+        assert [(t.protein_id, t.go_term_id, pytest.approx(t.score)) for t in triples] == [
+            ("P1", "GO:0002", pytest.approx(0.9)),
+            ("P1", "GO:0003", pytest.approx(0.3)),
+        ]
+
+
+def test_duplicate_triples_keep_max_and_negative_scores_survive():
+    ls = GlobalFixedLabelSpace({"GO:1": 0, "GO:2": 1}, unknown_label_policy="drop")
+    triples = [
+        MemberPrediction("P1", "GO:1", 0.2),
+        MemberPrediction("P1", "GO:1", 0.7),
+        MemberPrediction("P1", "GO:1", 0.4),
+        MemberPrediction("P2", "GO:2", -1.5),  # a lone logit below the zero fill
+        MemberPrediction("P3", "GO:1", 0.9),   # protein not in the batch
+        MemberPrediction("P2", "GO:9", 0.9),   # unknown label
+    ]
+    out = ls.map_triples_to_tensor(triples, ["P1", "P2"], torch.device("cpu"))
+    torch.testing.assert_close(out, torch.tensor([[0.7, 0.0], [0.0, -1.5]]))
+
+
+def test_empty_triples_give_zero_tensor():
+    ls = GlobalFixedLabelSpace({"GO:1": 0})
+    out = ls.map_triples_to_tensor([], ["P1", "P2"], torch.device("cpu"))
+    torch.testing.assert_close(out, torch.zeros(2, 1))
