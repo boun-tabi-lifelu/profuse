@@ -155,6 +155,43 @@ def test_load_from_dir_supports_direct_model_target(tmp_path):
     assert isinstance(loaded, EmbeddingMLP)
     assert loaded.protein_encoder.feature_key == "load_src"
 
+def test_load_from_dir_extracts_model_weights_from_lightning_checkpoint(tmp_path):
+    model = EmbeddingMLP(
+        encoder_dim=8,
+        source_name="load_src",
+        head=FunctionHeadConfig(output_dim=2, hidden_dims=[4], dropout=0.0),
+    )
+    save_dir = tmp_path / "lightning_loadable_model"
+    save_dir.mkdir()
+
+    cfg = OmegaConf.create(
+        {
+            "model": {
+                "_target_": "profuse.models.sequential.emb_mlp.EmbeddingMLP",
+                "encoder_dim": 8,
+                "source_name": "load_src",
+                "head": {
+                    "_target_": "profuse.models.prediction_heads.classifier.FunctionPredictionHead",
+                    "input_dim": 8,
+                    "output_dim": 2,
+                    "hidden_dims": [4],
+                    "dropout": 0.0,
+                },
+            }
+        }
+    )
+    lightning_state = {
+        **{f"model.{key}": value for key, value in model.state_dict().items()},
+        # "val_fmax.thresholds": torch.linspace(0.01, 0.99, 99),
+        # "val_smin.thresholds": torch.linspace(0.01, 0.99, 99),
+    }
+    torch.save({"state_dict": lightning_state}, save_dir / "model.pt")
+    OmegaConf.save(cfg, save_dir / "config.yaml")
+
+    loaded = BaseModel.load_from_dir(str(save_dir), strict=True)
+
+    assert isinstance(loaded, EmbeddingMLP)
+    assert loaded.protein_encoder.feature_key == "load_src"
 
 def test_base_model_create_from_base_model_config():
     cfg = OmegaConf.create(

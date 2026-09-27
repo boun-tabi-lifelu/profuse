@@ -1,14 +1,24 @@
 import torch 
 import logging
 from pathlib import Path
-from typing import Dict, Optional, Literal, Union
+from typing import Dict, List, Optional, Literal, Union, Sequence
+import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 from profuse.data.dataset_manager import ProteinDatasetManager, DatasetFormat, OntologyAspect
-from pytorch_lightning import LightningDataModule
 from profuse.data.modules.base_dataset import SequenceDataset
 from profuse.data.modules.loader_defaults import resolve_loader_settings
+from profuse.data.modules.offset_sampler import OffsetAwareBatchSampler
+from profuse.data.modules.prebatched_dataset import PrebatchedProteinDataset
+from profuse.data.modules.shard_sampler import ShardAwareBatchSampler
 from profuse.data.modules.structure_dataset import StructureDataset
 from sklearn.model_selection import train_test_split
+
+try:
+    from pytorch_lightning import LightningDataModule
+except ModuleNotFoundError:
+    class LightningDataModule:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs) -> None:
+            pass
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,8 +30,76 @@ logger = logging.getLogger(__name__)
 DatasetType = Literal["sequence", "structure"]
 DATASET_BY_TYPE: Dict[DatasetType, type] = {
     "sequence": SequenceDataset,
-    "structure": StructureDataset,
 }
+
+
+class _CollateWithFeaturiser:
+    def __init__(
+        self,
+        dataset,
+        input_featuriser: Optional[nn.Module],
+        enabled: bool,
+    ) -> None:
+        self.dataset = dataset
+        self.input_featuriser = input_featuriser
+        self.enabled = bool(enabled)
+
+    def __call__(self, batch):
+        protein_batch = self.dataset.collate_fn(batch)
+        if self.enabled and self.input_featuriser is not None:
+            protein_batch = self.input_featuriser(protein_batch)
+        return protein_batch
+
+
+class _CollateWithFeaturiser:
+    def __init__(
+        self,
+        dataset,
+        input_featuriser: Optional[nn.Module],
+        enabled: bool,
+    ) -> None:
+        self.dataset = dataset
+        self.input_featuriser = input_featuriser
+        self.enabled = bool(enabled)
+
+    def __call__(self, batch):
+        protein_batch = self.dataset.collate_fn(batch)
+        if self.enabled and self.input_featuriser is not None:
+            protein_batch = self.input_featuriser(protein_batch)
+        return protein_batch
+
+
+def compute_pos_weight_from_records(records: Sequence) -> Optional[torch.Tensor]:
+    label_rows = []
+    for record in records:
+        if record.labels is None:
+            continue
+        label_rows.append(torch.as_tensor(record.labels, dtype=torch.float32))
+
+    if not label_rows:
+        return None
+
+    labels = torch.stack(label_rows)
+    if labels.ndim != 2:
+        raise ValueError(
+            "Expected train labels to be a 2D multi-hot matrix for pos_weight computation."
+        )
+
+    num_pos = labels.sum(dim=0)
+    num_neg = labels.shape[0] - num_pos
+    # ratio = num_neg / num_pos.clamp_min(1.0)
+    # weight = torch.log1p(ratio).clamp(min=0.5, max=5.0)
+
+    pos = num_pos.clamp_min(1.0)
+    neg = num_neg.clamp_min(1.0)
+
+    ratio = neg / pos
+
+    weight = torch.log1p(ratio)
+    weight = weight / weight.median().clamp_min(1e-8)
+    weight = weight.pow(2.0) 
+    weight = weight.clamp(min=0.5, max=3.0)
+    return weight.detach()
 
 class ProteinDataModule(LightningDataModule):
     """A thin wrapper around the manager to provide DataLoaders for training.
@@ -43,6 +121,8 @@ class ProteinDataModule(LightningDataModule):
         support_threshold: Optional[int] = None,
         go_obo_path: Optional[Path] = None,
         label_map_path: Optional[Path] = None,
+        exclude_terms: Optional[List[str]] = None,
+        exclude_generic: bool = True,
          
         # DataLoader params
         dataset_type: Union[DatasetType, str, Dataset] = "sequence",
@@ -52,8 +132,20 @@ class ProteinDataModule(LightningDataModule):
         pin_memory: Optional[bool] = None,
         persistent_workers: Optional[bool] = None,
         prefetch_factor: Optional[int] = None,
+        input_featuriser: Optional[nn.Module] = None,
+        featurize_in_dataloader: bool = False,
         shuffle_train: bool = True,
         device: Optional[str] = None,
+        prebatched_cache_dir: Optional[str] = None,
+        offset_sampler_index_path: Optional[str] = None,
+        offset_sampler_chunk_size: int = 4096,
+        offset_sampler_shuffle_chunks: bool = True,
+        offset_sampler_shuffle_within_chunks: bool = False,
+        offset_sampler_seed: int = 42,
+        shard_sampler_index_path: Optional[str] = None,
+        shard_sampler_shuffle_shards: bool = True,
+        shard_sampler_shuffle_within_shard: bool = True,
+        shard_sampler_seed: int = 42,
 
         # Structure-specific params (forwarded to StructureDataset)
         structure_raw_dir: Optional[str] = None,
@@ -87,6 +179,23 @@ class ProteinDataModule(LightningDataModule):
                 resolved from loader_profile.
             shuffle_train: If True, shuffle the training data.
             device: Device to load data onto.
+            prebatched_cache_dir: Directory containing serialized ready-to-use
+                BatchProteinInput objects. If set, normal dataset collation is
+                bypassed and each DataLoader item is one cached batch.
+            offset_sampler_index_path: Optional residue memmap index JSON used
+                to batch training ids by physical embedding offset.
+            offset_sampler_chunk_size: Number of offset-sorted examples per
+                locality chunk before chunk-level shuffling.
+            offset_sampler_shuffle_chunks: If True, shuffle locality chunks each
+                epoch.
+            offset_sampler_shuffle_within_chunks: If True, shuffle examples
+                inside each locality chunk. This improves stochasticity but
+                weakens read locality.
+            shard_sampler_index_path: Optional ResidueShardStore index JSON used
+                to batch training ids by shard.
+            shard_sampler_shuffle_shards: If True, shuffle shard order each epoch.
+            shard_sampler_shuffle_within_shard: If True, shuffle examples inside
+                each shard before batching.
         """
         super().__init__()
         # TODO: support datasets as input directly without manager
@@ -103,6 +212,8 @@ class ProteinDataModule(LightningDataModule):
                 report_stats=report_stats,
                 support_threshold=support_threshold,
                 go_obo_path=go_obo_path,
+                exclude_terms=exclude_terms,
+                exclude_generic=exclude_generic,
             )
         else:
             logger.info("Using provided ProteinDatasetManager.")
@@ -125,12 +236,26 @@ class ProteinDataModule(LightningDataModule):
         self.pin_memory = resolved_loader_cfg["pin_memory"]
         self.persistent_workers = resolved_loader_cfg["persistent_workers"]
         self.prefetch_factor = resolved_loader_cfg["prefetch_factor"]
+        self.input_featuriser = input_featuriser
+        self.featurize_in_dataloader = bool(featurize_in_dataloader)
         self.shuffle_train = shuffle_train
         self.device = device
+        self.prebatched_cache_dir = prebatched_cache_dir
+        self.offset_sampler_index_path = offset_sampler_index_path
+        self.offset_sampler_chunk_size = offset_sampler_chunk_size
+        self.offset_sampler_shuffle_chunks = offset_sampler_shuffle_chunks
+        self.offset_sampler_shuffle_within_chunks = offset_sampler_shuffle_within_chunks
+        self.offset_sampler_seed = offset_sampler_seed
+        self.shard_sampler_index_path = shard_sampler_index_path
+        self.shard_sampler_shuffle_shards = shard_sampler_shuffle_shards
+        self.shard_sampler_shuffle_within_shard = shard_sampler_shuffle_within_shard
+        self.shard_sampler_seed = shard_sampler_seed
         self.structure_raw_dir = structure_raw_dir
         self.structure_processed_dir = structure_processed_dir
         self.structure_build_if_missing = structure_build_if_missing
         self._train = self._val = self._test = None
+        self.class_weights = None
+        self.pos_weight = None
 
 
         if isinstance(self.dataset_type, str):
@@ -139,8 +264,22 @@ class ProteinDataModule(LightningDataModule):
         if self.dataset_type not in ["sequence", "structure"]:
             raise ValueError(f"Unsupported dataset type: {self.dataset_type}. Supported: sequence, structure")
 
+    def _collate_fn(self, dataset):
+        return _CollateWithFeaturiser(
+            dataset=dataset,
+            input_featuriser=self.input_featuriser,
+            enabled=self.featurize_in_dataloader,
+        )
+
     def setup(self, stage: Optional[str] = None) -> None:
         logger.info("Setting up ProteinDataModule...")
+        if self.prebatched_cache_dir is not None:
+            logger.info("Using prebatched cache: %s", self.prebatched_cache_dir)
+            self._train = PrebatchedProteinDataset(self.prebatched_cache_dir, "train")
+            self._val = PrebatchedProteinDataset(self.prebatched_cache_dir, "val")
+            self._test = PrebatchedProteinDataset(self.prebatched_cache_dir, "test")
+            return
+
         self.mgr.ensure_ready()
         # TODO: save label map if path provided
         if self.label_map_path is not None:
@@ -151,7 +290,12 @@ class ProteinDataModule(LightningDataModule):
             logger.info("Dataset type is a string, converting to lowercase...")
             self.dataset_type = self.dataset_type.lower()
         
-        ds_cls = DATASET_BY_TYPE[self.dataset_type]
+        if self.dataset_type == "structure":
+            from profuse.data.modules.structure_dataset import StructureDataset
+
+            ds_cls = StructureDataset
+        else:
+            ds_cls = DATASET_BY_TYPE[self.dataset_type]
         logger.info(f"Using dataset class: {ds_cls.__name__} for type: {self.dataset_type}")
         logger.info("Preparing train, val, test datasets...")
 
@@ -185,18 +329,91 @@ class ProteinDataModule(LightningDataModule):
             logger.warning("Test dataset is empty!")
 
         self.class_weights = self.mgr.dataset.get_class_weights() if self.mgr.dataset.has_labels() else None
+        self.pos_weight = compute_pos_weight_from_records(self._train.records)
         
 
     
     def train_dataloader(self) -> DataLoader:
         logger.info("Creating train DataLoader...")
+        if self.prebatched_cache_dir is not None:
+            return DataLoader(
+                self._train,
+                batch_size=None,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                shuffle=self.shuffle_train,
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+                **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
+            )
+
+        drop_last = len(self._train) > self.batch_size
+        if self.shard_sampler_index_path is not None:
+            protein_ids = [
+                getattr(record, "uid", None)
+                for record in getattr(self._train, "records", [])
+            ]
+            if any(pid is None for pid in protein_ids):
+                raise ValueError(
+                    "shard_sampler_index_path requires training records with a 'uid' field."
+                )
+            batch_sampler = ShardAwareBatchSampler(
+                protein_ids=protein_ids,
+                index_path=self.shard_sampler_index_path,
+                batch_size=self.batch_size,
+                drop_last=drop_last,
+                shuffle_shards=self.shard_sampler_shuffle_shards and self.shuffle_train,
+                shuffle_within_shard=self.shard_sampler_shuffle_within_shard,
+                seed=self.shard_sampler_seed,
+            )
+            loader_kwargs = dict(
+                batch_sampler=batch_sampler,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                collate_fn=self._collate_fn(self._train),
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            )
+            if self.num_workers > 0 and self.prefetch_factor is not None:
+                loader_kwargs["prefetch_factor"] = self.prefetch_factor
+            return DataLoader(self._train, **loader_kwargs)
+
+        if self.offset_sampler_index_path is not None:
+            protein_ids = [
+                getattr(record, "uid", None)
+                for record in getattr(self._train, "records", [])
+            ]
+            if any(pid is None for pid in protein_ids):
+                raise ValueError(
+                    "offset_sampler_index_path requires training records with a 'uid' field."
+                )
+            batch_sampler = OffsetAwareBatchSampler(
+                protein_ids=protein_ids,
+                index_path=self.offset_sampler_index_path,
+                batch_size=self.batch_size,
+                chunk_size=self.offset_sampler_chunk_size,
+                drop_last=drop_last,
+                shuffle_chunks=self.offset_sampler_shuffle_chunks and self.shuffle_train,
+                shuffle_within_chunks=self.offset_sampler_shuffle_within_chunks,
+                seed=self.offset_sampler_seed,
+            )
+            loader_kwargs = dict(
+                batch_sampler=batch_sampler,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                collate_fn=self._collate_fn(self._train),
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            )
+            if self.num_workers > 0 and self.prefetch_factor is not None:
+                loader_kwargs["prefetch_factor"] = self.prefetch_factor
+            return DataLoader(self._train, **loader_kwargs)
+
         loader_kwargs = dict(
             batch_size=self.batch_size,
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
             shuffle=self.shuffle_train,
-            collate_fn=self._train.collate_fn,
+            collate_fn=self._collate_fn(self._train),
             persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+            drop_last=drop_last,
         )
         if self.num_workers > 0 and self.prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = self.prefetch_factor
@@ -210,13 +427,23 @@ class ProteinDataModule(LightningDataModule):
         elif len(self._val) == 0:
             logger.warning("Validation dataset is empty.")
             return None
+        if self.prebatched_cache_dir is not None:
+            return DataLoader(
+                self._val,
+                batch_size=None,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                shuffle=False,
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+                **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
+            )
         return DataLoader(
             self._val,
             batch_size=self.batch_size,
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
             shuffle=False,
-            collate_fn=self._val.collate_fn,
+            collate_fn=self._collate_fn(self._val),
             persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
             **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
         )
@@ -230,6 +457,16 @@ class ProteinDataModule(LightningDataModule):
         elif len(self._test) == 0:
             logger.warning("Test dataset is empty.")
             return None
+        if self.prebatched_cache_dir is not None:
+            return DataLoader(
+                self._test,
+                batch_size=None,
+                num_workers=self.num_workers,
+                pin_memory=self.pin_memory,
+                shuffle=False,
+                persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
+                **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
+            )
         
         return DataLoader(
             self._test,
@@ -237,7 +474,7 @@ class ProteinDataModule(LightningDataModule):
             num_workers=self.num_workers,
             pin_memory=self.pin_memory,
             shuffle=False,
-            collate_fn=self._test.collate_fn,
+            collate_fn=self._collate_fn(self._test),
             persistent_workers=self.persistent_workers if self.num_workers > 0 else False,
             **({"prefetch_factor": self.prefetch_factor} if self.num_workers > 0 and self.prefetch_factor is not None else {}),
         )

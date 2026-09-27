@@ -1150,6 +1150,10 @@ class TestCreateDatasetCommand(TestCLIBase):
         class FakeGOOntology:
             def load(self, obo_file, load_obsolete=False):
                 return self
+            def terms(self, aspect=None):
+                if aspect in (None, "MFO"):
+                    return {"GO:GOOD": {}, "GO:BAD": {}}
+                return {}
 
         with patch("profuse.data.utils._check_existing_filtered_dataset", return_value=None):
             with patch("profuse.data.dataset_manager.ProteinDatasetManager", FakeManager):
@@ -1237,6 +1241,7 @@ class TestCreateDatasetCommand(TestCLIBase):
             "go_strategy": "remove",
             "sifts_used": False,
             "output_format": "json",
+            "filter_terms_to_ontology": True,
         }
         with open(dataset_dir / "metadata.json", "w") as f:
             json.dump(metadata, f)
@@ -1259,6 +1264,7 @@ class TestCreateDatasetCommand(TestCLIBase):
             propagate_go=True,
             go_strategy="remove",
             output_format="json",
+            filter_terms_to_ontology=True
         )
 
         assert reused == dataset_dir / "dataset.json"

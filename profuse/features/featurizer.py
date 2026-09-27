@@ -88,6 +88,7 @@ class ProteinFeaturizerConfig:
     str_cfg: Optional[StructureConfig] = None
     ppi_cfg: Optional[PPICfg] = None
     precomputed_cfg: Optional[Union[PrecomputedEmbeddingConfig, List[PrecomputedEmbeddingConfig]]] = None
+    trim_residue_to_sequence: bool = True
     device: Optional[str] = None  # deprecated, kept for checkpoint compatibility
 
 
@@ -189,8 +190,10 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
     def __init__(
         self,
         cfg: Union[PrecomputedEmbeddingConfig, Sequence[PrecomputedEmbeddingConfig]],
+        trim_residue_to_sequence: bool = True,
     ) -> None:
         super().__init__()
+        self.trim_residue_to_sequence = bool(trim_residue_to_sequence)
 
         # Normalize to list
         cfgs: List[PrecomputedEmbeddingConfig]
@@ -291,12 +294,37 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
                         f"Source '{src.name}' (feature_key='{fk}', level='residue') "
                         f"returned {len(embs)} embeddings for {len(ids)} ids."
                     )
+
+                lengths = None
+                if batch.sequences is not None:
+                    real_lengths = torch.tensor(
+                        [min(len(seq), emb.size(0)) for seq, emb in zip(batch.sequences, embs)],
+                        dtype=torch.long,
+                    )
+                    if self.trim_residue_to_sequence:
+                        trimmed = []
+                        for pid, seq, emb, seq_len in zip(ids, batch.sequences, embs, real_lengths):
+                            seq_len_int = int(seq_len.item())
+                            if emb.size(0) != seq_len_int:
+                                logger.debug(
+                                    "PrecomputedEmbeddingFeaturizer: trimming residue "
+                                    "embedding '%s' for protein %s from L=%d to sequence "
+                                    "length=%d.",
+                                    fk,
+                                    pid,
+                                    emb.size(0),
+                                    seq_len_int,
+                                )
+                            trimmed.append(emb[:seq_len_int])
+                        embs = trimmed
+                    lengths = real_lengths
                 
                 # pad + lengths ---
-                lengths = torch.tensor(
-                    [t.size(0) for t in embs],
-                    dtype=torch.long,
-                )
+                if lengths is None:
+                    lengths = torch.tensor(
+                        [t.size(0) for t in embs],
+                        dtype=torch.long,
+                    )
 
                 # [B, L_max, D], batch_first=True
                 padded = pad_sequence(embs, batch_first=True)
@@ -306,6 +334,7 @@ class PrecomputedEmbeddingFeaturizer(BaseFeaturizer):
 
                 batch.features[fk] = padded                    # Tensor[B, L_max, D]
                 batch.features[f"{fk}__lengths"] = lengths    # Tensor[B] — per-key, not overwritten
+                batch.lengths = lengths
 
             else:
                 raise ValueError(
@@ -328,7 +357,10 @@ class ProteinFeaturizer(BaseFeaturizer):
         else:
             self.str_featurizer = None
         if cfg.precomputed_cfg is not None:
-            self.precomputed_featurizer = PrecomputedEmbeddingFeaturizer(cfg.precomputed_cfg)
+            self.precomputed_featurizer = PrecomputedEmbeddingFeaturizer(
+                cfg.precomputed_cfg,
+                trim_residue_to_sequence=cfg.trim_residue_to_sequence,
+            )
         else:
             self.precomputed_featurizer = None
 

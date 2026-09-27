@@ -184,6 +184,7 @@ def _check_existing_filtered_dataset(
         afdb_version: Optional[int] = None,
         propagate_go: Optional[bool] = True,
         go_strategy: str = 'remove',
+        filter_terms_to_ontology: bool = True,
         output_format: Optional[str] = "json",
     ) -> Optional[Path]:
         """
@@ -260,6 +261,7 @@ def _check_existing_filtered_dataset(
             # GO processing options
             "propagate_go": propagate_go,
             "go_strategy": go_strategy,
+            "filter_terms_to_ontology": filter_terms_to_ontology,
 
             # SIFTS usage
             "sifts_used": use_sifts,
@@ -317,6 +319,7 @@ def _check_existing_filtered_dataset(
                     # GO processing options
                     "propagate_go",
                     "go_strategy",
+                    "filter_terms_to_ontology",
                 
                     # SIFTS usage
                     "sifts_used",
@@ -364,6 +367,7 @@ def _check_existing_filtered_dataset(
                     logger.info(f"  - Structure strategy: {metadata.get('structure_strategy')}")
                     logger.info(f"  - GO strategy: {metadata.get('go_strategy')}")
                     logger.info(f"  - Propagate GO: {metadata.get('propagate_go')}")
+                    logger.info(f"  - Filter terms to ontology: {metadata.get('filter_terms_to_ontology')}")
                     # Verify dataset is not corrupted
                     try:
                         test_dataset = ProteinDataset()

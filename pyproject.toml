@@ -37,6 +37,7 @@ dependencies = [
     "scikit-learn",
     "torch>=2.0",
     "torch-geometric",
+    "torch-cluster",
     "click>=8.0.0",
     "goatools",
     "cafaeval",
