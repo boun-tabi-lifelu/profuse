@@ -1720,9 +1720,10 @@ def _parse_multi_value_option(values: Sequence[str]) -> List[str]:
     "When evaluating multiple prediction files, filenames must match the main predictions.",
 )
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
+@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max' (half-open; 'min-min' selects an exact value). Supported properties: frequency (training proteins per term, from the benchmark's train split or --train-annotations), support (positives in the evaluated ground truth), ic (Information Accretion; mapped to IA internally), depth. Example: 'frequency:10-20;frequency:20-max' or 'ia:0-0;ia:0-1;ia:1-max'.")
+@click.option("--train-annotations", type=click.Path(exists=True), default=None, help="Training annotations for 'frequency' term filters: a '<protein> <go_term>' file or a benchmark/dataset directory. Defaults to the train split of the evaluated benchmark.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], threshold_split: Optional[str], threshold_predictions: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
+def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], threshold_split: Optional[str], threshold_predictions: Optional[str], save_dir: Optional[str], term_filters: Optional[str], train_annotations: Optional[str], plot: bool):
     """
     Evaluate protein function prediction models using external ground truth files.
 
@@ -1757,9 +1758,14 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         --term-filters:
             Build additional term-sliced evaluations.
             Format: 'property:min-max;property:min-max'
-            Supported properties: `ic` (Information Content; mapped to IA internally),
-            `depth`, `frequency`.
+            Supported properties: `frequency` (training proteins per term; needs
+            --train-annotations for flat ground-truth files), `support` (positives in
+            the evaluated ground truth), `ic` (Information Accretion; mapped to IA
+            internally), `depth`. Ranges are half-open; "ia:0-0" selects IA == 0.
             Example: "ic:0-5;ic:5-max" or "depth:0-3;depth:3-max"
+        --train-annotations:
+            '<protein> <go_term>' file or benchmark/dataset directory whose train
+            split defines `frequency` for term filters.
         --filter-by-predictions:
             Restrict GT proteins to those seen in predictions (lower memory, potential bias).
         --save-dir:
@@ -1808,8 +1814,9 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         profuse evaluate ground_truth.tsv predictions.tsv \\
             --term-filters "depth:0-3;depth:3-max"
             
-        # Evaluation with term filtering by frequency ranges  
+        # Evaluation with term filtering by training-frequency ranges
         profuse evaluate ground_truth.tsv predictions.tsv \\
+            --train-annotations train_annotations.tsv \\
             --term-filters "frequency:0-100;frequency:100-max"
     """
 
@@ -1885,6 +1892,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
             filter_by_predictions=filter_by_predictions,
             test_subset_manifest=test_subset_manifest,
             test_subsets=_parse_multi_value_option(test_subsets),
+            train_annotations=train_annotations,
         )
 
         results = eval.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)
@@ -1951,9 +1959,10 @@ def benchmark():
     "When evaluating multiple prediction files, filenames must match the main predictions.",
 )
 @click.option("--save-dir", help="Path to save evaluation results")
-@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max'. Supported properties: ic (Information Content; mapped to IA internally), depth, frequency. Example: 'ic:0-5;ic:5-max' or 'depth:0-3;depth:3-max'.")
+@click.option("--term-filters", type=str, help="Create term-slice evaluations by property range. Format: 'property:min-max;property:min-max' (half-open; 'min-min' selects an exact value). Supported properties: frequency (training proteins per term, from the benchmark's train split or --train-annotations), support (positives in the evaluated ground truth), ic (Information Accretion; mapped to IA internally), depth. Example: 'frequency:10-20;frequency:20-max' or 'ia:0-0;ia:0-1;ia:1-max'.")
+@click.option("--train-annotations", type=click.Path(exists=True), default=None, help="Training annotations for 'frequency' term filters: a '<protein> <go_term>' file or a benchmark/dataset directory. Defaults to the train split of the evaluated benchmark.")
 @click.option("--plot", is_flag=True, help="Generate visualization plots after evaluation")
-def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], threshold_split: Optional[str], threshold_predictions: Optional[str], save_dir: Optional[str], term_filters: Optional[str], plot: bool):
+def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: str, split: str, valid_rel: str, allow_orphans: bool, max_terms: int, propagate_mode: str, th_step: float, norm: str, n_cpu: int, exclude_generic: bool, exclude_terms: str, filter_by_predictions: bool, test_subset_manifest: Optional[Path], test_subsets: Sequence[str], threshold_split: Optional[str], threshold_predictions: Optional[str], save_dir: Optional[str], term_filters: Optional[str], train_annotations: Optional[str], plot: bool):
     """
     Run evaluation for a benchmark dataset.
 
@@ -2132,6 +2141,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
             split=split,
             test_subset_manifest=test_subset_manifest,
             test_subsets=_parse_multi_value_option(test_subsets),
+            train_annotations=train_annotations,
         )
 
         results = evaluator.evaluate(save_dir=save_dir, term_filters=term_filters, plot=plot)

@@ -147,33 +147,68 @@ bash experiments/scripts/run_profuse_cafa5_go_component_ablation.sh
 
 ## Result Tables
 
-Frequency bins:
+The paper reports AUPR<sub>t</sub> (`aupr_term_macro`) per term bin:
+
+- Table 5 (main text): training-frequency bins 10–20 / 20–50 / 50–100 / 100+.
+- IA bins (main text): 0–1 / 1–2 / 2–4 / 4+, using the IA file passed to the evaluator
+  (`data/benchmarks/cafa5/IA.txt`). `ia:0-0` is also evaluated and written to the CSV.
+- Depth bins (supplement): 0–4 / 4–7 / 7–10, shortest path from the root.
+
+`frequency` in `--term-filters` is the number of training proteins annotated with
+the term (after propagation), read from the benchmark's train split. Use
+`support:` to bin by positives in the evaluated ground truth instead. Results in
+`results_go2/` predate this change: their `frequency` bins are test-set support.
+
+Re-evaluate the reported cells (3 representations × 2 objectives × 3 aspects = 18
+jobs) from the existing predictions, without retraining:
 
 ```bash
-python scripts/render_go_frequency_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_frequency_table.tex
+TF='frequency:0-10;frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;ia:0-0;ia:0-1;ia:1-2;ia:2-4;ia:4-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max'
+export TF
+for REP in anc2vec precomputed sbert; do for OBJ in bce bceclass; do for ASP in MFO BPO CCO; do
+  echo "go_protein_go_fusion_${REP}_${OBJ}_${ASP,,} $ASP ${ASP,,}"
+done; done; done | xargs -P 9 -L 1 bash -c '
+  OUT=results_go_trainfreq/$0/test/$2; mkdir -p "$OUT"
+  profuse benchmark run data/benchmarks/profuse-cafa5-l-min10 \
+    predictions_go/$0/test/predictions_$1_$0.csv \
+    --split test --go-obo data/benchmarks/cafa5/go-basic.obo --ia-file data/benchmarks/cafa5/IA.txt \
+    --n-cpu 8 --term-filters "$TF" --save-dir "$OUT" > "$OUT/eval.log" 2>&1'
 ```
 
-Depth bins:
+Render the three tables, plus a before/after comparison of Table 5. Each table is
+written as a complete booktabs table (`go_<prop>_auprt_table.tex`), as body rows
+only (`go_<prop>_auprt_rows.tex`), as a CSV, and with the evaluable terms per bin.
+The depth table leaves out depth 10+ (1 BPO term, none in CCO/MFO); the CSV keeps it.
 
 ```bash
-python scripts/render_go_depth_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_depth_table.tex
+python experiments/scripts/render_go_term_slice_tables.py \
+  --results-root results_go_trainfreq \
+  --old-results-root results_go2 \
+  --out-dir results_go_trainfreq/tables
 ```
 
-AUPR-term-only compact tables:
+## Paired Comparison of Representations and Objectives
+
+The tables average AUPR over terms, so small gaps between rows can come from a few
+terms. `compare_go_term_aupr_paired.py` compares models on the same terms instead:
+BCEClass − BCE for each representation, and SBERT − Index, anc2vec − Index and
+SBERT − anc2vec for each objective, overall and within each training-frequency,
+IA and depth bin, with 95% bootstrap intervals over terms.
 
 ```bash
-python scripts/render_go_frequency_auprt_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_frequency_auprt_table.tex
-
-python scripts/render_go_depth_auprt_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_depth_auprt_table.tex
+python experiments/scripts/compare_go_term_aupr_paired.py \
+  --results-root results_go_trainfreq \
+  --out-dir results_go_trainfreq/tables
 ```
+
+- It recomputes each term's AUPR as the evaluator does, with the root terms
+  excluded like `profuse benchmark run` (`--exclude-generic` defaults to true), and
+  stops if the per-term means differ from the reported `aupr_term_macro`.
+- Outputs: `per_term_aupr_<aspect>.csv` (per-term AUPR of all six models with
+  training frequency, IA, depth and test support) and
+  `paired_term_aupr_comparisons.csv`.
+- The intervals cover term sampling only. With one training seed per cell they
+  do not include seed-to-seed variance.
 
 ## Useful Overrides
 

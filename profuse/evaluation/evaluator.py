@@ -1,5 +1,6 @@
 import logging
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
@@ -28,6 +29,7 @@ from profuse.evaluation.term_slices import (
     build_slices_from_df_terms,
     build_keep_mask_from_terms,
     apply_column_mask_views,
+    spec_requires_train_frequency,
 )
 
 def _split_pred_line(raw: str) -> Optional[tuple[str, str, float]]:
@@ -198,6 +200,7 @@ class Evaluator:
         threshold_predictions: Optional[Union[str, Path, Sequence[Union[str, Path]]]] = None,
         # optional future: labelspace_terms_by_aspect to enforce evaluation subset
         labelspace_terms: Optional[Dict[OntologyAspect, List[str]]] = None,
+        train_annotations: Union[str, Path, None] = None,
     ):
         """
         Build evaluator state, parse files, and prepare optional threshold split data.
@@ -223,6 +226,9 @@ class Evaluator:
             threshold_split: Optional split used to choose best taus.
             threshold_predictions: Optional prediction file(s) used only for threshold selection.
             labelspace_terms: Optional per-aspect term subset mask.
+            train_annotations: Source of training annotations for `frequency` term filters:
+                a `<protein> <go_term>` file or a dataset name/path. Defaults to the train
+                split of `ground_truth` when it is a dataset or benchmark.
         """
         self.obo_file = Path(obo_file)
         self.pred_files = self._collect_prediction_files(predictions)
@@ -241,6 +247,9 @@ class Evaluator:
         self.exclude_generic = bool(exclude_generic)
         self.exclude_terms = set(exclude_terms or [])
         self.split = split
+        self._ground_truth_source = ground_truth
+        self._train_annotations_source = train_annotations
+        self._train_frequency: Optional[Dict[OntologyAspect, Dict[str, int]]] = None
         self.filter_by_predictions = bool(filter_by_predictions)
         self.test_subset_manifest = (
             TestSubsetManifest.from_csv(test_subset_manifest)
@@ -834,6 +843,85 @@ class Evaluator:
 
         return self._build_ground_truth_from_pid2gos(pid2gos, replaced)
 
+    def _load_train_term_frequency(self) -> Dict[OntologyAspect, Dict[str, int]]:
+        """
+        Count training proteins annotated with each term, after true-path propagation.
+
+        Reads `train_annotations` when given, otherwise the train split of the evaluated
+        dataset/benchmark. Flat ground-truth files have no train split and need
+        `train_annotations`.
+        """
+        if self._train_frequency is not None:
+            return self._train_frequency
+
+        explicit = self._train_annotations_source is not None
+        source = self._train_annotations_source if explicit else self._ground_truth_source
+        src_path = Path(source) if isinstance(source, (str, Path)) else None
+        pid2gos: Dict[OntologyAspect, Dict[str, Set[str]]] = {a: {} for a in _ASPECTS}
+
+        def add(pid: str, term_in: str) -> None:
+            primary, a, _ = self._resolve_primary_and_aspect(term_in)
+            if a is None or primary not in self._idx_full.get(a, {}):
+                return
+            pid2gos[a].setdefault(pid, set()).add(primary)
+
+        if src_path and src_path.is_file():
+            if not explicit:
+                raise ValueError(
+                    f"'frequency' term filters count training annotations, but ground truth "
+                    f"{src_path} is a flat file without a train split. Pass train_annotations "
+                    "(--train-annotations), or use 'support:' to bin by ground-truth positives."
+                )
+            with src_path.open("r", encoding="utf-8") as f:
+                for raw in f:
+                    parts = raw.strip().split()
+                    if len(parts) >= 2:
+                        add(parts[0], parts[1])
+        else:
+            if src_path and src_path.is_dir():
+                mgr_source, dataset_name = str(src_path), src_path.name
+            else:
+                mgr_source, dataset_name = None, str(source)
+            mgr = ProteinDatasetManager(
+                source=mgr_source,
+                dataset_name=dataset_name,
+                transform_labels=False,
+                go_obo_path=str(self.obo_file),
+            )
+            records = mgr.get_split_records("train")
+            del mgr
+            if not records:
+                raise ValueError(
+                    f"'frequency' term filters need training annotations, but dataset "
+                    f"'{dataset_name}' has no train split. Pass train_annotations (--train-annotations)."
+                )
+            for rec in records:
+                for ann in rec.go_annotations:
+                    add(rec.uid, ann.term_id)
+
+        freq: Dict[OntologyAspect, Dict[str, int]] = {}
+        for a, per_protein in pid2gos.items():
+            counts: Counter = Counter()
+            for gos in per_protein.values():
+                counts.update(self.go.propagate_set(a, gos))
+            freq[a] = dict(counts)
+        logger.info(
+            "Training term frequency from %s: proteins per aspect=%s",
+            source,
+            {a: len(per_protein) for a, per_protein in pid2gos.items()},
+        )
+        self._train_frequency = freq
+        return freq
+
+    def _add_train_frequency_column(self, metrics_terms_df: Optional[pd.DataFrame]) -> None:
+        """Attach `train_frequency` to the per-term dataframe when it has been loaded."""
+        if self._train_frequency is None or metrics_terms_df is None or metrics_terms_df.empty:
+            return
+        metrics_terms_df["train_frequency"] = [
+            self._train_frequency.get(ns, {}).get(term_id, 0)
+            for ns, term_id in zip(metrics_terms_df["ns"], metrics_terms_df["term_id"])
+        ]
+
     # -----------------------------
     # Predictions parsing (full space, aligned to GT proteins)
     # -----------------------------
@@ -1410,6 +1498,7 @@ class Evaluator:
                 gts=view_gts,
                 compute_term_metrics=bool(term_filters),
             )
+            self._add_train_frequency_column(metrics_terms_df)
             self._persist_metrics(metrics_full_df, results_struct, metrics_terms_df, paths, model_name)
 
             if taus_for_file:
@@ -1523,6 +1612,9 @@ class Evaluator:
             self.threshold_split or "none",
             plot,
         )
+
+        if spec_requires_train_frequency(term_filters):
+            self._load_train_term_frequency()
 
         threshold_taus: Dict[str, Dict[str, Dict[str, float]]] = {}
         if self.threshold_split and self.threshold_ground_truth and self.threshold_predictions:

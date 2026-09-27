@@ -120,7 +120,8 @@ def parse_slice_name(slice_name: str) -> tuple[str, float, float] | None:
     lo_s, hi_s = rng.split("-", 1)
     lo = float(lo_s)
     hi = float("inf") if hi_s == "max" else float(hi_s)
-    canonical = {"ic": "ia", "support": "frequency"}.get(prop, prop)
+    # Same column mapping as profuse.evaluation.term_slices._normalize_property_name.
+    canonical = {"ic": "ia", "frequency": "train_frequency", "test_support": "support"}.get(prop, prop)
     return canonical, lo, hi
 
 
@@ -168,6 +169,8 @@ def compute_slice_stats(
                     continue
                 if math.isinf(hi):
                     ok = value >= lo
+                elif lo == hi:
+                    ok = value == lo
                 else:
                     ok = lo <= value < hi
                 if ok:

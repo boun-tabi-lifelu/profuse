@@ -27,6 +27,11 @@ Then use the family-specific guide you need:
   drift
 - [foldseek_pdbch.md](foldseek_pdbch.md): Foldseek structural-homology
   baseline on `pdbch`, including train/eval and inference
+- [profuse_cafa5_go_component_ablation.md](profuse_cafa5_go_component_ablation.md):
+  GO representation × objective ablation on `profuse-cafa5-l-min10`, term-slice
+  tables by training frequency, IA and depth
+  (`scripts/render_go_term_slice_tables.py`), and paired per-term comparisons
+  (`scripts/compare_go_term_aupr_paired.py`)
 
 The family guides assume:
 
