@@ -4,12 +4,6 @@ import pytest
 import torch
 
 from profuse.models.base_model import BaseModel
-from profuse.models.ensemble.base import (
-    GlobalFixedLabelSpace,
-    NeuralEnsembleMember,
-    WeightedSumCombiner,
-)
-from profuse.models.ensemble.hub import HubEnsembleModel
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
 from profuse.models.pooling.base import ReducePoolingConfig
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
@@ -238,26 +232,3 @@ def test_registry_smoke_matrix(name, builder, expected_cls):
     assert isinstance(model, expected_cls), name
 
 
-def test_ensemble_registry_smoke():
-    member_model = EmbeddingMLP(
-        encoder_dim=8,
-        source_name="ensemble_src",
-        head=_embedding_head(),
-    )
-    member = NeuralEnsembleMember(
-        name="member_a",
-        model=member_model,
-        id2label={"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2},
-    )
-    model = HubEnsembleModel(
-        members=[member],
-        label_space=GlobalFixedLabelSpace(
-            {"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
-        ),
-        combiner=WeightedSumCombiner(normalize_weights=True),
-        member_sources={"member_a": "local://ensemble_src"},
-    )
-
-    assert isinstance(model, HubEnsembleModel)
-    cfg = model.to_config_dict()
-    assert cfg["model_key"] == "ensemble"

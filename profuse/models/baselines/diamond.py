@@ -22,7 +22,10 @@ class DiamondBaseline(AlignmentBasedBaseline):
     """
 
 
+    # "default" passes no mode flag (DIAMOND's default mode, used by DeepGOPlus);
+    # in DIAMOND 2.x it sits between --fast and --mid-sensitive.
     VALID_SENSITIVITY = {
+        "default",
         "fast",
         "mid-sensitive",
         "sensitive",
@@ -70,6 +73,9 @@ class DiamondBaseline(AlignmentBasedBaseline):
         self.diamond_exe = check_executable(diamond_exe)
         self.outfmt = outfmt
 
+    def _sensitivity_args(self) -> List[str]:
+        return [] if self.sensitivity == "default" else [f"--{self.sensitivity}"]
+
     # ------------------------------------------------------------------ #
     # Database creation
     # ------------------------------------------------------------------ #
@@ -103,7 +109,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
             "--outfmt", self.outfmt,
             "--evalue", str(self.evalue_threshold),
             "--max-target-seqs", str(self.k),
-            f"--{self.sensitivity}",
+            *self._sensitivity_args(),
         ]
 
         result = run_command_with_error_handling(cmd, "run DIAMOND search")
@@ -195,7 +201,7 @@ class DiamondBaseline(AlignmentBasedBaseline):
                     "--outfmt", self.outfmt,
                     "--evalue", str(self.evalue_threshold),
                     "--max-target-seqs", str(self.k),
-                    f"--{self.sensitivity}",
+                    *self._sensitivity_args(),
                     "--threads", str(num_threads),
                 ],
                 "DIAMOND batch search",

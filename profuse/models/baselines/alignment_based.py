@@ -162,9 +162,17 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
     def _convert_hits(self, raw_hits: List[Dict[str, Any]]) -> List[AlignmentHit]:
         """
         Convert alignment-tool output into AlignmentHit dataclasses.
+
+        Keeps one hit per template (the highest-bitscore HSP, at the position of the
+        template's first HSP). Tools can report several HSPs for one query/template
+        pair (BLAST by default, DIAMOND/MMseqs2 with --max-hsps > 1); counting each
+        would give that template extra weight in the weighted-sum and frequency schemes.
         """
-        return [
-            AlignmentHit(
+        best: Dict[str, AlignmentHit] = {}
+        for h in raw_hits:
+            if h["sseqid"] not in self.train_records:  # ensure valid target
+                continue
+            hit = AlignmentHit(
                 qseqid=h["qseqid"],
                 sseqid=h["sseqid"],
                 bitscore=float(h["bitscore"]),
@@ -176,9 +184,10 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
                 length=int(h["length"]),
                 tm_score=h.get("tm_score"),
             )
-            for h in raw_hits
-            if h["sseqid"] in self.train_records  # ensure valid target
-        ]
+            prev = best.get(hit.sseqid)
+            if prev is None or hit.bitscore > prev.bitscore:
+                best[hit.sseqid] = hit
+        return list(best.values())
 
     # ----------------------------------------------------------------------
     # Alignment API: reuse baselines for splitting and diagnostics

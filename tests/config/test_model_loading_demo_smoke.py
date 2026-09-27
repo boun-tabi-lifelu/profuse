@@ -202,6 +202,5 @@ def test_catalog_artifacts_dry_run_smoke(tmp_path: Path) -> None:
         "protein_sequence_transformer_mlp",
         "protein_go_fusion",
         "protein_layer_fusion",
-        "ensemble",
     } <= skipped
     assert payload["created"] == []

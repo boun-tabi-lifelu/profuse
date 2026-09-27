@@ -10,13 +10,15 @@ ensemble:
   _target_: profuse.models.ensemble.base.EnsembleModel
   members: ${ensemble_members.members}
   combiner: ${ensemble_combiner.combiner}
+  # null: BatchLocalLabelSpace; meta modes and MetaLearnerCombiner use the dataset's
+  # label map (profuse/ensemble.py).
+  label_space: ${oc.select:ensemble_combiner.label_space,null}
   apply_sigmoid: false
 
-diversity_bonuses: null
-confidence_thresholds: null
-noise_std: null
-
 mode: inference
+# Split the meta-learner is fit on (meta_train / meta_full). The members' own training
+# split gives them overconfident scores, so the default is the validation split.
+meta_split: val
 output_dir: null
 
 inference:

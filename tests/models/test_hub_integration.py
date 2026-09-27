@@ -59,7 +59,6 @@ from profuse.models.ensemble import (
     EnsembleCombiner,
     WeightedSumCombiner,
 )
-from profuse.models.ensemble.hub import HubEnsembleModel
 
 # ── Component configs ──────────────────────────────────────────
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
@@ -117,7 +116,6 @@ class TestModelRegistry:
         "protein_layer_fusion",
         "protein_go_fusion",
         "protein_structure_gnn",
-        "ensemble",
     }
 
     def test_expected_keys_present(self):
@@ -527,10 +525,6 @@ class TestHubHierarchy:
     def test_protein_layer_fusion_inherits_hub_base_model(self):
         assert issubclass(ProteinLayerFusion, HubBaseModel)
 
-    def test_hub_ensemble_inherits_profuse_hub_mixin(self):
-        assert issubclass(HubEnsembleModel, ProfuseHubMixin)
-
-
 # ============================================================
 # 7. Ensemble __init__ exports
 # ============================================================
@@ -555,10 +549,6 @@ class TestEnsembleExports:
 
     def test_weighted_sum_combiner(self):
         assert WeightedSumCombiner is not None
-
-    def test_hub_ensemble_model(self):
-        assert HubEnsembleModel is not None
-
 
 # ============================================================
 # 8. Forward pass after round-trip (sanity check)

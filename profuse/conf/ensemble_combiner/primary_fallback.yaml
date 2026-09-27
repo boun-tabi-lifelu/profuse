@@ -1,0 +1,10 @@
+# Homology first: for proteins where the "diamond" member has any score above
+# presence_eps, use it alone; elsewhere take the weighted mean of all members.
+# primary_name may also be a list of member names.
+combiner:
+  _target_: profuse.models.ensemble.base.WeightedSumCombiner
+  normalize_weights: true
+  weight_resolver:
+    _target_: profuse.models.ensemble.base.PrimaryFallbackWeightResolver
+    primary_name: diamond
+    presence_eps: 0.01

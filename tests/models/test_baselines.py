@@ -568,6 +568,23 @@ class TestDiamondBaseline:
         # Check that diamond makedb was called
         assert any("makedb" in str(call) for call in mock_run.call_args_list)
 
+    @patch("profuse.models.baselines.utils.check_executable")
+    @pytest.mark.parametrize(
+        "sensitivity, expected",
+        [("default", []), ("more-sensitive", ["--more-sensitive"]), ("fast", ["--fast"])],
+    )
+    def test_sensitivity_flag(self, mock_check_exec, sensitivity, expected, temp_work_dir):
+        """'default' runs DIAMOND's default mode (no flag), as DeepGOPlus did."""
+        mock_check_exec.return_value = "/usr/bin/diamond"
+        baseline = DiamondBaseline(sensitivity=sensitivity, work_dir=str(temp_work_dir))
+        assert baseline._sensitivity_args() == expected
+
+    @patch("profuse.models.baselines.utils.check_executable")
+    def test_invalid_sensitivity_raises(self, mock_check_exec, temp_work_dir):
+        mock_check_exec.return_value = "/usr/bin/diamond"
+        with pytest.raises(ValueError, match="Invalid DIAMOND sensitivity"):
+            DiamondBaseline(sensitivity="turbo", work_dir=str(temp_work_dir))
+
 @pytest.mark.alignment
 class TestMMSeqs2Baseline:
     """Test the MMSeqs2Baseline implementation."""

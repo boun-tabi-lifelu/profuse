@@ -10,6 +10,7 @@ import pandas as pd
 from profuse.data.modules.datamodule import ProteinDataModule, DatasetType
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.data.modules.base_dataset import SequenceDataset
+from profuse.models.ensemble.base import GlobalFixedLabelSpace, MetaLearnerCombiner
 from torch.utils.data import DataLoader
 from typing import List, Tuple
 
@@ -24,9 +25,13 @@ def main(cfg: DictConfig):
     """
     Modes:
       mode: inference   -> standard ensemble inference (no meta)
-      mode: meta_train  -> collect member scores on train, fit meta-learner, save
+      mode: meta_train  -> collect member scores on `meta_split` (default val), fit
+                           the meta-learner, save
       mode: meta_test   -> load meta-learner, run inference on test
       mode: meta_full   -> meta_train + meta_test in a single run
+
+    Meta modes (and a MetaLearnerCombiner in inference mode) use the dataset's label
+    map as a GlobalFixedLabelSpace, the order batch.labels uses.
          For FASTA inference (mode=inference only), expected config fragment:
 
     inference:
@@ -56,14 +61,19 @@ def main(cfg: DictConfig):
         dm.device = device_str
 
 
-    train_loader = None
+    fit_loader = None
     test_loader = None
 
     if mode in ("meta_train", "meta_full"):
         dm.setup(stage="fit")
-        train_loader = dm.train_dataloader()
-        if train_loader is None:
-            raise RuntimeError("No train_dataloader available for meta mode.")
+        # Fit on proteins the members were not trained on: their scores on their own
+        # training split are overconfident.
+        meta_split = cfg.get("meta_split", "val")
+        if meta_split not in ("val", "train"):
+            raise ValueError(f"meta_split must be 'val' or 'train', got {meta_split!r}.")
+        fit_loader = dm.val_dataloader() if meta_split == "val" else dm.train_dataloader()
+        if fit_loader is None:
+            raise RuntimeError(f"No {meta_split} dataloader available for meta mode.")
 
     if mode in ("inference", "meta_test", "meta_full"):
         dm.setup(stage="test")
@@ -78,13 +88,10 @@ def main(cfg: DictConfig):
     logger.info("Instantiating ensemble model: %s", cfg.ensemble._target_)
     ensemble = instantiate(cfg.ensemble)  # _target_: EnsembleModel
 
-    if hasattr(dm, "mgr") and dm.mgr is not None and hasattr(dm.mgr, "go_terms_to_ids"):
-        id2label_map = dm.mgr.go_terms_to_ids
-        from profuse.models.ensemble.base import NeuralEnsembleMember
-        for member in ensemble.members:
-            if isinstance(member, NeuralEnsembleMember) and member.id2label is None:
-                member.id2label = id2label_map
-                logger.info("Injected id2label into NeuralEnsembleMember '%s'", member.name)
+    if isinstance(ensemble.combiner, MetaLearnerCombiner) and cfg.ensemble.get("label_space") is None:
+        # The meta-learner is fit on, and predicts, the dataset's label order.
+        ensemble.label_space = GlobalFixedLabelSpace(dm.mgr.go_terms_to_ids, unknown_label_policy="drop")
+        logger.info("Using the dataset label map (%d terms) as the label space.", ensemble.label_space.num_labels)
 
     device = torch.device(device_str)
     ensemble.to(device)
@@ -106,7 +113,7 @@ def main(cfg: DictConfig):
 
         logger.info("Collecting member scores and labels for meta-learning ...")
         member_scores_full, labels_full = ensemble.collect_scores_(
-            dataloader=train_loader,
+            dataloader=fit_loader,
             device=device,
             go_input=None,  # hook for BatchGOInput if needed
         )
@@ -154,8 +161,10 @@ def main(cfg: DictConfig):
             num_workers = int(inf_cfg.get("num_workers", 4))
             logger.info("Inference source='fasta': loading queries from %s", fasta_path)
 
-            proto_ds: ProteinDataset = ProteinDataset.load_sequences(str(fasta_path))
-            records: List[ProteinRecord] = list(proto_ds.records.values())
+            records: List[ProteinRecord] = [
+                ProteinRecord(uid=uid, sequence=seq)
+                for uid, seq in ProteinDataset.load_sequences(str(fasta_path)).items()
+            ]
             logger.info("Loaded %d query proteins from FASTA.", len(records))
 
             seq_ds = SequenceDataset(
@@ -198,7 +207,6 @@ def main(cfg: DictConfig):
         logger.info("Running ensemble inference (mode=%s, source=%s, prefix=%s) ...",
                     mode, source, prefix)
 
-        # New EnsembleModel API: returns List[MemberPrediction] with (protein_id, go_term_id, score, member_name)
         triples = ensemble.predict_loader(
             loader,
             go_input=None,
@@ -216,17 +224,13 @@ def main(cfg: DictConfig):
         output_dir = Path(output_root)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Build DataFrame explicitly from MemberPrediction fields
-        rows = [
+        df = pd.DataFrame(
             {
-                "protein_id": t.protein_id,
-                "go_term_id": t.go_term_id,
-                "score": t.score,
-                "member_name": getattr(t, "member_name", None),
+                "protein_id": [t.protein_id for t in triples],
+                "go_term_id": [t.go_term_id for t in triples],
+                "score": [t.score for t in triples],
             }
-            for t in triples
-        ]
-        df = pd.DataFrame(rows)
+        )
 
         # Generate filename with incremental numbering if file exists
         aspect = cfg.dataset.get("aspect", "MFO")

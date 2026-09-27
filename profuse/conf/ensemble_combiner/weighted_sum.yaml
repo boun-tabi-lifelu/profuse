@@ -1,5 +1,5 @@
+# Weighted mean of member scores (member `weight`s, default 1 each). A score a member
+# did not produce counts as 0.
 combiner:
   _target_: profuse.models.ensemble.base.WeightedSumCombiner
   normalize_weights: true
-  ignore_missing: true
-  presence_eps: 0.01

@@ -1385,6 +1385,7 @@ def create_split(
     "--sensitivity",
     type=click.Choice(
         [
+            "default",
             "fast",
             "mid-sensitive",
             "sensitive",
@@ -1394,7 +1395,7 @@ def create_split(
         ]
     ),
     default="sensitive",
-    help="Sensitivity mode (for DIAMOND/MMSeqs2)",
+    help="Sensitivity mode (for DIAMOND/MMSeqs2). 'default' = DIAMOND's default mode, no flag (DIAMOND only).",
 )
 @click.option("--blast-exe", default="blastp", help="BLAST executable name")
 @click.option("--diamond-exe", default="diamond", help="DIAMOND executable name")

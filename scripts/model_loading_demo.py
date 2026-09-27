@@ -252,12 +252,6 @@ def _catalog_entries() -> list[dict[str, Any]]:
             "requires_online": True,
             "reason": "requires an ESM backbone download or cached weights",
         },
-        {
-            "model_key": "ensemble",
-            "builder": None,
-            "requires_online": False,
-            "reason": "requires member sources and cannot be created standalone",
-        },
     ]
 
 
