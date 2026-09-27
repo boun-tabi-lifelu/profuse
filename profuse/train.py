@@ -232,6 +232,14 @@ def main(cfg: DictConfig):
     # This makes ${dataset.num_classes}, ${dataset.label_map_path}, etc. concrete.
     OmegaConf.resolve(cfg)
     lightning_module = BaseLightningModule(cfg) # model, objective)
+    objective = getattr(lightning_module, "objective", None)
+    initialize_objective = getattr(
+        objective,
+        "initialize_from_training_records",
+        None,
+    )
+    if initialize_objective is not None:
+        initialize_objective(loader.mgr.get_split_records("train"))
 
     # Bind runtime dataset info (label maps, etc.) — each model pulls what it needs
     lightning_module.model.bind_dataset(loader.mgr)

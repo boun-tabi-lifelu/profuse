@@ -1,6 +1,7 @@
 """Base objective classes for the ProFuSE deep learning framework."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from typing import Any, Dict, List, Optional
 from hydra.utils import instantiate
 
@@ -37,7 +38,12 @@ class BaseObjective(nn.Module, ABC):
         """
         pass
     
-    def forward(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        predictions: torch.Tensor,
+        targets: torch.Tensor,
+        **kwargs,
+    ) -> torch.Tensor:
         """Forward pass through the objective.
         
         This is an alias for the compute_loss method to maintain PyTorch compatibility.
@@ -49,7 +55,7 @@ class BaseObjective(nn.Module, ABC):
         Returns:
             Loss tensor
         """
-        return self.compute_loss(predictions, targets)
+        return self.compute_loss(predictions, targets, **kwargs)
     
     def get_config(self) -> Dict[str, Any]:
         """Get the configuration of the objective.
@@ -60,6 +66,14 @@ class BaseObjective(nn.Module, ABC):
         return {
             "objective_type": self.__class__.__name__
         }
+
+    def initialize_from_training_records(self, records: Sequence) -> bool:
+        """Initialize optional dataset-dependent state.
+
+        Returns ``True`` when state was initialized. Objectives that do not
+        require dataset-level initialization use this no-op implementation.
+        """
+        return False
 
     @classmethod
     def from_config(cls, config):

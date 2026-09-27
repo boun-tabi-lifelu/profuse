@@ -57,6 +57,8 @@ def test_train_config_composes_with_models(model: str, dataset: str):
 @pytest.mark.parametrize(
     "objective",
     [
+        "asl",
+        "fbeta",
         "zlpr",
         "interlabelgo",
         "interlabelgo_paper",

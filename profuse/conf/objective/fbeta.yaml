@@ -1,0 +1,7 @@
+_target_: profuse.models.losses.fbeta.SoftFBetaLoss
+
+num_classes: ${dataset.num_classes}
+mode: protein
+beta: 1.0
+reduction: mean
+eps: 1.0e-8
