@@ -1,3 +1,4 @@
+import json
 import torch 
 import logging
 from pathlib import Path
@@ -110,6 +111,7 @@ class ProteinDataModule(LightningDataModule):
         offset_sampler_chunk_size: int = 4096,
         offset_sampler_shuffle_chunks: bool = True,
         offset_sampler_shuffle_within_chunks: bool = False,
+        offset_sampler_drop_missing: bool = False,
         offset_sampler_seed: int = 42,
         shard_sampler_index_path: Optional[str] = None,
         shard_sampler_shuffle_shards: bool = True,
@@ -161,6 +163,9 @@ class ProteinDataModule(LightningDataModule):
             offset_sampler_shuffle_within_chunks: If True, shuffle examples
                 inside each locality chunk. This improves stochasticity but
                 weakens read locality.
+            offset_sampler_drop_missing: If True, drop records absent from the
+                residue memmap index before constructing train, val, and test
+                datasets.
             shard_sampler_index_path: Optional ResidueShardStore index JSON used
                 to batch training ids by shard.
             shard_sampler_shuffle_shards: If True, shuffle shard order each epoch.
@@ -218,6 +223,7 @@ class ProteinDataModule(LightningDataModule):
         self.offset_sampler_chunk_size = offset_sampler_chunk_size
         self.offset_sampler_shuffle_chunks = offset_sampler_shuffle_chunks
         self.offset_sampler_shuffle_within_chunks = offset_sampler_shuffle_within_chunks
+        self.offset_sampler_drop_missing = bool(offset_sampler_drop_missing)
         self.offset_sampler_seed = offset_sampler_seed
         self.shard_sampler_index_path = shard_sampler_index_path
         self.shard_sampler_shuffle_shards = shard_sampler_shuffle_shards
@@ -286,6 +292,28 @@ class ProteinDataModule(LightningDataModule):
         self._train = ds_cls(self.mgr.get_split_records("train"), device=self.device, **extra_kwargs)
         self._val   = ds_cls(self.mgr.get_split_records("val"), device=self.device, **extra_kwargs)
         self._test  = ds_cls(self.mgr.get_split_records("test"), device=self.device, **extra_kwargs)
+
+        if self.offset_sampler_index_path is not None and self.offset_sampler_drop_missing:
+            index_path = Path(self.offset_sampler_index_path)
+            with index_path.open("r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+            raw_index = meta.get("index", meta)
+            indexed_ids = {str(pid) for pid in raw_index}
+            for split_name, dataset in (("train", self._train), ("val", self._val), ("test", self._test)):
+                before = len(dataset.records)
+                dataset.records = [
+                    record
+                    for record in dataset.records
+                    if str(getattr(record, "uid", "")) in indexed_ids
+                ]
+                removed = before - len(dataset.records)
+                if removed:
+                    logger.warning(
+                        "Dropped %d %s records missing from residue memmap index %s.",
+                        removed,
+                        split_name,
+                        index_path,
+                    )
 
         logger.info(f"Datasets - Train: {len(self._train)}, Val: {len(self._val)}, Test: {len(self._test)}")
         if len(self._train) == 0:

@@ -1308,7 +1308,6 @@ from typing import Any, Dict, Optional
 
 import torch
 import torch.nn as nn
-from einops import rearrange, repeat
 from transformers.models.bert.modeling_bert import BertConfig, BertEncoder
 
 
