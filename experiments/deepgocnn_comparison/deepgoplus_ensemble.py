@@ -12,8 +12,8 @@ the combination run through profuse code:
                   ``test_diamond.res`` (``--hits released``; isolates scoring from the
                   DIAMOND version).
   CNN member      a prediction CSV (FilePredictionEnsembleMember).
-  combination     EnsembleModel + WeightedSumCombiner(normalize_weights=False,
-                  ignore_missing=False) + AlphaWeightResolver with per-aspect alphas:
+  combination     EnsembleModel + WeightedSumCombiner(normalize_weights=False)
+                  + AlphaWeightResolver with per-aspect alphas:
                   each term gets its own aspect's alpha (looked up in go.obo), as in
                   DeepGOPlus, so one pass covers MFO, BPO and CCO
                   (profuse/conf/ensemble_combiner/deepgoplus.yaml with go_obo set).
@@ -47,7 +47,6 @@ from profuse.models.ensemble.base import (
     BaselineEnsembleMember,
     EnsembleModel,
     FilePredictionEnsembleMember,
-    GlobalDynamicLabelSpace,
     WeightedSumCombiner,
 )
 from profuse.models.schema.inputs import BatchProteinInput
@@ -201,15 +200,11 @@ def combine(diamond_csv, cnn_csvs, test_pkl, go_obo, alphas, batch_size, out_csv
         + [FilePredictionEnsembleMember("cnn", str(c)) for c in cnn_csvs],
         combiner=WeightedSumCombiner(
             normalize_weights=False,
-            ignore_missing=False,
             weight_resolver=AlphaWeightResolver(
                 {"diamond": alpha, "cnn": {a: 1.0 - v for a, v in alpha.items()}},
                 go_obo=str(go_obo),
             ),
         ),
-        # The union of member terms; batch-local would also work, since each batch is
-        # decoded back to triples before the next.
-        label_space=GlobalDynamicLabelSpace(),
     )
     test_df = pd.read_pickle(test_pkl)
     t0 = time.time()
