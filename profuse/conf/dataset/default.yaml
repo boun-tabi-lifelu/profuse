@@ -31,3 +31,4 @@ go_obo_path: null
 support_threshold: null
 exclude_terms: null
 exclude_generic: true
+structure_max_sequence_length: 1022

@@ -142,6 +142,18 @@ class TestLatentFusion:
         assert kw["latent_dim"] == 256
         assert kw["hidden_dims"] == [512]
 
+    def test_dot_product_scoring_outputs_one_score_per_label(self):
+        fus = LatentFusion(
+            latent_dim=16,
+            hidden_dims=[32],
+            protein_dim=24,
+            label_dim=12,
+        )
+        prot = EmbeddingOutput(embeddings=torch.randn(3, 24), sources=["prot"])
+        lbl = EmbeddingOutput(embeddings=torch.randn(7, 12), sources=["lbl"])
+        out = fus(prot, lbl)
+        assert out.embeddings.shape == (3, 7)
+
 
 # ── MLPFusion ────────────────────────────────────────────────────────────────
 

@@ -26,6 +26,7 @@ dataset:
   structure_raw_dir: null
   structure_processed_dir: null
   structure_build_if_missing: true
+  structure_max_sequence_length: 1022
 
 embedding:
   level: protein

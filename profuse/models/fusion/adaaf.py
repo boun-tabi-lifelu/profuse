@@ -41,19 +41,37 @@ class AdaAFBlock(nn.Module):
 
 class AdaAFFusion(WithinModalityFusion):
     """
-    Adaptive Augmentation Fusion (adaAF). Reference: 
-    Tan, Y., Li, M., Zhou, B., Zhong, B., Zheng, L., Tan, P., ... & Hong, L. (2024). Simple, efficient, and scalable structure-aware adapter boosts protein language models. Journal of Chemical Information and Modeling, 64(16), 6338-6349.
-    Inherits from WithinModalityFusion but overrides forward logic with adaAF block.
-    
+    Adaptive Augmentation Fusion (adaAF). Reference:
+    Tan et al. (2024). Simple, efficient, and scalable structure-aware adapter
+    boosts protein language models. J. Chem. Inf. Model., 64(16), 6338-6349.
+
     Args:
         input_keys: List of input sources to fuse.
-        projection_dim: Optional projection output dimension.
-        delta1: Delta1 parameter.
+        projection_dim: Optional projection output dimension (registered via
+            nn.LazyLinear so the optimizer always sees it).
+        delta1: Initial value of the learnable delta1 blend parameter.
+        input_dim: Dimension of the fused embedding. When provided the
+            AdaAFBlock is built in __init__ so its parameters are registered
+            before the optimizer is constructed. If omitted the block is built
+            lazily on the first forward call (optimizer will miss it — prefer
+            providing input_dim).
     """
-    def __init__(self, input_keys: List[str], projection_dim: Optional[int] = None, delta1: float = 0.5, **kwargs):
+    def __init__(
+        self,
+        input_keys: List[str],
+        projection_dim: Optional[int] = None,
+        delta1: float = 0.5,
+        input_dim: Optional[int] = None,
+        **kwargs,
+    ):
         super().__init__(input_keys=input_keys, projection_dim=projection_dim, method="adaaf", **kwargs)
-        self.adaaf_block: Optional[AdaAFBlock] = None
         self.delta1 = delta1
+        if input_dim is not None:
+            self.adaaf_block: Optional[AdaAFBlock] = AdaAFBlock(
+                dim_in=input_dim, dim_out=input_dim, delta1=delta1
+            )
+        else:
+            self.adaaf_block = None
 
     def forward(self, embeddings: EmbeddingOutput) -> EmbeddingOutput:
         self.validate_inputs(required=["embeddings"], embeddings=embeddings)
@@ -70,28 +88,18 @@ class AdaAFFusion(WithinModalityFusion):
         if not tensors:
             raise ValueError(f"No valid embeddings found for: {self.input_keys}")
 
-        def _check_shapes(tensors):
-            ref_shape = tensors[0].shape
-            return all(t.shape == ref_shape for t in tensors)
-
-        if not _check_shapes(tensors):
+        if not all(t.shape == tensors[0].shape for t in tensors):
             raise ValueError("All embeddings must have the same shape for adaAF.")
 
-        # Base fusion: simple mean
         fused = torch.stack(tensors, dim=0).mean(dim=0)
 
-        # Lazy initialization of adaAF block
         if self.adaaf_block is None:
-            self.adaaf_block = AdaAFBlock(dim_in=fused.shape[-1], dim_out=fused.shape[-1], delta1=self.delta1).to(fused.device)
+            self.adaaf_block = AdaAFBlock(
+                dim_in=fused.shape[-1], dim_out=fused.shape[-1], delta1=self.delta1
+            ).to(fused.device)
 
         fused = self.adaaf_block(fused)
-
-        # Optional projection
-        if self.projection_dim and self.projection is None:
-            self.input_dim = fused.size(-1)
-            self.projection = nn.Linear(self.input_dim, self.projection_dim).to(fused.device)
-
-        fused = self.projection(fused) if self.projection else fused
+        fused = self.projection(fused) if self.projection is not None else fused
 
         return EmbeddingOutput(embeddings=fused)
     

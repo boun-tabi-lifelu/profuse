@@ -52,6 +52,7 @@ hf = [
     "pyarrow",
     "h5py",
     "tokenizers",
+    "sentence-transformers",
     "sentencepiece",
     "accelerate",
     "safetensors",

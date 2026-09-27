@@ -241,7 +241,11 @@ def test_po2go_save_pretrained_roundtrip(tmp_path):
     model = ProteinGOFusion(
         protein_encoder=ESMEncoderConfig(model="ESM-2-8M", layers=None),
         pooling=ReducePoolingConfig("mean"),
-        go_encoder={},
+        go_encoder={
+            "_target_": "profuse.models.encoders.base.PrecomputedGOEncoder",
+            "feature_key": "go_precomputed",
+            "output_dim": 8,
+        },
         fusion={},
         head={"output_dim": 3},
         candidate_go_terms=["GO:0000001", "GO:0000002", "GO:0000003"],

@@ -66,7 +66,9 @@ class LatentFusion(BaseFusion):
         self.label_norm: Optional[nn.Module] = None
         self.protein_branch: Optional[MLPArchitecture] = None
         self.label_branch: Optional[MLPArchitecture] = None
-        self.output_dim = latent_dim
+        # The emitted width is determined by the number of label embeddings,
+        # not by the internal projection width.
+        self.output_dim = None
 
         # Build eagerly if dims are provided
         if protein_dim is not None and label_dim is not None:

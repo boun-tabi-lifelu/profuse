@@ -82,7 +82,6 @@ class MLPFusion(BaseFusion):
         self.post_proj: Optional[nn.Linear] = None
         self.post_norm: Optional[nn.Module] = None
         self.post_residual: Optional[Residual] = None
-        print("MLPFusion initialized")
 
     def _maybe_norm(self, dim: int) -> nn.Module:
         if self.pre_input_norm == "bn":
@@ -140,14 +139,18 @@ class MLPFusion(BaseFusion):
 
         # optional residual
         if self.add_residual:
-            norm = nn.BatchNorm1d(final_dim) if self.residual_norm == "bn" else nn.LayerNorm(final_dim)
-            self.post_norm = norm
+            self.post_norm = (
+                nn.BatchNorm1d(final_dim) if self.residual_norm == "bn" else nn.LayerNorm(final_dim)
+            )
+            residual_norm = (
+                nn.BatchNorm1d(final_dim) if self.residual_norm == "bn" else nn.LayerNorm(final_dim)
+            )
             self.post_residual = Residual(
                 nn.Sequential(
                     nn.Linear(final_dim, final_dim),
                     get_activation(self.residual_activation),
                     nn.Dropout(self.residual_dropout),
-                    norm.__class__(final_dim),
+                    residual_norm,
                 )
             )
 

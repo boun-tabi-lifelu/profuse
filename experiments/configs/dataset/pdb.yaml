@@ -18,3 +18,4 @@ label_map_path: ${dataset.source}/label_map_${dataset.aspect}.json
 structure_raw_dir: ${dataset.source}/pdb
 structure_processed_dir: ${dataset.source}/graphs
 structure_build_if_missing: True
+structure_max_sequence_length: 1022

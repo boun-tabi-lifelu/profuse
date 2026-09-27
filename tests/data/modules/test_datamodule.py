@@ -2,6 +2,7 @@ import pytest
 import tempfile
 import json
 import torch
+from torch_geometric.data import Data
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock, mock_open
 from typing import Dict, List
@@ -251,8 +252,48 @@ class TestStructureDataset:
             assert dataset.raw_dir is None
             assert dataset.processed_dir is None
             assert dataset.build_if_missing == False
+            assert dataset.max_sequence_length == 1022
         except ImportError:
             pytest.skip("StructureDataset dependencies not available")
+
+    def test_structure_dataset_forwards_configured_max_sequence_length(
+        self,
+        tmp_path: Path,
+    ):
+        raw_dir = tmp_path / "raw"
+        processed_dir = tmp_path / "processed"
+        raw_dir.mkdir()
+        raw_path = raw_dir / "1abc.pdb"
+        raw_path.write_text("HEADER\n")
+        structure = StructureInfo(
+            source="pdb",
+            structure_id="1ABC",
+            chain="A",
+            path=str(raw_path),
+        )
+        dataset = StructureDataset(
+            [],
+            raw_dir=raw_dir,
+            processed_dir=processed_dir,
+            max_sequence_length=2048,
+        )
+
+        with patch(
+            "profuse.data.modules.structure_dataset.protein_to_pyg",
+            return_value=Data(),
+        ) as mock_protein_to_pyg:
+            output_path = dataset._build_graph(structure, "P1", labels=None)
+
+        assert output_path == processed_dir / "1abc.pt"
+        assert mock_protein_to_pyg.call_args.kwargs["max_sequence_length"] == 2048
+
+    def test_structure_dataset_rejects_invalid_max_sequence_length(self):
+        with pytest.raises(ValueError, match="max_sequence_length"):
+            StructureDataset(
+                [],
+                build_if_missing=False,
+                max_sequence_length=0,
+            )
     
     def test_structure_dataset_getitem_missing_files(self, sample_protein_dataset):
         """Test StructureDataset __getitem__ method with missing structure files."""

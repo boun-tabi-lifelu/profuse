@@ -1,0 +1,17 @@
+_target_: profuse.models.fusion.go_attention_fusion.GOAttentionFusion
+latent_dim: 256
+hidden_dims: [512]
+dropout: 0.1
+activation: relu
+
+
+num_heads: 4
+
+pre_norm: ln
+
+protein_dim: 1280
+label_dim: 256
+
+learn_term_bias: true
+term_bias_init: 0.0
+term_bias_num_terms: ${dataset.num_classes}

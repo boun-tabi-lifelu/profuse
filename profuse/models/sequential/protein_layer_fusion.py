@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from typing import List, Union, Optional, Dict, Any
 from dataclasses import dataclass, field, asdict
 import torch.nn as nn
+from hydra.utils import instantiate
 from profuse.models.hub import register_model, HubBaseModel
 from profuse.models.encoders.base import BaseProteinEncoder, BaseGOEncoder
 from profuse.models.pooling.base import ReducePooling, ReducePoolingConfig
@@ -254,7 +255,7 @@ class ProteinLayerFusion(HubBaseModel):
             pooling=pooling,
             fusion=fusion,
             heads=head,
-            go_encoder=None if cfg.go_encoder is None else BaseGOEncoder.from_config(cfg.go_encoder),
+            go_encoder=None if cfg.go_encoder is None else instantiate(cfg.go_encoder),
             task_transform=None,  # wire if/when you expose a factory
             aspect=cfg.aspect,
             label2id=cfg.label2id,
