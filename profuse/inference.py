@@ -56,6 +56,7 @@ MODEL_PATH_KEYS = (
     "hf_cache_dir",
     "label2id",
     "id2label",
+    "term2id",
 )
 
 CONFIG_PATH_KEYS = set(DATASET_PATH_KEYS) | set(MODEL_PATH_KEYS)
@@ -121,11 +122,6 @@ def _extract_id_to_go_from_model(model) -> Dict[int, str] | None:
     model_label2id = getattr(model, "label2id", None)
     if isinstance(model_label2id, Mapping) and model_label2id:
         return {int(v): str(k) for k, v in model_label2id.items()}
-
-    go_featuriser = getattr(model, "go_featuriser", None)
-    go_term2id = getattr(go_featuriser, "term2id", None)
-    if isinstance(go_term2id, Mapping) and go_term2id:
-        return {int(v): str(k) for k, v in go_term2id.items()}
 
     return None
 
@@ -405,6 +401,18 @@ def main(cfg: DictConfig) -> None:
             "No top-level 'model' found in training config. "
             "Predictions will be exported with label index only."
         )
+
+    if id_to_go is None and model_source == "local" and run_dir is not None:
+        sidecar_label2id_path = Path(run_dir) / "go_terms_to_ids.json"
+        if sidecar_label2id_path.exists():
+            with sidecar_label2id_path.open("r", encoding="utf-8") as handle:
+                sidecar_label2id = normalize_label2id(json.load(handle))
+            id_to_go = {int(idx): str(term) for term, idx in sidecar_label2id.items()}
+            logger.info(
+                "Recovered %d GO terms from local run label map %s.",
+                len(id_to_go),
+                sidecar_label2id_path,
+            )
 
     # ------------------------------------------------------------------ #
     # Load model

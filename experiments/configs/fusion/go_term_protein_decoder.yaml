@@ -1,0 +1,15 @@
+_target_: profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion
+latent_dim: 256
+dropout: 0.1
+pre_norm: ln
+learn_term_bias: true
+term_bias_num_terms: ${dataset.num_classes}
+num_heads: 4
+num_decoder_layers: 1
+num_encoder_layers: 0
+ff_dim: 1024
+activation: gelu
+causal_go_attention: true
+score_mode: mlp
+debug: false
+debug_prefix: "[GO TERM BERT DECODER]"

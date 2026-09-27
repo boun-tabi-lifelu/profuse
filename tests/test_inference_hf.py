@@ -178,7 +178,9 @@ def test_extract_id_to_go_from_model_falls_back_to_label2id():
     id_to_go = _extract_id_to_go_from_model(_Model())
     assert id_to_go == {0: "GO:0001111", 1: "GO:0002222"}
 
-def test_extract_id_to_go_from_model_falls_back_to_go_featuriser_term2id():
+def test_extract_id_to_go_from_model_ignores_go_featuriser_term2id():
+    # The GO featuriser vocabulary covers every embedded GO term, not the
+    # model's label space, so it must not be used as the label map.
     class _Model:
         id2label = None
         label2id = None
@@ -186,8 +188,7 @@ def test_extract_id_to_go_from_model_falls_back_to_go_featuriser_term2id():
             term2id={"GO:0001111": 0, "GO:0002222": 1}
         )
 
-    id_to_go = _extract_id_to_go_from_model(_Model())
-    assert id_to_go == {0: "GO:0001111", 1: "GO:0002222"}
+    assert _extract_id_to_go_from_model(_Model()) is None
 
 def test_main_resolves_local_model_and_dataset_paths_against_original_cwd(monkeypatch, tmp_path):
     repo_root = tmp_path
@@ -495,6 +496,94 @@ def test_main_fails_on_dataset_label_space_mismatch(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="Inference aborted because the model checkpoint label space does not match"):
         inference_module.main.__wrapped__(cfg)
+
+
+def test_main_recovers_label_map_from_local_run_sidecar(monkeypatch, tmp_path):
+    repo_root = tmp_path
+    run_dir_rel = Path("models/cafa5/MFO/go_term_decoder_run")
+    run_dir_abs = repo_root / run_dir_rel
+    run_dir_abs.mkdir(parents=True)
+
+    (run_dir_abs / "config.yaml").write_text(
+        "\n".join(
+            [
+                "model: {}",
+                "dataset:",
+                "  source: data/checkpoint_dataset",
+                "  format: json",
+                "  dataset_type: sequence",
+            ]
+        )
+        + "\n"
+    )
+    run_label2id = {"GO:0000001": 0, "GO:0000002": 1}
+    (run_dir_abs / "go_terms_to_ids.json").write_text(json.dumps(run_label2id))
+
+    def fake_to_absolute_path(path_str):
+        path = Path(path_str)
+        return str(path if path.is_absolute() else repo_root / path)
+
+    class _DummyModel:
+        go_featuriser = types.SimpleNamespace(
+            term2id={"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
+        )
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return None
+
+        def predict_loader(self, loader, **kwargs):
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            self.mgr = types.SimpleNamespace(go_terms_to_ids=dict(run_label2id))
+
+        def setup(self, stage=None):
+            return None
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", fake_to_absolute_path)
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir="outputs/inference"))
+        ),
+    )
+    monkeypatch.setattr(
+        inference_module.BaseModel,
+        "load_from_dir",
+        staticmethod(lambda load_dir, **kwargs: _DummyModel()),
+    )
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(run_dir_rel),
+                "model_filename": "model.pt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": "predictions.csv",
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    label_map_path = run_dir_abs / "predictions.go_terms_to_ids.json"
+    assert json.loads(label_map_path.read_text()) == run_label2id
 
 
 def test_main_realigns_dataset_label_space_when_only_indices_differ(monkeypatch, tmp_path):
