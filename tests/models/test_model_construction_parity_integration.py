@@ -8,12 +8,6 @@ from torch_geometric.data import Batch, Data
 from profuse.models.base_model import BaseModel
 from profuse.models.encoders.sequence.esm import ESMProteinEncoder, ESMEncoderConfig
 from profuse.models.encoders.structure.gnn import GNNEncoderConfig
-from profuse.models.ensemble.base import (
-    GlobalFixedLabelSpace,
-    NeuralEnsembleMember,
-    WeightedSumCombiner,
-)
-from profuse.models.ensemble.hub import HubEnsembleModel
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
 from profuse.models.fusion.mlp_fusion import MLPFusion, MLPFusionConfig
 from profuse.models.pooling.base import ReducePoolingConfig
@@ -248,30 +242,6 @@ def test_po2go_save_pretrained_roundtrip(tmp_path):
     )
     loaded = _save_hf_roundtrip(model, tmp_path, "protein_go_fusion")
     assert loaded.to_config_dict()["model_key"] == model.to_config_dict()["model_key"]
-
-
-def test_ensemble_constructor_smoke(tmp_path):
-    member_model = EmbeddingMLP(
-        encoder_dim=8,
-        source_name="ensemble_src",
-        head=FunctionHeadConfig(output_dim=3, hidden_dims=[4], dropout=0.0),
-    )
-    member = NeuralEnsembleMember(
-        name="m1",
-        model=member_model,
-        id2label={"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2},
-    )
-    ensemble = HubEnsembleModel(
-        members=[member],
-        label_space=GlobalFixedLabelSpace(
-            {"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
-        ),
-        combiner=WeightedSumCombiner(normalize_weights=True),
-        member_sources={"m1": "local://ensemble_src"},
-    )
-    cfg = ensemble.to_config_dict()
-    assert cfg["model_key"] == "ensemble"
-    assert cfg["members"][0]["source"] == "local://ensemble_src"
 
 
 @pytest.mark.integration

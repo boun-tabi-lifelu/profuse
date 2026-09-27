@@ -1,6 +1,4 @@
+# Apply a meta-estimator saved by meta_rf.yaml (mode=inference or meta_test).
 combiner:
   _target_: profuse.models.ensemble.base.MetaLearnerCombiner
   meta_estimator_path: ${paths.meta_estimator}
-label_space:
-  _target_: profuse.models.ensemble.base.GlobalFixedLabelSpace
-  label_map: ${dataset.label_map_path}

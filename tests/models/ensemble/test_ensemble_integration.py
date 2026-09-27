@@ -275,28 +275,26 @@ class TestEnsembleModelRobustness:
 
         torch.testing.assert_close(output, torch.sigmoid(torch.tensor([[-2.0, 2.0]])))
 
-    def test_to_config_roundtrip_for_file_member_fixed_label_space(self, tmp_path):
-        label_map = {"GO:0001": 0, "GO:0002": 1}
+    def test_predict_drops_label_space_padding(self, tmp_path):
+        # Batch-local columns are the union over the batch: P1 has no GO:0002 and P2 no
+        # GO:0001. Those zero cells are padding, not predictions.
         csv_file = tmp_path / "preds.csv"
         csv_file.write_text(
             "protein_id,go_term_id,score\n"
             "P1,GO:0001,0.8\n"
-            "P1,GO:0002,0.2\n"
+            "P2,GO:0002,0.3\n"
         )
-        original = EnsembleModel(
-            members=[FilePredictionEnsembleMember("baseline", str(csv_file), weight=0.5)],
-            label_space=GlobalFixedLabelSpace(label_map, unknown_label_policy="error"),
-            combiner=WeightedSumCombiner(normalize_weights=True),
-            confidence_thresholds=[0.1],
+        ensemble = EnsembleModel(
+            members=[FilePredictionEnsembleMember("m", str(csv_file))],
+            combiner=WeightedSumCombiner(),
         )
+        batch = BatchProteinInput(protein_ids=["P1", "P2"], sequences=["M", "M"])
 
-        restored = EnsembleModel.from_config(original.to_config())
-        batch = BatchProteinInput(protein_ids=["P1"], sequences=["AAA"])
-
-        torch.testing.assert_close(restored.forward(batch), original.forward(batch))
-        assert restored.label_space.label_map == label_map
-        assert restored.members[0].name == "baseline"
-
+        got = sorted((t.protein_id, t.go_term_id, t.score) for t in ensemble.predict(batch))
+        assert got == [("P1", "GO:0001", pytest.approx(0.8)), ("P2", "GO:0002", pytest.approx(0.3))]
+        # An explicit threshold keeps working as before.
+        assert len(ensemble.predict(batch, min_score=0.0)) == 4
+        assert [t.go_term_id for t in ensemble.predict(batch, min_score=0.5)] == ["GO:0001"]
 
 class TestDeepGOPlusCombination:
     """alpha * diamond + (1 - alpha) * cnn over the union of terms, missing = 0."""
@@ -325,7 +323,6 @@ class TestDeepGOPlusCombination:
             members=self._members(tmp_path),
             combiner=WeightedSumCombiner(
                 normalize_weights=False,
-                ignore_missing=False,
                 weight_resolver=AlphaWeightResolver({"diamond": alpha, "cnn": 1 - alpha}),
             ),
         )
@@ -360,7 +357,7 @@ class TestDeepGOPlusCombination:
             )
             combiner = instantiate(cfg.ensemble_combiner.combiner)
             resolver = combiner.weight_resolver
-            assert combiner.normalize_weights is False and combiner.ignore_missing is False
+            assert combiner.normalize_weights is False
             for a in ("MFO", "BPO", "CCO"):
                 assert resolver.alpha_map["diamond"][a] + resolver.alpha_map["cnn"][a] == pytest.approx(1.0)
             # No ontology in the config: every label gets the run's aspect alpha.
@@ -379,7 +376,7 @@ class TestDeepGOPlusCombination:
             ensemble = EnsembleModel(
                 members=members,
                 combiner=WeightedSumCombiner(
-                    normalize_weights=False, ignore_missing=False, weight_resolver=resolver
+                    normalize_weights=False, weight_resolver=resolver
                 ),
             )
             return {(t.protein_id, t.go_term_id): t.score for t in ensemble.predict(batch, min_score=1e-9)}

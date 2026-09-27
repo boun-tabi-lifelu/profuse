@@ -1,7 +1,7 @@
 # DeepGOPlus (Kulmanov & Hoehndorf, Bioinformatics 2020):
 #   score = alpha * diamond + (1 - alpha) * cnn
-# A missing DIAMOND score counts as 0 (ignore_missing: false), and terms predicted by
-# only one member are kept. Members must be named "diamond" and "cnn".
+# A missing DIAMOND score counts as 0, and terms predicted by only one member are kept.
+# Members must be named "diamond" and "cnn".
 #
 # The alphas are the published ones (tuned on the DeepGOPlus validation split). With
 # go_obo set, each term gets its own aspect's alpha, as in DeepGOPlus, so one run covers
@@ -12,7 +12,6 @@
 combiner:
   _target_: profuse.models.ensemble.base.WeightedSumCombiner
   normalize_weights: false
-  ignore_missing: false
   weight_resolver:
     _target_: profuse.models.ensemble.base.AlphaWeightResolver
     alpha_map:

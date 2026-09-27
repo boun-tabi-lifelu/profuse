@@ -7,15 +7,8 @@ import pytest
 import torch
 from profuse.models.ensemble.base import (
     WeightedSumCombiner,
-    LogitMeanCombiner,
-    NoisyORCombiner,
-    MaxCombiner,
-    DefaultWeightResolver,
     AlphaWeightResolver,
     PrimaryFallbackWeightResolver,
-    PrimaryFirstCombiner,
-    IdentityVetoWeightResolver,
-    LabelwiseReliabilityLogitCombiner,
     MetaLearnerCombiner,
 )
 
@@ -183,22 +176,17 @@ class TestWeightedSumCombiner:
         with pytest.raises(RuntimeError):  # PyTorch will raise RuntimeError for size mismatch
             combiner(scores, weights)
 
-    def test_weighted_sum_ignore_missing_dilution(self):
-        """Verify that ignore_missing=True prevents score dilution from models with zero/missing predictions."""
-        combiner = WeightedSumCombiner(normalize_weights=True, ignore_missing=True, presence_eps=1e-8)
-        
+    def test_missing_score_counts_as_zero(self):
+        """A label a member did not score contributes 0 to the mean (DeepGOPlus semantics)."""
+        combiner = WeightedSumCombiner(normalize_weights=True)
         scores = [
-            torch.tensor([[0.8, 0.0]]),  # Model A: high score for label 0, zero for label 1
-            torch.tensor([[0.0, 0.9]]),  # Model B: zero for label 0, high for label 1
+            torch.tensor([[0.8, 0.0]]),  # Model A: no score for label 1
+            torch.tensor([[0.0, 0.9]]),  # Model B: no score for label 0
         ]
-        weights = [1.0, 1.0]
 
-        result = combiner(scores, weights)
-        
-        # Without dilution fix: Label 0 = (0.8 + 0.0)/2 = 0.4
-        # With dilution fix: Label 0 = (0.8*1.0)/1.0 = 0.8
-        expected = torch.tensor([[0.8, 0.9]])
-        torch.testing.assert_close(result, expected)
+        result = combiner(scores, [1.0, 1.0])
+
+        torch.testing.assert_close(result, torch.tensor([[0.4, 0.45]]))
 
     def test_device_consistency(self):
         """Verify output is on same device as input."""
@@ -225,36 +213,6 @@ class TestWeightedSumCombiner:
 
         assert result.shape == (batch_size, num_labels)
         assert not torch.isnan(result).any()
-
-
-# ============================================================
-# DefaultWeightResolver Tests
-# ============================================================
-
-
-class TestDefaultWeightResolver:
-    """Test suite for DefaultWeightResolver."""
-
-    def test_passthrough_no_normalize(self):
-        """Without normalization, returns base weights unchanged."""
-        resolver = DefaultWeightResolver(normalize=False)
-        scores = [torch.rand(2, 3) for _ in range(3)]
-        w = resolver.resolve(["a", "b", "c"], [2.0, 3.0, 5.0], scores)
-        torch.testing.assert_close(w, torch.tensor([2.0, 3.0, 5.0]))
-
-    def test_normalize(self):
-        """With normalization, weights sum to 1."""
-        resolver = DefaultWeightResolver(normalize=True)
-        scores = [torch.rand(2, 3) for _ in range(3)]
-        w = resolver.resolve(["a", "b", "c"], [2.0, 3.0, 5.0], scores)
-        torch.testing.assert_close(w, torch.tensor([0.2, 0.3, 0.5]))
-
-    def test_zero_weights_no_crash(self):
-        """All-zero weights with normalize should not crash."""
-        resolver = DefaultWeightResolver(normalize=True)
-        scores = [torch.rand(1, 2)]
-        w = resolver.resolve(["a"], [0.0], scores)
-        torch.testing.assert_close(w, torch.tensor([0.0]))
 
 
 # ============================================================
@@ -359,51 +317,6 @@ class TestPrimaryFallbackWeightResolver:
 
 
 # ============================================================
-# PrimaryFirstCombiner Tests
-# ============================================================
-
-
-class TestPrimaryFirstCombiner:
-    """Test suite for PrimaryFirstCombiner."""
-
-    def test_primary_used_when_present(self):
-        combiner = PrimaryFirstCombiner(presence_eps=0.01, secondary_threshold=0.1, secondary_mode="max")
-        primary = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
-        secondary = torch.tensor([[0.9, 0.9], [0.2, 0.3]])
-        result = combiner([primary, secondary], [1.0, 1.0])
-
-        # protein 0: primary present, keep primary
-        # protein 1: primary absent, use secondary (thresholded)
-        torch.testing.assert_close(result[1], secondary[1])
-
-    def test_primary_first_by_name(self):
-        """Verify primary is identified by name even if it's not the first in the list."""
-        combiner = PrimaryFirstCombiner(
-            primary_name="diamond",
-            presence_eps=0.01,
-            secondary_mode="max"
-        )
-        
-        # diamond is at index 1
-        protein_cnn = torch.tensor([[0.8, 0.8], [0.8, 0.8]])
-        diamond = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
-        
-        scores = [protein_cnn, diamond]
-        names = ["protein_cnn", "diamond"]
-        
-        result = combiner(scores, [1.0, 1.0], member_names=names)
-        
-        # protein 0: diamond present, use diamond (even though protein_cnn is at index 0 and more dense)
-        torch.testing.assert_close(result[0], diamond[0])
-        # protein 1: diamond absent, use protein_cnn
-        torch.testing.assert_close(result[1], protein_cnn[1])
-
-    def test_invalid_secondary_mode_raises(self):
-        with pytest.raises(ValueError, match="Invalid secondary_mode"):
-            PrimaryFirstCombiner(secondary_mode="sum")
-
-
-# ============================================================
 # Labelwise Resolver Weight Tests
 # ============================================================
 
@@ -417,7 +330,7 @@ class _LabelwiseResolver:
 
 
 class TestLabelwiseResolverWeights:
-    """Test labelwise resolver weights support in _BaseWeightedCombiner."""
+    """Test labelwise resolver weights support in WeightedSumCombiner."""
 
     def test_labelwise_weights_broadcast(self):
         weights = torch.tensor([
@@ -456,23 +369,6 @@ class TestLabelwiseResolverWeights:
 class TestScenarios:
     """Test the recommended scenario configurations from the docs."""
 
-    def test_independent_evidence_noisy_or(self):
-        """Independent Evidence: NoisyORCombiner with ignore_missing."""
-        combiner = NoisyORCombiner(ignore_missing=True, presence_eps=1e-8)
-        # 3 models on different features, all have predictions
-        scores = [
-            torch.tensor([[0.7, 0.3]]),  # Sequence model
-            torch.tensor([[0.5, 0.6]]),  # PPI model
-            torch.tensor([[0.3, 0.8]]),  # Structure model
-        ]
-        weights = [1.0, 1.0, 1.0]
-
-        result = combiner(scores, weights)
-        assert result.shape == (1, 2)
-        # NoisyOR should be >= max of individual probabilities
-        assert result[0, 0].item() >= 0.7
-        assert result[0, 1].item() >= 0.8
-
     def test_expert_voting_weighted_sum(self):
         """Expert Voting: WeightedSumCombiner with normalize_weights=True."""
         combiner = WeightedSumCombiner(normalize_weights=True)
@@ -488,34 +384,6 @@ class TestScenarios:
         # Should be average
         expected = torch.tensor([[(0.7 + 0.8 + 0.6) / 3, (0.3 + 0.2 + 0.4) / 3]])
         torch.testing.assert_close(result, expected, atol=1e-5, rtol=1e-5)
-
-    def test_conflict_resolution_logit_mean(self):
-        """Conflict Resolution: LogitMeanCombiner lets strong opinions win."""
-        combiner = LogitMeanCombiner(normalize_weights=True)
-        # Two models disagree: 0.9 vs 0.1
-        scores = [
-            torch.tensor([[0.9]]),
-            torch.tensor([[0.1]]),
-        ]
-        weights = [1.0, 1.0]
-
-        result = combiner(scores, weights)
-        # In logit space: logit(0.9)=2.2, logit(0.1)=-2.2, mean=0, sigmoid(0)=0.5
-        assert result[0, 0].item() == pytest.approx(0.5, abs=0.05)
-
-    def test_discovery_recall_max(self):
-        """Discovery/Recall: MaxCombiner with ignore_missing."""
-        combiner = MaxCombiner(ignore_missing=True, presence_eps=1e-8)
-        scores = [
-            torch.tensor([[0.0, 0.9]]),  # Model A sees label 1
-            torch.tensor([[0.8, 0.0]]),  # Model B sees label 0
-        ]
-        weights = [1.0, 1.0]
-
-        result = combiner(scores, weights)
-        # Should find both labels
-        expected = torch.tensor([[0.8, 0.9]])
-        torch.testing.assert_close(result, expected, atol=1e-6, rtol=1e-5)
 
     def test_alpha_weighting_protein_cnn(self):
         """Alpha-Weighting: AlphaWeightResolver for protein-CNN trade-off."""
@@ -583,75 +451,33 @@ class _PredictOnlyEstimator:
 
 
 class TestAdditionalCombinerRobustness:
-    def test_logit_mean_ignore_missing_returns_zero_for_all_missing_label(self):
-        combiner = LogitMeanCombiner(
-            normalize_weights=True,
-            ignore_missing=True,
-            presence_eps=1e-8,
+    def test_primary_fallback_with_several_primaries(self):
+        # Proteins 1 and 2 have a hit from one of the two primaries: the other members
+        # are silenced there; protein 0 keeps every member.
+        resolver = PrimaryFallbackWeightResolver(["diamond", "mmseqs"], presence_eps=0.01)
+        diamond = torch.tensor([[0.0], [0.9], [0.0]])
+        mmseqs = torch.tensor([[0.0], [0.0], [0.8]])
+        a, b = torch.ones(3, 1), torch.ones(3, 1)
+
+        w = resolver.resolve(["a", "diamond", "b", "mmseqs"], [1.0, 1.0, 1.0, 1.0], [a, diamond, b, mmseqs])
+
+        torch.testing.assert_close(
+            w[:, :, 0],
+            torch.tensor([[1.0, 0.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0]]),
         )
-        scores = [
-            torch.tensor([[0.0, 0.8]]),
-            torch.tensor([[0.0, 0.0]]),
-        ]
 
-        result = combiner(scores, [1.0, 1.0])
-
-        torch.testing.assert_close(result, torch.tensor([[0.0, 0.8]]), atol=1e-6, rtol=1e-5)
-
-    def test_labelwise_reliability_zero_weight_returns_zero_not_half(self):
-        combiner = LabelwiseReliabilityLogitCombiner(
-            reliability=[[0.0, 1.0], [0.0, 1.0]],
-            normalize_weights=True,
-        )
-        scores = [
-            torch.tensor([[0.8, 0.8]]),
-            torch.tensor([[0.4, 0.2]]),
-        ]
-
-        result = combiner(scores, [1.0, 1.0])
-
-        assert result[0, 0].item() == pytest.approx(0.0, abs=1e-7)
-        assert 0.0 < result[0, 1].item() < 1.0
-
-    def test_noisy_or_ignore_missing_all_missing_returns_zero(self):
-        combiner = NoisyORCombiner(ignore_missing=True, presence_eps=1e-8)
-        scores = [torch.zeros(1, 2), torch.zeros(1, 2)]
-
-        result = combiner(scores, [1.0, 1.0])
-
-        torch.testing.assert_close(result, torch.zeros(1, 2))
-
-    def test_identity_veto_resolver_silences_standard_members_when_veto_active(self):
-        resolver = IdentityVetoWeightResolver(veto_members=["diamond"], presence_eps=0.01)
+    def test_primary_fallback_gates_weighted_mean(self):
         combiner = WeightedSumCombiner(
             normalize_weights=True,
-            ignore_missing=True,
-            presence_eps=1e-8,
-            weight_resolver=resolver,
+            weight_resolver=PrimaryFallbackWeightResolver("diamond", presence_eps=0.01),
         )
         diamond = torch.tensor([[0.2, 0.0], [0.0, 0.0]])
         neural = torch.tensor([[0.9, 0.9], [0.4, 0.6]])
 
-        result = combiner(
-            [diamond, neural],
-            [1.0, 1.0],
-            member_names=["diamond", "neural"],
-        )
+        result = combiner([diamond, neural], [1.0, 1.0], member_names=["diamond", "neural"])
 
-        expected = torch.tensor([[0.2, 0.0], [0.4, 0.6]])
-        torch.testing.assert_close(result, expected)
-
-    def test_identity_veto_resolver_with_several_standard_members(self):
-        resolver = IdentityVetoWeightResolver(veto_members=["diamond"], presence_eps=0.01)
-        diamond = torch.tensor([[0.0], [0.9], [0.8]])  # veto on proteins 1 and 2
-        a, b = torch.ones(3, 1), torch.ones(3, 1)
-
-        w = resolver.resolve(["a", "b", "diamond"], [1.0, 1.0, 1.0], [a, b, diamond])
-
-        torch.testing.assert_close(
-            w[:, :, 0],
-            torch.tensor([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0]]),
-        )
+        # protein 0: diamond alone; protein 1: mean of both (diamond scores are 0)
+        torch.testing.assert_close(result, torch.tensor([[0.2, 0.0], [0.2, 0.3]]))
 
     def test_member_batch_label_weight_tensor_is_applied_elementwise(self):
         weights = torch.tensor([
@@ -800,7 +626,7 @@ class TestAlphaWeightResolverPerAspect:
 
     def test_weighted_sum_applies_labelwise_alphas(self):
         combiner = WeightedSumCombiner(
-            normalize_weights=False, ignore_missing=False,
+            normalize_weights=False,
             weight_resolver=AlphaWeightResolver(self.ALPHAS, label_aspects=self.ASPECTS),
         )
         diamond = torch.tensor([[1.0, 0.0]])

@@ -254,26 +254,17 @@ class TestFilePredictionEnsembleMemberRobustness:
 
         assert triples[0].member_name == "diamond"
 
-    def test_to_config_preserves_load_parameters(self, tmp_path):
+    def test_custom_delimiter(self, tmp_path):
         csv_file = tmp_path / "preds.psv"
         csv_file.write_text(
             "protein_id|go_term_id|score\n"
             "P1|GO:0001|0.9\n"
         )
-        member = FilePredictionEnsembleMember(
-            "baseline",
-            str(csv_file),
-            weight=0.25,
-            delimiter="|",
-        )
+        member = FilePredictionEnsembleMember("baseline", str(csv_file), weight=0.25, delimiter="|")
 
-        assert member.to_config() == {
-            "_target_": "profuse.models.ensemble.base.FilePredictionEnsembleMember",
-            "name": "baseline",
-            "filepath": str(csv_file),
-            "weight": 0.25,
-            "delimiter": "|",
-        }
+        triples = member.predict_triples(BatchProteinInput(protein_ids=["P1"]))
+
+        assert [(t.protein_id, t.go_term_id, t.score) for t in triples] == [("P1", "GO:0001", 0.9)]
 
 
 def test_batch_lookup_handles_duplicates_missing_and_order(tmp_path):

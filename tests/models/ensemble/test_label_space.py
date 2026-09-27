@@ -8,7 +8,6 @@ import pytest
 import torch
 from profuse.models.ensemble.base import (
     BatchLocalLabelSpace,
-    GlobalDynamicLabelSpace,
     GlobalFixedLabelSpace,
     MemberPrediction,
 )
@@ -247,22 +246,6 @@ class TestAdditionalLabelSpacePolicies:
     def test_invalid_unknown_label_policy_raises(self):
         with pytest.raises(ValueError, match="unknown_label_policy"):
             GlobalFixedLabelSpace({"GO:0001": 0}, unknown_label_policy="ignore")
-
-    def test_global_dynamic_label_space_grows_without_reordering(self):
-        ls = GlobalDynamicLabelSpace()
-        first = [
-            MemberPrediction("P1", "GO:0002", 0.4),
-            MemberPrediction("P1", "GO:0001", 0.8),
-        ]
-        ls.build_label_space(first)
-        assert ls.label_map == {"GO:0002": 0, "GO:0001": 1}
-
-        second = [MemberPrediction("P2", "GO:0003", 0.7)]
-        ls.build_label_space(second)
-        assert ls.label_map == {"GO:0002": 0, "GO:0001": 1, "GO:0003": 2}
-
-        tensor = ls.map_triples_to_tensor(second, ["P2"], torch.device("cpu"))
-        torch.testing.assert_close(tensor, torch.tensor([[0.0, 0.0, 0.7]]))
 
     def test_batch_local_label_space_resets_each_batch(self):
         ls = BatchLocalLabelSpace()

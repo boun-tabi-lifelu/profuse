@@ -54,56 +54,6 @@ def test_load_model_from_hf_preserves_class_specific_loader(monkeypatch, tmp_pat
     assert _CustomHFLoaderModel.last_call["repo_id"] == "my-org/custom-loader-model"
 
 
-def test_load_model_from_hf_preserves_ensemble_loader(monkeypatch, tmp_path):
-    import profuse.models.ensemble.hub as ensemble_hub_module
-
-    config_path = tmp_path / "config.json"
-    config_path.write_text('{"model_key": "ensemble"}')
-
-    calls = {}
-
-    def fake_resolve_pretrained_config_path(repo_id, **kwargs):
-        assert repo_id == "my-org/my-ensemble-model"
-        return str(config_path)
-
-    def fake_from_pretrained(cls, repo_id, **kwargs):
-        calls["repo_id"] = repo_id
-        calls["kwargs"] = kwargs
-        return {"loaded_from_ensemble_loader": True, "repo_id": repo_id}
-
-    def fail_generic_loader(*args, **kwargs):
-        raise AssertionError("generic HF loader must not be used for ensemble repos")
-
-    monkeypatch.setattr(
-        inference_module,
-        "resolve_pretrained_config_path",
-        fake_resolve_pretrained_config_path,
-    )
-    monkeypatch.setattr(
-        ensemble_hub_module.HubEnsembleModel,
-        "from_pretrained",
-        classmethod(fake_from_pretrained),
-    )
-    monkeypatch.setattr(inference_module, "load_pretrained_model", fail_generic_loader)
-
-    cfg = OmegaConf.create(
-        {
-            "inference": {
-                "hf_repo_id": "my-org/my-ensemble-model",
-                "hf_local_files_only": True,
-                "strict": False,
-            }
-        }
-    )
-
-    loaded = _load_model_from_hf(cfg, map_location="cpu")
-
-    assert loaded["loaded_from_ensemble_loader"] is True
-    assert calls["repo_id"] == "my-org/my-ensemble-model"
-    assert calls["kwargs"]["local_files_only"] is True
-    assert calls["kwargs"]["map_location"] == "cpu"
-
-
 def test_load_model_from_hf_supports_hub_style_repo(monkeypatch, tmp_path):
     model = ProteinCNN.from_config(
         ProteinCNNConfig(
