@@ -591,7 +591,53 @@ def block_propmode():
                      "`max`, step 0.01 (CAFA2/3, DeepGOPlus)", "Δ (max − fill)"], rows)
 
 
+MAXONLY = OUT / "propmode_maxonly"
+REV_ROWS = [  # label, eval dirs (seeds), keys of the max-only runs (same order)
+    ("DeepGOCNN, released predictions", ["A0_dgp_released"], ["A0"]),
+    ("DeepGOCNN, authors' code, profuse labels, one joint model (3 seeds)", SEED_GROUPS[0][1], ["C1s0", "C1s1", "C1s2"]),
+    ("DeepGOCNN, authors' code, profuse labels, one model per sub-ontology", ["C2_deepgocnn_profusedata_peraspect"], ["C2"]),
+    ("ProteinCNN (profuse), one model per sub-ontology (3 seeds)", SEED_GROUPS[1][1], ["M4rs0", "M4rs1", "M4rs2"]),
+]
+
+
+def maxonly_values(keys):
+    vals = []
+    for k in keys:
+        row = []
+        for a in ASPECTS:
+            f = MAXONLY / k / a / "metrics_best.csv"
+            if not f.exists():
+                return pd.DataFrame(columns=ASPECTS)
+            m = pd.read_csv(f)
+            row.append(float(m[m.best_metric == "f"].f.iloc[0]))
+        vals.append(row)
+    return pd.DataFrame(vals, columns=ASPECTS)
+
+
+def _ms(v):
+    if not len(v):
+        return "PENDING"
+    if len(v) == 1:
+        return " / ".join(fmt(v[a].iloc[0]) for a in ASPECTS)
+    sd = v.std(ddof=1)
+    return " / ".join(f"{v[a].mean():.3f}±{sd[a]:.3f}" for a in ASPECTS)
+
+
+def block_revision_table():
+    rows = [["DeepGOCNN, as published (DeepGOPlus paper, Table 2)", "0.420 / 0.378 / 0.607", "–", "–", "–"]]
+    for lab, models, keys in REV_ROWS:
+        dgp = seed_values(models, "dgp", "paper", "dgp")
+        fill = seed_values(models, "profuse", "default", "unrestricted")
+        mx = maxonly_values(keys)
+        delta = ("PENDING" if not (len(fill) and len(mx)) else
+                 " / ".join(f"{mx[a].mean() - fill[a].mean():+.3f}" for a in ASPECTS))
+        rows.append([lab, _ms(dgp), _ms(fill), _ms(mx), delta])
+    return md_table(["Model", "DeepGOPlus protocol", "profuse protocol, `fill` (CAFA5)",
+                     "profuse protocol, `max` (CAFA2/3)", "Δ `max` − `fill`"], rows)
+
+
 BLOCKS = {
+    "revision_table": block_revision_table,
     "propmode": block_propmode,
     "deepgoplus_ensemble": block_deepgoplus_ensemble,
     "deepgoplus_ensemble_detail": block_deepgoplus_ensemble_detail,

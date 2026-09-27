@@ -116,7 +116,7 @@ Numbers are unweighted Fmax, MFO / BPO / CCO.
 |---|---|---|---|---|
 | A1 | **The min50 vocabulary leaks test labels.** Term support is counted on train + test, not on train only. | A train-only count keeps 624 / 3,604 / 529 terms. The released vocabulary has 633 / 3,642 / 533: the extra 9 / 38 / 4 terms are there only because of test annotations (minimum train support 44 / 44 / 48). **Impact is negligible: ≤ 0.001 Fmax** (Section 1.5). The leaked terms touch 0.42% / 0.42% / 0.05% of test pairs, and removing them changes ProteinCNN from 0.4677 / 0.4134 / 0.5756 to 0.4684 / 0.4143 / 0.5757. DeepGOPlus counts on train only (verified). DeepFRI counts on all chains by design, and our `pdbch` benchmark inherits that. | `profuse create-dataset --support-threshold` → `prune_go_terms_by_support` over all records (`profuse/create_dataset.py`, `profuse/data/dataset.py`); runtime `dataset.support_threshold` in `profuse/data/dataset_manager.py` | **Low priority; no retraining needed for this comparison.** Count support on the train split only in the pipeline, and disclose it for the current release: "vocabulary selection counted test annotations for 51 terms; removing them changes Fmax by ≤ 0.001". Rebuild `profuse-cafa3-L-min50` and `-min10` at the next release, and check the CAFA5 `-l-min*` releases, which use the same path. |
 | A2 | **The min50 test GT is cut to the training vocabulary.** DeepGOPlus and CAFA do not do this. | It inflates Fmax by about +0.021 / +0.007 / +0.003 for ProteinCNN and +0.019 / +0.008 / +0.003 for DeepGOCNN (Section 1.4). The rebuttal's 0.468 / 0.413 / 0.576 uses the cut GT. | `profuse-cafa3-l-min50/test_annotations.tsv` (same pruning as A1) | Evaluate against the full propagated test GT (`data/benchmarks/cafa3`, the `unrestricted` column), or ship the full test annotations in the label-variant releases. State which GT the paper uses. |
-| A3 | **The prediction propagation mode is not stated, and the conventions differ.** profuse's defaults (`--propagate-mode fill --th-step 0.001`, `norm=cafa`) are the **CAFA5 Kaggle** settings. DeepGOPlus's evaluator and the CAFA2/3 assessment code use **`max`**. | Sources are in Stage 3, "Propagation mode". `max − fill` is ≥ 0 for every model, and largest on MFO: +0.005 (joint DeepGOCNN, 3 seeds), +0.010 (ProteinCNN, 3 seeds), +0.027 (rebuttal ProteinCNN run). BPO/CCO ≤ +0.004. The threshold step alone changes Fmax by ≤ 0.001. The ProteinCNN − DeepGOCNN conclusions are the same under both modes. | `profuse/cli.py` (`benchmark run` / `evaluate` defaults), `profuse/evaluation/evaluator.py` | **Keep `fill` (the CAFA5 protocol) as the primary setting, and state it in the paper.** Report `max` as a sensitivity row next to CAFA3 / DeepGOPlus numbers, since that is their convention. Pick the mode once and use it for all models; quoting whichever mode is higher per model would be cherry-picking. See Stage 3 for the suggested sentence. |
+| A3 | **The prediction propagation mode is not stated, and the conventions differ.** profuse's defaults (`--propagate-mode fill --th-step 0.001`, `norm=cafa`) are the **CAFA5 Kaggle** settings. DeepGOPlus's evaluator and the CAFA2/3 assessment code use **`max`**. | Sources are in Stage 3, "Propagation mode". `max − fill` is ≥ 0 for every CNN model we evaluated (not guaranteed for ensembles), and largest on MFO: +0.005 (joint DeepGOCNN, 3 seeds), +0.010 (ProteinCNN, 3 seeds), +0.027 (rebuttal ProteinCNN run). BPO/CCO ≤ +0.005. The threshold step alone changes Fmax by ≤ 0.001. The ProteinCNN − DeepGOCNN conclusions are the same under both modes. | `profuse/cli.py` (`benchmark run` / `evaluate` defaults), `profuse/evaluation/evaluator.py` | **Keep `fill` (the CAFA5 protocol) as the primary setting, and state it in the paper.** Report `max` as a sensitivity row next to CAFA3 / DeepGOPlus numbers, since that is their convention. Pick the mode once and use it for all models; quoting whichever mode is higher per model would be cherry-picking. See Stage 3 for the suggested sentence. |
 | A4 | **The rebuttal compared numbers from different protocols.** It set our min50 / `fill` result beside DeepGOPlus's all-relation GT result and called the settings "closely resembling". | ProteinCNN − DeepGOCNN, MFO / BPO / CCO. **Rebuttal (cross-protocol):** +0.048 / +0.035 / −0.031. **Same data and evaluation** (profuse, `unrestricted`, 3 seeds each): +0.004 / +0.076 / +0.000 against joint DeepGOCNN (C1), and +0.008 / +0.004 / +0.000 against per-aspect DeepGOCNN (C2). The rebuttal ProteinCNN run (M4, 0.468 MFO on min50) is also a favourable draw: the seed mean on that protocol is 0.459 ± 0.002. | rebuttal text | Replace the claim with "profuse reproduces DeepGOCNN" and same-protocol numbers (see "Suggested text for the revision"). Say that the DeepGOPlus data were re-evaluated through profuse. |
 | A5 | **The DeepFRI / StructGNN-ESM comparison is only partly checked.** | **Checked:** `pdbch` is DeepFRI's released data, unchanged (489 / 1,943 / 320 terms, DeepFRI's split). The vocabulary selection (all chains, `49 < n ≤ 5000`) and the vocabulary-cut GT therefore match DeepFRI's own protocol, so the vocabulary cut is not an issue there. **Not checked:** (i) whether our evaluation re-propagated the `pdbch` GT (`is_a`+`part_of` with some `go.obo`), adding generic ancestors that DeepFRI's ≤ 5000 bound removed; (ii) the evaluator settings (`fill` vs `max`, threshold grid) against DeepFRI's Fmax over the fixed 489 / 1,943 / 320 terms. The StructGNN-ESM result files (0.692 / 0.557 / 0.670) were not found under `results*/` or `/cta/share/users/profuse/results`. | rebuttal text; `profuse/data/io/pdbch.py`; `models/pdbch/*/deepfri_*` | Locate the StructGNN-ESM predictions and eval command. Re-score them and DeepFRI predictions (a) against the annotation file with no re-propagation, restricted to DeepFRI's terms, and (b) with DeepFRI's own evaluation code. |
 
@@ -1198,14 +1198,16 @@ Every step here runs through profuse code:
   default mode (new `sensitivity: default`), e-value 1e-3, 25 targets.
 - **CNN member.** A prediction CSV (`FilePredictionEnsembleMember`). For the
   per-aspect ProteinCNN / DeepGOCNN C1 runs, each aspect's file is its own `cnn` member.
-- **Combination.** `EnsembleModel` + `WeightedSumCombiner(normalize_weights=False,
-  ignore_missing=False)` + `AlphaWeightResolver` with per-aspect alphas
+- **Combination.** `EnsembleModel` + `WeightedSumCombiner(normalize_weights=False)` +
+  `AlphaWeightResolver` with per-aspect alphas
   (`{diamond: {MFO: 0.55, BPO: 0.59, CCO: 0.46}, cnn: 1 - those}`) and `go_obo`.
   Each term gets its own namespace's alpha, as in `evaluate_deepgoplus.py@7fb4af4`, so
-  one pass covers all three aspects. This is
-  `profuse/conf/ensemble_combiner/deepgoplus.yaml`. The default `weighted_sum.yaml`
-  (`ignore_missing: true`) is **not** DeepGOPlus: it gives a term with no DIAMOND
-  support the full CNN score.
+  one pass covers all three aspects. A score a member did not produce counts as 0, as
+  in DeepGOPlus. This is `profuse/conf/ensemble_combiner/deepgoplus.yaml`. The default
+  `weighted_sum.yaml` is a plain weighted mean with equal, normalised member weights,
+  so it is **not** DeepGOPlus: it ignores the per-aspect alphas. (Before `c50452e`,
+  `WeightedSumCombiner` also had an `ignore_missing` option, whose default `true` gave
+  a term with no DIAMOND support the full CNN score; that option has been removed.)
 - **Evaluation inputs.** The DeepGOPlus evaluator scores the combined all-namespace
   output, so predictions propagate across namespaces as in their code. `profuse
   benchmark run` scores the per-aspect split (namespace terms minus the root).
@@ -1279,58 +1281,127 @@ What the tables show:
 
 ## Suggested text for the revision
 
-Written for the revised manuscript. It replaces the CAFA3 / DeepGOCNN part of
-the author-discussion statement. The PDB / DeepFRI part should stay out until
-Issue A5 is checked.
+For the revised manuscript. It replaces the CAFA3 / DeepGOCNN part of the
+author-discussion statement.
 
-> **Comparison with DeepGOPlus on CAFA3.** profuse's CAFA3 benchmark and the
-> DeepGOPlus CAFA3 release are built from the same CAFA3 files, with identical
-> training and test proteins, sequences and GO release. They differ in label
-> construction. DeepGOPlus propagates annotations over all GO relationship
-> types, including *regulates*, *has_part* and *occurs_in*, across
-> sub-ontologies. profuse follows the CAFA convention of *is_a* and *part_of*
-> within each sub-ontology. To compare under one protocol, we first
-> re-evaluated the released DeepGOPlus predictions and reproduced the
-> published Fmax exactly with the DeepGOPlus protocol (DeepGOCNN
-> 0.420/0.378/0.607; DeepGOPlus 0.544/0.469/0.623; MFO/BPO/CCO). We then
-> retrained DeepGOCNN with the authors' code on profuse labels. Under the
-> profuse protocol (*is_a*/*part_of* propagation, all test annotations,
-> unweighted protein-centric Fmax; mean ± s.d. over three seeds), DeepGOCNN
-> achieves 0.435±0.002/0.325±0.002/0.588±0.002 and profuse's ProteinCNN
-> 0.438±0.003/0.401±0.012/0.588±0.007. The BPO difference comes from the
-> training regime, not the architecture. DeepGOCNN trains one model for all
-> three sub-ontologies, so proteins without BP annotations act as negatives
-> for every BP term. Trained as one model per sub-ontology, as profuse does,
-> DeepGOCNN reaches 0.430/0.397/0.588. profuse therefore reproduces this
-> established approach, and its per-sub-ontology training avoids a bias of
-> joint training. The all-relationship propagation raises BPO and CCO Fmax by
-> about 0.06 and 0.02 for all models we evaluated. This accounts for most of
-> the gap between the published DeepGOCNN numbers and ours.
+- The PDB / DeepFRI part should stay out until Issue A5 is checked.
+- Ensemble (DIAMOND + CNN) results are left out on purpose; see Stage 5.
+- All numbers in the table below are generated from the evaluation outputs.
 
-Suggested table (Fmax, MFO / BPO / CCO):
+> **Comparison with DeepGOCNN on CAFA3.** profuse's CAFA3 benchmark and the
+> CAFA3 release of DeepGOPlus are built from the same CAFA3 files. They share
+> the same 3,328 test targets (the CAFA3 no-knowledge and limited-knowledge
+> benchmarks), the same training proteins (66,840 of DeepGOPlus's 66,841; the
+> remaining protein's only annotation is absent from the ontology), the same
+> sequences and the same GO release (2016-01-16). They differ in how
+> annotations are propagated. DeepGOPlus propagates over all GO relationship
+> types, including *regulates*, *has_part* and *occurs_in*, and across
+> sub-ontologies. profuse follows the CAFA convention and propagates over
+> *is_a* and *part_of* within each sub-ontology. The two conventions define
+> different test sets (1,137/2,392/1,265 vs 1,085/2,130/1,094 annotated
+> proteins for MFO/BPO/CCO), so we evaluated every model under both
+> protocols.
+>
+> The *DeepGOPlus protocol* is the authors' evaluation script
+> (`evaluate_deepgoplus.py`, CNN predictions only). It scores predictions
+> against the all-relationship ground truth and, at each threshold
+> *t* ∈ {0, 0.01, …, 1}, adds all ancestors of every term scored ≥ *t*.
+>
+> The *profuse protocol* scores predictions against the CAFA3 ground truth
+> propagated over *is_a* and *part_of*. The ground truth is not restricted to
+> any training vocabulary, and the root terms are excluded. We report
+> unweighted protein-centric Fmax: precision is averaged over proteins with at
+> least one prediction and recall over all annotated proteins, at thresholds
+> 0.001–0.999 in steps of 0.001. Prediction scores are propagated to ancestors
+> with the CAFA5 rule (`fill`): a term that has its own score keeps it, and
+> only terms without a score take the maximum score of their descendants. The
+> CAFA2/3 assessments and DeepGOPlus instead always take the maximum (`max`).
+> We therefore also report the profuse protocol with `max`, which is the only
+> setting changed.
+>
+> Evaluating the released DeepGOCNN predictions with the authors' script
+> reproduces the published Fmax exactly (0.420/0.378/0.607). We then
+> retrained DeepGOCNN with the authors' code and unchanged hyperparameters on
+> the profuse training labels (GO terms with at least 50 annotated proteins),
+> over three seeds. We trained it both as the original single model over all
+> three sub-ontologies and as one model per sub-ontology. We also trained
+> profuse's ProteinCNN (one model per sub-ontology, three seeds) on the same
+> labels.
+>
+> Under the profuse protocol with `fill`, DeepGOCNN (single model) achieves
+> 0.435±0.002/0.325±0.002/0.588±0.002 and ProteinCNN
+> 0.438±0.003/0.401±0.012/0.588±0.007 (Table X). The BPO difference is due to
+> the training regime rather than the architecture. In the single model,
+> proteins without BP annotations act as negatives for every BP term. Trained
+> per sub-ontology, DeepGOCNN reaches 0.430/0.397/0.588, on par with
+> ProteinCNN. The all-relationship propagation of DeepGOPlus raises BPO and CCO
+> Fmax by about 0.06 and 0.02 for every model (Table X, first vs second
+> column). This accounts for most of the difference between the published
+> DeepGOCNN numbers and ours.
+>
+> Replacing `fill` with `max` raises Fmax by +0.005 to +0.010 on MFO and by at
+> most +0.005 on BPO and CCO (Table X, last column). Models whose scores more
+> often violate the ontology (a child term scored above its parent) change
+> more, because `max` repairs these violations while `fill` scores the
+> predictions as they are. The choice of rule does not change any of the
+> comparisons above.
 
-| Model | DeepGOPlus protocol | profuse protocol |
-|---|---|---|
-| DeepGOCNN, as published | 0.420 / 0.378 / 0.607 | – |
-| DeepGOCNN, released predictions | 0.420 / 0.378 / 0.607 | 0.419 / 0.310 / 0.581 |
-| DeepGOCNN, authors' code, profuse labels, joint (3 seeds) | 0.435 / 0.393 / 0.601 | 0.435 / 0.325 / 0.588 |
-| DeepGOCNN, authors' code, profuse labels, per sub-ontology | 0.433 / 0.493 / 0.605 | 0.430 / 0.397 / 0.588 |
-| ProteinCNN (profuse), 3 seeds | 0.446 / 0.483 / 0.608 | 0.438 / 0.401 / 0.588 |
-| DeepGOPlus (DIAMOND + DeepGOCNN), as published / via profuse ensemble | 0.544 / 0.469 / 0.623 | 0.544 / 0.405 / 0.607 |
+**Table X** (Fmax, MFO / BPO / CCO; mean ± s.d. over three seeds where marked):
 
-Take all numbers from the generated tables above if they are regenerated.
+<!-- BEGIN:revision_table -->
+| Model | DeepGOPlus protocol | profuse protocol, `fill` (CAFA5) | profuse protocol, `max` (CAFA2/3) | Δ `max` − `fill` |
+|---|---|---|---|---|
+| DeepGOCNN, as published (DeepGOPlus paper, Table 2) | 0.420 / 0.378 / 0.607 | – | – | – |
+| DeepGOCNN, released predictions | 0.420 / 0.378 / 0.607 | 0.419 / 0.310 / 0.581 | 0.424 / 0.315 / 0.585 | +0.006 / +0.005 / +0.003 |
+| DeepGOCNN, authors' code, profuse labels, one joint model (3 seeds) | 0.435±0.004 / 0.393±0.002 / 0.601±0.001 | 0.435±0.002 / 0.325±0.002 / 0.588±0.002 | 0.440±0.002 / 0.325±0.001 / 0.588±0.002 | +0.005 / +0.001 / +0.001 |
+| DeepGOCNN, authors' code, profuse labels, one model per sub-ontology | 0.433 / 0.493 / 0.605 | 0.430 / 0.397 / 0.588 | 0.439 / 0.400 / 0.589 | +0.009 / +0.003 / +0.002 |
+| ProteinCNN (profuse), one model per sub-ontology (3 seeds) | 0.446±0.008 / 0.483±0.008 / 0.608±0.006 | 0.438±0.003 / 0.401±0.012 / 0.588±0.007 | 0.448±0.009 / 0.403±0.011 / 0.592±0.005 | +0.010 / +0.002 / +0.004 |
+<!-- END:revision_table -->
 
-Points to settle before submission:
+**How each column is obtained:**
 
-- **Propagation mode (Issue A3; Stage 3, "Propagation mode").** The rows above
-  use profuse defaults, which are the CAFA5 Kaggle protocol (`fill`, step
-  0.001). State this, and add a `max` sensitivity row or footnote: +0.005 /
-  +0.010 MFO for DeepGOCNN / ProteinCNN seed means, and ≤ +0.004 elsewhere.
-  Do not mix modes across rows.
-- **Ensembles (Stage 5).** For ensemble rows, re-tune the DIAMOND weight per
-  CNN on a validation split, and add per-aspect DeepGOCNN (C2) as a member.
-- **Methods text.** Say that the min50 vocabulary cut is not used for these
-  comparisons (§1.4).
+| Column | Evaluator | Ground truth (test proteins with GT) | Prediction propagation | Thresholds | Where in this report |
+|---|---|---|---|---|---|
+| DeepGOPlus protocol | `deepgoplus_eval_2019.py` (= `evaluate_deepgoplus.py@7fb4af4`, alpha = 0) | `data-cafa.tar.gz` `test_data.pkl`: all relation types, across sub-ontologies, not cut to a vocabulary (1,137 / 2,392 / 1,265) | all ancestors of terms ≥ τ (≡ `max` over the all-relation graph) | 0.00 … 1.00, step 0.01 | `eval/<model>/dgp_eval/dgp/*.json` |
+| profuse, `fill` (CAFA5) | `profuse benchmark run data/benchmarks/cafa3` (defaults) | CAFA3 leaves, `is_a`+`part_of` within sub-ontology, roots excluded, not cut to a vocabulary (1,085 / 2,130 / 1,094) | `fill` (CAFA5 Kaggle rule) | 0.001 … 0.999, step 0.001 | `eval/<model>/profuse_eval/unrestricted/default/` |
+| profuse, `max` (CAFA2/3) | same, `--propagate-mode max` | same | `max` | same (step 0.001) | `propmode_maxonly/<model>/` |
+
+All three columns use unweighted protein-centric Fmax with CAFA normalisation:
+precision is averaged over proteins with ≥ 1 prediction at τ, and recall over
+all GT proteins. The models were trained on the min50 vocabulary, but their
+test GT is **not** cut to that vocabulary.
+
+**How the propagation mode changes the numbers.** These are the values
+behind the last column and the `fill` / `max` columns:
+
+- `max` never lowers a CNN's Fmax here. The change is concentrated in MFO.
+  The size tracks each model's hierarchy-violation rate (Stage 3,
+  "Propagation mode"):
+  - joint DeepGOCNN, fewest violations: smallest change;
+  - ProteinCNN runs, most violations: largest change.
+- BPO and CCO move by ≤ 0.005 for every model.
+- The comparisons are unchanged under both modes:
+  - ProteinCNN − joint DeepGOCNN: `fill` +0.004 / +0.076 / +0.000, `max` +0.009 / +0.077 / +0.004;
+  - ProteinCNN − per-sub-ontology DeepGOCNN: `fill` +0.008 / +0.004 / +0.000, `max` +0.009 / +0.003 / +0.003.
+- The rebuttal's ProteinCNN run is the extreme case: MFO +0.027 (0.468 →
+  0.495 on its min50 GT, step held at 0.001). This is one more reason not to
+  reuse its numbers.
+
+**Notes for the authors (not for the manuscript):**
+
+- Report the `fill` column as the primary result, because it is the CAFA5
+  protocol and profuse's default. Keep `max` as the sensitivity column. Never
+  take the better of the two per row.
+- The DeepGOPlus-protocol column scores retrained models against a ground
+  truth their training labels do not follow (all relations vs
+  `is_a`+`part_of`). It is there to connect to the published number, not to
+  rank models.
+- Describe the training vocabulary as "GO terms with at least 50 annotated
+  training proteins". The current release counted test annotations for 51 of
+  its 4,808 terms, which changes Fmax by ≤ 0.001 (Issue A1, §1.5). Fix it in
+  the next data release.
+- Do not reuse the rebuttal numbers (0.468 / 0.413 / 0.576). They use the
+  vocabulary-cut GT (§1.4) and a favourable run (Seed variance).
 
 ---
 
@@ -1567,6 +1638,20 @@ for m in M4 C1; do for a in MFO BPO CCO; do
     --split test --go-obo data/benchmarks/cafa3/go.obo --ia-file data/benchmarks/cafa3/IA_computed.txt \
     --save-dir $O/leak_check/eval/$m/unrestricted_gt/$a
 done; done
+
+# Revision table, `max` column: only the propagation mode changes (step stays 0.001)
+J=$O/propmode_maxonly; mkdir -p $J
+for spec in A0:$O/A0_released_preds/csv/predictions_A0 C1s0:$O/eval/C1_deepgocnn_profusedata/csv/predictions \
+            C1s1:$O/eval/C1_deepgocnn_profusedata_seed1/csv/predictions C1s2:$O/eval/C1_deepgocnn_profusedata_seed2/csv/predictions \
+            C2:$O/eval/C2_deepgocnn_profusedata_peraspect/csv/predictions M4rs0:$O/M4r_proteincnn_rerun_min50/csv/predictions \
+            M4rs1:$O/M4r_proteincnn_rerun_min50_seed1/csv/predictions M4rs2:$O/M4r_proteincnn_rerun_min50_seed2/csv/predictions; do
+  m=${spec%%:*}; p=${spec#*:}
+  for a in MFO BPO CCO; do     # 8 models x 3 aspects = 24 jobs
+    ~/miniconda3/envs/profuse/bin/profuse benchmark run data/benchmarks/cafa3 ${p}_$a.csv --split test \
+      --go-obo data/benchmarks/cafa3/go.obo --ia-file data/benchmarks/cafa3/IA_computed.txt \
+      --propagate-mode max --th-step 0.001 --save-dir $J/$m/$a
+  done
+done
 
 # Issue A3: isolate propagate-mode from threshold step (rebuttal ProteinCNN, min50 GT)
 for a in MFO BPO CCO; do
