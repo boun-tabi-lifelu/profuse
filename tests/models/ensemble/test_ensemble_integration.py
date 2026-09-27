@@ -353,15 +353,47 @@ class TestDeepGOPlusCombination:
         import profuse
 
         conf = Path(profuse.__file__).parent / "conf" / "ensemble_combiner" / "deepgoplus.yaml"
+        scores = [torch.zeros(1, 1), torch.zeros(1, 1)]
         for aspect, alpha in {"MFO": 0.55, "BPO": 0.59, "CCO": 0.46}.items():
             cfg = OmegaConf.create(
                 {"ensemble_combiner": OmegaConf.load(conf), "dataset": {"aspect": aspect}}
             )
             combiner = instantiate(cfg.ensemble_combiner.combiner)
-            alpha_map = combiner.weight_resolver.alpha_map
-            assert alpha_map["diamond"] == pytest.approx(alpha)
-            assert alpha_map["diamond"] + alpha_map["cnn"] == pytest.approx(1.0)
+            resolver = combiner.weight_resolver
             assert combiner.normalize_weights is False and combiner.ignore_missing is False
+            for a in ("MFO", "BPO", "CCO"):
+                assert resolver.alpha_map["diamond"][a] + resolver.alpha_map["cnn"][a] == pytest.approx(1.0)
+            # No ontology in the config: every label gets the run's aspect alpha.
+            w = resolver.resolve(["diamond", "cnn"], [1.0, 1.0], scores, label_ids=["GO:X"])
+            torch.testing.assert_close(w[:, 0], torch.tensor([alpha, 1 - alpha]))
+
+    def test_one_pass_with_per_aspect_alphas_equals_per_aspect_runs(self, tmp_path):
+        # Each term weighted by its own aspect's alpha in one pass must equal, on that
+        # aspect's terms, a run with that aspect's scalar alpha.
+        alphas = {"MFO": 0.55, "BPO": 0.59, "CCO": 0.46}
+        aspects = {"GO:A": "MFO", "GO:B": "BPO", "GO:D": "CCO"}
+        members = self._members(tmp_path)
+        batch = BatchProteinInput(protein_ids=["P1", "P2"], sequences=["M", "M"])
+
+        def run(resolver):
+            ensemble = EnsembleModel(
+                members=members,
+                combiner=WeightedSumCombiner(
+                    normalize_weights=False, ignore_missing=False, weight_resolver=resolver
+                ),
+            )
+            return {(t.protein_id, t.go_term_id): t.score for t in ensemble.predict(batch, min_score=1e-9)}
+
+        one_pass = run(AlphaWeightResolver(
+            {"diamond": dict(alphas), "cnn": {a: 1 - v for a, v in alphas.items()}},
+            label_aspects=aspects,
+        ))
+        for aspect, alpha in alphas.items():
+            per_aspect = run(AlphaWeightResolver({"diamond": alpha, "cnn": 1 - alpha}))
+            for key, value in per_aspect.items():
+                if aspects[key[1]] == aspect:
+                    assert one_pass[key] == pytest.approx(value, abs=1e-6)
+        assert one_pass.keys() == per_aspect.keys()
 
 
 def test_collect_scores_requires_fixed_label_space(tmp_path):
@@ -374,3 +406,16 @@ def test_collect_scores_requires_fixed_label_space(tmp_path):
     batch = BatchProteinInput(protein_ids=["P1"], sequences=["M"], labels=[[1]])
     with pytest.raises(ValueError, match="GlobalFixedLabelSpace"):
         ensemble.collect_scores_([batch])
+
+
+def test_ensemble_accepts_combiner_without_label_ids(tmp_path):
+    csv = tmp_path / "m.csv"
+    csv.write_text("protein_id,go_term_id,score\nP1,GO:1,0.5\n")
+
+    class OldCombiner(WeightedSumCombiner):
+        def forward(self, member_scores, member_weights, *, member_names=None):
+            return member_scores[0] * 2
+
+    ensemble = EnsembleModel(members=[FilePredictionEnsembleMember("m", str(csv))], combiner=OldCombiner())
+    out = ensemble(BatchProteinInput(protein_ids=["P1"], sequences=["M"]))
+    torch.testing.assert_close(out, torch.tensor([[1.0]]))

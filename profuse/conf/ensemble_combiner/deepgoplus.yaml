@@ -3,13 +3,12 @@
 # A missing DIAMOND score counts as 0 (ignore_missing: false), and terms predicted by
 # only one member are kept. Members must be named "diamond" and "cnn".
 #
-# The alphas are the published ones (tuned on the DeepGOPlus validation split); the
-# weights for each aspect are picked with ${dataset.aspect}. Override both entries
-# of an aspect together, e.g.
-#   ensemble_combiner.diamond_alpha.MFO=0.6 ensemble_combiner.cnn_weight.MFO=0.4
-diamond_alpha: {MFO: 0.55, BPO: 0.59, CCO: 0.46}
-cnn_weight: {MFO: 0.45, BPO: 0.41, CCO: 0.54}
-
+# The alphas are the published ones (tuned on the DeepGOPlus validation split). With
+# go_obo set, each term gets its own aspect's alpha, as in DeepGOPlus, so one run covers
+# all aspects; without it, every term gets the alpha of ${dataset.aspect}. Override both
+# members' entries of an aspect together, e.g.
+#   ensemble_combiner.combiner.weight_resolver.alpha_map.diamond.MFO=0.6
+#   ensemble_combiner.combiner.weight_resolver.alpha_map.cnn.MFO=0.4
 combiner:
   _target_: profuse.models.ensemble.base.WeightedSumCombiner
   normalize_weights: false
@@ -17,5 +16,7 @@ combiner:
   weight_resolver:
     _target_: profuse.models.ensemble.base.AlphaWeightResolver
     alpha_map:
-      diamond: ${ensemble_combiner.diamond_alpha.${dataset.aspect}}
-      cnn: ${ensemble_combiner.cnn_weight.${dataset.aspect}}
+      diamond: {MFO: 0.55, BPO: 0.59, CCO: 0.46}
+      cnn: {MFO: 0.45, BPO: 0.41, CCO: 0.54}
+    go_obo: null
+    default_aspect: ${dataset.aspect}

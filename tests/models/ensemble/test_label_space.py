@@ -315,3 +315,27 @@ def test_empty_triples_give_zero_tensor():
     ls = GlobalFixedLabelSpace({"GO:1": 0})
     out = ls.map_triples_to_tensor([], ["P1", "P2"], torch.device("cpu"))
     torch.testing.assert_close(out, torch.zeros(2, 1))
+
+
+@pytest.mark.parametrize("topk", [None, 2, 10])
+def test_tensor_to_triples_matches_row_scan(topk):
+    torch.manual_seed(0)
+    ls = GlobalFixedLabelSpace({f"GO:{i}": i for i in range(5)})
+    tensor = torch.rand(3, 5)
+    tensor[1, 2] = float("nan")
+    ids = ["P1", "P2", "P3"]
+
+    got = [(t.protein_id, t.go_term_id, t.score) for t in ls.tensor_to_triples(tensor, ids, min_score=0.3, topk=topk)]
+
+    expected = []
+    for b, pid in enumerate(ids):
+        row = tensor[b]
+        if topk is None:
+            cols = range(5)
+        else:
+            cols = torch.topk(row, k=min(topk, 5)).indices.tolist()
+        for l in cols:
+            s = float(row[l])
+            if s >= 0.3:
+                expected.append((pid, f"GO:{l}", s))
+    assert got == expected

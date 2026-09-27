@@ -274,3 +274,27 @@ class TestFilePredictionEnsembleMemberRobustness:
             "weight": 0.25,
             "delimiter": "|",
         }
+
+
+def test_batch_lookup_handles_duplicates_missing_and_order(tmp_path):
+    csv = tmp_path / "preds.csv"
+    csv.write_text(
+        "protein_id,go_term_id,score\n"
+        "P2,GO:1,0.2\nP1,GO:1,0.9\nP2,GO:3,0.4\nP1,GO:2,0.5\n"
+    )
+    member = FilePredictionEnsembleMember("m", str(csv))
+
+    triples = member.predict_triples(BatchProteinInput(protein_ids=["P1", "P9", "P2", "P1"]))
+
+    # grouped in batch order (duplicates once, unknown proteins skipped), file order within
+    assert [(t.protein_id, t.go_term_id, t.score, t.member_name) for t in triples] == [
+        ("P1", "GO:1", 0.9, "m"), ("P1", "GO:2", 0.5, "m"),
+        ("P2", "GO:1", 0.2, "m"), ("P2", "GO:3", 0.4, "m"),
+    ]
+
+
+def test_empty_file_predicts_nothing(tmp_path):
+    csv = tmp_path / "empty.csv"
+    csv.write_text("protein_id,go_term_id,score\n")
+    member = FilePredictionEnsembleMember("m", str(csv))
+    assert member.predict_triples(BatchProteinInput(protein_ids=["P1"])) == []

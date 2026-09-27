@@ -737,3 +737,85 @@ class TestMetaLearnerCombiner:
 
         with pytest.raises(ValueError, match="member_scores\[1\] shape"):
             combiner([torch.zeros(1, 2), torch.zeros(1, 3)], [1.0, 1.0])
+
+
+# ============================================================
+# AlphaWeightResolver: per-aspect weights
+# ============================================================
+
+
+class TestAlphaWeightResolverPerAspect:
+    ALPHAS = {"diamond": {"MFO": 0.55, "BPO": 0.59, "CCO": 0.46},
+              "cnn": {"MFO": 0.45, "BPO": 0.41, "CCO": 0.54}}
+    ASPECTS = {"GO:F": "MFO", "GO:P": "BPO", "GO:C": "CCO"}
+
+    def _scores(self, L):
+        return [torch.zeros(2, L), torch.zeros(2, L), torch.zeros(2, L)]
+
+    def test_labelwise_weights_follow_each_label_aspect(self):
+        resolver = AlphaWeightResolver(self.ALPHAS, label_aspects=self.ASPECTS)
+        w = resolver.resolve(["diamond", "cnn", "other"], [1.0, 1.0, 0.3], self._scores(3),
+                             label_ids=["GO:C", "GO:F", "GO:P"])
+        torch.testing.assert_close(w, torch.tensor([
+            [0.46, 0.55, 0.59],
+            [0.54, 0.45, 0.41],
+            [0.3, 0.3, 0.3],        # member not in alpha_map keeps its base weight
+        ]))
+
+    def test_unknown_label_uses_default_aspect_else_base_weight(self):
+        with_default = AlphaWeightResolver(self.ALPHAS, label_aspects=self.ASPECTS, default_aspect="BPO")
+        w = with_default.resolve(["diamond", "cnn"], [1.0, 1.0], self._scores(2)[:2],
+                                 label_ids=["GO:F", "GO:unknown"])
+        torch.testing.assert_close(w, torch.tensor([[0.55, 0.59], [0.45, 0.41]]))
+
+        no_default = AlphaWeightResolver(self.ALPHAS, label_aspects=self.ASPECTS)
+        w = no_default.resolve(["diamond", "cnn"], [1.0, 2.0], self._scores(1)[:2],
+                               label_ids=["GO:unknown"])
+        torch.testing.assert_close(w, torch.tensor([[1.0], [2.0]]))
+
+    def test_without_label_ids_uses_default_aspect_scalars(self):
+        resolver = AlphaWeightResolver(self.ALPHAS, default_aspect="CCO")
+        w = resolver.resolve(["diamond", "cnn"], [1.0, 1.0], self._scores(4)[:2])
+        torch.testing.assert_close(w, torch.tensor([0.46, 0.54]))
+
+    def test_scalar_alpha_map_ignores_label_ids(self):
+        resolver = AlphaWeightResolver({"diamond": 0.6, "cnn": 0.4})
+        w = resolver.resolve(["diamond", "cnn"], [1.0, 1.0], self._scores(2)[:2], label_ids=["GO:F", "GO:P"])
+        torch.testing.assert_close(w, torch.tensor([0.6, 0.4]))
+
+    def test_aspects_from_go_obo(self, tmp_path):
+        obo = tmp_path / "mini.obo"
+        obo.write_text(
+            "format-version: 1.2\n\n"
+            "[Term]\nid: GO:0003674\nname: molecular_function\nnamespace: molecular_function\n\n"
+            "[Term]\nid: GO:0008150\nname: biological_process\nnamespace: biological_process\n\n"
+            "[Term]\nid: GO:0005575\nname: cellular_component\nnamespace: cellular_component\n\n"
+            "[Term]\nid: GO:0000001\nname: child\nnamespace: biological_process\n"
+            "alt_id: GO:0000009\nis_a: GO:0008150 ! biological_process\n"
+        )
+        resolver = AlphaWeightResolver(self.ALPHAS, go_obo=str(obo))
+        w = resolver.resolve(["diamond", "cnn"], [1.0, 1.0], self._scores(4)[:2],
+                             label_ids=["GO:0003674", "GO:0000001", "GO:0000009", "GO:0005575"])
+        torch.testing.assert_close(w[0], torch.tensor([0.55, 0.59, 0.59, 0.46]))
+
+    def test_weighted_sum_applies_labelwise_alphas(self):
+        combiner = WeightedSumCombiner(
+            normalize_weights=False, ignore_missing=False,
+            weight_resolver=AlphaWeightResolver(self.ALPHAS, label_aspects=self.ASPECTS),
+        )
+        diamond = torch.tensor([[1.0, 0.0]])
+        cnn = torch.tensor([[0.0, 1.0]])
+        out = combiner([diamond, cnn], [1.0, 1.0], member_names=["diamond", "cnn"],
+                       label_ids=["GO:F", "GO:C"])
+        torch.testing.assert_close(out, torch.tensor([[0.55, 0.54]]))
+
+
+def test_old_three_argument_resolver_still_works_with_label_ids():
+    class OldResolver:
+        def resolve(self, member_names, base_weights, member_scores):
+            return torch.tensor([0.25, 0.75])
+
+    combiner = WeightedSumCombiner(normalize_weights=False, weight_resolver=OldResolver())
+    out = combiner([torch.ones(1, 2), torch.zeros(1, 2)], [1.0, 1.0],
+                   member_names=["a", "b"], label_ids=["GO:1", "GO:2"])
+    torch.testing.assert_close(out, torch.full((1, 2), 0.25))
