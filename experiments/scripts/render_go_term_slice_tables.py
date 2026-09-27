@@ -67,12 +67,12 @@ def in_bin(values: pd.Series, lo: float, hi: float) -> pd.Series:
     return (values >= lo) & (values < hi)
 
 
-def collect(results_root: Path, prop: str, bins) -> pd.DataFrame:
+def collect(results_root: Path, prop: str, bins, suffix: str = "") -> pd.DataFrame:
     rows = []
     for rep, rep_label in REPRESENTATIONS:
         for obj, obj_label in OBJECTIVES:
             for aspect in ASPECTS:
-                run = f"go_protein_go_fusion_{rep}_{obj}_{aspect.lower()}"
+                run = f"go_protein_go_fusion_{rep}_{obj}_{aspect.lower()}{suffix}"
                 run_dir = results_root / run / "test" / aspect.lower()
                 for lo, hi, label in bins:
                     path = slice_dir(run_dir, prop, lo, hi) / "metrics_best.csv"
@@ -83,11 +83,11 @@ def collect(results_root: Path, prop: str, bins) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def term_counts(results_root: Path, column: str, bins) -> pd.DataFrame:
+def term_counts(results_root: Path, column: str, bins, suffix: str = "") -> pd.DataFrame:
     """Evaluable terms per bin, from the per-term table of one run per aspect (same GT for all runs)."""
     rows = []
     for aspect in ASPECTS:
-        run = f"go_protein_go_fusion_anc2vec_bce_{aspect.lower()}"
+        run = f"go_protein_go_fusion_anc2vec_bce_{aspect.lower()}{suffix}"
         terms_csv = results_root / run / "test" / aspect.lower() / "All" / "metrics_terms_best.csv"
         terms = pd.read_csv(terms_csv).drop_duplicates("term_id")
         if column not in terms.columns:
@@ -103,6 +103,8 @@ def body_rows(long: pd.DataFrame, counts: pd.DataFrame, bins) -> list[str]:
     labels = [label for _, _, label in bins]
     cols = [(a, b) for a in ASPECTS for b in labels]
     value = {(r.representation, r.objective, r.aspect, r.bin): r.aupr_t for r in long.itertuples()}
+    spread = ({(r.representation, r.objective, r.aspect, r.bin): r.aupr_t_sd for r in long.itertuples()}
+              if "aupr_t_sd" in long.columns else {})
     best = {}
     for a, b in cols:
         vals = [round(value[(rep, obj, a, b)], 3) for _, rep in REPRESENTATIONS for _, obj in OBJECTIVES
@@ -120,7 +122,10 @@ def body_rows(long: pd.DataFrame, counts: pd.DataFrame, bins) -> list[str]:
                 if math.isnan(v):
                     cells.append("--")
                 else:
-                    cell = f"{v:.3f}"
+                    sd = spread.get((rep, obj, a, b))
+                    # mean$\pm$sd in the Table 2 style (no leading zero) when several runs are pooled
+                    cell = (f"{v:.3f}" if sd is None or math.isnan(sd)
+                            else f"{v:.3f}".lstrip("0") + r"$\pm$" + f"{sd:.3f}".lstrip("0"))
                     cells.append(rf"\textbf{{{cell}}}" if round(v, 3) == best[(a, b)] else cell)
             first = rf"\multirow{{{len(OBJECTIVES)}}}{{*}}{{{rep}}}" if j == 0 else ""
             lines.append(f"{first} & {obj} & " + " & ".join(cells) + r" \\")
@@ -186,30 +191,83 @@ def omitted_note(counts: pd.DataFrame, label: str) -> str:
     return ", ".join(f"{int(sub[a])} {a}" for a in ASPECTS) + " evaluable terms"
 
 
+def parse_run(spec: str) -> tuple[Path, str]:
+    root, _, suffix = spec.partition(":")
+    return Path(root), suffix
+
+
+def all_view_metrics(root: Path, suffix: str) -> pd.DataFrame:
+    """Headline metrics (whole test set) per cell for one run."""
+    rows = []
+    for rep, rep_label in REPRESENTATIONS:
+        for obj, obj_label in OBJECTIVES:
+            for aspect in ASPECTS:
+                run = f"go_protein_go_fusion_{rep}_{obj}_{aspect.lower()}{suffix}"
+                best = pd.read_csv(root / run / "test" / aspect.lower() / "All" / "metrics_best.csv").set_index("best_metric")
+                for metric in ("f_w", "s_w", "aupr_w", "aupr_term_macro"):
+                    rows.append(dict(representation=rep_label, objective=obj_label, aspect=aspect,
+                                     metric=metric, value=float(best.loc[metric, metric])))
+    return pd.DataFrame(rows)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--results-root", type=Path, required=True)
+    ap.add_argument("--results-root", type=Path, default=None, help="Single run (unsuffixed run names).")
+    ap.add_argument("--run", action="append", default=[], metavar="ROOT[:SUFFIX]",
+                    help="Pool several runs, e.g. results_go_trainfreq and results_go_seeds:_seed1; tables then "
+                         "show mean±sd and the first run is compared against the others.")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--old-results-root", type=Path, default=None,
                     help="Results whose 'frequency' slices were test-set support, for a before/after table.")
     args = ap.parse_args()
+    runs = [parse_run(s) for s in args.run] or [(args.results_root, "")]
+    if runs[0][0] is None:
+        ap.error("pass --results-root or at least one --run")
+    args.results_root = runs[0][0]
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    keys = ["representation", "objective", "aspect", "bin"]
 
     for prop, (column, bins) in TABLES.items():
         all_bins = bins + EXTRA_BINS.get(prop, [])
-        long = collect(args.results_root, prop, all_bins)
-        counts = term_counts(args.results_root, column, all_bins)
+        per_run = pd.concat([collect(root, prop, all_bins, suffix).assign(run=f"{root.name}{suffix}")
+                             for root, suffix in runs], ignore_index=True)
+        if len(runs) > 1:
+            per_run.to_csv(args.out_dir / f"go_{prop}_auprt_runs.csv", index=False, float_format="%.4f")
+            long = (per_run.groupby(keys, sort=False).aupr_t.agg(aupr_t="mean", aupr_t_sd="std", n_runs="count")
+                    .reset_index())
+        else:
+            long = per_run.drop(columns="run")
+        counts = term_counts(runs[0][0], column, all_bins, runs[0][1])
         long.to_csv(args.out_dir / f"go_{prop}_auprt.csv", index=False, float_format="%.4f")
         counts.to_csv(args.out_dir / f"go_{prop}_terms.csv", index=False)
         (args.out_dir / f"go_{prop}_auprt_rows.tex").write_text(latex_rows(long, counts, bins))
         caption, label = CAPTIONS[prop]
         if "{omitted}" in caption:
             caption = caption.replace("{omitted}", omitted_note(counts, EXTRA_BINS[prop][0][2]))
+        if len(runs) > 1:
+            caption = caption.replace("AUPR$_t$ across", rf"AUPR$_t$ (mean$\pm$SD over {len(runs)} training runs) across", 1)
         (args.out_dir / f"go_{prop}_auprt_table.tex").write_text(
-            latex_table(long, counts, bins, caption=caption, label=label, source=args.results_root))
+            latex_table(long, counts, bins, caption=caption, label=label,
+                        source=", ".join(f"{root}{':' + s if s else ''}" for root, s in runs)))
         wide = long.pivot_table(index=["representation", "objective"], columns=["aspect", "bin"], values="aupr_t", sort=False)
         print(f"\n== AUPR_t by {prop} ({column}) ==\n{wide.round(3).to_string()}")
         print("evaluable terms:\n" + counts.pivot(index="bin", columns="aspect", values="terms").loc[[b for *_, b in all_bins]].to_string())
+
+    if len(runs) > 1:
+        # Is the first run (e.g. the published one) inside the spread of the other runs?
+        first = all_view_metrics(*runs[0]).rename(columns={"value": "first_run"})
+        rest = pd.concat([all_view_metrics(root, s) for root, s in runs[1:]])
+        cell = ["representation", "objective", "aspect", "metric"]
+        spread = rest.groupby(cell, sort=False).value.agg(others_mean="mean", others_sd="std",
+                                                          others_min="min", others_max="max").reset_index()
+        check = first.merge(spread, on=cell)
+        check["within_range"] = (check.first_run >= check.others_min) & (check.first_run <= check.others_max)
+        check["z"] = (check.first_run - check.others_mean) / check.others_sd
+        check.to_csv(args.out_dir / "go_first_run_vs_others.csv", index=False, float_format="%.4f")
+        print(f"\n== first run ({runs[0][0].name}) vs the other {len(runs) - 1} runs, whole test set ==")
+        print(check.groupby("metric", sort=False).agg(cells=("z", "size"), within_range=("within_range", "sum"),
+                                                        mean_abs_z=("z", lambda z: z.abs().mean()),
+                                                        max_abs_z=("z", lambda z: z.abs().max())).round(2).to_string())
 
     if args.old_results_root:
         _, bins = TABLES["frequency"]

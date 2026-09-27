@@ -210,6 +210,53 @@ python experiments/scripts/compare_go_term_aupr_paired.py \
 - The intervals cover term sampling only. With one training seed per cell they
   do not include seed-to-seed variance.
 
+## Published Runs and Extra Seeds
+
+The published Table 5 models (`models_go/go_protein_go_fusion_*`, trained
+2026-05-01) use a latent fusion with cosine scoring, a learned logit scale and a
+learned per-term bias, trained with AdamW and global gradient-norm clipping at 0.1.
+`LatentFusion` supports these options again (`scoring`, `use_logit_scale`,
+`learn_term_bias`; off by default). The anc2vec and SBERT checkpoint configs were
+revised from `go_encoder.embedding_dim` to `output_dim` (in `checkpoints/config.yaml`
+and in the `.ckpt` hyper-parameters; originals in `models_go/_backup_pre_output_dim/`).
+With that, inference from the 18 published checkpoints reproduces
+`predictions_go/` exactly.
+
+`run_go_ablation_seeds.py` trains more seeds of the 18 reported cells from each
+published run's own training config (same model, fixed `pos_weight`, optimizer and
+early stopping), adds `seed=<N>` and `trainer.gradient_clip_val=0.1`, then predicts
+the test split and evaluates it with the term filters above. It writes
+`models_go_seeds/`, `predictions_go_seeds/` and `results_go_seeds/` (run names end
+in `_seed<N>`), skips finished steps, and runs `--slots-per-gpu` jobs per GPU. Three
+seeds (54 jobs) took about 3 hours on three GPUs; BPO runs take about an hour each.
+
+```bash
+WT=<worktree or checkout with the code to use; data/ must resolve>
+cd "$WT" && WANDB_MODE=offline python /path/to/profuse/experiments/scripts/run_go_ablation_seeds.py \
+  --root /path/to/profuse --code-dir "$WT" --seeds 1 2 3 --gpus 0 1 2 --slots-per-gpu 3
+```
+
+Pool the published run and the seeds (tables show mean±SD over the runs;
+`go_first_run_vs_others.csv` compares the published run with the seeds):
+
+```bash
+python experiments/scripts/render_go_term_slice_tables.py \
+  --run results_go_trainfreq --run results_go_seeds:_seed1 \
+  --run results_go_seeds:_seed2 --run results_go_seeds:_seed3 \
+  --out-dir results_go_seeds/tables
+
+python experiments/scripts/compare_go_term_aupr_paired.py --workers 6 \
+  --run results_go_trainfreq,predictions_go, \
+  --run results_go_seeds,predictions_go_seeds,_seed1 \
+  --run results_go_seeds,predictions_go_seeds,_seed2 \
+  --run results_go_seeds,predictions_go_seeds,_seed3 \
+  --out-dir results_go_seeds/tables
+```
+
+In the pooled paired comparison, per-term differences are averaged over the runs
+before bootstrapping, and `runs_same_sign` counts the runs whose own difference has
+the same sign as the pooled one.
+
 ## Useful Overrides
 
 ```bash
