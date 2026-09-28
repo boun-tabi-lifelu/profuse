@@ -147,33 +147,90 @@ bash experiments/scripts/run_profuse_cafa5_go_component_ablation.sh
 
 ## Result Tables
 
-Frequency bins:
+The paper reports AUPR<sub>t</sub> (`aupr_term_macro`) per term bin:
+
+- training-frequency bins 10–20 / 20–50 / 50–100 / 100+.
+- IA bins: 0–1 / 1–2 / 2–4 / 4+, using the IA file passed to the evaluator
+  (`data/benchmarks/cafa5/IA.txt`). `ia:0-0` is also evaluated and written to the CSV.
+- Depth bins (supplement): 0–4 / 4–7 / 7–10, shortest path from the root.
+
+`frequency` in `--term-filters` is the number of training proteins annotated with
+the term (after propagation), read from the benchmark's train split. Use
+`support:` to bin by positives in the evaluated ground truth instead. 
+
+Re-evaluate the reported cells (3 representations × 2 objectives × 3 aspects = 18
+jobs) from the existing predictions, without retraining:
 
 ```bash
-python scripts/render_go_frequency_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_frequency_table.tex
+TF='frequency:0-10;frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;ia:0-0;ia:0-1;ia:1-2;ia:2-4;ia:4-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max'
+export TF
+for REP in anc2vec precomputed sbert; do for OBJ in bce bceclass; do for ASP in MFO BPO CCO; do
+  echo "go_protein_go_fusion_${REP}_${OBJ}_${ASP,,} $ASP ${ASP,,}"
+done; done; done | xargs -P 9 -L 1 bash -c '
+  OUT=results_go_trainfreq/$0/test/$2; mkdir -p "$OUT"
+  profuse benchmark run data/benchmarks/profuse-cafa5-l-min10 \
+    predictions_go/$0/test/predictions_$1_$0.csv \
+    --split test --go-obo data/benchmarks/cafa5/go-basic.obo --ia-file data/benchmarks/cafa5/IA.txt \
+    --n-cpu 8 --term-filters "$TF" --save-dir "$OUT" > "$OUT/eval.log" 2>&1'
 ```
 
-Depth bins:
+
+## Paired Comparison of Representations and Objectives
+
+The tables average AUPR over terms, so small gaps between rows can come from a few
+terms. `compare_go_term_aupr_paired.py` compares models on the same terms instead:
+BCEClass − BCE for each representation, and SBERT − Index, anc2vec − Index and
+SBERT − anc2vec for each objective, overall and within each training-frequency,
+IA and depth bin, with 95% bootstrap intervals over terms.
 
 ```bash
-python scripts/render_go_depth_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_depth_table.tex
+python experiments/scripts/compare_go_term_aupr_paired.py \
+  --results-root results_go_trainfreq \
+  --out-dir results_go_trainfreq/tables
 ```
 
-AUPR-term-only compact tables:
+- It recomputes each term's AUPR as the evaluator does, with the root terms
+  excluded like `profuse benchmark run` (`--exclude-generic` defaults to true), and
+  stops if the per-term means differ from the reported `aupr_term_macro`.
+- Outputs: `per_term_aupr_<aspect>.csv` (per-term AUPR of all six models with
+  training frequency, IA, depth and test support) and
+  `paired_term_aupr_comparisons.csv`.
+- The intervals cover term sampling only. With one training seed per cell they
+  do not include seed-to-seed variance.
+
+## Seeds
+
+`run_go_ablation_seeds.py` trains more seeds of the 18 reported cells from each
+published run's own training config (same model, fixed `pos_weight`, optimizer and
+early stopping), adds `seed=<N>` and `trainer.gradient_clip_val=0.1`, then predicts
+the test split and evaluates it with the term filters above. It writes
+`models_go_seeds/`, `predictions_go_seeds/` and `results_go_seeds/` (run names end
+in `_seed<N>`), skips finished steps, and runs `--slots-per-gpu` jobs per GPU. Three
+seeds (54 jobs) took about 3 hours on three GPUs; BPO runs take about an hour each.
 
 ```bash
-python scripts/render_go_frequency_auprt_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_frequency_auprt_table.tex
-
-python scripts/render_go_depth_auprt_table.py \
-  --results-root results_go2 \
-  --output results_go2/go_depth_auprt_table.tex
+WT=<worktree or checkout with the code to use; data/ must resolve>
+cd "$WT" && WANDB_MODE=offline python /path/to/profuse/experiments/scripts/run_go_ablation_seeds.py \
+  --root /path/to/profuse --code-dir "$WT" --seeds 1 2 3 --gpus 0 1 2 --slots-per-gpu 3
 ```
+
+```bash
+python experiments/scripts/render_go_term_slice_tables.py \
+  --run results_go_trainfreq --run results_go_seeds:_seed1 \
+  --run results_go_seeds:_seed2 --run results_go_seeds:_seed3 \
+  --out-dir results_go_seeds/tables
+
+python experiments/scripts/compare_go_term_aupr_paired.py --workers 6 \
+  --run results_go_trainfreq,predictions_go, \
+  --run results_go_seeds,predictions_go_seeds,_seed1 \
+  --run results_go_seeds,predictions_go_seeds,_seed2 \
+  --run results_go_seeds,predictions_go_seeds,_seed3 \
+  --out-dir results_go_seeds/tables
+```
+
+In the pooled paired comparison, per-term differences are averaged over the runs
+before bootstrapping, and `runs_same_sign` counts the runs whose own difference has
+the same sign as the pooled one.
 
 ## Useful Overrides
 

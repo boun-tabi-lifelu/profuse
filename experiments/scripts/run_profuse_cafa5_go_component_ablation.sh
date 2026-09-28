@@ -49,7 +49,8 @@ MODELS_ROOT="${MODELS_ROOT:-$ROOT/models}"
 PREDICTIONS_ROOT="${PREDICTIONS_ROOT:-$ROOT/predictions}"
 RESULTS_ROOT="${RESULTS_ROOT:-$ROOT/results}"
 
-TERM_FILTERS="${TERM_FILTERS:-frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max}"
+# frequency = training proteins per term (benchmark train split); ia:0-0 selects IA == 0.
+TERM_FILTERS="${TERM_FILTERS:-frequency:0-10;frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;ia:0-0;ia:0-1;ia:1-2;ia:2-4;ia:4-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max}"
 
 run_cmd() {
   if [[ "$DRY_RUN" == "1" ]]; then

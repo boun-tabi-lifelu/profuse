@@ -21,6 +21,7 @@ def parse_term_filter_spec(spec: Optional[str]) -> list[tuple[str, float, float]
     """
     Parse: "depth:0-3;ia:5-max;frequency:0-100"
     Returns list of (property, min, max) where max can be +inf.
+    Ranges are half-open [min, max); "min-min" (e.g. "ia:0-0") selects the exact value.
     """
     if not spec:
         return []
@@ -44,16 +45,30 @@ def _normalize_property_name(prop: str) -> str:
     """
     Map aliases to canonical column names that may exist in df_terms.
     You can extend this list without touching evaluator.
+
+    "frequency" is the number of training proteins annotated with the term
+    (column "train_frequency"); "support" is the number of positives in the
+    evaluated ground truth.
     """
     prop = prop.lower().strip()
     aliases = {
         "ic": "ia",            # some people say IC but you store IA
         "ia": "ia",
         "depth": "depth",
-        "frequency": "frequency",
-        "support": "frequency",  # allow "support" alias if df uses frequency/support similarly
+        "frequency": "train_frequency",
+        "train_frequency": "train_frequency",
+        "support": "support",
+        "test_support": "support",
     }
     return aliases.get(prop, prop)
+
+
+def spec_requires_train_frequency(spec: Optional[str]) -> bool:
+    """True when any filter in spec slices terms by training frequency."""
+    return any(
+        _normalize_property_name(prop) == "train_frequency"
+        for prop, _, _ in parse_term_filter_spec(spec)
+    )
 
 
 def build_slices_from_df_terms(
@@ -68,7 +83,7 @@ def build_slices_from_df_terms(
     Assumes df_terms has at least:
       - term_id column
       - ns column (e.g., "MFO"/"BPO"/"CCO")
-      - columns for properties in spec (depth/ia/frequency etc.)
+      - columns for properties in spec (depth/ia/train_frequency/support etc.)
 
     Each chunk in spec creates one TermSlice, not a cartesian product.
     Example: "depth:0-3;depth:3-max" -> two slices.
@@ -91,6 +106,8 @@ def build_slices_from_df_terms(
 
             if np.isinf(hi):
                 mask = (vals >= lo)
+            elif lo == hi:
+                mask = (vals == lo)
             else:
                 mask = (vals >= lo) & (vals < hi)
 

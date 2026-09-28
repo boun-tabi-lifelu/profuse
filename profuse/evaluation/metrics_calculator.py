@@ -1126,7 +1126,6 @@ class MetricsCalculator:
                             "recall": float(recall[i]),
                             "f1": float(f1[i]),
                             "depth": term_depths.get(tid, np.nan),
-                            "frequency": int(support[i]),
                         }
                         if ont.ic_arr is not None:
                             try:

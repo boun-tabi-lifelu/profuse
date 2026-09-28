@@ -154,6 +154,81 @@ class TestLatentFusion:
         out = fus(prot, lbl)
         assert out.embeddings.shape == (3, 7)
 
+    def test_defaults_add_no_scale_or_bias_parameters(self):
+        fus = LatentFusion(latent_dim=16, hidden_dims=[32], protein_dim=24, label_dim=12)
+        assert fus.logit_scale is None and fus.term_bias is None
+        assert not any("logit_scale" in k or "term_bias" in k for k in fus.state_dict())
+
+    def test_cosine_scale_and_term_bias_match_manual_scores(self):
+        fus = LatentFusion(
+            latent_dim=16, hidden_dims=[32], protein_dim=24, label_dim=12, pre_norm="ln",
+            scoring="cosine", use_logit_scale=True, logit_scale_init=2.0,
+            learn_term_bias=True, term_bias_num_terms=7,
+        ).eval()
+        with torch.no_grad():
+            fus.term_bias.copy_(torch.arange(7, dtype=torch.float32))
+        x, y = torch.randn(3, 24), torch.randn(7, 12)
+        out = fus(EmbeddingOutput(embeddings=x, sources=["p"]), EmbeddingOutput(embeddings=y, sources=["l"]))
+
+        p = nn.functional.normalize(fus.protein_branch(fus.protein_norm(x)), dim=-1)
+        g = nn.functional.normalize(fus.label_branch(fus.label_norm(y)), dim=-1)
+        expected = torch.exp(torch.tensor(2.0)) * p @ g.T + torch.arange(7, dtype=torch.float32)
+        assert torch.allclose(out.embeddings, expected, atol=1e-5)
+
+    def test_cosine_scoring_with_per_sample_labels(self):
+        fus = LatentFusion(latent_dim=16, hidden_dims=[32], protein_dim=24, label_dim=12, scoring="cosine")
+        out = fus(
+            EmbeddingOutput(embeddings=torch.randn(4, 24), sources=["p"]),
+            EmbeddingOutput(embeddings=torch.randn(4, 5, 12), sources=["l"]),
+        )
+        assert out.embeddings.shape == (4, 5)
+        assert out.embeddings.abs().max() <= 1.0 + 1e-5
+
+    def test_logit_scale_is_clamped_at_100(self):
+        fus = LatentFusion(
+            latent_dim=16, hidden_dims=[32], protein_dim=24, label_dim=12,
+            scoring="cosine", use_logit_scale=True, logit_scale_init=10.0,
+        )
+        out = fus(
+            EmbeddingOutput(embeddings=torch.randn(3, 24), sources=["p"]),
+            EmbeddingOutput(embeddings=torch.randn(7, 12), sources=["l"]),
+        )
+        assert out.embeddings.abs().max() <= 100.0 + 1e-4
+
+    def test_scale_and_bias_are_registered_before_lazy_build(self):
+        fus = LatentFusion(latent_dim=8, use_logit_scale=True, learn_term_bias=True, term_bias_num_terms=5)
+        assert not fus._built
+        names = {name for name, _ in fus.named_parameters()}
+        assert {"logit_scale", "term_bias"} <= names
+
+    def test_term_bias_size_must_match_number_of_terms(self):
+        fus = LatentFusion(
+            latent_dim=8, hidden_dims=[16], protein_dim=12, label_dim=6,
+            learn_term_bias=True, term_bias_num_terms=5,
+        )
+        with pytest.raises(ValueError, match="term bias"):
+            fus(
+                EmbeddingOutput(embeddings=torch.randn(2, 12), sources=["p"]),
+                EmbeddingOutput(embeddings=torch.randn(4, 6), sources=["l"]),
+            )
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"scoring": "euclidean"}, "scoring"),
+            ({"learn_term_bias": True}, "term_bias_num_terms"),
+            ({"norm_reg_weight": 0.1}, "norm_reg_weight"),
+        ],
+    )
+    def test_invalid_options_raise(self, kwargs, match):
+        with pytest.raises(ValueError, match=match):
+            LatentFusion(latent_dim=8, **kwargs)
+
+    def test_config_forwards_scoring_options(self):
+        kw = LatentFusionConfig(scoring="cosine", use_logit_scale=True, learn_term_bias=True,
+                                term_bias_num_terms=3).to_kwargs()
+        assert kw["scoring"] == "cosine" and kw["use_logit_scale"] and kw["term_bias_num_terms"] == 3
+
 
 # ── MLPFusion ────────────────────────────────────────────────────────────────
 
