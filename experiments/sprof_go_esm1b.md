@@ -244,6 +244,105 @@ evaluate $DIFF_RUN $PRED_ROOT/$DIFF_RUN/test/predictions_${ASPECT}_label_diffusi
 Report the single seeds, the 5-seed mean and the mean after diffusion, so the
 gain from each step is visible.
 
+## Comparison with the paper's baseline table (Table S13)
+
+Table S13 reports IA-weighted F<sub>max,w</sub>, S<sub>min,w</sub> and
+AUPR<sub>w</sub> against the unrestricted test annotations, for "All" and
+"Low-hom." (< 30% identity to train + val). Two details matter:
+
+- The CAFA5 rows as printed were scored on the `data/benchmarks/profuse-cafa5`
+  directory, which has 446 / 474 / 461 test proteins: loading the directory
+  drops 15 val/test-shared proteins. The source is
+  `outputs/baselines_lowhom/per_cell.csv`. Scoring the full test file instead
+  (460 / 489 / 475, as in
+  [deepgoplus_family.md](deepgoplus_family.md)) moves "All" by up to
+  0.005 F<sub>max,w</sub>; Low-hom. is identical.
+- Predict on the full test set, so the same predictions work with either
+  protocol. `outputs/cafa3_cafa5_drift/infer_dataset/profuse-cafa5-test` holds
+  the full test set with the `X_1` IDs restored (see
+  [cafa3_cafa5_drift.md](cafa3_cafa5_drift.md)).
+
+Predict each seed on the full test set (replaces the Predict step above):
+
+```bash
+export INFER_DS=$ROOT/outputs/cafa3_cafa5_drift/infer_dataset/profuse-cafa5-test
+
+for SEED in 1 2 3 4 5; do
+  RUN=sprof_go_esm1b_${ASPECT,,}_seed${SEED}
+  CUDA_VISIBLE_DEVICES=0 python -m profuse.inference \
+    inference.model_source=local \
+    inference.model_dir=$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN/checkpoints \
+    inference.model_filename=best_model.ckpt \
+    inference.source=dataset \
+    inference.split=test \
+    inference.batch_size=64 \
+    inference.enforce_label_space_match=false \
+    inference.output_csv=$PRED_ROOT/$RUN/test/predictions_${ASPECT}_${RUN}.csv \
+    +inference.dataset.source=$INFER_DS \
+    +inference.dataset.format=null \
+    +inference.dataset.dataset_name=null \
+    +inference.dataset.download_if_missing=false \
+    +inference.dataset.go_obo_path=$GO_OBO \
+    +inference.dataset.aspect=$ASPECT \
+    +inference.dataset.transform_labels=true \
+    +inference.dataset.dataset_type=sequence
+done
+```
+
+The checkpoint keeps its own label map: inference reads
+`models/.../$RUN/go_terms_to_ids.json`. Inference also keeps its hierarchy and
+loader-side featuriser. The "label-space mismatch" warning about the small
+inference dataset is expected.
+
+Average the seeds as above. For diffusion, use the 460 / 489 / 475 proteins
+the model predicted on as queries. Build the train + val reference once with
+`mode=train_eval`, then diffuse with `mode=inference`:
+
+```bash
+export WORK=$ROOT/outputs/sprof_go_esm1b/diffusion/$ASPECT
+mkdir -p $WORK
+python - <<'EOF'
+import os
+import pandas as pd
+
+keep = set(pd.read_csv(os.environ["MEAN_CSV"]).protein_id.astype(str))
+write = False
+with open(f"{os.environ['WORK']}/queries.fasta", "w") as out:
+    for line in open(f"{os.environ['INFER_DS']}/test_sequences.fasta"):
+        if line.startswith(">"):
+            write = line[1:].split()[0] in keep
+        if write:
+            out.write(line)
+EOF
+
+python -m profuse.baseline mode=train_eval baseline=label_diffusion \
+  baseline.prior_predictions=$MEAN_CSV baseline.work_dir=$WORK \
+  dataset=profuse-cafa5 dataset.source=$BENCHMARK_DIR dataset.format=null \
+  dataset.dataset_name=$BENCHMARK_ID dataset.download_if_missing=false \
+  dataset.go_obo_path=$GO_OBO dataset.aspect=$ASPECT \
+  exp_name=$DIFF_RUN output_dir=$WORK/train_eval_pred
+
+python -m profuse.baseline mode=inference baseline=label_diffusion \
+  baseline.prior_predictions=$MEAN_CSV baseline.work_dir=$WORK \
+  dataset.fasta_path=$WORK/queries.fasta dataset.dataset_name=$BENCHMARK_ID \
+  dataset.aspect=$ASPECT exp_name=$DIFF_RUN output_dir=$PRED_ROOT/$DIFF_RUN/test
+```
+
+Score with the protocol S13 was printed with:
+
+```bash
+profuse benchmark run $ROOT/data/benchmarks/profuse-cafa5 $PRED_CSV \
+  --split test --go-obo $GO_OBO --ia-file $IA_FILE \
+  --test-subset-manifest $ROOT/data/benchmarks/profuse-cafa5/test_trainvalref.csv \
+  --test-subset seq_30 --th-step 0.001 --n-cpu 4 \
+  --save-dir $RESULTS_ROOT/s13/$RUN/$ASPECT
+```
+
+Read F<sub>max,w</sub> from row `f_w`, column `f_w` of `metrics_best.csv`,
+S<sub>min,w</sub> from row `s_w`, column `s_w`, and AUPR<sub>w</sub> from row
+`aupr_w`, column `aupr_w`. "All" is the `All/` directory and "Low-hom." is
+`subset_seq_30/`.
+
 ## Cost
 
 - **Paper (ProtT5, RTX 3090):** about 40 min per model for MF and CC, and
@@ -258,6 +357,15 @@ gain from each step is visible.
   once the page cache was warm (H200, batch 64). Expect slow first epochs.
 - **Label diffusion:** seconds per aspect once the dataset is loaded. MFO
   test: 446 queries, 4,686 seeds; the whole baseline run took 46 s.
+- **Cold reads are I/O-bound:** while the ZFS cache is cold, data loader
+  workers sit at about 10% CPU and the GPUs are mostly idle. Run all seeds
+  concurrently so they share one cold pass. A sequential read of the store
+  (`dd if=$RES_STORE/embeddings.npy of=/dev/null bs=16M`, about 334 MB/s
+  alone) warms the cache faster than random reads during training.
+- **ESM-1b on the fly is not faster:** computing ESM-1b inside the training
+  loop runs at 136 proteins/s on the H200 and 40 proteins/s on an A6000 (bf16,
+  length-sorted batches). That is several times slower than a warm memmap, and
+  it would repeat the frozen forward pass every epoch for every model.
 
 ## Results
 
