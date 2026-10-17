@@ -130,8 +130,17 @@ class HierarchyMaxConstraint(nn.Module):
         return int(self.num_labels) > 0
 
     def bind_dataset(self, dataset_manager, label2id: Dict[str, int]) -> None:
-        if self.is_bound and int(self.num_labels) == len(label2id):
-            logger.info("HierarchyMaxConstraint: keeping %d loaded edges.", self.ancestor_index.numel())
+        if self.is_bound:
+            # A loaded hierarchy describes the model's output space; never rebuild it
+            # from another dataset's label map.
+            if int(self.num_labels) != len(label2id):
+                logger.warning(
+                    "HierarchyMaxConstraint: keeping the loaded hierarchy (%d labels); "
+                    "the bound label map has %d terms.",
+                    int(self.num_labels), len(label2id),
+                )
+            else:
+                logger.info("HierarchyMaxConstraint: keeping %d loaded edges.", self.ancestor_index.numel())
             return
         anc, desc = load_descendant_edges(
             label2id, self.go_obo_path or getattr(dataset_manager, "go_obo_path", None)

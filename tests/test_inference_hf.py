@@ -843,3 +843,74 @@ def test_main_keeps_training_loader_featuriser_with_dataset_override(monkeypatch
 
     assert calls["dataset_kwargs"]["source"] == str(tmp_path / "data/full_test")
     assert calls["dataset_kwargs"]["input_featuriser"] == types.SimpleNamespace(feature_key="esm1b")
+    assert calls["dataset_kwargs"]["featurize_in_dataloader"] is True
+
+
+def test_main_recovers_label_map_from_run_dir_above_checkpoints(monkeypatch, tmp_path):
+    run_dir = tmp_path / "models/cafa5/MFO/run"
+    model_dir = run_dir / "checkpoints"
+    model_dir.mkdir(parents=True)
+    (model_dir / "config.yaml").write_text("model: {}\ndataset:\n  source: data/train\n")
+    run_label2id = {"GO:0000001": 0, "GO:0000002": 1}
+    (run_dir / "go_terms_to_ids.json").write_text(json.dumps(run_label2id))
+    calls = {}
+
+    class _DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            pass
+
+        def bind_dataset(self, mgr):
+            calls["bound_label2id"] = dict(mgr.go_terms_to_ids)
+
+        def predict_loader(self, loader, **kwargs):
+            calls["id_to_go"] = kwargs.get("id_to_go")
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            # a different dataset whose label space differs from the model's
+            self.mgr = types.SimpleNamespace(go_terms_to_ids={"GO:0000002": 0})
+
+        def setup(self, stage=None):
+            pass
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", lambda p: str(Path(p) if Path(p).is_absolute() else tmp_path / p))
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "out")))),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: _DummyModel()))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+    monkeypatch.setattr(inference_module, "_realign_dataset_label_space_to_model",
+                        lambda model_label2id, dataset_manager, dataset_split: setattr(dataset_manager, "go_terms_to_ids", dict(model_label2id)))
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(model_dir),
+                "model_filename": "best_model.ckpt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "enforce_label_space_match": False,
+                "output_csv": str(tmp_path / "predictions.csv"),
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert calls["bound_label2id"] == run_label2id
+    assert calls["id_to_go"] == {0: "GO:0000001", 1: "GO:0000002"}
