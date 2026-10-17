@@ -62,3 +62,22 @@ def test_offset_aware_batch_sampler_shuffles_chunks_not_offsets(tmp_path):
     batches = list(iter(sampler))
     assert sorted(idx for batch in batches for idx in batch) == list(range(8))
     assert all(batch in ([0, 1], [2, 3], [4, 5], [6, 7]) for batch in batches)
+
+def test_offset_aware_batch_sampler_len_matches_iteration(tmp_path):
+    # Batches are cut per chunk; __len__ must count them the same way, or the
+    # epoch ends before Lightning's last expected batch and validation is skipped.
+    n = 103
+    index_path = tmp_path / "embeddings_index.json"
+    index_path.write_text(
+        json.dumps({"index": {f"P{i}": {"offset": i, "length": 1} for i in range(n)}}),
+        encoding="utf-8",
+    )
+    ids = [f"P{i}" for i in range(n)]
+    for drop_last in (True, False):
+        for chunk_size, batch_size in ((40, 20), (40, 7), (10, 3), (200, 20)):
+            sampler = OffsetAwareBatchSampler(
+                ids, index_path, batch_size=batch_size, chunk_size=chunk_size,
+                drop_last=drop_last, shuffle_chunks=True, seed=3,
+            )
+            for _ in range(2):  # chunk order changes per epoch, the count does not
+                assert len(list(iter(sampler))) == len(sampler), (drop_last, chunk_size, batch_size)
