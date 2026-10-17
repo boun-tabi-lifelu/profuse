@@ -5,7 +5,8 @@ import torch
 import torch.nn as nn
 from unittest.mock import MagicMock
 
-from profuse.models.pooling.base import BasePooling, MeanPooling, MaxPooling
+from profuse.models.encoders.base import PrecomputedProteinEncoder
+from profuse.models.pooling.base import BasePooling, MeanPooling, MaxPooling, ReducePooling
 from profuse.models.schema.outputs import BatchResidueEmbeddingOutput, BatchProteinEmbeddingOutput
 
 
@@ -220,6 +221,84 @@ class TestMaxPooling:
             masked_embeddings = masked_embeddings + (1 - mask) * -1e9
             expected_max = masked_embeddings.max(dim=0)[0]
             torch.testing.assert_close(result.embeddings[i], expected_max)
+
+
+class TestPaddingFromResidueIndices:
+    """Zero-padded (B, L, D) batches carry lengths via residue_indices, not batch_info."""
+
+    @staticmethod
+    def _padded(lengths, dim=8, fill=0.0):
+        torch.manual_seed(0)
+        proteins = [torch.randn(n, dim) for n in lengths]
+        padded = torch.full((len(lengths), max(lengths), dim), fill)
+        for i, x in enumerate(proteins):
+            padded[i, : x.shape[0]] = x
+        return proteins, padded
+
+    @pytest.mark.parametrize("reduce_fn", ["mean", "sum", "max"])
+    def test_padding_is_ignored(self, reduce_fn):
+        proteins, padded = self._padded([3, 7, 5], fill=0.0)
+        out = ReducePooling(reduce_fn)(
+            BatchResidueEmbeddingOutput(
+                embeddings=padded,
+                residue_indices=[list(range(x.shape[0])) for x in proteins],
+            )
+        )
+        expected = torch.stack([
+            {"mean": x.mean(0), "sum": x.sum(0), "max": x.max(0).values}[reduce_fn]
+            for x in proteins
+        ])
+        torch.testing.assert_close(out.embeddings, expected)
+
+    def test_pooled_protein_does_not_depend_on_batch_partners(self):
+        """A protein's embedding must not change with the longest protein in its batch."""
+        proteins, padded = self._padded([4, 20])
+        indices = [list(range(x.shape[0])) for x in proteins]
+        batched = MeanPooling()(BatchResidueEmbeddingOutput(embeddings=padded, residue_indices=indices))
+        alone = MeanPooling()(BatchResidueEmbeddingOutput(embeddings=proteins[0][None]))
+        torch.testing.assert_close(batched.embeddings[0], alone.embeddings[0])
+
+    def test_multi_source_list_uses_each_source_length(self):
+        proteins, padded = self._padded([2, 6])
+        wider = torch.cat([padded, torch.zeros(2, 3, 8)], dim=1)  # second source padded further
+        out = MeanPooling()(
+            BatchResidueEmbeddingOutput(
+                embeddings=[padded, wider],
+                residue_indices=[list(range(x.shape[0])) for x in proteins],
+            )
+        )
+        expected = torch.stack([x.mean(0) for x in proteins])
+        torch.testing.assert_close(out.embeddings[0], expected)
+        torch.testing.assert_close(out.embeddings[1], expected)
+
+    @pytest.mark.parametrize("reduce_fn", ["mean", "sum", "max"])
+    def test_empty_protein_pools_to_zeros(self, reduce_fn):
+        """Missing ids in the residue stores come back as zero-length embeddings."""
+        _, padded = self._padded([0, 4], fill=-5.0)
+        out = ReducePooling(reduce_fn)(
+            BatchResidueEmbeddingOutput(embeddings=padded, residue_indices=[[], list(range(4))])
+        )
+        torch.testing.assert_close(out.embeddings[0], torch.zeros(8))
+        assert torch.isfinite(out.embeddings).all()
+
+    def test_batch_size_mismatch_raises(self):
+        with pytest.raises(ValueError, match="residue_indices"):
+            MeanPooling()(
+                BatchResidueEmbeddingOutput(embeddings=torch.randn(2, 5, 8), residue_indices=[[0, 1]])
+            )
+
+    def test_precomputed_encoder_output_is_masked(self):
+        """End to end: featurizer-style padding + __lengths -> encoder -> pooling."""
+        proteins, padded = self._padded([3, 9, 6])
+        encoder = PrecomputedProteinEncoder(feature_key="esm1b", level="residue")
+        batch = MagicMock()
+        batch.features = {
+            "esm1b": padded,
+            "esm1b__lengths": torch.tensor([x.shape[0] for x in proteins]),
+        }
+        for pooling, reduce in [(MeanPooling(), lambda x: x.mean(0)), (MaxPooling(), lambda x: x.max(0).values)]:
+            out = pooling(encoder(batch))
+            torch.testing.assert_close(out.embeddings, torch.stack([reduce(x) for x in proteins]))
 
 
 class TestPoolingScatterErrors:

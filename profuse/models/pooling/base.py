@@ -50,23 +50,40 @@ class ReducePooling(BasePooling):
         self,
         residue_embeddings: BatchResidueEmbeddingOutput
     ) -> BatchProteinEmbeddingOutput:
-        if hasattr(residue_embeddings, "batch_info") and residue_embeddings.batch_info is not None:
-            batch_info = residue_embeddings.batch_info
-        else:
-            batch_info = None
-     
+        batch_info = getattr(residue_embeddings, "batch_info", None)
+        residue_indices = getattr(residue_embeddings, "residue_indices", None)
+
+        def reduce(emb: torch.Tensor) -> torch.Tensor:
+            # Padded encoders (e.g. PrecomputedProteinEncoder) report lengths
+            # via residue_indices rather than a batch_info mask.
+            if batch_info is None and residue_indices is not None and emb.dim() == 3:
+                return self._reduce(emb, self._lengths_mask(residue_indices, emb))
+            return self._reduce(emb, batch_info)
+
         if isinstance(residue_embeddings.embeddings, torch.Tensor):
-            pooled = self._reduce(residue_embeddings.embeddings, batch_info)
+            pooled = reduce(residue_embeddings.embeddings)
         else:
-            pooled = [
-                self._reduce(emb, batch_info)
-                for emb in residue_embeddings.embeddings
-            ]
+            pooled = [reduce(emb) for emb in residue_embeddings.embeddings]
 
         return BatchProteinEmbeddingOutput(
             embeddings=pooled,
             sources=residue_embeddings.sources,
         )
+
+    @staticmethod
+    def _lengths_mask(residue_indices: List[Optional[List[int]]], embeddings: torch.Tensor) -> torch.Tensor:
+        """(B, L) mask from per-protein residue counts; None entries mean unpadded."""
+        B, L = embeddings.shape[:2]
+        if len(residue_indices) != B:
+            raise ValueError(
+                f"residue_indices has {len(residue_indices)} entries but embeddings "
+                f"have batch size {B}."
+            )
+        lengths = torch.tensor(
+            [len(idx) if idx is not None else L for idx in residue_indices],
+            device=embeddings.device,
+        )
+        return torch.arange(L, device=embeddings.device).unsqueeze(0) < lengths.unsqueeze(1)
 
     # def _reduce(self, embeddings: torch.Tensor, batch_info: Optional[torch.Tensor]) -> torch.Tensor:
     #     if batch_info is None:
@@ -145,8 +162,10 @@ class ReducePooling(BasePooling):
             mask = mask.to(dtype=embeddings.dtype)
 
             if self.reduce_fn == "max":
-                masked = embeddings * mask + (1.0 - mask) * (-1e9)
-                return masked.max(dim=1).values
+                valid = mask > 0
+                masked = embeddings.masked_fill(~valid, torch.finfo(embeddings.dtype).min)
+                # Proteins with no residues pool to zeros, matching mean/sum.
+                return masked.max(dim=1).values.masked_fill(~valid.any(dim=1), 0.0)
 
             summed = (embeddings * mask).sum(dim=1)  # (B, D)
             if self.reduce_fn == "sum":
