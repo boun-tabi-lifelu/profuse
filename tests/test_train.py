@@ -473,3 +473,84 @@ def test_main_resolves_low_ram_loader_profile_for_residue_precomputed(monkeypatc
     assert calls["dataset_kwargs"]["pin_memory"] is False
     assert calls["dataset_kwargs"]["persistent_workers"] is False
     assert calls["dataset_kwargs"]["prefetch_factor"] is None
+
+
+def test_main_saves_loader_featuriser_config_for_inference(monkeypatch, tmp_path):
+    calls = {}
+
+    class _DummyMgr:
+        go_terms_to_ids = {"GO:0000001": 0}
+        support_threshold = None
+
+        def ensure_ready(self):
+            pass
+
+        def save_go_terms_to_ids(self, path):
+            Path(path).write_text('{"GO:0000001": 0}')
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            calls["dataset_kwargs"] = kwargs
+            self.mgr = _DummyMgr()
+            self.device = kwargs.get("device")
+
+    class _DummyModel:
+        def bind_dataset(self, mgr):
+            pass
+
+    class _DummyLightningModule:
+        def __init__(self, cfg):
+            calls["module_cfg"] = cfg
+            self.model = _DummyModel()
+
+    class _DummyTrainer:
+        def __init__(self, **kwargs):
+            pass
+
+        def fit(self, lightning_module, loader):
+            pass
+
+    monkeypatch.setattr(
+        train_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "run")))
+        ),
+    )
+    monkeypatch.setattr(train_module, "ProteinDataModule", _DummyDataModule)
+    monkeypatch.setattr(train_module, "BaseLightningModule", _DummyLightningModule)
+    monkeypatch.setattr(train_module, "Trainer", _DummyTrainer)
+    monkeypatch.setattr(
+        train_module,
+        "BaseLogger",
+        types.SimpleNamespace(from_config=lambda cfg: types.SimpleNamespace(log_hyperparams=lambda cfg: None)),
+    )
+    monkeypatch.setattr(train_module, "BaseCallback", types.SimpleNamespace(from_config=lambda cfg: None))
+    monkeypatch.setattr(train_module, "run_runtime_split", lambda *args, **kwargs: None)
+
+    featuriser = {"_target_": "types.SimpleNamespace", "feature_key": "esm1b"}
+    cfg = OmegaConf.create(
+        {
+            "trainer": {"accelerator": "cpu"},
+            "dataset": {
+                "source": "data/benchmarks/profuse-cafa5",
+                "format": None,
+                "aspect": "MFO",
+                "dataset_name": "profuse-cafa5",
+                "num_classes": 1,
+                "featurize_in_dataloader": True,
+            },
+            "model": {"featuriser": featuriser},
+            "callbacks": {},
+            "logger": {},
+            "split_runtime": None,
+            "test": False,
+        }
+    )
+
+    train_module.main.__wrapped__(cfg)
+
+    assert calls["dataset_kwargs"]["input_featuriser"] == types.SimpleNamespace(feature_key="esm1b")
+    saved = calls["module_cfg"]
+    assert saved.model.featuriser is None
+    assert OmegaConf.to_container(saved.dataset.input_featuriser) == featuriser

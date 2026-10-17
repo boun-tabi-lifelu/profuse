@@ -304,5 +304,46 @@ class TestPoolingIntegration:
             assert result.embeddings.shape == (2, 128)
 
 
+class TestMultiHeadAttentionPooling:
+    """SPROF-GO-style residue MLP + multi-head attention pooling."""
+
+    @pytest.fixture
+    def pooling(self):
+        from profuse.models.pooling.attention import MultiHeadAttentionPooling
+
+        torch.manual_seed(0)
+        return MultiHeadAttentionPooling(input_dim=16, hidden_dim=8, num_heads=4, attention_dim=6).eval()
+
+    def test_output_shape(self, pooling):
+        out = pooling(BatchResidueEmbeddingOutput(embeddings=torch.randn(3, 7, 16), sources=["esm1b"]))
+        assert isinstance(out, BatchProteinEmbeddingOutput)
+        assert out.embeddings.shape == (3, pooling.output_dim) == (3, 32)
+        assert out.sources == ["esm1b"]
+
+    def test_padding_is_ignored_via_residue_indices(self, pooling):
+        x = torch.randn(1, 5, 16)
+        padded = torch.cat([x, 100 * torch.randn(1, 3, 16)], dim=1)
+        alone = pooling(BatchResidueEmbeddingOutput(embeddings=x))
+        masked = pooling(BatchResidueEmbeddingOutput(embeddings=padded, residue_indices=[list(range(5))]))
+        assert torch.allclose(alone.embeddings, masked.embeddings, atol=1e-5)
+
+    def test_padding_is_ignored_via_batch_info_mask(self, pooling):
+        x = torch.randn(2, 6, 16)
+        mask = torch.tensor([[1, 1, 1, 1, 0, 0], [1, 1, 1, 1, 1, 1]])
+        out = pooling(BatchResidueEmbeddingOutput(embeddings=x, batch_info=mask))
+        first = pooling(BatchResidueEmbeddingOutput(embeddings=x[:1, :4]))
+        assert torch.allclose(out.embeddings[0], first.embeddings[0], atol=1e-5)
+
+    def test_rejects_unpadded_lists(self, pooling):
+        with pytest.raises(ValueError, match=r"\(B, L, D\)"):
+            pooling(BatchResidueEmbeddingOutput(embeddings=[torch.randn(5, 16)]))
+
+    def test_factory_builds_attention_pooling(self):
+        from profuse.models.pooling import get_pooling_module
+        from profuse.models.pooling.attention import MultiHeadAttentionPooling
+
+        assert isinstance(get_pooling_module("attention", input_dim=16), MultiHeadAttentionPooling)
+
+
 if __name__ == "__main__":
     pytest.main([__file__]) 

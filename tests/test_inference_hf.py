@@ -769,3 +769,77 @@ def test_main_resolves_local_fasta_path_against_original_cwd(monkeypatch, tmp_pa
     assert calls["load_dir"] == str(model_dir_abs)
     assert calls["fasta_path"] == str(fasta_abs)
     assert (model_dir_abs / "predictions.csv").exists()
+
+
+def test_main_keeps_training_loader_featuriser_with_dataset_override(monkeypatch, tmp_path):
+    model_dir = tmp_path / "checkpoints"
+    model_dir.mkdir()
+    (tmp_path / "label2id.json").write_text(json.dumps({"GO:0000001": 0}))
+    OmegaConf.save(
+        OmegaConf.create(
+            {
+                "model": {"featuriser": None, "label2id": str(tmp_path / "label2id.json")},
+                "dataset": {
+                    "source": "data/train_dataset",
+                    "featurize_in_dataloader": True,
+                    "input_featuriser": {"_target_": "types.SimpleNamespace", "feature_key": "esm1b"},
+                },
+            }
+        ),
+        model_dir / "config.yaml",
+    )
+    calls = {}
+
+    class _DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            pass
+
+        def predict_loader(self, loader, **kwargs):
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            calls["dataset_kwargs"] = kwargs
+            self.mgr = types.SimpleNamespace(go_terms_to_ids={"GO:0000001": 0})
+
+        def setup(self, stage=None):
+            pass
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", lambda p: str(Path(p) if Path(p).is_absolute() else tmp_path / p))
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "run")))),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: _DummyModel()))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(model_dir),
+                "model_filename": "best_model.ckpt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": str(tmp_path / "predictions.csv"),
+                "dataset": {"source": "data/full_test", "format": None, "dataset_type": "sequence"},
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert calls["dataset_kwargs"]["source"] == str(tmp_path / "data/full_test")
+    assert calls["dataset_kwargs"]["input_featuriser"] == types.SimpleNamespace(feature_key="esm1b")

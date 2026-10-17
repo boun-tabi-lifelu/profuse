@@ -1,0 +1,31 @@
+# SPROF-GO / S2F homology label diffusion (profuse/models/baselines/label_diffusion.py).
+# Set prior_predictions to a model's predictions CSV to diffuse its scores
+# (SPROF-GO); leave null for pure homology diffusion of reference labels.
+_target_: profuse.models.baselines.factory.BaselineConfig
+
+baseline_type: label_diffusion
+diffusion_lambda: 1.0
+identity_cutoff: 0.1
+prior_predictions: null
+prior_label_map: null   # default: <prior_predictions stem>.go_terms_to_ids.json
+min_score: 0.0
+include_val_in_reference: true
+k: 25
+e_value: 0.001
+coverage_threshold: null
+sensitivity: very-sensitive
+diamond_exe: diamond
+scoring_scheme: bitscore
+work_dir: models/${dataset.dataset_name}/${dataset.aspect}/${exp_name}/
+db_basename: database
+hub_repo_prefix: ${env.HF_HUB_REPO_PREFIX}
+hub_repo_id: null
+hub_revision: null
+hub_cache_dir: null
+hub_local_files_only: false
+hub_private: true
+hub_commit_message: Label diffusion baseline artifacts
+hub_token: null
+push_to_hub: false
+load_from_hub: false
+num_workers: 20

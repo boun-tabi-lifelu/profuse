@@ -10,10 +10,11 @@ from profuse.models.baselines.naive import NaiveBaseline
 from profuse.models.baselines.blast import BlastBaseline
 from profuse.models.baselines.diamond import DiamondBaseline
 from profuse.models.baselines.foldseek import FoldseekBaseline
+from profuse.models.baselines.label_diffusion import LabelDiffusionBaseline
 from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 
 
-BaselineType = Literal["naive", "blast", "diamond", "mmseqs2", "foldseek"]
+BaselineType = Literal["naive", "blast", "diamond", "mmseqs2", "foldseek", "label_diffusion"]
 
 ScoringScheme = Literal[
     "best_hit",
@@ -65,6 +66,13 @@ class BaselineConfig:
     similarity_metric: Literal["pident", "tm_score"] = "pident"
     foldseek_use_gpu: Optional[bool] = None
 
+    # Label diffusion (baseline_type="label_diffusion")
+    diffusion_lambda: float = 1.0
+    identity_cutoff: float = 0.1
+    prior_predictions: Optional[str] = None
+    prior_label_map: Optional[str] = None
+    min_score: float = 0.0
+
     # Artifacts / paths for alignment-based baselines
     work_dir: str = "./models/baselines/alignment_based"
     db_basename: str = "database"
@@ -97,6 +105,24 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
 
     if cfg.baseline_type == "diamond":
         return DiamondBaseline(
+            max_predictions=cfg.max_predictions,
+            scoring_scheme=cfg.scoring_scheme,
+            k=cfg.k,
+            coverage_threshold=cfg.coverage_threshold,
+            evalue_threshold=cfg.e_value,
+            sensitivity=cfg.sensitivity,
+            diamond_exe=cfg.diamond_exe,
+            work_dir=cfg.work_dir,
+            db_basename=cfg.db_basename,
+        )
+
+    if cfg.baseline_type == "label_diffusion":
+        return LabelDiffusionBaseline(
+            lamda=cfg.diffusion_lambda,
+            identity_cutoff=cfg.identity_cutoff,
+            prior_predictions=cfg.prior_predictions,
+            prior_label_map=cfg.prior_label_map,
+            min_score=cfg.min_score,
             max_predictions=cfg.max_predictions,
             scoring_scheme=cfg.scoring_scheme,
             k=cfg.k,

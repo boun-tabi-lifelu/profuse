@@ -20,6 +20,9 @@ Then use the family-specific guide you need:
   the shared `common_mlp` head
 - [deepgoplus_family.md](deepgoplus_family.md): `deepgoplus` and
   `deepgoplus_w_esm1b`
+- [sprof_go_esm1b.md](sprof_go_esm1b.md): SPROF-GO on ESM-1b residue
+  embeddings: attention pooling, GO-hierarchy max constraint (`mcloss`),
+  5-seed averaging and homology label diffusion (`baseline=label_diffusion`)
 - [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed`
 - [structure_based.md](structure_based.md): structure-based models and Foldseek
 - [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):

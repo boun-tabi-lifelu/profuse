@@ -1,0 +1,7 @@
+_target_: profuse.models.pooling.attention.MultiHeadAttentionPooling
+input_dim: ???  # residue embedding width, e.g. 1280 for ESM-1b
+hidden_dim: 256
+num_layers: 2
+num_heads: 8
+attention_dim: 64
+dropout: 0.1

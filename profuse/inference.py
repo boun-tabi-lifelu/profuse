@@ -331,6 +331,14 @@ def main(cfg: DictConfig) -> None:
     if inference_dataset_cfg is not None:
         dataset_cfg = inference_dataset_cfg
         logger.info("Using dataset configuration from cfg.inference.dataset for inference.")
+        # A loader-side featuriser belongs to the model (featurize_in_dataloader runs),
+        # so keep it when only the data source is overridden.
+        train_featuriser = (
+            train_dataset_cfg.get("input_featuriser", None) if train_dataset_cfg is not None else None
+        )
+        if train_featuriser is not None and dataset_cfg.get("input_featuriser", None) is None:
+            dataset_cfg = copy.deepcopy(dataset_cfg)
+            OmegaConf.update(dataset_cfg, "input_featuriser", train_featuriser, force_add=True)
     else:
         dataset_cfg = train_dataset_cfg
         if dataset_cfg is not None:

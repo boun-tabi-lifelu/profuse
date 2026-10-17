@@ -176,6 +176,13 @@ def main(cfg: DictConfig):
         featuriser_cfg = OmegaConf.select(cfg, "model.featuriser")
         if featuriser_cfg is not None:
             input_featuriser = instantiate(featuriser_cfg)
+            # Saved with the run config so inference can rebuild the loader-side featuriser.
+            OmegaConf.update(
+                cfg,
+                "dataset.input_featuriser",
+                OmegaConf.to_container(featuriser_cfg, resolve=True),
+                force_add=True,
+            )
             OmegaConf.update(cfg, "model.featuriser", None, force_add=True)
             logger.info(
                 "Moved model.featuriser into DataLoader workers; disabled model.featuriser."
@@ -243,6 +250,9 @@ def main(cfg: DictConfig):
 
     # Bind runtime dataset info (label maps, etc.) — each model pulls what it needs
     lightning_module.model.bind_dataset(loader.mgr)
+    bind_objective = getattr(objective, "bind_dataset", None)
+    if bind_objective is not None:
+        bind_objective(loader.mgr, loader.mgr.go_terms_to_ids)
     logger.info("Lightning module initialized %s", lightning_module)
 
     
