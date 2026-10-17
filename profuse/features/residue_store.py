@@ -436,10 +436,39 @@ class ResidueMemmapStore(BaseEmbeddingStore):
 
         # lazy memmap
         self._memmap: Optional[np.memmap] = None
+        # lazy file descriptor for _read_rows, reopened after fork
+        self._fd: Optional[int] = None
+        self._fd_pid: Optional[int] = None
 
     # ------------------------------------------------------------------ #
     # Internal helpers
     # ------------------------------------------------------------------ #
+
+    def _read_rows(self, start: int, end: int) -> np.ndarray:
+        """Rows [start, end) as a writable (end - start, D) array, read with pread.
+
+        Copying out of the memmap page-faults the file in small pieces, one at a
+        time per reader; when the file is not in the page cache, a single pread
+        per slab is several times faster.
+        """
+        if self._fd is None or self._fd_pid != os.getpid():
+            if not self.data_path.exists():
+                raise FileNotFoundError(
+                    f"Memmap file not found: {self.data_path}. "
+                    "Build the cache from shards first."
+                )
+            self._fd = os.open(self.data_path, os.O_RDONLY)
+            self._fd_pid = os.getpid()
+        row_bytes = self.embedding_dim * self.dtype.itemsize
+        buf = bytearray((end - start) * row_bytes)
+        view = memoryview(buf)
+        done = 0
+        while done < len(buf):
+            n = os.preadv(self._fd, [view[done:]], start * row_bytes + done)
+            if n <= 0:
+                raise EOFError(f"Short read from {self.data_path} at row {start}.")
+            done += n
+        return np.frombuffer(buf, dtype=self.dtype).reshape(end - start, self.embedding_dim)
 
     @property
     def memmap(self) -> np.memmap:
@@ -473,9 +502,7 @@ class ResidueMemmapStore(BaseEmbeddingStore):
             raise KeyError(f"id '{protein_id}' not found in ResidueMemmapStore index")
 
         offset, length = self.index[protein_id]
-        arr = self.memmap[offset : offset + length]  # (L_i, D)
-        # Copy to decouple from the underlying memmap, which is read-only
-        return torch.from_numpy(arr.copy())
+        return torch.from_numpy(self._read_rows(offset, offset + length))  # (L_i, D)
 
     def get_batch(self, ids: Sequence[str]) -> List[torch.Tensor]:
         missing = [pid for pid in ids if pid not in self.index]
@@ -508,7 +535,7 @@ class ResidueMemmapStore(BaseEmbeddingStore):
         def flush_group() -> None:
             if not group:
                 return
-            slab = np.array(self.memmap[group_start:group_end], copy=True)
+            slab = self._read_rows(group_start, group_end)
             slab_tensor = torch.from_numpy(slab)
             for out_idx, _pid, offset, length in group:
                 rel = offset - group_start
