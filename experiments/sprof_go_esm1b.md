@@ -11,8 +11,9 @@ from per-residue language-model embeddings in three steps:
 SPROF-GO uses ProtT5-XL (1024-d) embeddings. This guide trains the same model
 in profuse on ESM-1b residue embeddings (1280-d).
 
-Status (2026-10-17): implemented and smoke-tested on `profuse-cafa5-l-min10`
-MFO. The 5-seed runs have not been done yet.
+Status (2026-10-18): 5 seeds × 3 aspects trained on `profuse-cafa5-l-min10`
+and compared with Table S13; SPROF-GO's own code reproduces the results (see
+[Results](#results)).
 
 Use the shared conventions in [experiments_overview.md](experiments_overview.md)
 first.
@@ -65,6 +66,8 @@ How the pieces fit:
 - **Label set:** the benchmark vocabulary (`l-min10`: terms with ≥ 10 training
   proteins; MFO 2,482 terms). SPROF-GO keeps terms with ≥ 50 samples (MF 790,
   BP 4,766, CC 667). Use `profuse-cafa5-l-min50` for a closer match.
+- **Training budget:** batch 16 and at most 20 epochs instead of the paper's
+  batch 20 and 30 epochs (patience 4 and lr 2e-4 as in the paper).
 - **Model selection:** early stopping and checkpointing monitor `val_loss`,
   which is BCE on the constrained validation predictions. The paper says only
   "validation performance".
@@ -100,10 +103,21 @@ Inputs:
 
 ## Train
 
-SPROF-GO settings: Adam (lr 2e-4, betas (0.9, 0.99), weight decay 1e-5),
-batch size 20, at most 30 epochs, early-stopping patience 4, five seeds.
-`offset_sampler_seed` is fixed at 42 unless overridden, so set it per seed to
-vary the data order as well as the initialisation.
+Settings used for the reported runs: Adam (lr 2e-4, betas (0.9, 0.99),
+weight decay 1e-5), batch size 16, at most 20 epochs, early-stopping patience
+4, five seeds, fully random batch order. The paper uses batch 20 and up to 30
+epochs. Batch 16 matches ProteinCNN; no run reached the 20-epoch cap.
+
+- **Batch order:** use plain shuffling, not the offset sampler. Batches of
+  file-adjacent proteins are correlated (they share 1.6× (MFO) to 2.8× (BPO)
+  more GO terms than random pairs). An MFO sweep (seed 1, 3 epochs) gave the
+  lowest validation loss with random order. With the NVMe store and the
+  `pread` reader, random order costs no speed.
+- **Learning rate:** in the same sweep, lr 5e-4 and 1e-3 were worse than 2e-4.
+- **Storage:** read the residue store from local NVMe (`RES_STORE` copied to
+  `/tmp`, passed as `model.featuriser.cfg.precomputed_cfg.cache_dir`). On the
+  HDD-backed `/cta` pool, 15 concurrent runs were I/O-bound at 0.1–2.5 it/s
+  each; from NVMe they run at 5–9 it/s.
 
 ```bash
 for SEED in 1 2 3 4 5; do
@@ -118,22 +132,25 @@ for SEED in 1 2 3 4 5; do
     dataset.download_if_missing=false \
     dataset.go_obo_path=$GO_OBO \
     dataset.aspect=$ASPECT \
-    dataset.batch_size=20 \
-    dataset.num_workers=2 \
+    dataset.batch_size=16 \
+    dataset.num_workers=4 \
     +dataset.featurize_in_dataloader=true \
-    +dataset.offset_sampler_index_path=$RES_STORE/embeddings_index.json \
-    +dataset.offset_sampler_seed=$SEED \
+    model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_STORE \
     optimizer.optimizer._target_=torch.optim.Adam \
     optimizer.optimizer.lr=2e-4 \
     optimizer.optimizer.weight_decay=1e-5 \
     '+optimizer.optimizer.betas=[0.9,0.99]' \
-    trainer.max_epochs=30 \
+    trainer.max_epochs=20 \
     callbacks.early_stopping.patience=4 \
     seed=$SEED \
     exp_name=$RUN \
     test=false
 done
 ```
+
+The reported runs are named `sprof_go_esm1b_rand_<aspect>_seed<N>`. Their
+drivers (all 15 runs concurrently on three GPUs, then prediction, averaging,
+diffusion and scoring) are in `outputs/sprof_go_esm1b/v2_random/` (gitignored).
 
 Checkpoints are written to
 `models/$BENCHMARK_ID/$ASPECT/$RUN/checkpoints/best_model.ckpt`.
@@ -369,35 +386,114 @@ S<sub>min,w</sub> from row `s_w`, column `s_w`, and AUPR<sub>w</sub> from row
 
 ## Results
 
-`profuse-cafa5-l-min10`, MFO test (446 proteins), evaluated with
-`profuse benchmark run` as above.
+### Table S13 comparison
 
-| Run | Fmax | wFmax | Smin | AUPR | Coverage |
-|---|---|---|---|---|---|
-| DIAMOND baseline (`bitscore_identity`, train + val reference, very-sensitive, k = 25) | 0.627 | 0.598 | 3.92 | 0.391 | 0.90 |
-| Label diffusion, homology only (no prior) | 0.621 | 0.594 | 3.98 | 0.593 | 0.85 |
-| SPROF-GO-ESM1b, 5-seed mean | not run | | | | |
-| SPROF-GO-ESM1b, 5-seed mean + diffusion | not run | | | | |
+`profuse-cafa5-min10`, IA-weighted, scored with the protocol S13 was printed
+with (see above): "All" is the full test set, "Low-hom." the proteins with
+< 30% identity to train + val. Baseline rows are S13's
+(`outputs/baselines_lowhom/per_cell.csv`). Bold marks the best value in a
+column.
 
-Both alignment rows use the same reference set and DIAMOND settings.
-Diffusion without a prior gives similar Fmax to DIAMOND scoring and much
-higher AUPR.
+| Method | BPO All F / S / AUPR | BPO Low-hom. | CCO All | CCO Low-hom. | MFO All | MFO Low-hom. |
+|---|---|---|---|---|---|---|
+| BLASTp | .377 / 28.792 / .222 | .203 / 25.006 / .036 | .557 / 8.087 / .443 | .264 / 11.136 / .050 | .604 / 8.023 / .414 | .318 / 8.665 / .035 |
+| DIAMOND | .375 / 28.873 / .205 | .180 / 24.037 / .015 | .553 / 8.000 / .403 | .221 / 11.188 / .026 | .589 / 8.021 / .372 | .280 / 8.833 / .019 |
+| MMseqs2 | .371 / 28.981 / .208 | .172 / 24.204 / .015 | .558 / 8.008 / .416 | .232 / 11.202 / .025 | .595 / 7.956 / .396 | .263 / 8.542 / .020 |
+| ProteinCNN (One-Hot) | .259 / 31.035 / .172 | .212 / 24.590 / .112 | .492 / 8.826 / .470 | .372 / 10.386 / .301 | .472 / 9.832 / .384 | .441 / 8.871 / .317 |
+| ProteinCNN (ESM) | .363 / 28.478 / .289 | **.373** / **22.030** / **.271** | .586 / 7.982 / .598 | **.508** / 9.415 / **.469** | .607 / 7.896 / .569 | .596 / 7.511 / .469 |
+| SPROF-GO-ESM1b, 5-seed mean | .330 / 29.029 / .251 | .305 / 22.284 / .219 | .592 / 7.348 / .595 | .503 / **8.994** / .448 | .592 / 8.197 / .529 | .624 / 7.289 / .478 |
+| SPROF-GO-ESM1b, 5-seed mean + diffusion | **.394** / **27.320** / **.318** | .328 / 22.114 / .238 | **.606** / **7.186** / **.620** | .506 / 9.057 / .457 | **.636** / **7.531** / **.595** | **.633** / **6.996** / **.500** |
 
-Checks so far:
+F = F<sub>max,w</sub> (higher is better), S = S<sub>min,w</sub> (lower is
+better), AUPR = AUPR<sub>w</sub>.
 
-- The new code has unit tests. `tests/models/test_hierarchy.py` and
-  `tests/models/test_label_diffusion.py` compare against SPROF-GO's formulas.
-  The DIAMOND end-to-end tests are marked `alignment`.
-- Smoke training run: 100 steps at batch 20 on MFO, then 20 validation
-  batches; `val_fmax` 0.378. The checkpoint reloads with its hierarchy (2,482
-  labels, 13,489 pairs) without the OBO file.
-- This guide's train → predict → diffuse (with prior) → evaluate commands ran
-  end to end on MFO, with training cut to 60 steps.
+- With label diffusion, SPROF-GO-ESM1b is best on all three metrics for "All"
+  in every aspect, and on MFO Low-hom.
+- On BPO Low-hom. it is behind ProteinCNN (ESM) on all three metrics; on CCO
+  Low-hom. it ties on F<sub>max,w</sub> (.506 vs .508), is better on
+  S<sub>min,w</sub> and slightly behind on AUPR<sub>w</sub>.
+- Diffusion adds .064 / .014 / .044 F<sub>max,w</sub> on "All" (BPO / CCO /
+  MFO) and less on Low-hom. (.023 / .003 / .009), where few homologs exist.
+- The diffusion reference is train + val, as in SPROF-GO; the S13 alignment
+  baselines search train only. The 15 val/test-shared proteins are not in the
+  S13 test set.
+- An earlier run that used the offset sampler (correlated batches, and a
+  `seed + epoch` RNG collision now fixed) was worse without diffusion, e.g.
+  .311 / .579 / .587 F<sub>max,w</sub> on "All" and .292 / .468 / .590 on
+  Low-hom. Its rows are in `outputs/sprof_go_esm1b/v2_random/table_s13_cafa5_min10.md`.
+
+### Training
+
+All 15 runs stopped early; none reached the 20-epoch cap. Best epoch (counted
+from 1) for seeds 1–5:
+
+| Aspect | Best epoch | Epochs trained | Best val_loss |
+|---|---|---|---|
+| BPO | 11, 12, 13, 14, 9 | 15, 16, 17, 18, 13 | 0.0105–0.0107 |
+| CCO | 7, 9, 7, 9, 11 | 11, 13, 11, 13, 15 | 0.0147–0.0148 |
+| MFO | 9, 9, 12, 8, 14 | 13, 13, 16, 12, 18 | 0.0072–0.0074 |
+
+### Replication check: SPROF-GO's own code on the same data
+
+SPROF-GO's repository has no training script. `outputs/sprof_go_esm1b/their_code/`
+runs their `model.py` (including their dense max-constraint, Xavier init and
+LeakyReLU + LayerNorm output head) and their `label_diffusion.py`, with only
+the label counts patched. It uses our child matrix and diffusion reference in
+their formats, a training loop following the paper with this run's settings
+(batch 16, ≤ 20 epochs, patience 4, lr 2e-4), and the same data. Every change
+is listed in `their_code/PATCHES.md`. Seed 1 of each:
+
+| Seed 1 | BPO All F / S / AUPR | BPO Low-hom. | CCO All | CCO Low-hom. | MFO All | MFO Low-hom. |
+|---|---|---|---|---|---|---|
+| profuse | .312 / 29.558 / .239 | .283 / 22.710 / .205 | .567 / 7.620 / .583 | .466 / 9.233 / .441 | .566 / 8.532 / .505 | .542 / 7.978 / .414 |
+| SPROF-GO code | .320 / 29.543 / .241 | .289 / 22.542 / .201 | .588 / 7.483 / .594 | .485 / 9.579 / .442 | .560 / 8.565 / .495 | .579 / 7.289 / .459 |
+| profuse + diffusion | .387 / 27.629 / .310 | .301 / 22.417 / .227 | .597 / 7.258 / .612 | .473 / 9.113 / .451 | .609 / 7.846 / .583 | .552 / 7.730 / .449 |
+| SPROF-GO code + diffusion | .386 / 27.596 / .312 | .311 / 22.175 / .219 | .603 / 7.238 / .618 | .487 / 9.652 / .449 | .611 / 7.711 / .578 | .579 / 7.186 / .481 |
+
+| Best val_loss (best epoch) | BPO | CCO | MFO |
+|---|---|---|---|
+| profuse, seed 1 | 0.0105 (11) | 0.0148 (7) | 0.00735 (9) |
+| profuse, seeds 1–5 range | 0.0105–0.0107 | 0.0147–0.0148 | 0.00718–0.00735 |
+| SPROF-GO code, seed 1 | 0.01052 (13) | 0.01473 (10) | 0.00717 (6) |
+
+- With diffusion, the two implementations agree within .006 F<sub>max,w</sub>
+  on "All" in every aspect. Their validation loss falls inside our five-seed
+  range for BPO and CCO, and at its low edge for MFO.
+- Without diffusion, their code is ahead by up to .021 F<sub>max,w</sub> on
+  "All" (CCO) and .037 on MFO Low-hom. (39 proteins). The remaining
+  differences are their output head (LeakyReLU + LayerNorm) and Xavier init.
+  This is one seed each, so the gap is not separated from seed variance.
+- Their loader cannot take proteins without residue embeddings, so their
+  model trained without the 10 / 7 / 61 (MFO / BPO / CCO) train proteins
+  missing from the store (X5*/X6* accessions). profuse feeds those as empty
+  inputs.
+
+### Earlier checks
+
+- Batch order and learning rate sweep (MFO, seed 1, 3 epochs; validation
+  loss at epochs 1 / 2 / 3):
+
+  | Batch order, lr | val_loss |
+  |---|---|
+  | offset sampler, no within-chunk shuffle, 2e-4 | .0090 / .0079 / .0080 |
+  | offset sampler, within-chunk shuffle, 2e-4 | .0083 / .0077 / .0079 |
+  | random, 2e-4 | **.0080 / .0076 / .0075** |
+  | random, 5e-4 | .0082 / .0078 / .0077 |
+  | random, 1e-3 | .0085 / .0081 / .0080 |
+
+- Homology-only label diffusion (no prior) vs DIAMOND, MFO test (446
+  proteins, unweighted, `profuse benchmark run` on the l-min10 directory):
+  F<sub>max</sub> .621 vs .627, AUPR .593 vs .391, with the same train + val
+  reference and DIAMOND settings.
+- Unit tests: `tests/models/test_hierarchy.py` and
+  `tests/models/test_label_diffusion.py` compare against SPROF-GO's formulas;
+  the DIAMOND end-to-end tests are marked `alignment`.
 
 ## Open items
 
-- Train 5 seeds for MFO, BPO and CCO; then average, diffuse and evaluate.
-- Decide whether to match SPROF-GO's output MLP (LeakyReLU + LayerNorm, Xavier
-  init). This needs two small options on `MLPArchitecture`.
+- The 10 / 7 / 61 train proteins missing from the ESM-1b residue store
+  (X5*/X6* accessions) should be embedded and added.
+- Match SPROF-GO's output MLP (LeakyReLU + LayerNorm, Xavier init) and rerun,
+  to see whether it accounts for the remaining single-seed gap.
 - Run the same pipeline on `profuse-cafa5-l-min50`, the closer match to
   SPROF-GO's ≥ 50-sample label set.
