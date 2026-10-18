@@ -93,7 +93,9 @@ class OffsetAwareBatchSampler(Sampler[list[int]]):
         return ordered
 
     def __iter__(self) -> Iterator[list[int]]:
-        rng = random.Random(self.seed + self._epoch)
+        # One stream per (seed, epoch); seed + epoch would give seed s at epoch e+1
+        # the same order as seed s+1 at epoch e.
+        rng = random.Random(f"{self.seed}:{self._epoch}")
         self._epoch += 1
 
         chunks = [

@@ -81,3 +81,22 @@ def test_offset_aware_batch_sampler_len_matches_iteration(tmp_path):
             )
             for _ in range(2):  # chunk order changes per epoch, the count does not
                 assert len(list(iter(sampler))) == len(sampler), (drop_last, chunk_size, batch_size)
+
+
+def test_offset_aware_batch_sampler_seeds_do_not_share_epoch_orders(tmp_path):
+    # With rng seeded by seed + epoch, seed 2 at epoch e reused seed 1's order at epoch e + 1.
+    n = 200
+    index_path = tmp_path / "embeddings_index.json"
+    index_path.write_text(
+        json.dumps({"index": {f"P{i}": {"offset": i, "length": 1} for i in range(n)}}),
+        encoding="utf-8",
+    )
+    ids = [f"P{i}" for i in range(n)]
+
+    def orders(seed, epochs=4):
+        sampler = OffsetAwareBatchSampler(ids, index_path, batch_size=5, chunk_size=10, seed=seed)
+        return [list(iter(sampler)) for _ in range(epochs)]
+
+    seed1, seed2 = orders(1), orders(2)
+    assert orders(1) == seed1  # deterministic per seed
+    assert all(seed2[e] != seed1[e + 1] for e in range(3))
