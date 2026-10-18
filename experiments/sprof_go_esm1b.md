@@ -468,6 +468,81 @@ is listed in `their_code/PATCHES.md`. Seed 1 of each:
   missing from the store (X5*/X6* accessions). profuse feeds those as empty
   inputs.
 
+### Single models vs ProteinCNN (ESM)
+
+S13's ProteinCNN (ESM) row is a single model; the SPROF-GO rows above average 5
+seeds, as SPROF-GO does. Scores of the single SPROF-GO models (no diffusion,
+`outputs/sprof_go_esm1b/v2_random/eval/s13/seed*`), F<sub>max,w</sub> range
+over seeds 1–5:
+
+| Cell (proteins) | Single seeds F<sub>max,w</sub> | 5-seed mean F / S / AUPR | ProteinCNN (ESM) F / S / AUPR |
+|---|---|---|---|
+| BPO All | .312–.322 | .330 / 29.03 / .251 | .363 / 28.48 / .289 |
+| BPO Low-hom. (52) | .283–.303 | .305 / 22.28 / .219 | .373 / 22.03 / .271 |
+| CCO All | .567–.582 | .592 / 7.35 / .595 | .586 / 7.98 / .598 |
+| CCO Low-hom. (51) | .450–.517 | .503 / 8.99 / .448 | .508 / 9.42 / .469 |
+| MFO All | .566–.586 | .592 / 8.20 / .529 | .607 / 7.90 / .569 |
+| MFO Low-hom. (39) | .542–.628 | .624 / 7.29 / .478 | .596 / 7.51 / .469 |
+
+- **MFO Low-hom.:** the 5-seed mean beats ProteinCNN (ESM) because of
+  averaging on a 39-protein subset: single seeds span .086 and ProteinCNN's
+  .596 lies inside that range. On MFO "All" every single seed is below.
+- **CCO:** roughly a tie. Single seeds are just below on "All", their
+  Low-hom. range straddles ProteinCNN, and S<sub>min,w</sub> is better even
+  for single models (7.56–7.76 vs 7.98 on "All").
+- **BPO:** a real gap. Every single seed trails by .04–.05 on "All" and
+  .07–.09 on Low-hom.; averaging does not close it. SPROF-GO's own code shows
+  the same gap (seed 1: .320 / .289), so it is the architecture, not the port.
+- **Model size:** ProteinCNN (ESM) has 723–793M parameters, 703M of them in
+  convolution filters (16 kernel widths × 512 filters over all 1,280 ESM
+  channels, max-pooled to 8,192-d). SPROF-GO has 9.7M (MFO) to 27.3M (BPO),
+  with each residue projected to 256 dimensions and a 2,048-d protein vector.
+  The single-seed gap on "All" grows with label count (CCO 1,482 terms ≈ −.01,
+  MFO 2,482 ≈ −.03, BPO 11,070 ≈ −.05), consistent with a capacity
+  bottleneck. Wider BPO variants are being tested (below).
+- **Training recipes differ:** ProteinCNN (ESM) used AdamW lr 1e-3, batch 16,
+  10 epochs (best epoch 3 in all aspects). lr 1e-3 was the worst setting for
+  SPROF-GO in the sweep.
+
+### Effect of the batch-order fix
+
+The first full run (v1, `outputs/sprof_go_esm1b/`) used the offset sampler:
+fixed batches of file-adjacent proteins each epoch, with the chunk order drawn
+from `Random(seed + epoch)`, so all seeds saw the same sequence of epoch
+orders shifted by one. It also used batch 20 and up to 30 epochs. The reported
+run (v2) uses random order, batch 16 and up to 20 epochs. Change v1 → v2
+(F<sub>max,w</sub> / S<sub>min,w</sub> / AUPR<sub>w</sub>; positive F and
+AUPR, negative S favour v2):
+
+| | BPO All | BPO Low-hom. | CCO All | CCO Low-hom. | MFO All | MFO Low-hom. |
+|---|---|---|---|---|---|---|
+| 5-seed mean | +.019 / −0.75 / +.018 | +.013 / −1.06 / +.031 | +.013 / −0.45 / +.017 | +.035 / −0.42 / +.025 | +.005 / −0.02 / +.022 | +.034 / −0.48 / +.012 |
+| + diffusion | −.002 / −0.33 / +.003 | +.004 / −0.60 / +.026 | +.014 / −0.35 / +.006 | +.020 / −0.35 / +.021 | +.007 / +0.06 / +.009 | +.035 / −0.39 / +.022 |
+
+- v2 is better in 34 of 36 cells; the exceptions are BPO "All"
+  F<sub>max,w</sub> with diffusion (−.002) and MFO "All" S<sub>min,w</sub>
+  with diffusion (+0.06).
+- Best validation loss is lower in every aspect (BPO .0111–.0112 → .0105–.0107,
+  CCO .0159–.0161 → .0147–.0148, MFO .0074–.0076 → .0072–.0074).
+- v1's best epochs followed the shared order sequence (seed + best epoch = 13
+  for every BPO and CCO seed); v2's do not.
+- v2 changed batch order, batch size and epoch cap together. The MFO sweep (at
+  batch 20) points to batch order as the main effect; no v2 run reached the
+  epoch cap.
+
+### Paper setup vs this run
+
+| | SPROF-GO paper | This run |
+|---|---|---|
+| Embeddings | ProtT5-XL (1,024-d), training sequences ≤ 2,000 residues | ESM-1b (1,280-d), truncated at 1,022 residues |
+| BP label space | 4,766 terms (≥ 50 samples) | 11,070 terms (≥ 10 training proteins) |
+| Batch / max epochs | 20 / 30 | 16 / 20 |
+| BP training time | ~2 h per model on an RTX 3090 | ~4.5 h per model, 15 runs sharing three GPUs |
+
+The BP label space here is 2.3× larger behind the same 2,048-d bottleneck, so
+a capacity limit would bite harder here than in the paper's setting
+(`profuse-cafa5-l-min50` is the closer match to theirs).
+
 ### Earlier checks
 
 - Batch order and learning rate sweep (MFO, seed 1, 3 epochs; validation
@@ -490,6 +565,11 @@ is listed in `their_code/PATCHES.md`. Seed 1 of each:
   the DIAMOND end-to-end tests are marked `alignment`.
 
 ## Open items
+
+- Wider SPROF-GO on BPO (seed 1, same recipe): residue width × heads 256 × 16
+  (62.6M parameters), 512 × 8 (63.1M) and 1,024 × 8 (160M), running in
+  `outputs/sprof_go_esm1b/wide_bpo/`. Compare with v2's single seeds (.312–.322
+  / .283–.303) and ProteinCNN (ESM) (.363 / .373).
 
 - The 10 / 7 / 61 train proteins missing from the ESM-1b residue store
   (X5*/X6* accessions) should be embedded and added.
