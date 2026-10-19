@@ -27,6 +27,9 @@ Then use the family-specific guide you need:
   drift
 - [foldseek_pdbch.md](foldseek_pdbch.md): Foldseek structural-homology
   baseline on `pdbch`, including train/eval and inference
+- [pfresgo_esm1b.md](pfresgo_esm1b.md): PFresGO's GO-term decoder (GO
+  self-attention + GO-to-residue cross-attention) on ESM-1b residues and
+  anc2vec, `model=pfresgo_esm1b_anc2vec`
 - [profuse_cafa5_go_component_ablation.md](profuse_cafa5_go_component_ablation.md):
   GO representation × objective ablation on `profuse-cafa5-l-min10`, term-slice
   tables by training frequency, IA and depth
