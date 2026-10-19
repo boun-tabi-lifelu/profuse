@@ -499,10 +499,36 @@ over seeds 1–5:
   with each residue projected to 256 dimensions and a 2,048-d protein vector.
   The single-seed gap on "All" grows with label count (CCO 1,482 terms ≈ −.01,
   MFO 2,482 ≈ −.03, BPO 11,070 ≈ −.05), consistent with a capacity
-  bottleneck. Wider BPO variants are being tested (below).
+  bottleneck, but widening SPROF-GO did not close it (next section).
 - **Training recipes differ:** ProteinCNN (ESM) used AdamW lr 1e-3, batch 16,
   10 epochs (best epoch 3 in all aspects). lr 1e-3 was the worst setting for
   SPROF-GO in the sweep.
+
+### Wider SPROF-GO on BPO
+
+To test the capacity explanation, BPO was retrained (seed 1, same recipe) with
+a wider residue projection or more attention heads; the output MLP widens with
+the pooled vector. Model only, no diffusion
+(`outputs/sprof_go_esm1b/wide_bpo/`):
+
+| Residue width × heads | Parameters | Best epoch / trained | Best val_loss | BPO All F / S / AUPR | BPO Low-hom. F / S / AUPR |
+|---|---|---|---|---|---|
+| 256 × 8 (v2, seeds 1–5) | 27.3M | 9–14 / 13–18 | .0105–.0107 | .312–.322 / 29.36–29.61 / .233–.241 | .283–.303 / 22.42–23.04 / .203–.207 |
+| 256 × 16 | 62.6M | 10 / 14 | .0105 | .321 / 29.762 / .238 | .312 / 22.594 / .210 |
+| 512 × 8 | 63.1M | 5 / 9 | .0105 | .308 / 29.620 / .231 | .300 / 22.806 / .203 |
+| 1,024 × 8 | 160.2M | 13 / 17 | .0104 | **.330 / 29.283 / .248** | **.318 / 22.219 / .225** |
+| ProteinCNN (ESM) | 793M | 3 / 10 | – | .363 / 28.478 / .289 | .373 / 22.030 / .271 |
+
+- Six times the parameters (1,024 × 8) gains at most +.008 F<sub>max,w</sub>
+  on "All" and +.015 on Low-hom. over the best base seed; 512 × 8 gains
+  nothing. ProteinCNN (ESM) stays .033 / .055 ahead.
+- So the 2,048-d pooled vector is not the main cause of the BPO gap. Remaining
+  differences: ProteinCNN's multi-scale convolutions over raw ESM channels
+  (local motifs up to 128 residues) vs SPROF-GO's per-residue MLP and
+  attention pooling; SPROF-GO's hierarchy loss (MCLoss) vs plain BCE; and the
+  training recipe.
+- One seed per variant; the base model's seed-to-seed range on BPO "All" is
+  .010.
 
 ### Effect of the batch-order fix
 
@@ -566,10 +592,8 @@ a capacity limit would bite harder here than in the paper's setting
 
 ## Open items
 
-- Wider SPROF-GO on BPO (seed 1, same recipe): residue width × heads 256 × 16
-  (62.6M parameters), 512 × 8 (63.1M) and 1,024 × 8 (160M), running in
-  `outputs/sprof_go_esm1b/wide_bpo/`. Compare with v2's single seeds (.312–.322
-  / .283–.303) and ProteinCNN (ESM) (.363 / .373).
+- BPO gap to ProteinCNN (ESM): test SPROF-GO with plain BCE instead of MCLoss
+  (keeping the eval-time max), and on `profuse-cafa5-l-min50`.
 
 - The 10 / 7 / 61 train proteins missing from the ESM-1b residue store
   (X5*/X6* accessions) should be embedded and added.
