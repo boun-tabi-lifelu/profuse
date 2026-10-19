@@ -11,9 +11,9 @@ from per-residue language-model embeddings in three steps:
 SPROF-GO uses ProtT5-XL (1024-d) embeddings. This guide trains the same model
 in profuse on ESM-1b residue embeddings (1280-d).
 
-Status (2026-10-18): 5 seeds × 3 aspects trained on `profuse-cafa5-l-min10`
-and compared with Table S13; SPROF-GO's own code reproduces the results (see
-[Results](#results)).
+Status (2026-10-19): 5 seeds × 3 aspects trained on `profuse-cafa5-l-min10`
+and `profuse-cafa5-l-min50` and compared with Table S13; SPROF-GO's own code
+reproduces the results (see [Results](#results)).
 
 Use the shared conventions in [experiments_overview.md](experiments_overview.md)
 first.
@@ -422,6 +422,41 @@ better), AUPR = AUPR<sub>w</sub>.
   .311 / .579 / .587 F<sub>max,w</sub> on "All" and .292 / .468 / .590 on
   Low-hom. Its rows are in `outputs/sprof_go_esm1b/v2_random/table_s13_cafa5_min10.md`.
 
+### Table S13 comparison, min50
+
+5 seeds × 3 aspects on `profuse-cafa5-l-min50` (BPO 4,863, MFO 853, CCO 697
+terms; the paper used 4,766 / 790 / 667), same recipe and scoring as the
+min10 block (`outputs/sprof_go_esm1b/min50/`). The train/val data come from
+the min50 release (the local min50 test FASTA has the 15 `X_1` IDs) and are
+byte-identical to S13's min50 training data. Baseline rows are S13's
+profuse-cafa5-min50 block. ProteinCNN (ESM) min50 predicts 46 / 13 / 8 more
+terms (BPO / MFO / CCO) than this label space.
+
+| Method | BPO All F / S / AUPR | BPO Low-hom. | CCO All | CCO Low-hom. | MFO All | MFO Low-hom. |
+|---|---|---|---|---|---|---|
+| BLASTp | .375 / 28.799 / .217 | .204 / 24.992 / .036 | .555 / 8.058 / .440 | .270 / 11.007 / .052 | .588 / 8.227 / .387 | .322 / 8.488 / .035 |
+| DIAMOND | .373 / 28.770 / .199 | .179 / 24.035 / .015 | .550 / 7.989 / .399 | .222 / 11.045 / .026 | .573 / 8.210 / .346 | .287 / 8.641 / .020 |
+| MMseqs2 | .370 / 28.946 / .203 | .171 / 24.172 / .016 | .556 / 7.974 / .412 | .234 / 11.062 / .025 | .578 / 8.191 / .369 | .266 / 8.410 / .021 |
+| ProteinCNN (One-Hot) | .265 / 30.463 / .179 | .190 / 24.443 / .099 | .496 / 8.720 / .470 | .364 / 10.337 / .262 | .478 / 9.859 / .380 | .488 / 8.789 / .373 |
+| ProteinCNN (ESM) | .372 / 28.081 / .297 | .324 / 23.096 / .240 | .570 / 7.804 / .581 | .472 / 9.117 / .429 | .613 / 8.052 / .555 | .590 / 7.532 / .465 |
+| SPROF-GO-ESM1b, 5-seed mean | .351 / 28.792 / .274 | .346 / 22.143 / .255 | .599 / 7.258 / .608 | **.515** / **8.699** / .462 | .606 / 7.916 / .544 | .621 / 7.055 / .519 |
+| SPROF-GO-ESM1b, 5-seed mean + diffusion | **.402** / **27.246** / **.324** | **.361** / **21.937** / **.268** | **.612** / **7.043** / **.621** | .507 / 8.867 / **.468** | **.636** / **7.404** / **.578** | **.626** / **6.816** / **.533** |
+
+- On min50, SPROF-GO-ESM1b has the best value in every column, with
+  diffusion except for CCO Low-hom. F<sub>max,w</sub> and S<sub>min,w</sub>,
+  where the model alone is best.
+- Without diffusion it already beats ProteinCNN (ESM) on all three Low-hom.
+  cells and CCO "All", roughly ties on MFO "All" (−.007 F<sub>max,w</sub>,
+  better S<sub>min,w</sub>), and trails only on BPO "All" (−.021). On min10
+  it trailed on BPO "All" and Low-hom. by .03–.07.
+- The comparison is still a 5-model average against a single ProteinCNN
+  model. The one scored single seed on min50 (BPO seed 1) gives .343 / .320
+  F<sub>max,w</sub> on BPO "All" / Low-hom., vs ProteinCNN (ESM)'s .372 / .324.
+
+Best epoch / epochs trained (seeds 1–5): BPO 9, 7, 10, 6, 7 / 13, 11, 14, 10,
+11; CCO 11, 10, 9, 15, 10 / 15, 14, 13, 19, 14; MFO 6, 7, 7, 8, 5 / 10, 11, 11,
+12, 9. All stopped early.
+
 ### Training
 
 All 15 runs stopped early; none reached the 20-epoch cap. Best epoch (counted
@@ -627,9 +662,8 @@ a capacity limit would bite harder here than in the paper's setting
 
 ## Open items
 
-- Full 5-seed SPROF-GO runs on `profuse-cafa5-l-min50` (all aspects) for the
-  min50 block of Table S13; the single BPO seed suggests the gap to
-  ProteinCNN (ESM) is much smaller there.
+- Score single SPROF-GO seeds on min50 (12 jobs) for a single-model
+  comparison with ProteinCNN (ESM).
 - The local `data/benchmarks/profuse-cafa5-l-min50` still has the 15 `X_1`
   test FASTA IDs, which the TSV/FASTA loader cannot read.
 
