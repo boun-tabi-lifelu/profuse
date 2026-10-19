@@ -498,8 +498,8 @@ over seeds 1–5:
   channels, max-pooled to 8,192-d). SPROF-GO has 9.7M (MFO) to 27.3M (BPO),
   with each residue projected to 256 dimensions and a 2,048-d protein vector.
   The single-seed gap on "All" grows with label count (CCO 1,482 terms ≈ −.01,
-  MFO 2,482 ≈ −.03, BPO 11,070 ≈ −.05), consistent with a capacity
-  bottleneck, but widening SPROF-GO did not close it (next section).
+  MFO 2,482 ≈ −.03, BPO 11,070 ≈ −.05). Widening SPROF-GO did not close it,
+  but a smaller BP label space largely did (next sections).
 - **Training recipes differ:** ProteinCNN (ESM) used AdamW lr 1e-3, batch 16,
   10 epochs (best epoch 3 in all aspects). lr 1e-3 was the worst setting for
   SPROF-GO in the sweep.
@@ -529,6 +529,41 @@ the pooled vector. Model only, no diffusion
   training recipe.
 - One seed per variant; the base model's seed-to-seed range on BPO "All" is
   .010.
+
+### BPO: hierarchy loss and label-space size
+
+Two more single-seed BPO runs, same recipe, model only, no diffusion
+(`outputs/sprof_go_esm1b/bpo_probes/`):
+
+- **plain BCE:** min10, `objective=bce` instead of MCLoss; the max over
+  descendants is still applied at prediction time.
+- **min50:** `profuse-cafa5-l-min50`, 4,863 BP terms (the paper used 4,766),
+  with MCLoss. Its train/val data are the min50 release's, byte-identical to
+  S13's min50 training data.
+
+| Run | Labels | Epochs trained | BPO All F / S / AUPR | BPO Low-hom. F / S / AUPR |
+|---|---|---|---|---|
+| min10, MCLoss (seeds 1–5) | 11,070 | 13–18 | .312–.322 / 29.36–29.61 / .233–.241 | .283–.303 / 22.42–23.04 / .203–.207 |
+| min10, plain BCE | 11,070 | 12 | .314 / 29.735 / .236 | .294 / 23.204 / .196 |
+| ProteinCNN (ESM), min10 | 11,070 | 10 | .363 / 28.478 / .289 | .373 / 22.030 / .271 |
+| min50, MCLoss | 4,863 | 13 | .343 / 29.091 / .256 | .320 / 22.523 / .220 |
+| ProteinCNN (ESM), min50 | 4,863 | – | .372 / 28.081 / .297 | .324 / 23.096 / .240 |
+
+- **Hierarchy loss:** plain BCE lands inside the MCLoss seed range on "All"
+  and slightly below it on Low-hom. MCLoss is not the cause of the gap.
+- **Label space:** with 4,863 terms the gap to ProteinCNN (ESM) on the same
+  label space shrinks from −.051 to −.029 F<sub>max,w</sub> on "All" (seed 1)
+  and from about −.08 to −.004 on Low-hom., where S<sub>min,w</sub> is now
+  better (22.52 vs 23.10). SPROF-GO also scores higher on min50 than on min10
+  (.343 vs .312–.322 on "All") under the same unrestricted ground truth,
+  while ProteinCNN (ESM) changes less (.363 → .372) and drops on Low-hom.
+  (.373 → .324).
+- Together with the width runs: SPROF-GO's BPO deficit is mostly about the
+  11,070-term label space, many of them rare, not about the pooled vector's
+  size or the hierarchy loss. At the paper's label-space size it is close to
+  ProteinCNN (ESM).
+- One seed per run; seed-to-seed spread on BPO is about .01 ("All") and .02
+  (Low-hom.).
 
 ### Effect of the batch-order fix
 
@@ -592,8 +627,11 @@ a capacity limit would bite harder here than in the paper's setting
 
 ## Open items
 
-- BPO gap to ProteinCNN (ESM): test SPROF-GO with plain BCE instead of MCLoss
-  (keeping the eval-time max), and on `profuse-cafa5-l-min50`.
+- Full 5-seed SPROF-GO runs on `profuse-cafa5-l-min50` (all aspects) for the
+  min50 block of Table S13; the single BPO seed suggests the gap to
+  ProteinCNN (ESM) is much smaller there.
+- The local `data/benchmarks/profuse-cafa5-l-min50` still has the 15 `X_1`
+  test FASTA IDs, which the TSV/FASTA loader cannot read.
 
 - The 10 / 7 / 61 train proteins missing from the ESM-1b residue store
   (X5*/X6* accessions) should be embedded and added.
