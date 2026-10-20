@@ -457,6 +457,30 @@ Best epoch / epochs trained (seeds 1–5): BPO 9, 7, 10, 6, 7 / 13, 11, 14, 10,
 11; CCO 11, 10, 9, 15, 10 / 15, 14, 13, 19, 14; MFO 6, 7, 7, 8, 5 / 10, 11, 11,
 12, 9. All stopped early.
 
+### Comparison with PFresGO
+
+PFresGO on the same ESM-1b residue store (branch `feat/pfresgo`,
+`experiments/pfresgo_esm1b.md`; 5 seeds, min10 only, no label diffusion),
+scored with the same protocol. F<sub>max,w</sub> / S<sub>min,w</sub> /
+AUPR<sub>w</sub>, 5-seed means:
+
+| profuse-cafa5-min10 | BPO All | BPO Low-hom. | CCO All | CCO Low-hom. | MFO All | MFO Low-hom. |
+|---|---|---|---|---|---|---|
+| ProteinCNN (ESM) | .363 / 28.478 / .289 | .373 / 22.030 / .271 | .586 / 7.982 / .598 | .508 / 9.415 / .469 | .607 / 7.896 / .569 | .596 / 7.511 / .469 |
+| SPROF-GO (ESM) | .330 / 29.029 / .251 | .305 / 22.284 / .219 | .592 / 7.348 / .595 | .503 / 8.994 / .448 | .592 / 8.197 / .529 | .624 / 7.289 / .478 |
+| SPROF-GO (ESM) + diffusion | .394 / 27.320 / .318 | .328 / 22.114 / .238 | .606 / 7.186 / .620 | .506 / 9.057 / .457 | .636 / 7.531 / .595 | .633 / 6.996 / .500 |
+| PFresGO (ESM) | .376 / 28.074 / .303 | .378 / 21.606 / .292 | .599 / 7.206 / .608 | .514 / 9.135 / .465 | .617 / 7.653 / .567 | .624 / 7.113 / .519 |
+
+- Without diffusion, PFresGO beats SPROF-GO in 16 of 18 columns; SPROF-GO is
+  better on CCO Low-hom. S<sub>min,w</sub> (8.994 vs 9.135), and MFO Low-hom.
+  F<sub>max,w</sub> is a tie (.624). PFresGO is best of all methods on all
+  three BPO Low-hom. columns.
+- With diffusion, SPROF-GO is best on every "All" column and on MFO Low-hom.
+  F<sub>max,w</sub> / S<sub>min,w</sub>.
+- Both blocks, with all S13 baselines and the best value per column in bold,
+  are in `outputs/s13_new_methods/table_s13_cafa5_new_methods.{md,tex}`
+  (built by `make_table.py` there; the `.tex` follows Table S13's layout).
+
 ### Training
 
 All 15 runs stopped early; none reached the 20-epoch cap. Best epoch (counted
