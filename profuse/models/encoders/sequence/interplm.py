@@ -15,7 +15,7 @@ from huggingface_hub import hf_hub_download
 from torch import Tensor
 
 from ...architectures.base import BaseArchitecture
-from ..base import BaseProteinEncoder
+from ..base import BaseProteinEncoder, zero_padded_residues
 from ...schema.inputs import ProteinInput, BatchProteinInput
 from ...schema.outputs import ResidueEmbeddingOutput, BatchResidueEmbeddingOutput
 
@@ -392,16 +392,19 @@ class InterPLMEncoder(BaseProteinEncoder):
         with torch.no_grad():
             outputs = self.esm_model(**inputs, output_hidden_states=True)
         
-        # Extract embeddings from specified layer
+        # Extract embeddings from specified layer, without the CLS/EOS columns
         # esm_layer_acts has shape (batch_size, seq_len, esm_dim)
-        esm_layer_acts = outputs.hidden_states[self.layer]
-        
-        # Run SAE inference to get sparse activations
+        esm_layer_acts = outputs.hidden_states[self.layer][:, 1:-1, :]
+        lengths = inputs["attention_mask"].sum(dim=1) - 2  # residues, excluding CLS/EOS
+
+        # Run SAE inference to get sparse activations, then zero shorter
+        # sequences' EOS/padding positions (the SAE maps them to nonzero codes).
         # sae_acts has shape (batch_size, seq_len, sae_dim)
-        sae_acts = self.sae_model.encode(esm_layer_acts)
-        
+        sae_acts = zero_padded_residues(self.sae_model.encode(esm_layer_acts), lengths)
+
         return BatchResidueEmbeddingOutput(
             embeddings=sae_acts,
+            residue_indices=[list(range(n)) for n in lengths.tolist()],
             sources=[f"InterPLM-{self.architecture.model}-L{self.layer}"]
         )
     

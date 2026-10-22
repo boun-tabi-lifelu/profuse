@@ -27,7 +27,7 @@ import requests
 from tqdm import tqdm
 
 from ...architectures.base import BaseArchitecture
-from ..base import BaseProteinEncoder
+from ..base import BaseProteinEncoder, zero_padded_residues
 from ...schema.inputs import ProteinInput, BatchProteinInput
 from ...schema.outputs import ResidueEmbeddingOutput, BatchResidueEmbeddingOutput
 
@@ -364,23 +364,17 @@ class ESMProteinEncoder(BaseProteinEncoder):
         representations = output["representations"]
         lengths = torch.tensor([len(seq) for _, seq in data], device=batch_tokens.device)
 
-        def strip_special_tokens(layer_embeddings: torch.Tensor) -> torch.Tensor:
-            # Dropping the first/last column removes BOS and the longest sequence's
-            # EOS; shorter sequences still hold their EOS and padding tokens, so
-            # zero those positions to match the zero-padded precomputed stores.
-            residues = layer_embeddings[:, 1:-1, :]
-            positions = torch.arange(residues.shape[1], device=residues.device)
-            is_residue = positions.unsqueeze(0) < lengths.to(residues.device).unsqueeze(1)
-            return residues.masked_fill(~is_residue.unsqueeze(-1), 0.0)
-
         # Handle single layer vs multiple layers
         if len(repr_layers) == 1:
             # Single layer: extract the tensor directly
-            embeddings = strip_special_tokens(representations[repr_layers[0]])
+            embeddings = zero_padded_residues(representations[repr_layers[0]][:, 1:-1, :], lengths)
             source = f"{self.architecture.model_name}-L{repr_layers[0]}"
         else:
             # Multiple layers:
-            embeddings = [strip_special_tokens(representations[layer]) for layer in repr_layers]
+            embeddings = [
+                zero_padded_residues(representations[layer][:, 1:-1, :], lengths)
+                for layer in repr_layers
+            ]
             source = [f"{self.architecture.model_name}-L{layer}" for layer in repr_layers]
 
         # Return single or batch embeddings

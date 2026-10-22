@@ -12,7 +12,7 @@ from huggingface_hub import hf_hub_download
 from typing import Dict, List, Optional, Union, Any
 
 from ...architectures.base import BaseArchitecture
-from ..base import BaseProteinEncoder
+from ..base import BaseProteinEncoder, zero_padded_residues
 from ...schema.inputs import ProteinInput, BatchProteinInput
 from ...schema.outputs import ResidueEmbeddingOutput, BatchResidueEmbeddingOutput
 
@@ -465,23 +465,19 @@ class InterProtProteinEncoder(BaseProteinEncoder):
         with torch.no_grad():
             outputs = self.esm_model(**inputs, output_hidden_states=True)
         
-        # Extract embeddings from specified layer
+        # Extract embeddings from specified layer, without the CLS/EOS columns
         # esm_layer_acts has shape (batch_size, seq_len, esm_dim)
-        esm_layer_acts = outputs.hidden_states[self.layer]
-        
-        # Run SAE inference to get sparse activations
+        esm_layer_acts = outputs.hidden_states[self.layer][:, 1:-1, :]
+        lengths = inputs["attention_mask"].sum(dim=1) - 2  # residues, excluding CLS/EOS
+
+        # Run SAE inference to get sparse activations, then zero shorter
+        # sequences' EOS/padding positions (top-k keeps k codes for every token).
         # sae_acts has shape (batch_size, seq_len, sae_dim)
-        sae_acts = self.sae_model.get_acts(esm_layer_acts)
-        
-        # Remove BOS and EOS tokens from sequences
-        processed_sequences = []
-        for i, seq in enumerate(sequences):
-            # Remove special tokens (BOS and EOS)
-            tokens = self.tokenizer.tokenize(seq)
-            processed_sequences.append(tokens)
-        
+        sae_acts = zero_padded_residues(self.sae_model.get_acts(esm_layer_acts), lengths)
+
         return BatchResidueEmbeddingOutput(
             embeddings=sae_acts,
+            residue_indices=[list(range(n)) for n in lengths.tolist()],
             sources=[f"InterProt-{self.architecture.ESM_MODEL_NAME}-L{self.layer}-SAE{self.architecture.sae_dim}"]
         )
     
