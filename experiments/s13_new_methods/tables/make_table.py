@@ -1,0 +1,124 @@
+"""Table S13 layout for profuse-cafa5 with SPROF-GO and PFresGO (ESM-1b) added.
+
+All rows use the S13-as-printed protocol: unrestricted GT from the profuse-cafa5
+directory (446/474/461 test proteins), IA-weighted, Low-hom. = seq_30 subset of
+profuse-cafa5/test_trainvalref.csv, --th-step 0.001. Baseline rows come from
+outputs/baselines_lowhom/per_cell.csv (gt=unres); SPROF-GO and PFresGO rows score the
+5-seed mean prediction. A method appears in a benchmark block only if it was trained there.
+Writes table_s13_cafa5_new_methods.{md,tex} and _rows.tex next to this script.
+"""
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path("/cta/users/guludogan/profuse")
+OUT = Path(__file__).resolve().parent
+O = ROOT / "outputs"
+BENCHES = ("profuse-cafa5-min10", "profuse-cafa5-min50")  # trained on profuse-cafa5-l-min10 / -l-min50
+BASELINES = ("BLASTp", "DIAMOND", "MMseqs2", "ProteinCNN (One-Hot)", "ProteinCNN (ESM)")
+NEW = {  # method -> {benchmark: eval dir with <ASPECT>/{All,subset_seq_30}/metrics_best.csv}
+    "SPROF-GO (ESM)": {"profuse-cafa5-min10": O / "sprof_go_esm1b/v2_random/eval/s13/mean",
+                       "profuse-cafa5-min50": O / "sprof_go_esm1b/min50/eval/s13/mean"},
+    "SPROF-GO (ESM) + diffusion": {"profuse-cafa5-min10": O / "sprof_go_esm1b/v2_random/eval/s13/mean_diffusion",
+                                   "profuse-cafa5-min50": O / "sprof_go_esm1b/min50/eval/s13/mean_diffusion"},
+    "PFresGO (ESM, anc2vec)": {"profuse-cafa5-min10": O / "pfresgo_esm1b/eval/s13/mean",
+                               "profuse-cafa5-min50": O / "pfresgo_esm1b/min50/eval/s13/mean"},
+    "PFresGO (ESM, SBERT)": {"profuse-cafa5-min10": O / "pfresgo_esm1b/go_reps_5seed/eval/s13/sbert_mean"},
+    "PFresGO (ESM, learnt index)": {"profuse-cafa5-min10": O / "pfresgo_esm1b/go_reps_5seed/eval/s13/index_mean"},
+    # clean-store rerun (outputs/latentfusion_clean), BCE; one eval dir per aspect, hence the {a} template
+    "LatentFusion (ESM, anc2vec)": {"profuse-cafa5-min10": str(O / "latentfusion_clean/eval_s13/go_protein_go_fusion_anc2vec_bce_{a}_mean")},
+    "LatentFusion (ESM, SBERT)": {"profuse-cafa5-min10": str(O / "latentfusion_clean/eval_s13/go_protein_go_fusion_sbert_bce_{a}_mean")},
+    "LatentFusion (ESM, learnt index)": {"profuse-cafa5-min10": str(O / "latentfusion_clean/eval_s13/go_protein_go_fusion_precomputed_bce_{a}_mean")},
+}
+ASPECTS, VIEWS, METRICS = ("BPO", "CCO", "MFO"), ("All", "Low-hom"), ("f_w", "s_w", "aupr_w")
+COLS = [(a, v, m) for a in ASPECTS for v in VIEWS for m in METRICS]
+
+pc = pd.read_csv(O / "baselines_lowhom/per_cell.csv")
+pc = pc[pc["gt"] == "unres"].set_index(["bench", "method", "aspect", "view"])
+
+
+def value(bench, method, aspect, view, metric):
+    if method in BASELINES:
+        return float(pc.loc[(bench, method, aspect, view), metric])
+    base = NEW[method][bench]
+    base = Path(base.format(a=aspect.lower())) if isinstance(base, str) else base / aspect
+    p = base / ("All" if view == "All" else "subset_seq_30") / "metrics_best.csv"
+    return float(pd.read_csv(p).set_index("best_metric").loc[metric, metric])
+
+
+def fmt(v, metric):
+    return f"{v:.3f}" if metric == "s_w" else f"{v:.3f}".lstrip("0")
+
+
+blocks = {}
+for bench in BENCHES:
+    methods = list(BASELINES) + [m for m in NEW if bench in NEW[m]]
+    vals = {m: [value(bench, m, *c) for c in COLS] for m in methods}
+    best = []
+    for j, (_, _, metric) in enumerate(COLS):
+        col = [round(vals[m][j], 3) for m in methods]
+        best.append(min(col) if metric == "s_w" else max(col))
+    blocks[bench] = (methods, vals, best)
+
+# markdown
+head = "| Benchmark | Method | " + " | ".join(f"{a} {v} {dict(f_w='Fmax,w', s_w='Smin,w', aupr_w='AUPR,w')[m]}" for a, v, m in COLS) + " |"
+md = [head, "|---" * (len(COLS) + 2) + "|"]
+for bench, (methods, vals, best) in blocks.items():
+    for i, m in enumerate(methods):
+        cells = [f"**{fmt(v, metric)}**" if round(v, 3) == best[j] else fmt(v, metric)
+                 for j, ((_, _, metric), v) in enumerate(zip(COLS, vals[m]))]
+        md.append(f"| {bench if i == 0 else ''} | {m} | " + " | ".join(cells) + " |")
+(OUT / "table_s13_cafa5_new_methods.md").write_text("\n".join(md) + "\n")
+
+# LaTeX rows (table14_unres_rows.tex style, best per column and benchmark in bold)
+rows = []
+for k, (bench, (methods, vals, best)) in enumerate(blocks.items()):
+    if k:
+        rows.append(r"\midrule")
+    for i, m in enumerate(methods):
+        cells = [rf"\textbf{{{fmt(v, metric)}}}" if round(v, 3) == best[j] else fmt(v, metric)
+                 for j, ((_, _, metric), v) in enumerate(zip(COLS, vals[m]))]
+        lead = rf"\multirow{{{len(methods)}}}{{*}}{{{bench}}}" if i == 0 else ""
+        rows.append(f"{lead} & {m} & " + " & ".join(cells) + r" \\")
+(OUT / "table_s13_cafa5_new_methods_rows.tex").write_text("\n".join(rows) + "\n")
+
+header = r"""% OUP version of experiments/sequence/weighted.tex (profuse-cafa5 blocks) with SPROF-GO and PFresGO added;
+% generated by outputs/s13_new_methods/make_table.py
+
+\begin{table*}[p]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.08}\caption{Weighted performance on profuse-cafa5 of the sequence baselines of Table~\ref{tab:seq_full_weighted_results}, SPROF-GO and PFresGO, across ontology aspects and low-homology subsets. We report $F_{\max,w}$, $S_{\min,w}$, and AUPR$_w$. Higher is better for $F_{\max,w}$ and AUPR$_w$; lower is better for $S_{\min,w}$. Scores are computed against the full (unrestricted) test annotations of each benchmark, including terms outside the training label space. SPROF-GO and PFresGO use ESM-1b residue embeddings; their scores are for the mean prediction of five seeds. ``+ diffusion'' adds SPROF-GO's homology-based label diffusion (training and validation proteins as reference). PFresGO uses anc2vec, SBERT, or learnt-index GO term embeddings as decoder queries. LatentFusion projects mean-pooled ESM-1b protein embeddings and the GO term embeddings into a shared space and scores them by cosine similarity; it is trained with binary cross-entropy, and its scores are also for the mean prediction of five seeds. LatentFusion and PFresGO with SBERT or learnt-index embeddings were trained on profuse-cafa5-min10 only. The best value per column and benchmark is in bold.}
+\label{tab:seq_cafa5_new_methods_weighted}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{llcccccccccccccccccc}
+\toprule
+\multirow{3}{*}{Benchmark} & \multirow{3}{*}{Method}
+& \multicolumn{6}{c}{BPO}
+& \multicolumn{6}{c}{CCO}
+& \multicolumn{6}{c}{MFO} \\
+\cmidrule(lr){3-8}\cmidrule(lr){9-14}\cmidrule(lr){15-20}
+&
+& \multicolumn{3}{c}{All}
+& \multicolumn{3}{c}{Low-hom.}
+& \multicolumn{3}{c}{All}
+& \multicolumn{3}{c}{Low-hom.}
+& \multicolumn{3}{c}{All}
+& \multicolumn{3}{c}{Low-hom.} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+\cmidrule(lr){9-11}\cmidrule(lr){12-14}
+\cmidrule(lr){15-17}\cmidrule(lr){18-20}
+&
+""" + "\n".join([r"& $F_{\max,w}\uparrow$ & $S_{\min,w}\downarrow$ & AUPR$_w\uparrow$"] * 6) + r""" \\
+\midrule
+"""
+footer = r"""
+
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+"""
+(OUT / "table_s13_cafa5_new_methods.tex").write_text(header + "\n".join(rows) + footer)
+print("\n".join(md))

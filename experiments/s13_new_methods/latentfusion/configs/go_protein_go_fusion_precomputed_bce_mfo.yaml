@@ -1,0 +1,173 @@
+model:
+  fusion:
+    _target_: profuse.models.fusion.latent_fusion.LatentFusion
+    protein_dim: 1280
+    label_dim: 256
+    latent_dim: 512
+    hidden_dims:
+    - 1024
+    dropout: 0.1
+    activation: relu
+    pre_norm: ln
+    scoring: cosine
+    use_logit_scale: true
+    logit_scale_init: 3.0
+    learn_term_bias: true
+    term_bias_num_terms: ${dataset.num_classes}
+    term_bias_init: 0.0
+    norm_reg_weight: 0.0
+  head:
+    _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+    input_dim: ${dataset.num_classes}
+    output_dim: ${dataset.num_classes}
+    hidden_dims:
+    - 512
+    dropout: 0.1
+    activation: relu
+    residual: false
+  go_featuriser:
+    _target_: profuse.features.go_featurizer.OneHotGOFeaturizer
+    term2id: null
+    unknown_index: null
+  _target_: profuse.models.sequential.protein_go_fusion.ProteinGOFusion
+  pooling: null
+  protein_encoder:
+    _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
+    feature_key: esm1b
+  featuriser:
+    _target_: profuse.features.featurizer.ProteinFeaturizer
+    cfg:
+      _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+      mode: sequence
+      precomputed_cfg:
+        _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
+        feature_key: esm1b
+        level: protein
+        backend: in_memory
+        manifest_path: /cta/users/guludogan/profuse/data/embeddings/profuse-cafa5-esm1b-all/manifest.json
+        cache_dir: /cta/users/guludogan/profuse/data/embeddings/profuse-cafa5-esm1b-all
+        base_name: embeddings
+        build_if_missing: false
+        overwrite: false
+        local_dir: /cta/users/guludogan/profuse/data/embeddings/profuse-cafa5-esm1b-all
+  go_encoder:
+    _target_: profuse.models.encoders.go.simple.SimpleGOEncoder
+    num_embeddings: ${dataset.num_classes}
+    embedding_dim: 256
+    feature_key: indices
+    freeze: false
+trainer:
+  default_root_dir: /cta/users/guludogan/profuse/logs
+  min_epochs: 1
+  max_epochs: 50
+  accelerator: auto
+  check_val_every_n_epoch: 1
+  deterministic: false
+  num_sanity_val_steps: 2
+  devices: 1
+dataset:
+  source: /cta/users/guludogan/profuse/data/benchmarks/profuse-cafa5-l-min10
+  format: null
+  aspect: MFO
+  dataset_name: profuse-cafa5-l-min10
+  download_if_missing: false
+  transform_labels: true
+  report_stats: true
+  num_classes: null
+  dataset_type: sequence
+  batch_size: 128
+  loader_profile: standard
+  num_workers: 4
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2
+  shuffle_train: true
+  go_obo_path: /cta/users/guludogan/profuse/data/benchmarks/cafa5/go-basic.obo
+  support_threshold: 10
+  label_map_path: null
+split_runtime:
+  enabled: false
+objective:
+  _target_: profuse.models.losses.classification.BinaryCrossEntropyLoss
+  num_classes: ${dataset.num_classes}
+logger:
+  _target_: pytorch_lightning.loggers.WandbLogger
+  name: go_protein_go_fusion_precomputed_bce_mfo
+  save_dir: /cta/users/guludogan/profuse/models_go/go_protein_go_fusion_precomputed_bce_mfo
+  offline: false
+  id: null
+  anonymous: null
+  entity: gokceuludogan
+  project: profuse
+  log_model: false
+  prefix: ''
+  group: ''
+  tags: []
+  job_type: ''
+callbacks:
+  model_checkpoint:
+    _target_: pytorch_lightning.callbacks.ModelCheckpoint
+    dirpath: /cta/users/guludogan/profuse/models_go/go_protein_go_fusion_precomputed_bce_mfo/checkpoints
+    filename: best_model
+    monitor: val_loss
+    verbose: true
+    save_last: null
+    save_top_k: 1
+    mode: min
+    auto_insert_metric_name: false
+    save_weights_only: true
+    every_n_train_steps: null
+    train_time_interval: null
+    every_n_epochs: null
+    save_on_train_epoch_end: null
+  early_stopping:
+    _target_: pytorch_lightning.callbacks.EarlyStopping
+    monitor: val_loss
+    min_delta: 0.0
+    patience: 10
+    verbose: true
+    mode: min
+    strict: true
+    check_finite: true
+    stopping_threshold: null
+    divergence_threshold: null
+    check_on_train_epoch_end: false
+  model_summary:
+    _target_: pytorch_lightning.callbacks.RichModelSummary
+    max_depth: 1
+  tqdm_progress_bar:
+    _target_: pytorch_lightning.callbacks.TQDMProgressBar
+  learning_rate_monitor:
+    _target_: pytorch_lightning.callbacks.LearningRateMonitor
+env:
+  paths:
+    data_dir: /cta/users/guludogan/profuse/data
+    benchmarks_dir: /cta/users/guludogan/profuse/data/benchmarks
+    root: /cta/users/guludogan/profuse
+    output_dir: /cta/users/guludogan/profuse/logs
+    checkpoints_dir: /cta/users/guludogan/profuse/logs/checkpoints
+    cache_dir: /cta/users/guludogan/profuse/.cache
+  WANDB_ENTITY: gokceuludogan
+  WANDB_PROJECT: profuse
+  HF_HUB_REPO_PREFIX: boun-tabi-lifelu
+optimizer:
+  optimizer:
+    _target_: torch.optim.AdamW
+    _partial_: true
+    lr: 0.001
+    weight_decay: 0.0
+scheduler: {}
+test: false
+exp_name: go_protein_go_fusion_precomputed_bce_mfo
+output_dir: null
+save_model:
+  enabled: false
+  save_local: true
+  local_subdir: saved_model
+  push_to_hub: false
+  repo_id: null
+  repo_name: profuse-cafa5-l-min10-MFO-go_protein_go_fusion_precomputed_bce_mfo
+  organization: boun-tabi-lifelu
+  private: true
+  commit_message: Initial commit
+  token: null
