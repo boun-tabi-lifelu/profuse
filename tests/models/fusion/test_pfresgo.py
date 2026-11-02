@@ -132,6 +132,19 @@ def test_label_mixing_is_optional():
     assert with_mixing - sum(p.numel() for p in fusion.parameters()) == NUM_TERMS**2 + NUM_TERMS
 
 
+def test_residue_input_norm_is_optional():
+    assert not any(isinstance(m, torch.nn.LayerNorm) for m in _fusion().residue_projection)
+
+    fusion = _fusion(residue_input_norm=True).eval()
+    assert isinstance(fusion.residue_projection[0], torch.nn.LayerNorm)
+    x, _, residues, go = _inputs([5, 3])
+    # Per-residue normalisation: rescaling and shifting a residue's input leaves the scores unchanged.
+    scaled = BatchResidueEmbeddingOutput(embeddings=7 * x + 3, residue_indices=residues.residue_indices)
+    with torch.no_grad():
+        torch.testing.assert_close(fusion(scaled, go).embeddings, fusion(residues, go).embeddings, rtol=1e-4, atol=1e-4)
+    assert instantiate(fusion.get_config()).residue_input_norm
+
+
 def test_rejects_label_space_mismatch():
     fusion = _fusion()
     _, _, residues, _ = _inputs([3])

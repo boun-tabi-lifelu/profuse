@@ -160,6 +160,12 @@ class PFresGOFusion(BaseFusion):
         layer.
     residue_dropout : float
         Dropout on the projected residues (PFresGO's ``--dropout``, 0.3).
+    residue_input_norm : bool
+        Apply a LayerNorm to the residue embeddings before the residue MLP,
+        as SPROF-GO does. PFresGO has none: its residues come out of a
+        pretrained autoencoder. Raw ESM-1b has a few outlier dimensions
+        (per-dim SD up to ~8x the median), which the from-scratch MLP
+        otherwise sees unscaled.
     label_mixing : bool
         Apply PFresGO's dense C -> C layer after ``GroupWiseLinear``. It has
         C^2 weights (122M on BPO with 11,070 terms).
@@ -181,6 +187,7 @@ class PFresGOFusion(BaseFusion):
         dropout: float = 0.1,
         residue_hidden_dims: Sequence[int] = (1024, 256),
         residue_dropout: float = 0.3,
+        residue_input_norm: bool = False,
         label_mixing: bool = True,
         output_init_std: float = 0.2,
     ):
@@ -206,11 +213,14 @@ class PFresGOFusion(BaseFusion):
         self.dropout = float(dropout)
         self.residue_hidden_dims: List[int] = [int(d) for d in residue_hidden_dims]
         self.residue_dropout = float(residue_dropout)
+        self.residue_input_norm = bool(residue_input_norm)
         self.label_mixing = bool(label_mixing)
         self.output_init_std = float(output_init_std)
         self.output_dim = self.num_terms
 
         residue_layers: List[nn.Module] = []
+        if self.residue_input_norm:
+            residue_layers.append(nn.LayerNorm(self.protein_dim))
         in_dim = self.protein_dim
         for out_dim in [*self.residue_hidden_dims, self.d_model]:
             residue_layers += [nn.Linear(in_dim, out_dim), nn.ReLU()]
@@ -332,6 +342,7 @@ class PFresGOFusion(BaseFusion):
             "dropout": self.dropout,
             "residue_hidden_dims": list(self.residue_hidden_dims),
             "residue_dropout": self.residue_dropout,
+            "residue_input_norm": self.residue_input_norm,
             "label_mixing": self.label_mixing,
             "output_init_std": self.output_init_std,
         }

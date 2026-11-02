@@ -11,5 +11,6 @@ ff_dim: 1024
 dropout: 0.1               # decoder sublayer dropout
 residue_hidden_dims: [1024, 256]  # residue MLP widths (PFresGO's autoencoder encoder), then d_model
 residue_dropout: 0.3       # dropout on the projected residues
+residue_input_norm: false  # LayerNorm on the raw residue embeddings (SPROF-GO); PFresGO has none
 label_mixing: true         # dense C -> C layer after GroupWiseLinear
 output_init_std: 0.2
