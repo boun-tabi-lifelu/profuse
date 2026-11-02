@@ -206,6 +206,48 @@ CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
 
 Use `model.fusion.num_layers=1` for BPO.
 
+## Settings used for the reported runs
+
+The Table S13 rows (profuse-cafa5-min10 with anc2vec, SBERT and learnt-index
+queries, and profuse-cafa5-min50 with anc2vec, seeds 1–5) do not use the
+runner's PFresGO defaults. They use the protocol of the SPROF-GO comparison
+(`experiments/sprof_go_esm1b.md`) with PFresGO's own optimiser:
+
+- batch 16, fully random batch order (`dataset.shuffle_train=true`, no offset
+  sampler), at most 20 epochs;
+- Adam lr 1e-4, betas (0.95, 0.95), plain BCE, early-stopping patience 5;
+- `bf16-mixed`: fp32 saturates an A6000 with one run (4.7 it/s vs 9.8 it/s);
+- 1 decoder layer for BPO, 2 otherwise; `fusion.residue_input_norm` off.
+
+```bash
+RUN=pfresgo_esm1b_${ASPECT,,}_seed$SEED
+CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
+  model=pfresgo_esm1b_anc2vec model.fusion.num_layers=$LAYERS objective=bce \
+  dataset=profuse-cafa5 dataset.source=$BENCHMARK_DIR dataset.format=null \
+  dataset.dataset_name=$BENCHMARK_ID dataset.download_if_missing=false \
+  dataset.go_obo_path=$GO_OBO dataset.aspect=$ASPECT \
+  dataset.batch_size=16 dataset.num_workers=4 +dataset.featurize_in_dataloader=true \
+  dataset.shuffle_train=true \
+  optimizer.optimizer._target_=torch.optim.Adam optimizer.optimizer.lr=1e-4 \
+  optimizer.optimizer.weight_decay=0.0 '+optimizer.optimizer.betas=[0.95,0.95]' \
+  trainer.max_epochs=20 callbacks.early_stopping.patience=5 \
+  +trainer.precision=bf16-mixed \
+  model.featuriser.cfg.precomputed_cfg.cache_dir=$RES_STORE \
+  seed=$SEED exp_name=$RUN test=false
+```
+
+- `model=pfresgo_esm1b_sbert` or `model=pfresgo_esm1b_index` select the other
+  GO representations.
+- min10 uses `BENCHMARK_DIR=data/benchmarks/profuse-cafa5-l-min10`.
+- min50 uses the profuse-cafa5-l-min50 release with the 15 `X_1` test IDs
+  restored, so its test split covers the full test set (489/475/460 proteins
+  for BPO/CCO/MFO).
+- Each seed predicts the training benchmark's own test split (see below).
+- Scores follow Table S13: the unrestricted profuse-cafa5 test annotations,
+  IA-weighted, with Low-hom. as the `seq_30` subset of
+  `profuse-cafa5/test_trainvalref.csv`, and `--th-step 0.001`. Each seed is
+  scored separately, and so is the 5-seed mean prediction.
+
 ## Predict and evaluate
 
 `ACTION=infer` and `ACTION=evaluate` run `profuse.inference` on the split and
