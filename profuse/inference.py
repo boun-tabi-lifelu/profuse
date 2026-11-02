@@ -447,6 +447,10 @@ def main(cfg: DictConfig) -> None:
         if id_to_go:
             logger.info("Recovered %d GO terms from loaded model metadata.", len(id_to_go))
     model_label2id = id2label_to_label2id(id_to_go) if id_to_go is not None else None
+    if not cfg.inference.get("apply_hierarchy_constraint", True) and getattr(model, "hierarchy_constraint", None) is not None:
+        logger.info("Dropping the model's hierarchy constraint (%s): scoring raw outputs.",
+                    model.hierarchy_constraint.__class__.__name__)
+        model.hierarchy_constraint = None
     model.to(device)
     model.eval()
     logger.info("Model loaded and moved to %s", device)

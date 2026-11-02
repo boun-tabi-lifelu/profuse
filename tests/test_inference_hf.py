@@ -586,6 +586,82 @@ def test_main_recovers_label_map_from_local_run_sidecar(monkeypatch, tmp_path):
     assert json.loads(label_map_path.read_text()) == run_label2id
 
 
+@pytest.mark.parametrize("apply_constraint", [True, False])
+def test_main_drops_hierarchy_constraint_only_when_disabled(monkeypatch, tmp_path, apply_constraint):
+    repo_root = tmp_path
+    run_dir_rel = Path("models/cafa5/BPO/sprof_go_run")
+    run_dir_abs = repo_root / run_dir_rel
+    run_dir_abs.mkdir(parents=True)
+    (run_dir_abs / "config.yaml").write_text(
+        "\n".join(["model: {}", "dataset:", "  source: data/checkpoint_dataset", "  format: json"]) + "\n"
+    )
+    run_label2id = {"GO:0000001": 0, "GO:0000002": 1}
+    (run_dir_abs / "go_terms_to_ids.json").write_text(json.dumps(run_label2id))
+
+    constraint = object()
+
+    class _DummyModel:
+        hierarchy_constraint = constraint
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return None
+
+        def predict_loader(self, loader, **kwargs):
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            self.mgr = types.SimpleNamespace(go_terms_to_ids=dict(run_label2id))
+
+        def setup(self, stage=None):
+            return None
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    model = _DummyModel()
+    monkeypatch.setattr(
+        inference_module,
+        "to_absolute_path",
+        lambda path_str: str(Path(path_str) if Path(path_str).is_absolute() else repo_root / path_str),
+    )
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir="outputs/inference"))
+        ),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: model))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(run_dir_rel),
+                "model_filename": "model.pt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": "predictions.csv",
+                "apply_hierarchy_constraint": apply_constraint,
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert model.hierarchy_constraint is (constraint if apply_constraint else None)
+
+
 def test_main_realigns_dataset_label_space_when_only_indices_differ(monkeypatch, tmp_path):
     repo_root = tmp_path
     run_dir_rel = Path("models/cafa3/MFO/esm1b_run")
