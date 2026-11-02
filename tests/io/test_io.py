@@ -6,6 +6,7 @@ from io import StringIO
 
 from profuse.data.io import cafa, pdbch, blastknn
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.io.loader_registry import get_loader
 
 
 class TestCAFA5IO:
@@ -1416,3 +1417,38 @@ class TestProteinDatasetLoading:
             "1ABC_A",
             "AF-P00533-F1",
         }
+
+
+class TestProfuseCafa5SplitLoader:
+    """The registered profuse-cafa5 loader keeps proteins listed in more than one split."""
+
+    SEQ = "MKTVRQERLKSIVRILERSKEPVSGAQLAEEL"
+
+    def _write_split(self, root, split, rows):
+        uids = list(dict.fromkeys(uid for uid, _, _ in rows))
+        with open(root / f"{split}_sequences.fasta", "w") as f:
+            for uid in uids:
+                f.write(f">{uid}\n{self.SEQ}\n")
+        with open(root / f"{split}_annotations.tsv", "w") as f:
+            f.write("EntryID\tterm\taspect\n")
+            for uid, term, aspect in rows:
+                f.write(f"{uid}\t{term}\t{aspect}\n")
+
+    def test_protein_in_val_and_test_is_kept_in_both(self, tmp_path):
+        # P2 is a limited-knowledge protein: annotated in val, gains a new term in test.
+        self._write_split(tmp_path, "train", [("P1", "GO:0008152", "BPO")])
+        self._write_split(tmp_path, "val", [("P2", "GO:0016799", "MFO"), ("P3", "GO:0005622", "CCO")])
+        self._write_split(tmp_path, "test", [("P2", "GO:0003824", "MFO")])
+
+        dataset = get_loader("profuse-cafa5")(str(tmp_path))
+
+        by_split = {}
+        for rec in dataset.records.values():
+            by_split.setdefault(rec.metadata["split"], []).append(rec)
+        assert sorted(r.uid for r in by_split["val"]) == ["P2", "P3"]
+        assert [r.uid for r in by_split["test"]] == ["P2"]
+        val_p2 = next(r for r in by_split["val"] if r.uid == "P2")
+        assert [a.term_id for a in val_p2.go_annotations] == ["GO:0016799"]
+        assert [a.term_id for a in by_split["test"][0].go_annotations] == ["GO:0003824"]
+        assert dataset.metadata["splits"] == {"train": {"P1"}, "val": {"P2", "P3"}, "test": {"P2"}}
+        assert dataset.metadata["name"] == "profuse-cafa5"

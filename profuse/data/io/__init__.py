@@ -77,14 +77,10 @@ def _load_cafa5_split_dataset(path: str, name: str, additional_metadata: dict = 
         split="test"
     )
     
-    # Merge all datasets
-    merged_records = {}
-    merged_records.update(train_dataset.records)
-    merged_records.update(val_dataset.records)
-    merged_records.update(test_dataset.records)
-    
-    # Create dataset with metadata
-    dataset = ProteinDataset(records=merged_records)
+    # Merge with ProteinDataset.__add__ rather than a dict update: a protein listed in
+    # several splits (CAFA limited-knowledge proteins are in both val and test) keeps one
+    # record per split instead of the later split overwriting the earlier one.
+    dataset = train_dataset + val_dataset + test_dataset
     dataset.metadata["name"] = name
     dataset.metadata["type"] = "sequence"
     
