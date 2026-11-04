@@ -2979,6 +2979,27 @@ class TestHelperFunctions(TestCLIBase):
                 assert runner_cfg.dataset == str(benchmarks_dir / 'dataset1')
                 assert runner_cfg.dataset_t1 == str(benchmarks_dir / 'dataset2')
                 assert runner_cfg.dataset_t2 == str(benchmarks_dir / 'dataset3')
+
+    def test_create_split_temporal_exp_codes(self, runner, tmp_output_dir):
+        """--exp-codes sets the evidence codes the temporal split counts as experimental."""
+        from profuse.data.split import ThreeWayTemporalSplit
+
+        for name in ("dataset1", "dataset2", "dataset3"):
+            dataset_dir = tmp_output_dir / "benchmarks" / name
+            dataset_dir.mkdir(parents=True, exist_ok=True)
+            (dataset_dir / "dataset.json").write_text(json.dumps({
+                "P00533": {"uid": "P00533", "sequence": "MKTV",
+                           "go_annotations": [{"term_id": "GO:0003674", "aspect": "MFO", "evidence_code": "EXP"}]}
+            }))
+        args = ['create-split', 'temporal', '--dataset', 'dataset1', '--dataset-2', 'dataset2',
+                '--dataset-3', 'dataset3', '--output', str(tmp_output_dir / "split")]
+
+        with patch('profuse.cli._get_data_root', return_value=tmp_output_dir):
+            with patch('profuse.data.split.run_split_from_paths') as mock_run:
+                assert runner.invoke(cli, args).exit_code == 0
+                assert mock_run.call_args.args[0].exp_codes == ThreeWayTemporalSplit.EXP_CODES
+                assert runner.invoke(cli, args + ['--exp-codes', 'EXP,IDA,HDA']).exit_code == 0
+                assert mock_run.call_args.args[0].exp_codes == {"EXP", "IDA", "HDA"}
     """Test CLI edge cases and error conditions."""
     
     def test_cli_help(self, runner):
