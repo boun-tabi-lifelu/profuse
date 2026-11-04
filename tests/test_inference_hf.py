@@ -757,6 +757,71 @@ def test_main_realigns_dataset_label_space_when_only_indices_differ(monkeypatch,
     assert (run_dir_abs / "predictions.csv").exists()
 
 
+def test_main_binds_model_label_space_when_mismatch_is_allowed(monkeypatch, tmp_path):
+    repo_root = tmp_path
+    run_dir_rel = Path("models/cafa5/MFO/go_query_run")
+    run_dir_abs = repo_root / run_dir_rel
+    run_dir_abs.mkdir(parents=True)
+    (run_dir_abs / "config.yaml").write_text(
+        "\n".join(["model:", "  label2id:", "    GO:0000001: 0", "    GO:0000002: 1",
+                   "dataset:", "  source: data/checkpoint_dataset", "  format: json", "  dataset_type: sequence"])
+        + "\n"
+    )
+    calls = {}
+
+    class _DummyDataset:
+        def transform_labels(self, mapping, multi_hot=True):
+            calls["labels_mapping"] = dict(mapping)
+
+    class _DummyModel:
+        def bind_dataset(self, mgr):
+            calls["bound_mapping"] = dict(mgr.go_terms_to_ids)
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return None
+
+        def predict_loader(self, loader, **kwargs):
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            # an inference dataset with a different label space (other proteins, other terms)
+            self.mgr = types.SimpleNamespace(go_terms_to_ids={"GO:0000003": 0}, num_classes=1, dataset=_DummyDataset())
+
+        def setup(self, stage=None):
+            return None
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    monkeypatch.setattr(
+        inference_module,
+        "to_absolute_path",
+        lambda path_str: str(Path(path_str) if Path(path_str).is_absolute() else repo_root / path_str),
+    )
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir="outputs/inference"))),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: _DummyModel()))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+    cfg = OmegaConf.create({"inference": {
+        "model_source": "local", "model_dir": str(run_dir_rel), "model_filename": "model.pt",
+        "map_location": "cpu", "source": "dataset", "split": "test", "batch_size": 2, "num_workers": 0,
+        "device": "cpu", "threshold": 0.0, "output_csv": "predictions.csv", "enforce_label_space_match": False,
+    }})
+
+    inference_module.main.__wrapped__(cfg)
+
+    # the model keeps its own terms (e.g. a GO-query model's queries), not the dataset's
+    assert calls["bound_mapping"] == {"GO:0000001": 0, "GO:0000002": 1}
+    assert calls["labels_mapping"] == {"GO:0000001": 0, "GO:0000002": 1}
+
+
 def test_main_resolves_local_fasta_path_against_original_cwd(monkeypatch, tmp_path):
     repo_root = tmp_path
     model_dir_rel = Path("models/local/checkpoints")
