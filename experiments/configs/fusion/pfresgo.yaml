@@ -1,0 +1,16 @@
+# PFresGO GO-term decoder (Pan et al., Bioinformatics 2023, btad094).
+# GO terms are the decoder queries: GO self-attention, cross-attention to the
+# residues, FFN (post-LN), then GroupWiseLinear and a dense C -> C layer.
+# Defaults are PFresGO's train_PFresGO.py settings.
+_target_: profuse.models.fusion.pfresgo.PFresGOFusion
+num_terms: ${dataset.num_classes}
+d_model: null              # null = GO embedding width, so the GO embeddings enter unprojected
+num_layers: 2              # PFresGO: 2 for MF/CC, 1 for BP
+num_heads: 8
+ff_dim: 1024
+dropout: 0.1               # decoder sublayer dropout
+residue_hidden_dims: [1024, 256]  # residue MLP widths (PFresGO's autoencoder encoder), then d_model
+residue_dropout: 0.3       # dropout on the projected residues
+residue_input_norm: false  # LayerNorm on the raw residue embeddings (SPROF-GO); PFresGO has none
+label_mixing: true         # dense C -> C layer after GroupWiseLinear
+output_init_std: 0.2

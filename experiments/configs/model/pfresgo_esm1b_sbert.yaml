@@ -1,0 +1,56 @@
+# PFresGO on ESM-1b residues with frozen SBERT GO embeddings (S-BioBERT, 768-d, name + definition),
+# read from the precomputed store, which matches SBertGOEncoder in fp32 (max |diff| 2e-6). The
+# decoder stays 256 wide: fusion.d_model adds a learned 768 -> 256 projection of the GO embeddings.
+# Everything else as pfresgo_esm1b_anc2vec. See experiments/pfresgo_esm1b.md.
+defaults:
+  - /pooling@pooling: none
+  - /fusion@fusion: pfresgo
+  - /prediction_head@head: identity
+  - _self_
+
+_target_: profuse.models.sequential.protein_go_fusion.ProteinGOFusion
+_recursive_: false
+pooling: null
+
+protein_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
+  feature_key: esm1b
+  source_name: esm1b
+  level: residue
+  output_dim: 1280
+
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg:
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: sequence
+    precomputed_cfg:
+      _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
+      feature_key: esm1b
+      level: residue
+      backend: memmap
+      manifest_path: data/embeddings/profuse-cafa5-esm1b-residue-all/manifest.json
+      cache_dir: data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap
+      base_name: embeddings
+      build_if_missing: false
+      overwrite: false
+    trim_residue_to_sequence: true
+
+go_featuriser:
+  _target_: profuse.features.go_featurizer.PrecomputedGOEmbeddingFeaturizer
+  local_dir: data/embeddings/profuse-cafa5-sbert-go
+  term2id: data/embeddings/profuse-cafa5-sbert-go/term2id.json
+  id_column: go_id
+  embedding_column: embedding
+  feature_key: sbert
+  backend: in_memory
+  deduplicate: true
+
+go_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedGOEncoder
+  feature_key: sbert
+  source_name: sbert
+  output_dim: 768
+
+fusion:
+  d_model: 256

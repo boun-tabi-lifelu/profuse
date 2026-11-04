@@ -40,6 +40,9 @@ def _reset_hydra():
         ("esm_mlp_preset", "cafa3"),
         ("protein_layer_fusion", "cafa3"),
         ("esm_precomputed_preset", "profuse-cafa5"),
+        ("pfresgo_esm1b_anc2vec", "profuse-cafa5"),
+        ("pfresgo_esm1b_sbert", "profuse-cafa5"),
+        ("pfresgo_esm1b_index", "profuse-cafa5"),
     ],
 )
 def test_train_config_composes_with_models(model: str, dataset: str):
