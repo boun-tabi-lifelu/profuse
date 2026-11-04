@@ -140,13 +140,80 @@ class MetricsCalculator:
     def _compute_term_macro_aupr(
         ground_truth: np.ndarray,
         predictions: np.ndarray,
+        chunk_size: int = 1024,
+    ) -> float:
+        """
+        Compute GO-term macro AUPR as the mean of exact per-term average precision.
+
+        For each term with at least one positive, proteins are ranked by score and
+        AP = sum_k (R_k - R_{k-1}) * P_k over the distinct score values, so tied
+        scores form one threshold. This is the definition used by
+        ``sklearn.metrics.average_precision_score``. No threshold grid is used:
+        scores below the grid's first threshold still count, and the value does
+        not change under any order-preserving rescaling of a term's scores.
+        Terms with no positive are skipped. ``chunk_size`` terms are ranked at a
+        time to bound memory.
+        """
+        if ground_truth.size == 0 or predictions.size == 0:
+            return 0.0
+
+        gt = np.asarray(ground_truth, dtype=bool)
+        pred = np.asarray(predictions, dtype=np.float64)
+        if gt.shape != pred.shape:
+            raise ValueError("ground_truth and predictions must have the same shape")
+
+        valid_terms = gt.any(axis=0)
+        n_valid = int(valid_terms.sum())
+        if n_valid == 0:
+            return 0.0
+        gt = gt[:, valid_terms]
+        pred = pred[:, valid_terms]
+
+        n = gt.shape[0]
+        n_predicted = np.arange(1, n + 1, dtype=np.float64)[:, None]
+        row = np.arange(n)[:, None]
+        ap_sum = 0.0
+        for start in range(0, gt.shape[1], chunk_size):
+            p = pred[:, start:start + chunk_size]
+            order = np.argsort(-p, axis=0, kind="stable")
+            scores = np.take_along_axis(p, order, axis=0)
+            labels = np.take_along_axis(gt[:, start:start + chunk_size], order, axis=0)
+            precision = np.cumsum(labels, axis=0, dtype=np.float64) / n_predicted
+
+            # Each positive contributes 1/P times the precision at its own score
+            # threshold, i.e. at the last row of its block of tied scores.
+            block_end = np.ones(scores.shape, dtype=bool)
+            block_end[:-1] = scores[1:] != scores[:-1]
+            end_row = np.where(block_end, row, n)
+            end_row = np.minimum.accumulate(end_row[::-1], axis=0)[::-1]
+            precision_at_threshold = np.take_along_axis(precision, end_row, axis=0)
+
+            ap = (precision_at_threshold * labels).sum(axis=0) / labels.sum(axis=0)
+            ap_sum += float(ap.sum())
+        return ap_sum / n_valid
+
+    @staticmethod
+    def _compute_term_macro_aupr_grid(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
         tau_arr: np.ndarray,
     ) -> float:
         """
-        Compute GO-term macro AUPR (label-wise macro average).
+        Previous GO-term macro AUPR: per-term precision and recall on the threshold
+        grid, integrated with the trapezoid rule (``_compute_aupr``).
 
-        For each term, build its precision-recall curve across thresholds,
-        then average AUPR over terms with at least one positive instance.
+        Kept only to compare with results computed before the evaluator switched
+        to exact average precision (``_compute_term_macro_aupr``); the evaluator
+        no longer calls it. It underestimates per-term AUPR, most for terms with
+        few test positives:
+          - scores below ``tau_arr[0]`` (0.001 by default) never count as
+            predicted, so a term whose positives score lower gets 0;
+          - thresholds where a term has no prediction, or only negatives, add a
+            point at precision 0, recall 0, and the curve is integrated from it;
+          - with one test positive, recall jumps from 0 to 1 in one step, and the
+            trapezoid pairs a recall-0 precision with whichever recall-1
+            precision ``np.argsort`` places next, so the value depends on the
+            order of tied recalls.
         """
         if ground_truth.size == 0 or predictions.size == 0 or tau_arr.size == 0:
             return 0.0
@@ -952,7 +1019,6 @@ class MetricsCalculator:
                 ns_eval.aupr_term_macro = self._compute_term_macro_aupr(
                     gt_matrix_prop,
                     pred_matrix_prop,
-                    self.tau_arr,
                 )
                 grade_metrics["aupr_term_macro"] = ns_eval.aupr_term_macro
 

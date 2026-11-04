@@ -669,6 +669,85 @@ def test_compute_aupr_two_points():
     assert aupr == pytest.approx(0.75, abs=1e-6)
 
 
+# GO-term macro AUPR (exact per-term average precision)
+def _reference_average_precision(labels, scores):
+    """Per-term AP by looping over the distinct score thresholds, highest first."""
+    ap, prev_recall = 0.0, 0.0
+    for tau in np.unique(scores)[::-1]:
+        predicted = scores >= tau
+        tp = np.sum(predicted & labels)
+        recall = tp / labels.sum()
+        ap += (recall - prev_recall) * tp / predicted.sum()
+        prev_recall = recall
+    return ap
+
+
+def test_term_macro_aupr_single_positive_is_inverse_rank():
+    gt = np.array([[0], [0], [0], [0], [1]], dtype=bool)
+    pred = np.array([[0.9], [0.8], [0.7], [0.6], [0.5]])
+
+    assert MetricsCalculator._compute_term_macro_aupr(gt, pred) == pytest.approx(0.2)
+
+
+def test_term_macro_aupr_tied_scores_form_one_threshold():
+    gt = np.array([[1], [0], [1]], dtype=bool)
+    pred = np.array([[0.5], [0.5], [0.1]])
+
+    # Tied block of rows 0-1: recall 0.5 at precision 0.5; then recall 1 at precision 2/3.
+    expected = 0.5 * 0.5 + 0.5 * 2 / 3
+    assert MetricsCalculator._compute_term_macro_aupr(gt, pred) == pytest.approx(expected)
+
+
+def test_term_macro_aupr_counts_scores_below_grid():
+    gt = np.array([[1], [0], [0]], dtype=bool)
+    pred = np.array([[1e-5], [1e-6], [1e-7]])
+    tau_arr = np.arange(0.001, 1, 0.001)
+
+    assert MetricsCalculator._compute_term_macro_aupr(gt, pred) == pytest.approx(1.0)
+    # The previous grid version never sees these scores.
+    assert MetricsCalculator._compute_term_macro_aupr_grid(gt, pred, tau_arr) == 0.0
+
+
+def test_term_macro_aupr_invariant_to_order_preserving_rescaling():
+    rng = np.random.default_rng(0)
+    gt = rng.random((50, 6)) < 0.2
+    gt[0] = True
+    pred = rng.random((50, 6))
+    rescaled = pred**4 * np.array([1e-4, 1e-2, 1.0, 1.0, 1e-3, 0.5])
+
+    assert MetricsCalculator._compute_term_macro_aupr(gt, rescaled) == pytest.approx(
+        MetricsCalculator._compute_term_macro_aupr(gt, pred)
+    )
+
+
+def test_term_macro_aupr_matches_reference_and_skips_terms_without_positives():
+    rng = np.random.default_rng(1)
+    gt = rng.random((40, 7)) < 0.15
+    gt[0] = True
+    gt[:, 3] = False
+    pred = np.round(rng.random((40, 7)), 1)  # many ties
+    expected = np.mean([_reference_average_precision(gt[:, t], pred[:, t]) for t in range(7) if t != 3])
+
+    for chunk_size in (1, 3, 1024):
+        assert MetricsCalculator._compute_term_macro_aupr(gt, pred, chunk_size=chunk_size) == pytest.approx(expected)
+
+
+def test_term_macro_aupr_matches_sklearn_average_precision():
+    metrics = pytest.importorskip("sklearn.metrics")
+    rng = np.random.default_rng(2)
+    gt = rng.random((60, 5)) < 0.3
+    gt[0] = True
+    pred = np.round(rng.random((60, 5)), 2)
+    expected = np.mean([metrics.average_precision_score(gt[:, t], pred[:, t]) for t in range(5)])
+
+    assert MetricsCalculator._compute_term_macro_aupr(gt, pred) == pytest.approx(expected)
+
+
+def test_term_macro_aupr_without_positives_or_rows_is_zero():
+    assert MetricsCalculator._compute_term_macro_aupr(np.zeros((3, 2), dtype=bool), np.ones((3, 2))) == 0.0
+    assert MetricsCalculator._compute_term_macro_aupr(np.zeros((0, 2), dtype=bool), np.zeros((0, 2))) == 0.0
+
+
 def test_compute_auc_perfect_classifier():
     """Test AUC for perfect classifier (TPR=1 at FPR=0)."""
     fpr = np.array([0.0, 0.0, 0.1, 0.2, 1.0])
@@ -835,6 +914,8 @@ def test_aupr_integration_in_evaluate():
     assert ns_eval.aupr_term_macro is not None, "GO-term macro AUPR should be computed"
     assert isinstance(ns_eval.aupr_term_macro, float), "GO-term macro AUPR should be a float"
     assert 0.0 <= ns_eval.aupr_term_macro <= 1.0
+    # GO:1: both proteins positive -> AP 1. GO:2: the only positive is ranked 2nd -> AP 1/2.
+    assert ns_eval.aupr_term_macro == pytest.approx(0.75)
     assert ns_eval.best_scores["aupr_term_macro"] == ns_eval.aupr_term_macro
     assert np.isnan(ns_eval.best_taus["aupr_term_macro"])
     assert "aupr_term_macro" in metrics_full_df.columns
