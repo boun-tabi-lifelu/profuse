@@ -921,3 +921,84 @@ def test_aupr_integration_in_evaluate():
     assert "aupr_term_macro" in metrics_full_df.columns
 
     assert df_terms is None
+
+
+# --- Proteins without ground truth among the evaluated terms (CAFA-evaluator-PK proteins_has_gt) ---
+
+PROTEIN_CENTRIC = ["n", "tp", "fp", "fn", "pr", "rc", "cov", "f", "s", "mi", "ru", "pr_micro", "rc_micro", "f_micro"]
+
+
+def _objects(uids, gt_rows, pred_rows, terms):
+    ids = {uid: i for i, uid in enumerate(uids)}
+    idx_topo = {t: i for i, t in enumerate(terms)}
+    gt = GroundTruth(ids=dict(ids), matrix=np.array(gt_rows, dtype=bool), namespace="MFO", idx_topo=idx_topo)
+    gt.propagated_matrix = gt.matrix.copy()
+    pred = Prediction(ids=dict(ids), matrix=np.array(pred_rows, dtype=float), namespace="MFO", idx_topo=idx_topo)
+    pred.propagated_matrix = pred.matrix.copy()
+    return pred, gt
+
+
+def _curves(pred, gt, ontology):
+    go = Mock()
+    go.get_ontology = Mock(return_value=ontology)
+    _, df, _ = MetricsCalculator(tau_step=0.1, n_cpu=1).evaluate(
+        predictions={"MFO": pred}, ground_truth={"MFO": gt}, go_ontology=go, filename="f",
+        compute_term_metrics=False)
+    return df.sort_values("tau").reset_index(drop=True)
+
+
+def test_evaluate_leaves_out_proteins_without_ground_truth():
+    """A protein whose ground-truth row is empty (e.g. all its terms excluded) does not count in the protein-centric
+    metrics: same curves as evaluating without it. Before, it stayed in the recall/coverage denominators."""
+    terms = ["GO:1", "GO:2", "GO:3"]
+    gt_rows = [[1, 0, 1], [0, 1, 0], [0, 0, 0]]
+    pred_rows = [[0.9, 0.2, 0.6], [0.3, 0.8, 0.1], [0.7, 0.5, 0.4]]
+    ont = FakeOntology(terms)
+
+    with_empty = _curves(*_objects(["A", "B", "C"], gt_rows, pred_rows, terms), ont)
+    without = _curves(*_objects(["A", "B"], gt_rows[:2], pred_rows[:2], terms), ont)
+
+    pd.testing.assert_frame_equal(with_empty[PROTEIN_CENTRIC], without[PROTEIN_CENTRIC], check_dtype=False)
+    assert with_empty["cov"].max() == pytest.approx(1.0)
+
+
+def test_evaluate_rows_matched_by_protein_id():
+    """Prediction rows ordered differently from the ground truth are matched by protein id when subsetting."""
+    terms = ["GO:1", "GO:2"]
+    ont = FakeOntology(terms)
+    pred, gt = _objects(["A", "B", "C"], [[1, 0], [0, 0], [0, 1]], [[0.9, 0.1], [0.8, 0.8], [0.2, 0.7]], terms)
+    reordered = _objects(["C", "B", "A"], [[0, 1], [0, 0], [1, 0]], [[0.2, 0.7], [0.8, 0.8], [0.9, 0.1]], terms)[0]
+    pd.testing.assert_frame_equal(_curves(pred, gt, ont)[PROTEIN_CENTRIC],
+                                  _curves(reordered, gt, ont)[PROTEIN_CENTRIC], check_dtype=False)
+
+
+def test_weighted_metrics_leave_out_proteins_with_only_zero_ia_terms():
+    """Weighted metrics average over proteins with a positive-IA ground-truth term (CAFA-evaluator-PK toi_ia);
+    a protein annotated only with IA = 0 terms stays in the unweighted metrics."""
+    terms = ["GO:1", "GO:2", "GO:3"]
+    ont = FakeOntology(terms, ic_values=[0.0, 1.5, 2.0])
+    gt_rows = [[1, 1, 0], [1, 0, 0], [0, 0, 1]]           # B: only the IA = 0 term
+    pred_rows = [[0.9, 0.6, 0.2], [0.8, 0.7, 0.3], [0.1, 0.2, 0.9]]
+    full = _curves(*_objects(["A", "B", "C"], gt_rows, pred_rows, terms), ont)
+    no_b = _curves(*_objects(["A", "C"], [gt_rows[0], gt_rows[2]], [pred_rows[0], pred_rows[2]], terms), ont)
+
+    weighted = [f"{c}_w" for c in PROTEIN_CENTRIC if f"{c}_w" in full.columns]
+    assert weighted
+    pd.testing.assert_frame_equal(full[weighted], no_b[weighted], check_dtype=False)
+    assert (full["n"] != no_b["n"]).any()  # unweighted metrics still count B
+
+
+def test_unweighted_metrics_use_the_ontology_terms_of_interest():
+    """Terms outside ontology.toi (the roots when orphans are not allowed) are not scored in the unweighted metrics,
+    and a protein annotated only with such a term leaves them; before, the roots were always-true positives."""
+    terms = ["GO:root", "GO:1", "GO:2"]
+    ont = FakeOntology(terms)
+    ont.toi = np.array([1, 2])                            # allow_orphans=False: no root
+    gt_rows = [[1, 1, 0], [1, 0, 1], [1, 0, 0]]            # C: root only
+    pred_rows = [[0.9, 0.8, 0.3], [0.9, 0.2, 0.6], [0.7, 0.4, 0.1]]
+    with_root = _curves(*_objects(["A", "B", "C"], gt_rows, pred_rows, terms), ont)
+
+    no_root_terms = ["GO:1", "GO:2"]
+    expected = _curves(*_objects(["A", "B"], [r[1:] for r in gt_rows[:2]], [r[1:] for r in pred_rows[:2]],
+                                 no_root_terms), FakeOntology(no_root_terms))
+    pd.testing.assert_frame_equal(with_root[PROTEIN_CENTRIC], expected[PROTEIN_CENTRIC], check_dtype=False)
