@@ -221,6 +221,96 @@ class TestThreeWayTemporalSplit:
         assert val_meta["interval"] == "t0_t1"
         assert test_meta["interval"] == "t1_t2"
 
+    @staticmethod
+    def _snapshot(*records: ProteinRecord) -> ProteinDataset:
+        ds = ProteinDataset()
+        for rec in records:
+            ds.add_record(rec)
+        return ds
+
+    @staticmethod
+    def _rec(uid: str, *anns: tuple[str, str, str]) -> ProteinRecord:
+        """anns: (term, aspect, evidence code)."""
+        return ProteinRecord(
+            uid=uid,
+            sequence=f"SEQ_{uid}",
+            go_annotations=[GOAnnotation(term_id=t, aspect=a, evidence_code=[c]) for t, a, c in anns],
+        )
+
+    @staticmethod
+    def _terms(ds: ProteinDataset, uid: str) -> set[tuple[str, str]]:
+        return {(ann.term_id, ann.aspect) for ann in ds.records[uid].go_annotations}
+
+    def test_lk_test_record_keeps_only_new_terms_of_the_new_aspect(self):
+        rec = self._rec
+        t0 = self._snapshot(rec("K", ("GO:M1", "MFO", "IDA")))
+        t1 = self._snapshot(rec("K", ("GO:M1", "MFO", "IDA")))
+        t2 = self._snapshot(rec(
+            "K",
+            ("GO:M1", "MFO", "IDA"),  # known before the interval
+            ("GO:M2", "MFO", "IMP"),  # new, but in an aspect that already had experimental terms
+            ("GO:B1", "BPO", "IDA"),  # new in the newly annotated aspect: the LK target
+            ("GO:B2", "BPO", "IEA"),  # not experimental
+            ("GO:C1", "CCO", "HDA"),  # high-throughput, not in the default experimental codes
+        ))
+
+        result = ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(
+            t0, SplitContext(dataset_t1=t1, dataset_t2=t2)
+        )
+
+        assert self._terms(result.test, "K") == {("GO:B1", "BPO")}
+        meta = result.test.records["K"].metadata["splits"]["three_way_temporal"]
+        assert meta["is_lk"] and meta["lk_aspects"] == ["BPO"]
+
+    def test_val_protein_terms_do_not_reappear_in_test(self):
+        rec = self._rec
+        t0 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")))
+        t1 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")), rec("V", ("GO:B0", "BPO", "IDA")))
+        t2 = self._snapshot(
+            rec("A1", ("GO:A", "BPO", "EXP")),
+            rec("V", ("GO:B0", "BPO", "IDA"), ("GO:M1", "MFO", "IDA")),
+        )
+
+        result = ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(
+            t0, SplitContext(dataset_t1=t1, dataset_t2=t2)
+        )
+
+        # NK in val (t0 -> t1), LK in test (t1 -> t2): each split holds only its own interval's terms
+        assert self._terms(result.val, "V") == {("GO:B0", "BPO")}
+        assert self._terms(result.test, "V") == {("GO:M1", "MFO")}
+
+    def test_nk_record_drops_non_experimental_terms_unless_their_codes_count(self):
+        rec = self._rec
+        t0 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")))
+        t1 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")))
+        t2 = self._snapshot(
+            rec("A1", ("GO:A", "BPO", "EXP")),
+            rec("N", ("GO:B1", "BPO", "IDA"), ("GO:C1", "CCO", "HDA"), ("GO:M1", "MFO", "IEA")),
+        )
+        context = SplitContext(dataset_t1=t1, dataset_t2=t2)
+
+        default = ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(t0, context)
+        assert self._terms(default.test, "N") == {("GO:B1", "BPO")}
+
+        with_htp = ThreeWayTemporalSplit(
+            test_ratio=0.0, val_ratio=0.0, seed=0, exp_codes=ThreeWayTemporalSplit.EXP_CODES | {"HDA"}
+        ).split(t0, context)
+        assert self._terms(with_htp.test, "N") == {("GO:B1", "BPO"), ("GO:C1", "CCO")}
+        meta = with_htp.test.records["N"].metadata["splits"]["three_way_temporal"]
+        assert meta["nk_aspects"] == ["BPO", "CCO"]
+
+    def test_two_way_lk_record_keeps_only_new_terms_of_the_new_aspect(self):
+        rec = self._rec
+        t0 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")), rec("K", ("GO:M1", "MFO", "IDA")))
+        t1 = self._snapshot(
+            rec("A1", ("GO:A", "BPO", "EXP")),
+            rec("K", ("GO:M1", "MFO", "IDA"), ("GO:M2", "MFO", "IMP"), ("GO:B1", "BPO", "IDA")),
+        )
+
+        result = TemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(t0, SplitContext(dataset_t1=t1))
+
+        assert self._terms(result.test, "K") == {("GO:B1", "BPO")}
+
 
 class TestTemporalSimilarityBucketRules:
     def test_lk_is_kept_separate(self):
