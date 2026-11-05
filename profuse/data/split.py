@@ -817,7 +817,7 @@ class TemporalSplit(BaseSplitStrategy):
 
     # Evidence codes that count as experimental. Default: the CAFA 5 rule, which counts the
     # high-throughput codes (HTP, HDA, HMP, HGI, HEP) both as prior knowledge and as new
-    # annotations (De Paolis Kaluza et al. 2026, Appendix B.2 / Table A1).
+    # annotations.
     EXP_CODES: ClassVar[frozenset[str]] = frozenset({
         "EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC",
         "HTP", "HDA", "HMP", "HGI", "HEP",

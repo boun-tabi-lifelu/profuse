@@ -82,7 +82,7 @@ profuse create-dataset \
 - **High-Throughput**: `HTP,HDA,HMP,HGI,HEP` - Large-scale experimental data
 - **Author Statement**: `TAS` - Traceable author statement
 - **Curator Statement**: `IC` - Inferred by curator
-- **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria. CAFA 5 counts all 13 codes, both for the annotations known before the challenge and for the new ground truth (De Paolis Kaluza et al. 2026, Appendix B.2 / Table A1). The temporal split in Step 3 uses the same 13 codes by default.
+- **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria. CAFA 5 counts all 13 codes, both for the annotations known before the challenge and for the new ground truth. The temporal split in Step 3 uses the same 13 codes by default.
 
 **CAFA5 Timeline Rationale:**
 - `2022-11-17` (GOA 212): Historical annotations for model training
