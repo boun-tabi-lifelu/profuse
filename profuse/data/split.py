@@ -815,7 +815,18 @@ class SpeciesSplit(BaseSplitStrategy):
 class TemporalSplit(BaseSplitStrategy):
     split_type = SplitType.TEMPORAL
 
-    EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}
+    # Evidence codes that count as experimental. Default: the CAFA 5 rule, which counts the
+    # high-throughput codes (HTP, HDA, HMP, HGI, HEP) both as prior knowledge and as new
+    # annotations (De Paolis Kaluza et al. 2026, Appendix B.2 / Table A1).
+    EXP_CODES: ClassVar[frozenset[str]] = frozenset({
+        "EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC",
+        "HTP", "HDA", "HMP", "HGI", "HEP",
+    })
+    # The CAFA 2 rule (no high-throughput codes), used by the profuse-cafa5 releases before the
+    # 2026-11 final release. Pass it as ``exp_codes`` to reproduce their NK/LK assignment.
+    CAFA2_EXP_CODES: ClassVar[frozenset[str]] = frozenset({
+        "EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC",
+    })
     ASPECTS: ClassVar[tuple[str, ...]] = ("MFO", "BPO", "CCO")
 
     def __init__(
@@ -826,8 +837,8 @@ class TemporalSplit(BaseSplitStrategy):
         exp_codes: Optional[Iterable[str]] = None,
     ):
         """``exp_codes``: evidence codes that count as experimental for NK/LK and for the evaluation
-        annotations (default ``EXP_CODES``). The CAFA5 snapshots keep the high-throughput codes
-        (HTP, HDA, HMP, HGI, HEP) as well; pass them to count those annotations too."""
+        annotations. Default ``EXP_CODES`` (the CAFA 5 rule, 13 codes); ``CAFA2_EXP_CODES`` gives
+        the earlier 8-code rule."""
         super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
         self.exp_codes: Set[str] = set(exp_codes) if exp_codes is not None else set(self.EXP_CODES)
 

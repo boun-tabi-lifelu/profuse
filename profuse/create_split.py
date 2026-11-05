@@ -114,7 +114,8 @@ def build_split_strategy_and_runner(
     test_ratio = float(split_cfg.get("test_ratio", 0.1))
     val_ratio = float(split_cfg.get("val_ratio", 0.1))
     seed = int(split_cfg.get("seed", 42))
-    # temporal splits: evidence codes counted as experimental (None: TemporalSplit.EXP_CODES)
+    # temporal splits: evidence codes counted as experimental (None: TemporalSplit.EXP_CODES, the
+    # 13-code CAFA 5 rule)
     raw_exp_codes = split_cfg.get("exp_codes")
     if isinstance(raw_exp_codes, str):
         exp_codes = [c.strip() for c in raw_exp_codes.split(",") if c.strip()]

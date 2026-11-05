@@ -17,6 +17,9 @@ split:
   annotation_format: null
   sequences: true
   output_name: null
+  # Temporal splits: evidence codes that count as experimental (list or comma-separated string).
+  # null = TemporalSplit.EXP_CODES, the 13-code CAFA 5 rule.
+  exp_codes: null
 
 output:
   data_dir: ${env.paths.data_dir}

@@ -1018,7 +1018,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     '--exp-codes',
     default=None,
     help='Temporal splits: comma-separated evidence codes that count as experimental for NK/LK and for the '
-         'evaluation annotations (default: EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC).',
+         'evaluation annotations (default, the CAFA 5 rule: EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP; '
+         'EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC reproduces the earlier 8-code releases).',
 )
 def create_split(
     split_type: str,

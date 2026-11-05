@@ -251,16 +251,21 @@ class TestThreeWayTemporalSplit:
             ("GO:M2", "MFO", "IMP"),  # new, but in an aspect that already had experimental terms
             ("GO:B1", "BPO", "IDA"),  # new in the newly annotated aspect: the LK target
             ("GO:B2", "BPO", "IEA"),  # not experimental
-            ("GO:C1", "CCO", "HDA"),  # high-throughput, not in the default experimental codes
+            ("GO:C1", "CCO", "HDA"),  # high-throughput: experimental under the default CAFA 5 rule
         ))
+        context = SplitContext(dataset_t1=t1, dataset_t2=t2)
 
-        result = ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(
-            t0, SplitContext(dataset_t1=t1, dataset_t2=t2)
-        )
+        result = ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(t0, context)
 
-        assert self._terms(result.test, "K") == {("GO:B1", "BPO")}
+        assert self._terms(result.test, "K") == {("GO:B1", "BPO"), ("GO:C1", "CCO")}
         meta = result.test.records["K"].metadata["splits"]["three_way_temporal"]
-        assert meta["is_lk"] and meta["lk_aspects"] == ["BPO"]
+        assert meta["is_lk"] and meta["lk_aspects"] == ["BPO", "CCO"]
+
+        cafa2 = ThreeWayTemporalSplit(
+            test_ratio=0.0, val_ratio=0.0, seed=0, exp_codes=ThreeWayTemporalSplit.CAFA2_EXP_CODES
+        ).split(t0, context)
+        assert self._terms(cafa2.test, "K") == {("GO:B1", "BPO")}
+        assert cafa2.test.records["K"].metadata["splits"]["three_way_temporal"]["lk_aspects"] == ["BPO"]
 
     def test_val_protein_terms_do_not_reappear_in_test(self):
         rec = self._rec
@@ -279,7 +284,13 @@ class TestThreeWayTemporalSplit:
         assert self._terms(result.val, "V") == {("GO:B0", "BPO")}
         assert self._terms(result.test, "V") == {("GO:M1", "MFO")}
 
-    def test_nk_record_drops_non_experimental_terms_unless_their_codes_count(self):
+    def test_default_exp_codes_are_the_cafa5_rule(self):
+        high_throughput = {"HTP", "HDA", "HMP", "HGI", "HEP"}
+        assert TemporalSplit().exp_codes == set(TemporalSplit.CAFA2_EXP_CODES) | high_throughput
+        assert ThreeWayTemporalSplit().exp_codes == TemporalSplit.EXP_CODES
+        assert not TemporalSplit.CAFA2_EXP_CODES & high_throughput
+
+    def test_nk_record_keeps_only_terms_whose_codes_count(self):
         rec = self._rec
         t0 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")))
         t1 = self._snapshot(rec("A1", ("GO:A", "BPO", "EXP")))
@@ -289,15 +300,18 @@ class TestThreeWayTemporalSplit:
         )
         context = SplitContext(dataset_t1=t1, dataset_t2=t2)
 
+        # Default (CAFA 5 rule): high-throughput HDA counts, electronic IEA never does.
         default = ThreeWayTemporalSplit(test_ratio=0.0, val_ratio=0.0, seed=0).split(t0, context)
-        assert self._terms(default.test, "N") == {("GO:B1", "BPO")}
-
-        with_htp = ThreeWayTemporalSplit(
-            test_ratio=0.0, val_ratio=0.0, seed=0, exp_codes=ThreeWayTemporalSplit.EXP_CODES | {"HDA"}
-        ).split(t0, context)
-        assert self._terms(with_htp.test, "N") == {("GO:B1", "BPO"), ("GO:C1", "CCO")}
-        meta = with_htp.test.records["N"].metadata["splits"]["three_way_temporal"]
+        assert self._terms(default.test, "N") == {("GO:B1", "BPO"), ("GO:C1", "CCO")}
+        meta = default.test.records["N"].metadata["splits"]["three_way_temporal"]
         assert meta["nk_aspects"] == ["BPO", "CCO"]
+
+        cafa2 = ThreeWayTemporalSplit(
+            test_ratio=0.0, val_ratio=0.0, seed=0, exp_codes=ThreeWayTemporalSplit.CAFA2_EXP_CODES
+        ).split(t0, context)
+        assert self._terms(cafa2.test, "N") == {("GO:B1", "BPO")}
+        meta = cafa2.test.records["N"].metadata["splits"]["three_way_temporal"]
+        assert meta["nk_aspects"] == ["BPO"]
 
     def test_two_way_lk_record_keeps_only_new_terms_of_the_new_aspect(self):
         rec = self._rec

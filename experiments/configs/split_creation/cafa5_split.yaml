@@ -23,6 +23,10 @@ split:
   annotation_format: "cafa5"
   sequences: true
   output_name: profuse-cafa5
+  # Evidence codes that count as experimental for NK/LK and for the val/test annotations: the
+  # CAFA 5 rule, the same 13 codes the snapshots are built with (also the TemporalSplit default).
+  # The releases before 2026-11 used the 8 codes without HTP, HDA, HMP, HGI, HEP.
+  exp_codes: [EXP, IDA, IPI, IMP, IGI, IEP, TAS, IC, HTP, HDA, HMP, HGI, HEP]
 
 # Output configuration
 output:
