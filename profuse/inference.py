@@ -501,6 +501,12 @@ def main(cfg: DictConfig) -> None:
                         f"inference.enforce_label_space_match=false. Details: {exc}"
                     ) from exc
                 logger.warning("Ignoring label-space mismatch: %s", exc)
+                # Predict in the model's own label space: binding the dataset's map would hand
+                # GO-query models (ProteinGOFusion) the dataset's terms as their queries.
+                dm.mgr.go_terms_to_ids = dict(normalize_label2id(model_label2id))
+                dm.mgr.num_classes = len(dm.mgr.go_terms_to_ids)
+                if hasattr(dm.mgr.dataset, "transform_labels"):
+                    dm.mgr.dataset.transform_labels(dm.mgr.go_terms_to_ids, multi_hot=True)
 
         if hasattr(model, "bind_dataset"):
             model.bind_dataset(dm.mgr)
