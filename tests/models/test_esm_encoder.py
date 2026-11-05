@@ -8,6 +8,7 @@ from unittest.mock import patch, MagicMock
 from typing import List
 
 from profuse.models.encoders.sequence.esm import ESMArchitecture, ESMProteinEncoder
+from profuse.models.pooling.base import MeanPooling
 from profuse.models.schema.inputs import ProteinInput, BatchProteinInput
 from profuse.models.schema.outputs import ResidueEmbeddingOutput, BatchResidueEmbeddingOutput
 
@@ -282,6 +283,36 @@ class TestESMProteinEncoder:
         
         # Verify that gradients are enabled during forward pass
         assert isinstance(result, ResidueEmbeddingOutput)
+
+    @pytest.mark.parametrize("repr_layers", [None, [1, 2]])
+    @patch('profuse.models.encoders.sequence.esm.ESMArchitecture')
+    def test_batch_masks_eos_and_padding(self, mock_esm_arch_class, mock_esm_architecture, repr_layers):
+        """Shorter sequences' EOS/padding tokens are zeroed and excluded from pooling."""
+        sequences = ["MKTAYIAK", "MKV"]  # tokens: BOS + 8 + EOS vs BOS + 3 + EOS + 5 PAD
+        reps = {layer: torch.randn(2, 10, 4) for layer in (6, 1, 2)}
+        mock_esm_architecture.MAX_SEQUENCE_LENGTH = 1022
+        mock_esm_architecture.batch_converter.return_value = (None, None, torch.zeros(2, 10, dtype=torch.long))
+        mock_esm_architecture.esm_model.return_value = {"representations": reps}
+        mock_esm_arch_class.return_value = mock_esm_architecture
+
+        encoder = ESMProteinEncoder(path="/tmp/test", model="ESM-2-8M", finetune=False)
+        encoder.parameters = MagicMock(return_value=iter([torch.tensor([1.0])]))
+        result = encoder(BatchProteinInput(sequences=sequences), repr_layers=repr_layers)
+
+        assert isinstance(result, BatchResidueEmbeddingOutput)
+        assert [len(idx) for idx in result.residue_indices] == [8, 3]
+        layers = repr_layers or [6]
+        outputs = result.embeddings if repr_layers else [result.embeddings]
+        for layer, emb in zip(layers, outputs):
+            assert emb.shape == (2, 8, 4)
+            torch.testing.assert_close(emb[0], reps[layer][0, 1:9])
+            torch.testing.assert_close(emb[1, :3], reps[layer][1, 1:4])
+            assert torch.count_nonzero(emb[1, 3:]) == 0
+
+        pooled = MeanPooling()(result)
+        pooled = pooled.embeddings if repr_layers else [pooled.embeddings]
+        for layer, p in zip(layers, pooled):
+            torch.testing.assert_close(p[1], reps[layer][1, 1:4].mean(0))
 
 
 class TestESMIntegration:

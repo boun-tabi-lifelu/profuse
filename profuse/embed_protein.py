@@ -132,10 +132,14 @@ def _encode_batch(
         if level == "residue":
             if batch.sequences is not None:
                 if isinstance(protein_repr.embeddings, torch.Tensor) and protein_repr.embeddings.dim() == 3:
-                    lengths = [
-                        min(len(seq), protein_repr.embeddings.shape[1])
-                        for seq in batch.sequences
-                    ]
+                    if protein_repr.residue_indices is not None:
+                        # Encoder-reported lengths reflect its own cleaning/truncation.
+                        lengths = [len(idx) for idx in protein_repr.residue_indices]
+                    else:
+                        lengths = [
+                            min(len(seq), protein_repr.embeddings.shape[1])
+                            for seq in batch.sequences
+                        ]
                     protein_repr = BatchResidueEmbeddingOutput(
                         embeddings=[
                             protein_repr.embeddings[i, :length].detach()

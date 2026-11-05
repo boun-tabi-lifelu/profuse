@@ -8,6 +8,18 @@ import torch
 import torch.nn as nn
 
 
+def zero_padded_residues(embeddings: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
+    """Zero positions at or past each protein's length in a padded (B, L, D) tensor.
+
+    PLM encoders drop the BOS/EOS columns with ``[:, 1:-1]``, which only removes
+    the longest sequence's EOS; shorter sequences keep their EOS and padding
+    tokens. Zeroing them matches the zero-padded precomputed residue stores.
+    """
+    positions = torch.arange(embeddings.shape[1], device=embeddings.device)
+    is_residue = positions.unsqueeze(0) < lengths.to(embeddings.device).unsqueeze(1)
+    return embeddings.masked_fill(~is_residue.unsqueeze(-1), 0.0)
+
+
 class BaseProteinEncoder(nn.Module, ABC):
     """Base class for protein encoders.
     

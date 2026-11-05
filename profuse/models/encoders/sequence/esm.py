@@ -27,7 +27,7 @@ import requests
 from tqdm import tqdm
 
 from ...architectures.base import BaseArchitecture
-from ..base import BaseProteinEncoder
+from ..base import BaseProteinEncoder, zero_padded_residues
 from ...schema.inputs import ProteinInput, BatchProteinInput
 from ...schema.outputs import ResidueEmbeddingOutput, BatchResidueEmbeddingOutput
 
@@ -362,23 +362,19 @@ class ESMProteinEncoder(BaseProteinEncoder):
         
         # Extract representations (remove BOS/EOS tokens)
         representations = output["representations"]
-        
+        lengths = torch.tensor([len(seq) for _, seq in data], device=batch_tokens.device)
+
         # Handle single layer vs multiple layers
         if len(repr_layers) == 1:
             # Single layer: extract the tensor directly
-            embeddings = representations[repr_layers[0]]
+            embeddings = zero_padded_residues(representations[repr_layers[0]][:, 1:-1, :], lengths)
             source = f"{self.architecture.model_name}-L{repr_layers[0]}"
-
-            # Remove BOS/EOS tokens (first and last tokens)
-            embeddings = embeddings[:, 1:-1, :]
         else:
             # Multiple layers:
-            embeddings = []
-            for layer in repr_layers:
-                layer_embeddings = representations[layer]
-                # Remove BOS/EOS tokens (first and last tokens)
-                embeddings.append(layer_embeddings[:, 1:-1, :])
-
+            embeddings = [
+                zero_padded_residues(representations[layer][:, 1:-1, :], lengths)
+                for layer in repr_layers
+            ]
             source = [f"{self.architecture.model_name}-L{layer}" for layer in repr_layers]
 
         # Return single or batch embeddings
@@ -388,8 +384,11 @@ class ESMProteinEncoder(BaseProteinEncoder):
                 sources=source,
             )
         else:
+            # residue_indices carries per-protein lengths so pooling and fusion
+            # modules can mask the zero padding.
             return BatchResidueEmbeddingOutput(
                 embeddings=embeddings,
+                residue_indices=[list(range(len(seq))) for _, seq in data],
                 sources=source,
             )
     
