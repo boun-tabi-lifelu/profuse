@@ -583,12 +583,16 @@ def _get_aspect_mapping(version: str) -> dict:
 def write_cafa(dataset: ProteinDataset, path: str, version: Literal["5", "6"] = "5"):
     """
     Write CAFA dataset to a tab-separated file.
-    
+
+    EntryID is record.uid, not the dataset's dict key: a merged dataset stores the later
+    copy of a protein listed in several splits under <uid>_1, but it is the same protein.
+    Each (EntryID, term, aspect) row is written once.
+
     Args:
         dataset (ProteinDataset): ProteinDataset object containing the CAFA dataset.
         path (str): Path to the output CAFA dataset file.
         version (Literal["5", "6"]): CAFA version to write (affects aspect formatting).
-        
+
     Returns:
         None
     """
@@ -597,15 +601,17 @@ def write_cafa(dataset: ProteinDataset, path: str, version: Literal["5", "6"] = 
         aspect_mapping = {"BPO": "BPO", "MFO": "MFO", "CCO": "CCO"}
     else:  # version == "6"
         aspect_mapping = {"BPO": "P", "MFO": "F", "CCO": "C"}
-    
+
     with open(path, "w", newline="") as f:
         writer = csv.writer(f, delimiter="\t")
         # Write header row
         writer.writerow(["EntryID", "term", "aspect"])
-        for uid, rec in dataset.records.items():
-            unique_annotations = set((uid, ann.term_id, aspect_mapping.get(ann.aspect, ann.aspect)) for ann in rec.go_annotations)
-            for ann in unique_annotations:
+        written = set()
+        for rec in dataset.records.values():
+            unique_annotations = set((rec.uid, ann.term_id, aspect_mapping.get(ann.aspect, ann.aspect)) for ann in rec.go_annotations)
+            for ann in unique_annotations - written:
                 writer.writerow(list(ann))
+            written |= unique_annotations
 
 
 def write_cafa5(dataset: ProteinDataset, path: str):

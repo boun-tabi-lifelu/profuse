@@ -266,8 +266,9 @@ class ProteinDataset:
         Behaviour:
         - Returns a NEW ProteinDataset.
         - Keeps ALL records, even if some protein IDs appear in both datasets.
-        - When duplicates are found, new IDs are suffixed with _1, _2, etc.
-          The renaming is deterministic and preserves the original record content.
+        - When duplicates are found, the later copy is stored under a dict key suffixed
+          with _1, _2, etc. Only the key changes: record.uid keeps the real protein ID,
+          and every ID-returning method and writer uses record.uid.
         - Split info stored in ProteinRecord.metadata remains untouched.
 
         Example:
@@ -304,9 +305,8 @@ class ProteinDataset:
             if new_uid != uid:
                 rename_count += 1
                 logger.warning("Renaming duplicate protein ID '%s' to '%s'", uid, new_uid)
-                # Clone record with updated uid
+                # Clone the record under the suffixed key; record.uid stays the real ID.
                 new_rec = copy.deepcopy(rec)
-                # new_rec.uid = new_uid
                 merged.records[new_uid] = new_rec
             else:
                 merged.records[uid] = rec
@@ -316,23 +316,41 @@ class ProteinDataset:
         return merged
     
 
+    def _unique_uid_records(self) -> Iterator[ProteinRecord]:
+        """
+        Yield one record per protein ID (record.uid), in insertion order.
+
+        A merged dataset (see __add__) holds one record per split for a protein listed
+        in several splits; only the first of them is yielded.
+        """
+        seen: Set[str] = set()
+        for rec in self.records.values():
+            if rec.uid in seen:
+                continue
+            seen.add(rec.uid)
+            yield rec
+
     def get_protein_ids(self) -> List[str]:
         """
         Get all protein IDs in the dataset.
-        
+
+        IDs are record.uid values, each listed once, not the dict keys: a protein that
+        appears in several splits of a merged dataset is stored under a suffixed key
+        (<uid>_1) but is still one protein.
+
         Returns:
             List of protein IDs
         """
-        return list(self.records.keys())
-    
+        return [rec.uid for rec in self._unique_uid_records()]
+
     def get_sequences(self) -> Dict[str, str | None]:
         """
-        Get protein sequences mapped by UniProt ID.
+        Get protein sequences mapped by UniProt ID (record.uid).
 
         Returns:
             Dict[str, str | None]: Dictionary mapping UniProt IDs to their protein sequences.
         """
-        return {uid: rec.sequence for uid, rec in self.records.items()}
+        return {rec.uid: rec.sequence for rec in self._unique_uid_records()}
     
     def get_go_terms(self, aspect: Optional[OntologyAspect] = None) -> List[str]:
         """
@@ -353,9 +371,13 @@ class ProteinDataset:
         Args:
             aspect (Optional[OntologyAspect]): Optional ontology aspect to filter GO terms.
         Returns:
-            Dict[str, List[str]]: Dictionary mapping UniProt IDs to their GO terms.
+            Dict[str, List[str]]: Dictionary mapping UniProt IDs (record.uid) to their GO
+            terms. A protein with one record per split gets the union of their terms.
         """
-        return {uid: rec.get_go_terms(aspect) for uid, rec in self.records.items()}
+        merged: Dict[str, Dict[str, None]] = {}
+        for rec in self.records.values():
+            merged.setdefault(rec.uid, {}).update(dict.fromkeys(rec.get_go_terms(aspect)))
+        return {uid: list(terms) for uid, terms in merged.items()}
         
         
     def get_class_weights(self) -> Dict[int, float]:
@@ -485,10 +507,10 @@ class ProteinDataset:
             Dict[str, StructureInfo]: Dictionary mapping UniProt IDs to their preferred structures.
         """
         preferred: Dict[str, StructureInfo | None] = {}
-        for uid, record in self.records.items():
+        for record in self._unique_uid_records():
             best_structure = record.get_best_structure()
             if best_structure is not None:
-                preferred[uid] = best_structure
+                preferred[record.uid] = best_structure
         return preferred
 
     def add_record(self, record: ProteinRecord):
@@ -688,9 +710,26 @@ class ProteinDataset:
     
     def get_split(self, split: Literal["train", "val", "test"]) -> "ProteinDataset":
         """
-        Get a split of the dataset.
+        Get a split of the dataset, keyed by record.uid.
+
+        In a merged dataset a protein listed in several splits is stored under a
+        suffixed key (<uid>_1, see __add__). Within one split its ID is unique, so the
+        returned split is keyed by the real ID again and key-based lookups
+        (``split.records[uid]``) agree with get_protein_ids().
         """
-        return self._filter_by_func(lambda r: r.metadata.get("split") == split, inplace=False)
+        part = self._filter_by_func(lambda r: r.metadata.get("split") == split, inplace=False)
+        uids = [rec.uid for rec in part.records.values()]
+        if len(set(uids)) == len(uids):
+            part.records = {rec.uid: rec for rec in part.records.values()}
+        else:
+            logger.warning(
+                "Split '%s' holds %d records but only %d distinct protein IDs; keeping the "
+                "stored keys.",
+                split,
+                len(uids),
+                len(set(uids)),
+            )
+        return part
 
     def filter_best_structures(self, inplace: bool = True) -> "ProteinDataset":
         """
@@ -1480,6 +1519,12 @@ class ProteinDataset:
         - `.parquet` / `.pq` -> `parquet`
         - `.lmdb` -> `lmdb`
         Otherwise we keep `hdf5`.
+
+        `csv` and `parquet` store the flat table from `_as_rows`: each record's split
+        name is kept, but the rest of record.metadata is not, in particular the
+        per-record split metadata read from `<split>.txt` (record.metadata["splits"],
+        e.g. temporal NK/LK flags and aspects). Storing it would need an extra JSON
+        column. Use `hdf5`, `lmdb` or `json` to keep it.
         """
         output_path = Path(output_path)
         fmt = self._infer_save_format_from_suffix(output_path, fmt)
@@ -1553,6 +1598,9 @@ class ProteinDataset:
 
         Behaviour
         ---------
+        IDs are record.uid values, each written once (for a protein with one record per
+        split in a merged dataset, the first record is used).
+
         • If no record has metadata["splits"], saves a plain TXT (one UID per line).
         • Otherwise saves a CSV:
             - One row per UID.
@@ -1574,7 +1622,7 @@ class ProteinDataset:
             if not output_path.suffix:
                 output_path = output_path.with_suffix(".txt")
             with open(output_path, "w") as f:
-                for uid in self.records.keys():
+                for uid in self.get_protein_ids():
                     f.write(uid + "\n")
             return
 
@@ -1604,8 +1652,8 @@ class ProteinDataset:
 
         # construct rows
         rows = []
-        for uid, rec in self.records.items():
-            row: dict[str, object] = {"uid": uid}
+        for rec in self._unique_uid_records():
+            row: dict[str, object] = {"uid": rec.uid}
             splits_raw = getattr(rec, "metadata", {}).get("splits", {}) or {}
             splits: dict[str, Any] = {
                 _normalize_split_type(split_type): split_info
@@ -1643,13 +1691,16 @@ class ProteinDataset:
         """
         Save all protein sequences in the dataset as a FASTA file.
 
+        Headers are record.uid values, each written once (for a protein with one record
+        per split in a merged dataset, the first record's sequence is used).
+
         Args:
             output_path (Path): Path to the output FASTA file.
         """
         records = []
-        for uid, record in self.records.items():
+        for record in self._unique_uid_records():
             if record.sequence:
-                seq_record = SeqRecord(Seq(record.sequence), id=uid, description="")
+                seq_record = SeqRecord(Seq(record.sequence), id=record.uid, description="")
                 records.append(seq_record)
         SeqIO.write(records, output_path, "fasta")
 
@@ -1701,6 +1752,10 @@ class ProteinDataset:
         """
         Save GO annotations to a TSV file.
 
+        EntryID is record.uid. Each (EntryID, term, aspect) row is written once, so a
+        protein with one record per split in a merged dataset gets the union of their
+        annotations.
+
         Args:
             output_path (Union[str, Path]): Path to the output TSV file.
             layout (AnnotationLayout): Layout of the annotation file ("long" or "flat").
@@ -1708,16 +1763,22 @@ class ProteinDataset:
         output_path = Path(output_path)
         if layout == "long":
             rows = []
-            for uid, record in self.records.items():
+            written: Set[Tuple[str, str, str]] = set()
+            for record in self.records.values():
                 for ann in record.go_annotations:
+                    row_key = (record.uid, ann.term_id, ann.aspect or "")
+                    if row_key in written:
+                        continue
+                    written.add(row_key)
                     rows.append({
-                        "EntryID": uid,
+                        "EntryID": record.uid,
                         "term": ann.term_id,
                         "aspect": ann.aspect or "",
                     })
             df = pd.DataFrame(rows)
             df.to_csv(output_path, sep="\t", index=False)
-            logger.info(f"Saved annotations for {len(self.records)} proteins to {output_path}")
+            n_proteins = len({uid for uid, _, _ in written})
+            logger.info(f"Saved annotations for {n_proteins} proteins to {output_path}")
         elif layout == "flat":
             raise NotImplementedError("Flat annotation layout is not implemented yet.")
         else:
@@ -2008,6 +2069,10 @@ class ProteinDataset:
 
         NOTE: This stores only the flattened representation used in `_as_rows`,
         i.e. GO aspects are not preserved (same limitation as CSV export).
+        Of record.metadata only the split name is stored. The per-record split
+        metadata read from `<split>.txt` (record.metadata["splits"], e.g. temporal NK/LK
+        flags and aspects) is NOT stored: the table has flat columns only, so keeping it
+        would need an extra JSON column. Use HDF5, LMDB or JSON to keep it.
         """
         output_path = Path(output_path)
         if not output_path.suffix:
@@ -2023,20 +2088,33 @@ class ProteinDataset:
         Reconstruct a ProteinDataset from a Parquet file produced by `save_parquet`.
 
         Expected columns:
-            uid, sequence, taxon_id, go_terms, go_aspects, go_codes, structures?
+            uid, sequence, taxon_id, go_terms, go_aspects, go_codes, structures?, split?
 
         Behaviour:
             - Rebuilds GOAnnotation(term_id, aspect, evidence_code) lists.
             - If 'go_aspects' is missing (older files), aspects are set to None.
             - Structures are not reconstructed beyond 'source:structure_id' strings
               (same limitation as CSV/flat export).
+            - Restores record.metadata["split"] from the 'split' column. The rest of
+              record.metadata, in particular the per-record split metadata from
+              `<split>.txt` (record.metadata["splits"], e.g. temporal NK/LK flags), is not
+              in the file (see save_parquet), so it is empty after loading.
+            - A uid on several rows (a protein listed in several splits of a merged
+              dataset) keeps one record per row: as in __add__, later rows are stored
+              under the dict keys <uid>_1, <uid>_2, ... while record.uid stays <uid>.
         """
         input_path = Path(input_path)
         df = pd.read_parquet(input_path)
         dataset = cls()
+        repeated_rows = 0
 
         for _, row in df.iterrows():
             uid = str(row["uid"])
+
+            split = row.get("split", None)
+            metadata: Dict[str, Any] = {}
+            if split is not None and not pd.isna(split):
+                metadata["split"] = str(split)
 
             # sequence
             sequence = row.get("sequence", None)
@@ -2096,12 +2174,26 @@ class ProteinDataset:
                 preferred_structure_id=None,
                 taxon_id=taxon_id,
                 taxon_name=None,
-                metadata={},            # you can fill this if you also store split etc. in flat form
+                metadata=metadata,
             )
-            dataset.records[uid] = rec
+            key = uid
+            suffix = 0
+            while key in dataset.records:
+                suffix += 1
+                key = f"{uid}_{suffix}"
+            if suffix:
+                repeated_rows += 1
+            dataset.records[key] = rec
 
+        if repeated_rows:
+            logger.info(
+                "Parquet %s: %d rows repeat an earlier uid; stored them under suffixed "
+                "dict keys",
+                input_path,
+                repeated_rows,
+            )
         logger.info(
-            f"Loaded ProteinDataset from Parquet {input_path} with {len(dataset.records)} proteins"
+            f"Loaded ProteinDataset from Parquet {input_path} with {len(dataset.records)} records"
         )
         return dataset
 

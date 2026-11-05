@@ -6,6 +6,7 @@ from io import StringIO
 
 from profuse.data.io import cafa, pdbch, blastknn
 from profuse.data.dataset import ProteinDataset, ProteinRecord, GOAnnotation, StructureInfo
+from profuse.data.io.loader_registry import get_loader
 
 
 class TestCAFA5IO:
@@ -1416,3 +1417,130 @@ class TestProteinDatasetLoading:
             "1ABC_A",
             "AF-P00533-F1",
         }
+
+
+class TestProfuseCafa5SplitLoader:
+    """The registered profuse-cafa5 loader keeps proteins listed in more than one split."""
+
+    SEQ = "MKTVRQERLKSIVRILERSKEPVSGAQLAEEL"
+
+    def _write_split(self, root, split, rows):
+        uids = list(dict.fromkeys(uid for uid, _, _ in rows))
+        with open(root / f"{split}_sequences.fasta", "w") as f:
+            for uid in uids:
+                f.write(f">{uid}\n{self.SEQ}\n")
+        with open(root / f"{split}_annotations.tsv", "w") as f:
+            f.write("EntryID\tterm\taspect\n")
+            for uid, term, aspect in rows:
+                f.write(f"{uid}\t{term}\t{aspect}\n")
+
+    def _load_with_shared_protein(self, root):
+        # P2 is a limited-knowledge protein: annotated in val, gains a new term in test.
+        self._write_split(root, "train", [("P1", "GO:0008152", "BPO")])
+        self._write_split(root, "val", [("P2", "GO:0016799", "MFO"), ("P3", "GO:0005622", "CCO")])
+        self._write_split(root, "test", [("P2", "GO:0003824", "MFO")])
+        return get_loader("profuse-cafa5")(str(root))
+
+    @staticmethod
+    def _fasta_ids(path):
+        return [line[1:].strip() for line in open(path) if line.startswith(">")]
+
+    @staticmethod
+    def _annotation_rows(path):
+        lines = open(path).read().splitlines()[1:]
+        return sorted(tuple(line.split("\t")) for line in lines)
+
+    def test_protein_in_val_and_test_is_kept_in_both(self, tmp_path):
+        dataset = self._load_with_shared_protein(tmp_path)
+
+        by_split = {}
+        for rec in dataset.records.values():
+            by_split.setdefault(rec.metadata["split"], []).append(rec)
+        assert sorted(r.uid for r in by_split["val"]) == ["P2", "P3"]
+        assert [r.uid for r in by_split["test"]] == ["P2"]
+        val_p2 = next(r for r in by_split["val"] if r.uid == "P2")
+        assert [a.term_id for a in val_p2.go_annotations] == ["GO:0016799"]
+        assert [a.term_id for a in by_split["test"][0].go_annotations] == ["GO:0003824"]
+        assert dataset.metadata["splits"] == {"train": {"P1"}, "val": {"P2", "P3"}, "test": {"P2"}}
+        assert dataset.metadata["name"] == "profuse-cafa5"
+
+    def test_ids_are_real_uids_not_suffixed_keys(self, tmp_path):
+        dataset = self._load_with_shared_protein(tmp_path)
+        assert "P2_1" in dataset.records  # storage key of the test copy
+
+        assert dataset.get_protein_ids() == ["P1", "P2", "P3"]
+        assert set(dataset.get_sequences()) == {"P1", "P2", "P3"}
+        assert dataset.get_annotations()["P2"] == ["GO:0016799", "GO:0003824"]
+
+        test = dataset.get_split("test")
+        assert list(test.records) == ["P2"]
+        assert [a.term_id for a in test.records["P2"].go_annotations] == ["GO:0003824"]
+        assert list(test.filter_by_protein_ids(test.get_protein_ids(), inplace=False).records) == ["P2"]
+        val = dataset.get_split("val")
+        assert [a.term_id for a in val.records["P2"].go_annotations] == ["GO:0016799"]
+
+    @pytest.mark.parametrize("fmt, name", [
+        ("parquet", "dataset.parquet"),
+        ("hdf5", "dataset.h5"),
+        ("json", "dataset.json"),
+    ])
+    def test_save_load_round_trip_keeps_both_copies(self, tmp_path, fmt, name):
+        data_dir = tmp_path / "data"
+        data_dir.mkdir()
+        dataset = self._load_with_shared_protein(data_dir)
+
+        dataset.save(tmp_path / name, fmt=fmt)
+        loaded = ProteinDataset()
+        loaded.load(tmp_path / name, format=fmt)
+
+        assert len(loaded.records) == 4
+        assert sorted(rec.uid for rec in loaded.records.values()) == ["P1", "P2", "P2", "P3"]
+        assert loaded.get_protein_ids() == ["P1", "P2", "P3"]
+        for split, expected in [("train", ["P1"]), ("val", ["P2", "P3"]), ("test", ["P2"])]:
+            assert sorted(loaded.get_split(split).records) == expected
+        assert [a.term_id for a in loaded.get_split("val").records["P2"].go_annotations] == ["GO:0016799"]
+        assert [a.term_id for a in loaded.get_split("test").records["P2"].go_annotations] == ["GO:0003824"]
+
+    def test_writers_use_real_uids(self, tmp_path):
+        data_dir = tmp_path / "data"
+        out = tmp_path / "out"
+        data_dir.mkdir()
+        out.mkdir()
+        dataset = self._load_with_shared_protein(data_dir)
+
+        # Re-saving the test split writes P2, not P2_1.
+        test = dataset.get_split("test")
+        test.save_sequences_as_fasta(out / "test_sequences.fasta")
+        cafa.write_cafa5(test, str(out / "test_cafa5.tsv"))
+        test.save_annotations(out / "test_annotations.tsv")
+        test.save_protein_ids(out / "test.txt")
+        assert self._fasta_ids(out / "test_sequences.fasta") == ["P2"]
+        assert self._annotation_rows(out / "test_cafa5.tsv") == [("P2", "GO:0003824", "MFO")]
+        assert self._annotation_rows(out / "test_annotations.tsv") == [("P2", "GO:0003824", "MFO")]
+        assert open(out / "test.txt").read().split() == ["P2"]
+
+        test.records["P2"].metadata["splits"] = {"temporal": {"is_lk": True}}
+        test.save_protein_ids(out / "test_meta.csv")
+        assert pd.read_csv(out / "test_meta.csv")["uid"].tolist() == ["P2"]
+
+        # The merged dataset writes each protein once; P2's annotations are the union.
+        dataset.save_sequences_as_fasta(out / "all.fasta")
+        cafa.write_cafa5(dataset, str(out / "all_cafa5.tsv"))
+        dataset.save_annotations(out / "all_annotations.tsv")
+        dataset.save_protein_ids(out / "all.txt")
+        assert self._fasta_ids(out / "all.fasta") == ["P1", "P2", "P3"]
+        expected = [
+            ("P1", "GO:0008152", "BPO"),
+            ("P2", "GO:0003824", "MFO"),
+            ("P2", "GO:0016799", "MFO"),
+            ("P3", "GO:0005622", "CCO"),
+        ]
+        assert self._annotation_rows(out / "all_cafa5.tsv") == expected
+        assert self._annotation_rows(out / "all_annotations.tsv") == expected
+        assert open(out / "all.txt").read().split() == ["P1", "P2", "P3"]
+
+        pdbch.write_pdbch(dataset, str(out / "all_pdbch.tsv"))
+        rows = [line.split("\t") for line in open(out / "all_pdbch.tsv").read().splitlines()]
+        data_rows = rows[rows.index(next(r for r in rows if r[0] == "### PDB-chain")) + 1:]
+        assert [r[0] for r in data_rows] == ["P1", "P2", "P3"]
+        assert data_rows[1][1] == "GO:0016799,GO:0003824"

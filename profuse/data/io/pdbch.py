@@ -366,12 +366,16 @@ def write_pdbch(dataset: ProteinDataset, path: str):
         # Write data header
         f.write("### PDB-chain\tGO-terms (molecular_function)\tGO-terms (biological_process)\tGO-terms (cellular_component)\n")
         
-        # Write protein data
-        for uid, rec in dataset.records.items():
+        # Write protein data: one row per record.uid (a merged dataset can hold one record
+        # per split for the same protein under suffixed dict keys; their terms are merged).
+        terms_by_uid: dict[str, dict[str, dict[str, None]]] = {}
+        for rec in dataset.records.values():
             # Group GO terms by aspect
-            go_dict = {"MFO": [], "BPO": [], "CCO": []}
+            by_aspect = terms_by_uid.setdefault(rec.uid, {"MFO": {}, "BPO": {}, "CCO": {}})
             for ann in rec.go_annotations:
-                go_dict[ann.aspect].append(ann.term_id)
-            
+                by_aspect[ann.aspect][ann.term_id] = None
+
+        for uid, by_aspect in terms_by_uid.items():
+            go_dict = {aspect: list(terms) for aspect, terms in by_aspect.items()}
             # Write the row
             f.write(f"{uid}\t{','.join(go_dict['MFO'])}\t{','.join(go_dict['BPO'])}\t{','.join(go_dict['CCO'])}\n")
