@@ -43,6 +43,7 @@ def _reset_hydra():
         ("cross_attn_fusion_esm1b_anc2vec", "profuse-cafa5"),
         ("cross_attn_fusion_esm1b_sbert", "profuse-cafa5"),
         ("cross_attn_fusion_esm1b_index", "profuse-cafa5"),
+        ("attn_pool_mlp_esm1b", "profuse-cafa5"),
     ],
 )
 def test_train_config_composes_with_models(model: str, dataset: str):

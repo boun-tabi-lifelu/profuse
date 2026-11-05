@@ -128,8 +128,9 @@ the H200: one forward/backward pass plus an Adam step.
 | BPO | 11,070 | 1 | 9.1 GiB | 0.19 s |
 | CCO | 1,482 | 2 | 2.3 GiB | 0.08 s |
 
-Real runs are limited by reads from the residue memmap; the SPROF-GO guide on
-branch `feat/sprof-go-esm1b` has I/O notes for this store.
+Real runs are limited by reads from the residue memmap; the AttnPoolMLP guide
+([attn_pool_mlp_esm1b.md](attn_pool_mlp_esm1b.md)) has I/O notes for this
+store.
 
 ## Shared setup
 
@@ -211,8 +212,8 @@ Use `model.fusion.num_layers=1` for BPO.
 
 The Table S13 rows (profuse-cafa5-min10 with anc2vec, SBERT and learnt-index
 queries, and profuse-cafa5-min50 with anc2vec, seeds 1–5) do not use the
-runner's PFresGO defaults. They use the protocol of the SPROF-GO comparison
-(`experiments/sprof_go_esm1b.md`) with PFresGO's own optimiser:
+runner's PFresGO defaults. They use the protocol of the AttnPoolMLP (SPROF-GO) comparison
+(`experiments/attn_pool_mlp_esm1b.md`) with PFresGO's own optimiser:
 
 - batch 16, fully random batch order (`dataset.shuffle_train=true`, no offset
   sampler), at most 20 epochs;
