@@ -5,7 +5,7 @@ import torch
 from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
-from profuse.models.fusion.pfresgo import PFresGODecoderLayer, PFresGOFusion
+from profuse.models.fusion.cross_attn_fusion import CrossAttnFusionDecoderLayer, CrossAttnFusion
 from profuse.models.prediction_heads.classifier import IdentityPredictionHead
 from profuse.models.schema.inputs import BatchGOInput, BatchProteinInput
 from profuse.models.schema.outputs import BatchGOEmbeddingOutput, BatchResidueEmbeddingOutput
@@ -17,7 +17,7 @@ LABEL_DIM = 16
 NUM_TERMS = 7
 
 
-def _fusion(**kwargs) -> PFresGOFusion:
+def _fusion(**kwargs) -> CrossAttnFusion:
     params = dict(
         num_terms=NUM_TERMS,
         protein_dim=PROTEIN_DIM,
@@ -28,7 +28,7 @@ def _fusion(**kwargs) -> PFresGOFusion:
         residue_hidden_dims=[20],
     )
     params.update(kwargs)
-    return PFresGOFusion(**params)
+    return CrossAttnFusion(**params)
 
 
 def _inputs(lengths, max_len=9, dtype=torch.float32):
@@ -42,7 +42,7 @@ def _inputs(lengths, max_len=9, dtype=torch.float32):
     return x, y, residues, BatchGOEmbeddingOutput(embeddings=y)
 
 
-def _reference_pfresgo(fusion: PFresGOFusion, x, y, lengths):
+def _reference_pfresgo(fusion: CrossAttnFusion, x, y, lengths):
     """PFresGO's TF forward (PFresGO.py, PFresGO_decoder.py, PFresGO_util.py), eval mode."""
     b, l, _ = x.shape
     # inputs_padding_mask = (padding == 0), added to the logits as mask * -1e9
@@ -103,7 +103,7 @@ def test_padded_residues_do_not_change_scores():
 
 def test_first_layer_self_attention_dropout_is_per_protein():
     torch.manual_seed(0)
-    layer = PFresGODecoderLayer(d_model=8, num_heads=2, ff_dim=16, dropout=0.5).train()
+    layer = CrossAttnFusionDecoderLayer(d_model=8, num_heads=2, ff_dim=16, dropout=0.5).train()
     layer.dropout2.p = 0.0
     layer.dropout3.p = 0.0
     go = torch.randn(1, 5, 8)
@@ -154,7 +154,7 @@ def test_rejects_label_space_mismatch():
 
 def test_requires_dims_at_construction():
     with pytest.raises(ValueError, match="protein_dim and label_dim"):
-        PFresGOFusion(num_terms=NUM_TERMS, label_dim=LABEL_DIM)
+        CrossAttnFusion(num_terms=NUM_TERMS, label_dim=LABEL_DIM)
 
 
 def test_get_config_round_trips_state_dict():
@@ -181,7 +181,7 @@ def test_protein_go_fusion_with_precomputed_encoders():
                 "output_dim": LABEL_DIM,
             },
             "fusion": {
-                "_target_": "profuse.models.fusion.pfresgo.PFresGOFusion",
+                "_target_": "profuse.models.fusion.cross_attn_fusion.CrossAttnFusion",
                 "num_terms": NUM_TERMS,
                 "num_layers": 1,
                 "num_heads": 4,
@@ -194,7 +194,7 @@ def test_protein_go_fusion_with_precomputed_encoders():
     model = ProteinGOFusion(**cfg).eval()
 
     fusion = model.fusions["crossmodal"]
-    assert isinstance(fusion, PFresGOFusion)
+    assert isinstance(fusion, CrossAttnFusion)
     assert (fusion.protein_dim, fusion.label_dim, fusion.d_model) == (PROTEIN_DIM, LABEL_DIM, LABEL_DIM)
     assert isinstance(model.heads[0], IdentityPredictionHead)
 

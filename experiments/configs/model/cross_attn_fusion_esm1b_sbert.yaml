@@ -1,11 +1,11 @@
-# PFresGO on ESM-1b residues with learnt GO term index embeddings: one trainable 256-d vector per
-# label (SimpleGOEncoder over OneHotGOFeaturizer indices), so the decoder queries carry no ontology
-# information. Everything else as pfresgo_esm1b_anc2vec. See experiments/pfresgo_esm1b.md.
+# CrossAttnFusion on ESM-1b residues with frozen SBERT GO embeddings (S-BioBERT, 768-d, name + definition),
+# read from the precomputed store, which matches SBertGOEncoder in fp32 (max |diff| 2e-6). The
+# decoder stays 256 wide: fusion.d_model adds a learned 768 -> 256 projection of the GO embeddings.
+# Everything else as cross_attn_fusion_esm1b_anc2vec. See experiments/cross_attn_fusion_esm1b.md.
 defaults:
   - /pooling@pooling: none
-  - /fusion@fusion: pfresgo
+  - /fusion@fusion: cross_attn_fusion
   - /prediction_head@head: identity
-  - /go_featuriser@go_featuriser: default
   - _self_
 
 _target_: profuse.models.sequential.protein_go_fusion.ProteinGOFusion
@@ -36,9 +36,21 @@ featuriser:
       overwrite: false
     trim_residue_to_sequence: true
 
+go_featuriser:
+  _target_: profuse.features.go_featurizer.PrecomputedGOEmbeddingFeaturizer
+  local_dir: data/embeddings/profuse-cafa5-sbert-go
+  term2id: data/embeddings/profuse-cafa5-sbert-go/term2id.json
+  id_column: go_id
+  embedding_column: embedding
+  feature_key: sbert
+  backend: in_memory
+  deduplicate: true
+
 go_encoder:
-  _target_: profuse.models.encoders.go.simple.SimpleGOEncoder
-  num_embeddings: ${dataset.num_classes}
-  embedding_dim: 256
-  feature_key: indices
-  freeze: false
+  _target_: profuse.models.encoders.base.PrecomputedGOEncoder
+  feature_key: sbert
+  source_name: sbert
+  output_dim: 768
+
+fusion:
+  d_model: 256

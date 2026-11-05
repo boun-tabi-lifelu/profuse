@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Train, predict and evaluate PFresGO (model=pfresgo_esm1b_anc2vec) on the
-# ESM-1b residue memmap. See experiments/pfresgo_esm1b.md.
+# Train, predict and evaluate CrossAttnFusion (model=cross_attn_fusion_esm1b_anc2vec)
+# on the ESM-1b residue memmap. See experiments/cross_attn_fusion_esm1b.md.
 #
-#   ASPECTS="MFO BPO CCO" SEED=1 GPU=0 bash experiments/scripts/run_pfresgo_cafa5_memmap.sh
+#   ASPECTS="MFO BPO CCO" SEED=1 GPU=0 bash experiments/scripts/run_cross_attn_fusion_cafa5_memmap.sh
 #
 # Defaults follow PFresGO's train_PFresGO.py: Adam lr 1e-4, betas
 # (0.95, 0.95), BCE, batch size 32, <= 100 epochs, early stopping on val_loss
@@ -33,7 +33,7 @@ NUM_WORKERS="${NUM_WORKERS:-2}"
 INFER_BATCH_SIZE="${INFER_BATCH_SIZE:-32}"
 INFER_NUM_WORKERS="${INFER_NUM_WORKERS:-4}"
 BENCHMARK_CPUS="${BENCHMARK_CPUS:-8}"
-RUN_PREFIX="${RUN_PREFIX:-pfresgo_esm1b_anc2vec}"
+RUN_PREFIX="${RUN_PREFIX:-cross_attn_fusion_esm1b_anc2vec}"
 EXTRA_TRAIN_ARGS=(${EXTRA_TRAIN_ARGS:-})  # e.g. "+trainer.limit_train_batches=20"
 
 cd "$ROOT"
@@ -84,7 +84,7 @@ for ASPECT in "${ASPECTS[@]}"; do
   if run_step train; then
     echo "--- Train ---"
     CUDA_VISIBLE_DEVICES="$GPU" "$PYTHON_BIN" -m profuse.train \
-      model=pfresgo_esm1b_anc2vec \
+      model=cross_attn_fusion_esm1b_anc2vec \
       model.fusion.num_layers="$LAYERS" \
       dataset=profuse-cafa5 \
       dataset.source="$BENCHMARK_DIR" \

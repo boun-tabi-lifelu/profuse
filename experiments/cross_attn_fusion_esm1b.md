@@ -1,4 +1,4 @@
-# PFresGO with ESM-1b Residue Embeddings
+# CrossAttnFusion (PFresGO's GO Decoder) with ESM-1b Residue Embeddings
 
 PFresGO (Pan et al., *Bioinformatics* 39(3):btad094, 2023,
 [BioColLab/PFresGO](https://github.com/BioColLab/PFresGO)) predicts GO terms
@@ -6,7 +6,8 @@ with a Transformer decoder whose queries are the GO terms. It uses
 residue-level ProtT5 embeddings, compressed by a pretrained autoencoder, and
 fixed Anc2vec GO embeddings.
 
-This guide trains PFresGO's GO decoder in profuse on our protein encoders
+CrossAttnFusion is PFresGO's GO decoder implemented in profuse; the paper
+reports it under this name. This guide trains it on our protein encoders
 (ESM-1b residue embeddings, 1280-d) and our 256-d anc2vec GO embeddings. The
 autoencoder is not ported.
 
@@ -18,7 +19,7 @@ are in the gitignored `outputs/pfresgo_esm1b/`.
 Use the shared conventions in [experiments_overview.md](experiments_overview.md)
 first.
 
-## How PFresGO fuses the protein and the GO terms
+## How the decoder fuses the protein and the GO terms
 
 Fusion happens inside the decoder. Every GO term is a query that reads the
 residues; there is no pooled protein vector.
@@ -66,23 +67,23 @@ implemented here.
 | Autoencoder encoder (1024 → 1024 → 256 → 128, ReLU), pretrained then fine-tuned; dropout 0.3 | ReLU MLP 1280 → 1024 → 256 → d, trained from scratch; dropout 0.3 | `fusion.residue_hidden_dims`, `fusion.residue_dropout` |
 | One-hot amino-acid branch (26 → 128) added to the residues | not used | — |
 | Anc2vec GO embeddings (128-d, frozen) used directly as decoder input | precomputed anc2vec (256-d, frozen), unprojected | `go_featuriser`, `go_encoder`, `fusion.d_model: null` |
-| `Decoder` / `DecoderLayer`: self-attention, cross-attention, FFN, post-LN (ε 1e-6), dropout 0.1 | `PFresGODecoderLayer` (`profuse/models/fusion/pfresgo.py`) | `fusion.num_layers`, `num_heads`, `ff_dim`, `dropout` |
-| `MultiHeadAttention`: separate q/k/v/out projections, no attention dropout | `PFresGOAttention` (`F.scaled_dot_product_attention`) | — |
+| `Decoder` / `DecoderLayer`: self-attention, cross-attention, FFN, post-LN (ε 1e-6), dropout 0.1 | `CrossAttnFusionDecoderLayer` (`profuse/models/fusion/cross_attn_fusion.py`) | `fusion.num_layers`, `num_heads`, `ff_dim`, `dropout` |
+| `MultiHeadAttention`: separate q/k/v/out projections, no attention dropout | `CrossAttnFusionAttention` (`F.scaled_dot_product_attention`) | — |
 | `GroupWiseLinear`, W and b from N(0, 0.2), then `Dense(C, sigmoid)` | `GroupWiseLinear` + `term_mixing` (`nn.Linear(C, C)`); returns logits | `fusion.label_mixing`, `fusion.output_init_std` |
 | Keras init: Glorot-uniform weights, zero biases | same (`xavier_uniform_`, `zeros_`) | — |
 | Adam lr 1e-4, betas (0.95, 0.95); BCE; batch 32; ≤ 100 epochs; early stopping on val_loss, patience 5 | same, set by the runner script | see [Train](#train) |
 | 2 decoder layers for MF/CC, 1 for BP | same; the runner picks by aspect | `model.fusion.num_layers` |
 
 The model config is
-[configs/model/pfresgo_esm1b_anc2vec.yaml](configs/model/pfresgo_esm1b_anc2vec.yaml)
-and the fusion preset is [configs/fusion/pfresgo.yaml](configs/fusion/pfresgo.yaml).
+[configs/model/cross_attn_fusion_esm1b_anc2vec.yaml](configs/model/cross_attn_fusion_esm1b_anc2vec.yaml)
+and the fusion preset is [configs/fusion/cross_attn_fusion.yaml](configs/fusion/cross_attn_fusion.yaml).
 The model is a `ProteinGOFusion` with `pooling: none` (the fusion consumes
 residue embeddings) and an identity head (the fusion already emits `(B, C)`
 logits).
 
 Implementation notes:
 
-- `tests/models/fusion/test_pfresgo.py` checks the fusion against a torch
+- `tests/models/fusion/test_cross_attn_fusion.py` checks the fusion against a torch
   transcription of PFresGO's TF forward pass in float64: tiled label
   embeddings, explicit `softmax(QKᵀ/√d + mask·(-1e9))`, `(W * x).sum(-1) + b`
   and the dense layer.
@@ -155,11 +156,11 @@ Inputs:
 
 ## Train
 
-[scripts/run_pfresgo_cafa5_memmap.sh](scripts/run_pfresgo_cafa5_memmap.sh)
+[scripts/run_cross_attn_fusion_cafa5_memmap.sh](scripts/run_cross_attn_fusion_cafa5_memmap.sh)
 trains, predicts and evaluates one seed per aspect with PFresGO's settings:
 
 ```bash
-ASPECTS="MFO BPO CCO" SEED=1 GPU=0 bash experiments/scripts/run_pfresgo_cafa5_memmap.sh
+ASPECTS="MFO BPO CCO" SEED=1 GPU=0 bash experiments/scripts/run_cross_attn_fusion_cafa5_memmap.sh
 ```
 
 The script reads these environment variables:
@@ -170,15 +171,15 @@ The script reads these environment variables:
 - `EPOCHS`, `PATIENCE`, `BATCH_SIZE`, `LR`.
 - `RUN_PREFIX`, and `EXTRA_TRAIN_ARGS` for extra Hydra overrides.
 
-Runs are named `pfresgo_esm1b_anc2vec_<aspect>_seed<N>`. Checkpoints go to
+Runs are named `cross_attn_fusion_esm1b_anc2vec_<aspect>_seed<N>`. Checkpoints go to
 `models/$BENCHMARK_ID/$ASPECT/<run>/checkpoints/best_model.ckpt`.
 
 The training command it runs is:
 
 ```bash
-RUN=pfresgo_esm1b_anc2vec_${ASPECT,,}_seed1
+RUN=cross_attn_fusion_esm1b_anc2vec_${ASPECT,,}_seed1
 CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
-  model=pfresgo_esm1b_anc2vec \
+  model=cross_attn_fusion_esm1b_anc2vec \
   model.fusion.num_layers=2 \
   dataset=profuse-cafa5 \
   dataset.source=$BENCHMARK_DIR \
@@ -219,10 +220,16 @@ runner's PFresGO defaults. They use the protocol of the SPROF-GO comparison
 - `bf16-mixed`: fp32 saturates an A6000 with one run (4.7 it/s vs 9.8 it/s);
 - 1 decoder layer for BPO, 2 otherwise; `fusion.residue_input_norm` off.
 
+These runs predate the rename to CrossAttnFusion. They were trained with
+`model=pfresgo_esm1b_{anc2vec,sbert,index}` and named
+`pfresgo_esm1b[_sbert|_index]_<aspect>[_min50]_seed<N>`; their saved configs
+point to `profuse.models.fusion.pfresgo.PFresGOFusion`. The command below
+uses the current names.
+
 ```bash
-RUN=pfresgo_esm1b_${ASPECT,,}_seed$SEED
+RUN=cross_attn_fusion_esm1b_${ASPECT,,}_seed$SEED
 CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
-  model=pfresgo_esm1b_anc2vec model.fusion.num_layers=$LAYERS objective=bce \
+  model=cross_attn_fusion_esm1b_anc2vec model.fusion.num_layers=$LAYERS objective=bce \
   dataset=profuse-cafa5 dataset.source=$BENCHMARK_DIR dataset.format=null \
   dataset.dataset_name=$BENCHMARK_ID dataset.download_if_missing=false \
   dataset.go_obo_path=$GO_OBO dataset.aspect=$ASPECT \
@@ -236,7 +243,7 @@ CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
   seed=$SEED exp_name=$RUN test=false
 ```
 
-- `model=pfresgo_esm1b_sbert` or `model=pfresgo_esm1b_index` select the other
+- `model=cross_attn_fusion_esm1b_sbert` or `model=cross_attn_fusion_esm1b_index` select the other
   GO representations.
 - min10 uses `BENCHMARK_DIR=data/benchmarks/profuse-cafa5-l-min10`.
 - min50 uses the profuse-cafa5-l-min50 release with the 15 `X_1` test IDs

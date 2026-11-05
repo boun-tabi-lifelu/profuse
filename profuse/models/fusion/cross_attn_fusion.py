@@ -1,9 +1,9 @@
-"""PFresGO GO-term decoder fusion.
+"""CrossAttnFusion: a GO-term decoder that cross-attends to residues.
 
-PFresGO (Pan et al., Bioinformatics 39(3):btad094, 2023;
-https://github.com/BioColLab/PFresGO) scores every GO term with a Transformer
-decoder whose queries are the GO terms and whose memory is the protein's
-residues:
+CrossAttnFusion follows the design of PFresGO (Pan et al., Bioinformatics
+39(3):btad094, 2023; https://github.com/BioColLab/PFresGO). It scores every GO
+term with a Transformer decoder whose queries are the GO terms and whose
+memory is the protein's residues:
 
 1. Residue embeddings (B, L, D) are projected to the decoder width d with a
    ReLU MLP. PFresGO uses the fine-tuned encoder half of an autoencoder
@@ -34,7 +34,7 @@ from .base import BaseFusion
 from profuse.models.schema.outputs import EmbeddingOutput
 
 
-class PFresGOAttention(nn.Module):
+class CrossAttnFusionAttention(nn.Module):
     """``PFresGO_decoder.MultiHeadAttention``.
 
     Separate d_model -> d_model query, key, value and output projections, and
@@ -72,13 +72,13 @@ class PFresGOAttention(nn.Module):
         return self.dense(out.transpose(1, 2).reshape(b, n, self.num_heads * self.depth))
 
 
-class PFresGODecoderLayer(nn.Module):
+class CrossAttnFusionDecoderLayer(nn.Module):
     """``PFresGO_decoder.DecoderLayer``: GO self-attention, cross-attention, FFN."""
 
     def __init__(self, d_model: int, num_heads: int, ff_dim: int, dropout: float):
         super().__init__()
-        self.self_attn = PFresGOAttention(d_model, num_heads)
-        self.cross_attn = PFresGOAttention(d_model, num_heads)
+        self.self_attn = CrossAttnFusionAttention(d_model, num_heads)
+        self.cross_attn = CrossAttnFusionAttention(d_model, num_heads)
         self.ffn = nn.Sequential(
             nn.Linear(d_model, ff_dim),
             nn.ReLU(),
@@ -132,8 +132,8 @@ class GroupWiseLinear(nn.Module):
         return scores
 
 
-class PFresGOFusion(BaseFusion):
-    """PFresGO decoder over residue embeddings (B, L, D) and GO embeddings (C, Dg).
+class CrossAttnFusion(BaseFusion):
+    """GO-term decoder over residue embeddings (B, L, D) and GO embeddings (C, Dg), after PFresGO.
 
     Parameters
     ----------
@@ -193,10 +193,10 @@ class PFresGOFusion(BaseFusion):
     ):
         super().__init__()
         if num_terms is None or int(num_terms) <= 0:
-            raise ValueError("PFresGOFusion requires num_terms > 0 (e.g. ${dataset.num_classes}).")
+            raise ValueError("CrossAttnFusion requires num_terms > 0 (e.g. ${dataset.num_classes}).")
         if protein_dim is None or label_dim is None:
             raise ValueError(
-                "PFresGOFusion requires protein_dim and label_dim. Set "
+                "CrossAttnFusion requires protein_dim and label_dim. Set "
                 "protein_encoder.output_dim and go_encoder.output_dim, or pass them "
                 "in the fusion config."
             )
@@ -235,7 +235,7 @@ class PFresGOFusion(BaseFusion):
         )
 
         self.layers = nn.ModuleList(
-            PFresGODecoderLayer(self.d_model, self.num_heads, self.ff_dim, self.dropout)
+            CrossAttnFusionDecoderLayer(self.d_model, self.num_heads, self.ff_dim, self.dropout)
             for _ in range(self.num_layers)
         )
 
@@ -286,7 +286,7 @@ class PFresGOFusion(BaseFusion):
         **kwargs,
     ) -> EmbeddingOutput:
         if label_embeddings is None:
-            raise ValueError("PFresGOFusion requires label_embeddings.")
+            raise ValueError("CrossAttnFusion requires label_embeddings.")
 
         x = embeddings.embeddings
         y = label_embeddings.embeddings
@@ -326,12 +326,12 @@ class PFresGOFusion(BaseFusion):
                 srcs.extend(source if isinstance(source, list) else [source])
         return EmbeddingOutput(
             embeddings=scores,
-            sources="pfresgo(" + ",".join(srcs) + ")" if srcs else "pfresgo",
+            sources="cross_attn_fusion(" + ",".join(srcs) + ")" if srcs else "cross_attn_fusion",
         )
 
     def get_config(self) -> Dict[str, Any]:
         return {
-            "_target_": "profuse.models.fusion.pfresgo.PFresGOFusion",
+            "_target_": "profuse.models.fusion.cross_attn_fusion.CrossAttnFusion",
             "num_terms": self.num_terms,
             "protein_dim": self.protein_dim,
             "label_dim": self.label_dim,
