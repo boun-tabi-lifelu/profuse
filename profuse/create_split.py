@@ -114,6 +114,13 @@ def build_split_strategy_and_runner(
     test_ratio = float(split_cfg.get("test_ratio", 0.1))
     val_ratio = float(split_cfg.get("val_ratio", 0.1))
     seed = int(split_cfg.get("seed", 42))
+    # temporal splits: evidence codes counted as experimental (None: TemporalSplit.EXP_CODES, the
+    # 13-code CAFA 5 rule)
+    raw_exp_codes = split_cfg.get("exp_codes")
+    if isinstance(raw_exp_codes, str):
+        exp_codes = [c.strip() for c in raw_exp_codes.split(",") if c.strip()]
+    else:
+        exp_codes = list(raw_exp_codes) if raw_exp_codes is not None else None
     raw_thresholds = split_cfg.get("thresholds", [0.4, 0.5, 0.7, 0.95])
     if isinstance(raw_thresholds, str):
         processed_thresholds = [float(t.strip()) for t in raw_thresholds.split(",") if t.strip()]
@@ -190,13 +197,13 @@ def build_split_strategy_and_runner(
         if dataset_t1 is None:
             raise ValueError("split_creation requires datasets.paths[1] for temporal split.")
         if dataset_t2 is not None:
-            strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
+            strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0, exp_codes=exp_codes)
         else:
-            strategy = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0)
+            strategy = TemporalSplit(val_ratio=val_ratio, seed=seed, test_ratio=0.0, exp_codes=exp_codes)
     elif split_type == "three_way_temporal":
         if dataset_t1 is None or dataset_t2 is None:
             raise ValueError("split_creation requires three dataset paths for three_way_temporal split.")
-        strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0)
+        strategy = ThreeWayTemporalSplit(seed=seed, val_ratio=val_ratio, test_ratio=0.0, exp_codes=exp_codes)
     elif split_type == "temporal_similarity_stratified":
         if structures_dir is None:
             raise ValueError("split_creation requires structures_dir for temporal_similarity_stratified.")

@@ -1014,6 +1014,13 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
     show_default=True,
     help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
 )
+@click.option(
+    '--exp-codes',
+    default=None,
+    help='Temporal splits: comma-separated evidence codes that count as experimental for NK/LK and for the '
+         'evaluation annotations (default, the CAFA 5 rule: EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP; '
+         'EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC reproduces the earlier 8-code releases).',
+)
 def create_split(
     split_type: str,
     dataset: str,
@@ -1035,7 +1042,8 @@ def create_split(
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     omit_structurally_unknown: bool = False,
-    foldseek_metric: str = 'pident'
+    foldseek_metric: str = 'pident',
+    exp_codes: Optional[str] = None,
 ) -> None:
     """
     Create dataset splits based on specified criteria.
@@ -1300,7 +1308,8 @@ def create_split(
                 "annotations": True,
                 "annotation_format": "cafa5",
                 "sequences": True,
-                "num_workers": num_workers
+                "num_workers": num_workers,
+                "exp_codes": exp_codes,
             },
         }
     )

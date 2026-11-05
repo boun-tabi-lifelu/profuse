@@ -1,5 +1,6 @@
 # profuse/data/splitting/splits.py
 import copy
+import dataclasses
 import logging
 from dataclasses import dataclass
 from enum import Enum
@@ -814,8 +815,35 @@ class SpeciesSplit(BaseSplitStrategy):
 class TemporalSplit(BaseSplitStrategy):
     split_type = SplitType.TEMPORAL
 
-    EXP_CODES: ClassVar[set[str]] = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC"}
+    # Evidence codes that count as experimental. Default: the CAFA 5 rule, which counts the
+    # high-throughput codes (HTP, HDA, HMP, HGI, HEP) both as prior knowledge and as new
+    # annotations.
+    EXP_CODES: ClassVar[frozenset[str]] = frozenset({
+        "EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC",
+        "HTP", "HDA", "HMP", "HGI", "HEP",
+    })
+    # The CAFA 2 rule (no high-throughput codes), used by the profuse-cafa5 releases before the
+    # 2026-11 final release. Pass it as ``exp_codes`` to reproduce their NK/LK assignment.
+    CAFA2_EXP_CODES: ClassVar[frozenset[str]] = frozenset({
+        "EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "TAS", "IC",
+    })
     ASPECTS: ClassVar[tuple[str, ...]] = ("MFO", "BPO", "CCO")
+
+    def __init__(
+        self,
+        test_ratio: float = 0.1,
+        val_ratio: float = 0.1,
+        seed: int = 42,
+        exp_codes: Optional[Iterable[str]] = None,
+    ):
+        """``exp_codes``: evidence codes that count as experimental for NK/LK and for the evaluation
+        annotations. Default ``EXP_CODES`` (the CAFA 5 rule, 13 codes); ``CAFA2_EXP_CODES`` gives
+        the earlier 8-code rule."""
+        super().__init__(test_ratio=test_ratio, val_ratio=val_ratio, seed=seed)
+        self.exp_codes: Set[str] = set(exp_codes) if exp_codes is not None else set(self.EXP_CODES)
+
+    def _is_exp(self, ann) -> bool:
+        return bool(ann.evidence_code) and any(code in self.exp_codes for code in ann.evidence_code)
 
     def _exp_terms_by_aspect(self, records: Dict[str, ProteinRecord]) -> Dict[str, Dict[str, Set[str]]]:
         out: Dict[str, Dict[str, Set[str]]] = {}
@@ -824,7 +852,7 @@ class TemporalSplit(BaseSplitStrategy):
             for ann in rec.go_annotations:
                 if ann.aspect is None or ann.aspect not in self.ASPECTS:
                     continue
-                if ann.evidence_code and any(code in self.EXP_CODES for code in ann.evidence_code):
+                if self._is_exp(ann):
                     per_aspect[ann.aspect].add(ann.term_id)
             out[uid] = per_aspect
         return out
@@ -847,19 +875,29 @@ class TemporalSplit(BaseSplitStrategy):
 
         interval_ds = ProteinDataset()
 
-        def _get_or_create(uid: str) -> ProteinRecord:
-            if uid in interval_ds.records:
-                return interval_ds.records[uid]
-            rec = copy.deepcopy(new_ds.records[uid])
-            interval_ds.add_record(rec)
-            return rec
+        def _add_new_exp(uid: str, aspect: str) -> None:
+            """Add to the interval record the aspect's experimental annotations whose terms were not
+            experimental before the interval. The record starts without annotations: copying the whole
+            newer record would make annotations known before the interval (other aspects of LK proteins,
+            a val protein's val terms, non-experimental ones) evaluation targets."""
+            rec = interval_ds.records.get(uid)
+            if rec is None:
+                rec = copy.deepcopy(dataclasses.replace(new_ds.records[uid], go_annotations=[]))
+                interval_ds.add_record(rec)
+            new_terms = exp_new[uid][aspect] - exp_prev.get(uid, {}).get(aspect, set())
+            existing = {(ann.aspect, ann.term_id, tuple(ann.evidence_code or ())) for ann in rec.go_annotations}
+            for ann in new_ds.records[uid].go_annotations:
+                key = (ann.aspect, ann.term_id, tuple(ann.evidence_code or ()))
+                if ann.aspect == aspect and ann.term_id in new_terms and self._is_exp(ann) and key not in existing:
+                    rec.go_annotations.append(copy.deepcopy(ann))
+                    existing.add(key)
 
         for aspect in self.ASPECTS:
             # brand-new at t1
             for uid in (new_ids - prev_ids):
                 if not exp_new[uid][aspect]:
                     continue
-                _get_or_create(uid)
+                _add_new_exp(uid, aspect)
                 NK_ids.add(uid)
                 nk_aspects[uid].add(aspect)
 
@@ -872,32 +910,13 @@ class TemporalSplit(BaseSplitStrategy):
                     continue
 
                 if (not had_exp_here) and (not had_exp_other):
-                    _get_or_create(uid)
+                    _add_new_exp(uid, aspect)
                     NK_ids.add(uid)
                     nk_aspects[uid].add(aspect)
 
                 elif (not had_exp_here) and had_exp_other:
-                    # LK: ensure new EXP terms in that aspect are present
-                    rec_full = new_ds.records[uid]
-                    rec = _get_or_create(uid)
-
-                    new_term_ids = exp_new[uid][aspect] - exp_prev[uid][aspect]
-                    existing = {
-                        (ann.aspect, ann.term_id, tuple(ann.evidence_code) if ann.evidence_code else ())
-                        for ann in rec.go_annotations
-                    }
-                    for ann in rec_full.go_annotations:
-                        ev = tuple(ann.evidence_code) if ann.evidence_code else ()
-                        key = (ann.aspect, ann.term_id, ev)
-                        if (
-                            ann.aspect == aspect
-                            and ann.evidence_code
-                            and any(code in self.EXP_CODES for code in ann.evidence_code)
-                            and ann.term_id in new_term_ids
-                            and key not in existing
-                        ):
-                            rec.go_annotations.append(copy.deepcopy(ann))
-
+                    # LK: only the new experimental terms of the newly annotated aspect
+                    _add_new_exp(uid, aspect)
                     LK_ids.add(uid)
                     lk_aspects[uid].add(aspect)
 

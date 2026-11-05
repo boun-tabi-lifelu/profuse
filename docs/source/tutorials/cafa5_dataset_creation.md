@@ -81,8 +81,8 @@ profuse create-dataset \
 - **Experimental**: `EXP,IDA,IPI,IMP,IGI,IEP` - Direct experimental evidence following CAFA standards
 - **High-Throughput**: `HTP,HDA,HMP,HGI,HEP` - Large-scale experimental data
 - **Author Statement**: `TAS` - Traceable author statement
-- **Computational**: `IC` - Inferred by curator
-- **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria
+- **Curator Statement**: `IC` - Inferred by curator
+- **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria. CAFA 5 counts all 13 codes, both for the annotations known before the challenge and for the new ground truth. The temporal split in Step 3 uses the same 13 codes by default.
 
 **CAFA5 Timeline Rationale:**
 - `2022-11-17` (GOA 212): Historical annotations for model training
@@ -101,8 +101,11 @@ profuse create-dataset \
 profuse create-split temporal \
   --dataset cafa5_t0_filtered \
   --dataset-2 cafa5_t1_filtered \
-  --dataset-3 cafa5_t2_filtered
+  --dataset-3 cafa5_t2_filtered \
+  --exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP"
 ```
+
+`--exp-codes` lists the evidence codes that count as experimental when the split decides NK/LK and builds the validation and test annotations (see [Understanding the Three-Way Temporal Split](#understanding-the-three-way-temporal-split)). The value above is the default, the CAFA 5 rule, written out for clarity. The profuse-cafa5 releases before November 2026 used 8 codes, without the high-throughput ones. To reproduce their NK/LK assignment, pass `--exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC"`.
 
 ### Method 2: Hydra Pipeline (Automated - Recommended)
 
@@ -145,7 +148,7 @@ python -m profuse.data_pipeline pipeline=cafa5 \
   run_split_creation=false
 ```
 
-**Pipeline configuration** (`profuse/conf/pipeline/cafa5.yaml`):
+**Pipeline configuration** (`experiments/configs/pipeline/cafa5.yaml`, with the split settings, including `split.exp_codes`, in `experiments/configs/split_creation/cafa5_split.yaml`):
 - Automatically downloads GOA data if not present
 - Uses consistent filtering across all three time points
 - Creates standardized three-way temporal splits
@@ -161,62 +164,30 @@ python -m profuse.data_pipeline pipeline=cafa5 \
 
 ## Understanding the Three-Way Temporal Split
 
-The three-way temporal split creates a sophisticated evaluation framework that follows the official CAFA5 methodology. This approach provides more realistic model evaluation by using three distinct temporal contexts:
+The three-way temporal split follows the CAFA 5 no-knowledge / limited-knowledge protocol, applied twice: t₀ → t₁ gives the validation set and t₁ → t₂ gives the test set. Proteins are assigned per GO aspect (MFO, BPO, CCO).
 
-### Training Set (t₀ → Model Learning)
-- **Source**: Proteins from t₀ dataset with stable annotations
-- **Purpose**: Model training on historical, well-established annotations
-- **Characteristics**: Proteins with consistent annotations that don't change significantly
-- **Selection Criteria**: Proteins with existing experimental evidence at t₀ that remain stable
+An annotation counts as **experimental** when its evidence code is in `--exp-codes` (config: `split.exp_codes`). The default is the CAFA 5 rule: `EXP, IDA, IPI, IMP, IGI, IEP, TAS, IC, HTP, HDA, HMP, HGI, HEP`.
 
-### Validation Set (t₁ → Hyperparameter Tuning)
-- **Source**: Proteins that gain new annotations between t₀ and t₁
-- **Purpose**: Model selection and hyperparameter optimization
-- **Characteristics**: Intermediate temporal context for unbiased validation
-- **Temporal Logic**: New experimental evidence emerging after training cutoff
+### Target Proteins and Aspects
 
-### Test Sets (t₂ → Final Evaluation)
+For an interval (earlier snapshot → later snapshot), a protein is a target in an aspect when it gains at least one new experimental term in that aspect, and:
 
-The three-way split creates **multiple specialized test sets** following CAFA5 evaluation protocols:
+- **No-Knowledge (NK)**: it had no experimental annotation in any aspect at the earlier snapshot. This includes proteins that are not in the earlier snapshot.
+- **Limited-Knowledge (LK)**: it had experimental annotations in another aspect, but none in this aspect, at the earlier snapshot.
 
-#### 1. No-Knowledge (NK) Proteins
-**Definition**: Completely new proteins discovered between t₁ and t₂
+A protein that already had experimental annotations in an aspect is not a target in that aspect (CAFA 5's partial-knowledge setting, which is not built here). A protein is either NK or LK in an interval, never both.
 
-**Selection Criteria**:
-- Protein ID exists in t₂ dataset but NOT in t₁ dataset
-- Must acquire ≥1 experimental evidence annotation in t₂
-- Represents novel proteins discovered after validation
-- **Per-Aspect Breakdown**:
-  - `test_datasets['nk']['MFO']`: NK proteins with new Molecular Function annotations
-  - `test_datasets['nk']['BPO']`: NK proteins with new Biological Process annotations  
-  - `test_datasets['nk']['CCO']`: NK proteins with new Cellular Component annotations
+### Training, Validation and Test Sets
 
-#### 2. Limited-Knowledge (LK) Proteins
-**Definition**: Existing proteins gaining new experimental evidence in specific ontologies
+- **Training set**: the t₀ proteins that are not validation or test targets, with their t₀ annotations.
+- **Validation set**: the NK and LK targets of t₀ → t₁.
+- **Test set**: the NK and LK targets of t₁ → t₂, also saved as the subsets `test_NK` and `test_LK`.
 
-**Selection Criteria**:
-- Protein ID exists in both t₁ and t₂ datasets
-- Had experimental evidence in some ontologies at t₁
-- Had NO experimental evidence in the evaluated ontology at t₁
-- Gains ≥1 new experimental annotation in the evaluated ontology by t₂
-- **Per-Aspect Breakdown**:
-  - `test_datasets['lk']['MFO']`: LK proteins gaining new MF annotations
-  - `test_datasets['lk']['BPO']`: LK proteins gaining new BP annotations
-  - `test_datasets['lk']['CCO']`: LK proteins gaining new CC annotations
+The validation and test annotations hold only each protein's **new experimental terms in its target aspects**. They don't hold the protein's other aspects, the terms it already had, or non-experimental terms. The files list the terms annotated directly (not propagated to their ancestors). The dataset loader and the evaluator propagate them with the GO ontology.
 
-#### 3. Full-Knowledge (FK) Proteins  
-**Definition**: Well-annotated proteins gaining additional annotations
+A protein can be in both the validation and the test set, for example NK in BPO for t₀ → t₁ and LK in MFO for t₁ → t₂. Each set then holds only its own interval's terms.
 
-**Selection Criteria**:
-- Protein ID exists in both t₁ and t₂ datasets
-- Had experimental evidence in ALL three ontologies at t₁
-- Gains ≥1 additional experimental annotation in any ontology by t₂
-- Tests model ability to predict comprehensive functional expansion
-
-#### 4. Combined Test Sets
-- `test_datasets['nk_lk']`: Union of NK and LK proteins for general evaluation
-- `test_datasets['all']`: Union of NK, LK, and FK proteins for comprehensive assessment
-- Used for overall temporal generalization evaluation with CAFA5-compliant metrics
+`<split>.txt` records the assignment per protein: `three_way_temporal_is_nk`, `three_way_temporal_is_lk`, `three_way_temporal_interval`, and the per-aspect flags `three_way_temporal_nk_aspects_<ASPECT>` / `three_way_temporal_lk_aspects_<ASPECT>`.
 
 ## Expected Output Structure
 
@@ -237,25 +208,28 @@ data/
 │   │   ├── metadata.json
 │   │   ├── statistics.txt
 │   │   └── temporal_split/
-│   │       ├── train.txt             # Training protein IDs
+│   │       ├── train.txt             # Training protein IDs (with split metadata)
 │   │       ├── train_annotations.tsv # Training annotations (protein_id, go_term, aspect)
 │   │       ├── train_sequences.fasta # Training sequences
-│   │       ├── val.txt               # Validation protein IDs
-│   │       ├── val_annotations.tsv   # Validation annotations (CAFA5 format)
+│   │       ├── val.txt               # Validation protein IDs with NK/LK flags
+│   │       ├── val_annotations.tsv   # Validation targets: new experimental terms (CAFA5 format)
 │   │       ├── val_sequences.fasta   # Validation sequences
-│   │       ├── test.txt              # Test protein IDs
-│   │       ├── test_annotations.tsv  # Test ground truth (CAFA5 format)
-│   │       └── test_sequences.fasta  # Test sequences
+│   │       ├── test.txt              # Test protein IDs with NK/LK flags
+│   │       ├── test_annotations.tsv  # Test ground truth: new experimental terms (CAFA5 format)
+│   │       ├── test_sequences.fasta  # Test sequences
+│   │       ├── test_NK*              # NK test subset (.txt, _annotations.tsv, _sequences.fasta)
+│   │       └── test_LK*              # LK test subset (.txt, _annotations.tsv, _sequences.fasta)
 │   ├── cafa5_t1_filtered/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   └── statistics.txt
-│   └── cafa5_t2_filteredistics.txt
-│   └── cafa5_t2/
+│   └── cafa5_t2_filtered/
 │       ├── dataset.json
 │       ├── metadata.json
 │       └── statistics.txt
 ```
+
+The Hydra pipeline writes the split to `benchmarks/<split.output_name>/` (`benchmarks/profuse-cafa5/`) instead of `temporal_split/`.
 
 ## The Power of ProFuSE: Beyond CAFA5
 
@@ -272,7 +246,7 @@ The ProFuSE three-way temporal pipeline represents the **most sophisticated temp
 - Longitudinal performance tracking
 
 **CAFA-Compliant Evaluation**
-- NK/LK/FK protein categorization
+- NK/LK protein categorization per GO aspect
 - Aspect-specific performance metrics
 - Hierarchical GO term handling
 - Official CAFA evaluation protocols
