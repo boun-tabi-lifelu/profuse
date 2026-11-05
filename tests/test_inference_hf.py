@@ -589,7 +589,7 @@ def test_main_recovers_label_map_from_local_run_sidecar(monkeypatch, tmp_path):
 @pytest.mark.parametrize("apply_constraint", [True, False])
 def test_main_drops_hierarchy_constraint_only_when_disabled(monkeypatch, tmp_path, apply_constraint):
     repo_root = tmp_path
-    run_dir_rel = Path("models/cafa5/BPO/sprof_go_run")
+    run_dir_rel = Path("models/cafa5/BPO/attn_pool_mlp_run")
     run_dir_abs = repo_root / run_dir_rel
     run_dir_abs.mkdir(parents=True)
     (run_dir_abs / "config.yaml").write_text(

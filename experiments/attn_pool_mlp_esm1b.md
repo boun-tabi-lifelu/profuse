@@ -1,4 +1,4 @@
-# SPROF-GO with ESM-1b Residue Embeddings
+# AttnPoolMLP (SPROF-GO) with ESM-1b Residue Embeddings
 
 SPROF-GO (Yuan et al., *Briefings in Bioinformatics* 2023,
 [biomed-AI/SPROF-GO](https://github.com/biomed-AI/SPROF-GO)) predicts GO terms
@@ -8,8 +8,9 @@ from per-residue language-model embeddings in three steps:
 2. training under a GO-hierarchy max constraint (C-HMCNN MCM + MCLoss);
 3. homology label diffusion of the predictions over a DIAMOND graph (S2F).
 
-SPROF-GO uses ProtT5-XL (1024-d) embeddings. This guide trains the same model
-in profuse on ESM-1b residue embeddings (1280-d).
+SPROF-GO uses ProtT5-XL (1024-d) embeddings. AttnPoolMLP is SPROF-GO's model
+implemented in profuse; the paper reports it under this name. This guide
+trains it on ESM-1b residue embeddings (1280-d).
 
 Status (2026-10-19): 5 seeds × 3 aspects trained on `profuse-cafa5-l-min10`
 and `profuse-cafa5-l-min50` and compared with Table S13; SPROF-GO's own code
@@ -30,7 +31,7 @@ first.
 | Label diffusion (`label_diffusion.py`) | `LabelDiffusionBaseline` (`profuse/models/baselines/label_diffusion.py`) | `baseline=label_diffusion` |
 
 The model config is
-[configs/model/sprof_go_esm1b.yaml](configs/model/sprof_go_esm1b.yaml).
+[configs/model/attn_pool_mlp_esm1b.yaml](configs/model/attn_pool_mlp_esm1b.yaml).
 
 How the pieces fit:
 
@@ -44,7 +45,7 @@ How the pieces fit:
   matrix. `tests/models/test_hierarchy.py` checks the result against
   SPROF-GO's formulas.
 - In training the model passes raw logits to the objective, because MCLoss
-  needs them. `model=sprof_go_esm1b` + `objective=mcloss` reproduces C-HMCNN.
+  needs them. `model=attn_pool_mlp_esm1b` + `objective=mcloss` reproduces C-HMCNN.
   Using `objective=bce` with the same model trains without the constraint and
   applies the max only to predictions.
 - Label diffusion is transductive over each prediction batch of up to 5,000
@@ -88,8 +89,8 @@ export BENCHMARK_DIR=$ROOT/data/benchmarks/$BENCHMARK_ID
 export GO_OBO=$ROOT/data/benchmarks/cafa5/go-basic.obo
 export IA_FILE=$ROOT/data/benchmarks/cafa5/IA.txt
 export RES_STORE=$ROOT/data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap
-export PRED_ROOT=$ROOT/predictions/sprof_go_esm1b
-export RESULTS_ROOT=$ROOT/results/sprof_go_esm1b
+export PRED_ROOT=$ROOT/predictions/attn_pool_mlp_esm1b
+export RESULTS_ROOT=$ROOT/results/attn_pool_mlp_esm1b
 ```
 
 Inputs:
@@ -121,9 +122,9 @@ epochs. Batch 16 matches ProteinCNN; no run reached the 20-epoch cap.
 
 ```bash
 for SEED in 1 2 3 4 5; do
-  RUN=sprof_go_esm1b_${ASPECT,,}_seed${SEED}
+  RUN=attn_pool_mlp_esm1b_${ASPECT,,}_seed${SEED}
   CUDA_VISIBLE_DEVICES=0 python -m profuse.train \
-    model=sprof_go_esm1b \
+    model=attn_pool_mlp_esm1b \
     objective=mcloss \
     dataset=profuse-cafa5 \
     dataset.source=$BENCHMARK_DIR \
@@ -148,9 +149,13 @@ for SEED in 1 2 3 4 5; do
 done
 ```
 
-The reported runs are named `sprof_go_esm1b_rand_<aspect>_seed<N>`. Their
-drivers (all 15 runs concurrently on three GPUs, then prediction, averaging,
-diffusion and scoring) are in `outputs/sprof_go_esm1b/v2_random/` (gitignored).
+The reported runs predate the rename to AttnPoolMLP. They were trained with
+`model=sprof_go_esm1b`, the same config under its old name, and are named
+`sprof_go_esm1b_rand_<aspect>_seed<N>`; their outputs, cited under
+[Results](#results), keep that name. The rename changes no class or `_target_`, so their checkpoints load as
+before. Their drivers (all 15 runs concurrently on three GPUs, then
+prediction, averaging, diffusion and scoring) are in
+`outputs/sprof_go_esm1b/v2_random/` (gitignored).
 
 Checkpoints are written to
 `models/$BENCHMARK_ID/$ASPECT/$RUN/checkpoints/best_model.ckpt`.
@@ -159,7 +164,7 @@ Checkpoints are written to
 
 ```bash
 for SEED in 1 2 3 4 5; do
-  RUN=sprof_go_esm1b_${ASPECT,,}_seed${SEED}
+  RUN=attn_pool_mlp_esm1b_${ASPECT,,}_seed${SEED}
   CUDA_VISIBLE_DEVICES=0 python -m profuse.inference \
     inference.model_source=local \
     inference.model_dir=$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN/checkpoints \
@@ -188,7 +193,7 @@ SPROF-GO averages the five models' scores before diffusion. Inference writes
 every score (threshold 0), so a plain mean over the CSVs matches.
 
 ```bash
-export MEAN_RUN=sprof_go_esm1b_${ASPECT,,}_mean5
+export MEAN_RUN=attn_pool_mlp_esm1b_${ASPECT,,}_mean5
 export MEAN_CSV=$PRED_ROOT/$MEAN_RUN/test/predictions_${ASPECT}_${MEAN_RUN}.csv
 
 python - <<'EOF'
@@ -196,7 +201,7 @@ import os, shutil
 import pandas as pd
 
 aspect, root, out = os.environ["ASPECT"], os.environ["PRED_ROOT"], os.environ["MEAN_CSV"]
-runs = [f"sprof_go_esm1b_{aspect.lower()}_seed{s}" for s in range(1, 6)]
+runs = [f"attn_pool_mlp_esm1b_{aspect.lower()}_seed{s}" for s in range(1, 6)]
 paths = [f"{root}/{run}/test/predictions_{aspect}_{run}.csv" for run in runs]
 scores = pd.concat(pd.read_csv(p) for p in paths)
 mean = scores.groupby(["protein_id", "go_term_id"], as_index=False)["score"].sum()
@@ -215,7 +220,7 @@ their train + val hits. Defaults follow SPROF-GO: `--very-sensitive`, 25
 targets, e-value 1e-3, identity cutoff 0.1, λ = 1.
 
 ```bash
-export DIFF_RUN=sprof_go_esm1b_${ASPECT,,}_diffusion
+export DIFF_RUN=attn_pool_mlp_esm1b_${ASPECT,,}_diffusion
 
 python -m profuse.baseline \
   mode=train_eval \
@@ -251,7 +256,7 @@ evaluate() {  # $1 = run name, $2 = predictions CSV
 }
 
 for SEED in 1 2 3 4 5; do
-  RUN=sprof_go_esm1b_${ASPECT,,}_seed${SEED}
+  RUN=attn_pool_mlp_esm1b_${ASPECT,,}_seed${SEED}
   evaluate $RUN $PRED_ROOT/$RUN/test/predictions_${ASPECT}_${RUN}.csv
 done
 evaluate $MEAN_RUN $MEAN_CSV
@@ -285,7 +290,7 @@ Predict each seed on the full test set (replaces the Predict step above):
 export INFER_DS=$ROOT/outputs/cafa3_cafa5_drift/infer_dataset/profuse-cafa5-test
 
 for SEED in 1 2 3 4 5; do
-  RUN=sprof_go_esm1b_${ASPECT,,}_seed${SEED}
+  RUN=attn_pool_mlp_esm1b_${ASPECT,,}_seed${SEED}
   CUDA_VISIBLE_DEVICES=0 python -m profuse.inference \
     inference.model_source=local \
     inference.model_dir=$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN/checkpoints \
@@ -316,7 +321,7 @@ the model predicted on as queries. Build the train + val reference once with
 `mode=train_eval`, then diffuse with `mode=inference`:
 
 ```bash
-export WORK=$ROOT/outputs/sprof_go_esm1b/diffusion/$ASPECT
+export WORK=$ROOT/outputs/attn_pool_mlp_esm1b/diffusion/$ASPECT
 mkdir -p $WORK
 python - <<'EOF'
 import os
@@ -401,13 +406,13 @@ column.
 | MMseqs2 | .371 / 28.981 / .208 | .172 / 24.204 / .015 | .558 / 8.008 / .416 | .232 / 11.202 / .025 | .595 / 7.956 / .396 | .263 / 8.542 / .020 |
 | ProteinCNN (One-Hot) | .259 / 31.035 / .172 | .212 / 24.590 / .112 | .492 / 8.826 / .470 | .372 / 10.386 / .301 | .472 / 9.832 / .384 | .441 / 8.871 / .317 |
 | ProteinCNN (ESM) | .363 / 28.478 / .289 | **.373** / **22.030** / **.271** | .586 / 7.982 / .598 | **.508** / 9.415 / **.469** | .607 / 7.896 / .569 | .596 / 7.511 / .469 |
-| SPROF-GO-ESM1b, 5-seed mean | .330 / 29.029 / .251 | .305 / 22.284 / .219 | .592 / 7.348 / .595 | .503 / **8.994** / .448 | .592 / 8.197 / .529 | .624 / 7.289 / .478 |
-| SPROF-GO-ESM1b, 5-seed mean + diffusion | **.394** / **27.320** / **.318** | .328 / 22.114 / .238 | **.606** / **7.186** / **.620** | .506 / 9.057 / .457 | **.636** / **7.531** / **.595** | **.633** / **6.996** / **.500** |
+| AttnPoolMLP (ESM), 5-seed mean | .330 / 29.029 / .251 | .305 / 22.284 / .219 | .592 / 7.348 / .595 | .503 / **8.994** / .448 | .592 / 8.197 / .529 | .624 / 7.289 / .478 |
+| AttnPoolMLP (ESM), 5-seed mean + diffusion | **.394** / **27.320** / **.318** | .328 / 22.114 / .238 | **.606** / **7.186** / **.620** | .506 / 9.057 / .457 | **.636** / **7.531** / **.595** | **.633** / **6.996** / **.500** |
 
 F = F<sub>max,w</sub> (higher is better), S = S<sub>min,w</sub> (lower is
 better), AUPR = AUPR<sub>w</sub>.
 
-- With label diffusion, SPROF-GO-ESM1b is best on all three metrics for "All"
+- With label diffusion, AttnPoolMLP (ESM) is best on all three metrics for "All"
   in every aspect, and on MFO Low-hom.
 - On BPO Low-hom. it is behind ProteinCNN (ESM) on all three metrics; on CCO
   Low-hom. it ties on F<sub>max,w</sub> (.506 vs .508), is better on
@@ -439,10 +444,10 @@ terms (BPO / MFO / CCO) than this label space.
 | MMseqs2 | .370 / 28.946 / .203 | .171 / 24.172 / .016 | .556 / 7.974 / .412 | .234 / 11.062 / .025 | .578 / 8.191 / .369 | .266 / 8.410 / .021 |
 | ProteinCNN (One-Hot) | .265 / 30.463 / .179 | .190 / 24.443 / .099 | .496 / 8.720 / .470 | .364 / 10.337 / .262 | .478 / 9.859 / .380 | .488 / 8.789 / .373 |
 | ProteinCNN (ESM) | .372 / 28.081 / .297 | .324 / 23.096 / .240 | .570 / 7.804 / .581 | .472 / 9.117 / .429 | .613 / 8.052 / .555 | .590 / 7.532 / .465 |
-| SPROF-GO-ESM1b, 5-seed mean | .351 / 28.792 / .274 | .346 / 22.143 / .255 | .599 / 7.258 / .608 | **.515** / **8.699** / .462 | .606 / 7.916 / .544 | .621 / 7.055 / .519 |
-| SPROF-GO-ESM1b, 5-seed mean + diffusion | **.402** / **27.246** / **.324** | **.361** / **21.937** / **.268** | **.612** / **7.043** / **.621** | .507 / 8.867 / **.468** | **.636** / **7.404** / **.578** | **.626** / **6.816** / **.533** |
+| AttnPoolMLP (ESM), 5-seed mean | .351 / 28.792 / .274 | .346 / 22.143 / .255 | .599 / 7.258 / .608 | **.515** / **8.699** / .462 | .606 / 7.916 / .544 | .621 / 7.055 / .519 |
+| AttnPoolMLP (ESM), 5-seed mean + diffusion | **.402** / **27.246** / **.324** | **.361** / **21.937** / **.268** | **.612** / **7.043** / **.621** | .507 / 8.867 / **.468** | **.636** / **7.404** / **.578** | **.626** / **6.816** / **.533** |
 
-- On min50, SPROF-GO-ESM1b has the best value in every column, with
+- On min50, AttnPoolMLP (ESM) has the best value in every column, with
   diffusion except for CCO Low-hom. F<sub>max,w</sub> and S<sub>min,w</sub>,
   where the model alone is best.
 - Without diffusion it already beats ProteinCNN (ESM) on all three Low-hom.
@@ -457,25 +462,26 @@ Best epoch / epochs trained (seeds 1–5): BPO 9, 7, 10, 6, 7 / 13, 11, 14, 10,
 11; CCO 11, 10, 9, 15, 10 / 15, 14, 13, 19, 14; MFO 6, 7, 7, 8, 5 / 10, 11, 11,
 12, 9. All stopped early.
 
-### Comparison with PFresGO
+### Comparison with CrossAttnFusion (PFresGO)
 
-PFresGO on the same ESM-1b residue store (branch `feat/pfresgo`,
-`experiments/pfresgo_esm1b.md`; 5 seeds, min10 only, no label diffusion),
+CrossAttnFusion, PFresGO's GO decoder, on the same ESM-1b residue store
+([cross_attn_fusion_esm1b.md](cross_attn_fusion_esm1b.md); 5 seeds, min10
+only, no label diffusion),
 scored with the same protocol. F<sub>max,w</sub> / S<sub>min,w</sub> /
 AUPR<sub>w</sub>, 5-seed means:
 
 | profuse-cafa5-min10 | BPO All | BPO Low-hom. | CCO All | CCO Low-hom. | MFO All | MFO Low-hom. |
 |---|---|---|---|---|---|---|
 | ProteinCNN (ESM) | .363 / 28.478 / .289 | .373 / 22.030 / .271 | .586 / 7.982 / .598 | .508 / 9.415 / .469 | .607 / 7.896 / .569 | .596 / 7.511 / .469 |
-| SPROF-GO (ESM) | .330 / 29.029 / .251 | .305 / 22.284 / .219 | .592 / 7.348 / .595 | .503 / 8.994 / .448 | .592 / 8.197 / .529 | .624 / 7.289 / .478 |
-| SPROF-GO (ESM) + diffusion | .394 / 27.320 / .318 | .328 / 22.114 / .238 | .606 / 7.186 / .620 | .506 / 9.057 / .457 | .636 / 7.531 / .595 | .633 / 6.996 / .500 |
-| PFresGO (ESM) | .376 / 28.074 / .303 | .378 / 21.606 / .292 | .599 / 7.206 / .608 | .514 / 9.135 / .465 | .617 / 7.653 / .567 | .624 / 7.113 / .519 |
+| AttnPoolMLP (ESM) | .330 / 29.029 / .251 | .305 / 22.284 / .219 | .592 / 7.348 / .595 | .503 / 8.994 / .448 | .592 / 8.197 / .529 | .624 / 7.289 / .478 |
+| AttnPoolMLP (ESM) + diffusion | .394 / 27.320 / .318 | .328 / 22.114 / .238 | .606 / 7.186 / .620 | .506 / 9.057 / .457 | .636 / 7.531 / .595 | .633 / 6.996 / .500 |
+| CrossAttnFusion (ESM) | .376 / 28.074 / .303 | .378 / 21.606 / .292 | .599 / 7.206 / .608 | .514 / 9.135 / .465 | .617 / 7.653 / .567 | .624 / 7.113 / .519 |
 
-- Without diffusion, PFresGO beats SPROF-GO in 16 of 18 columns; SPROF-GO is
-  better on CCO Low-hom. S<sub>min,w</sub> (8.994 vs 9.135), and MFO Low-hom.
-  F<sub>max,w</sub> is a tie (.624). PFresGO is best of all methods on all
-  three BPO Low-hom. columns.
-- With diffusion, SPROF-GO is best on every "All" column and on MFO Low-hom.
+- Without diffusion, CrossAttnFusion beats AttnPoolMLP in 16 of 18 columns;
+  AttnPoolMLP is better on CCO Low-hom. S<sub>min,w</sub> (8.994 vs 9.135),
+  and MFO Low-hom. F<sub>max,w</sub> is a tie (.624). CrossAttnFusion is best
+  of all methods on all three BPO Low-hom. columns.
+- With diffusion, AttnPoolMLP is best on every "All" column and on MFO Low-hom.
   F<sub>max,w</sub> / S<sub>min,w</sub>.
 - Both blocks, with all S13 baselines and the best value per column in bold,
   are in `outputs/s13_new_methods/table_s13_cafa5_new_methods.{md,tex}`
@@ -529,8 +535,9 @@ is listed in `their_code/PATCHES.md`. Seed 1 of each:
 
 ### Single models vs ProteinCNN (ESM)
 
-S13's ProteinCNN (ESM) row is a single model; the SPROF-GO rows above average 5
-seeds, as SPROF-GO does. Scores of the single SPROF-GO models (no diffusion,
+S13's ProteinCNN (ESM) row is a single model; the AttnPoolMLP rows above
+average 5 seeds, as SPROF-GO does. Scores of the single AttnPoolMLP models (no
+diffusion,
 `outputs/sprof_go_esm1b/v2_random/eval/s13/seed*`), F<sub>max,w</sub> range
 over seeds 1–5:
 
@@ -554,16 +561,16 @@ over seeds 1–5:
   the same gap (seed 1: .320 / .289), so it is the architecture, not the port.
 - **Model size:** ProteinCNN (ESM) has 723–793M parameters, 703M of them in
   convolution filters (16 kernel widths × 512 filters over all 1,280 ESM
-  channels, max-pooled to 8,192-d). SPROF-GO has 9.7M (MFO) to 27.3M (BPO),
+  channels, max-pooled to 8,192-d). AttnPoolMLP has 9.7M (MFO) to 27.3M (BPO),
   with each residue projected to 256 dimensions and a 2,048-d protein vector.
   The single-seed gap on "All" grows with label count (CCO 1,482 terms ≈ −.01,
-  MFO 2,482 ≈ −.03, BPO 11,070 ≈ −.05). Widening SPROF-GO did not close it,
+  MFO 2,482 ≈ −.03, BPO 11,070 ≈ −.05). Widening AttnPoolMLP did not close it,
   but a smaller BP label space largely did (next sections).
 - **Training recipes differ:** ProteinCNN (ESM) used AdamW lr 1e-3, batch 16,
   10 epochs (best epoch 3 in all aspects). lr 1e-3 was the worst setting for
-  SPROF-GO in the sweep.
+  AttnPoolMLP in the sweep.
 
-### Wider SPROF-GO on BPO
+### Wider AttnPoolMLP on BPO
 
 To test the capacity explanation, BPO was retrained (seed 1, same recipe) with
 a wider residue projection or more attention heads; the output MLP widens with
@@ -583,8 +590,8 @@ the pooled vector. Model only, no diffusion
   nothing. ProteinCNN (ESM) stays .033 / .055 ahead.
 - So the 2,048-d pooled vector is not the main cause of the BPO gap. Remaining
   differences: ProteinCNN's multi-scale convolutions over raw ESM channels
-  (local motifs up to 128 residues) vs SPROF-GO's per-residue MLP and
-  attention pooling; SPROF-GO's hierarchy loss (MCLoss) vs plain BCE; and the
+  (local motifs up to 128 residues) vs AttnPoolMLP's per-residue MLP and
+  attention pooling; its hierarchy loss (MCLoss) vs plain BCE; and the
   training recipe.
 - One seed per variant; the base model's seed-to-seed range on BPO "All" is
   .010.
@@ -613,11 +620,11 @@ Two more single-seed BPO runs, same recipe, model only, no diffusion
 - **Label space:** with 4,863 terms the gap to ProteinCNN (ESM) on the same
   label space shrinks from −.051 to −.029 F<sub>max,w</sub> on "All" (seed 1)
   and from about −.08 to −.004 on Low-hom., where S<sub>min,w</sub> is now
-  better (22.52 vs 23.10). SPROF-GO also scores higher on min50 than on min10
+  better (22.52 vs 23.10). AttnPoolMLP also scores higher on min50 than on min10
   (.343 vs .312–.322 on "All") under the same unrestricted ground truth,
   while ProteinCNN (ESM) changes less (.363 → .372) and drops on Low-hom.
   (.373 → .324).
-- Together with the width runs: SPROF-GO's BPO deficit is mostly about the
+- Together with the width runs: AttnPoolMLP's BPO deficit is mostly about the
   11,070-term label space, many of them rare, not about the pooled vector's
   size or the hierarchy loss. At the paper's label-space size it is close to
   ProteinCNN (ESM).
@@ -686,7 +693,7 @@ a capacity limit would bite harder here than in the paper's setting
 
 ## Open items
 
-- Score single SPROF-GO seeds on min50 (12 jobs) for a single-model
+- Score single AttnPoolMLP seeds on min50 (12 jobs) for a single-model
   comparison with ProteinCNN (ESM).
 - The local `data/benchmarks/profuse-cafa5-l-min50` still has the 15 `X_1`
   test FASTA IDs, which the TSV/FASTA loader cannot read.

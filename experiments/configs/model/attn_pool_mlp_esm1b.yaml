@@ -1,6 +1,7 @@
-# SPROF-GO (Yuan et al., Brief. Bioinform. 2023) on ESM-1b residue embeddings
-# instead of ProtT5. Train with objective=mcloss; label diffusion is the
-# baseline=label_diffusion step on the saved predictions.
+# AttnPoolMLP: SPROF-GO's model (Yuan et al., Brief. Bioinform. 2023) on ESM-1b
+# residue embeddings instead of ProtT5; the paper reports it under this name.
+# Guide: experiments/attn_pool_mlp_esm1b.md. Train with objective=mcloss; label
+# diffusion is the baseline=label_diffusion step on the saved predictions.
 #
 # Paper settings: Adam lr 2e-4, betas (0.9, 0.99), weight decay 1e-5,
 # batch size 20, <= 30 epochs, early-stopping patience 4, 5 seeds averaged.
