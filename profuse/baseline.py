@@ -216,6 +216,11 @@ def main(cfg: DictConfig):
         structure_suffix=cfg.baseline.get("structure_suffix", ".pdb"),
         similarity_metric=cfg.baseline.get("similarity_metric", "pident"),
         foldseek_use_gpu=cfg.baseline.get("foldseek_use_gpu", None),
+        diffusion_lambda=cfg.baseline.get("diffusion_lambda", 1.0),
+        identity_cutoff=cfg.baseline.get("identity_cutoff", 0.1),
+        prior_predictions=cfg.baseline.get("prior_predictions", None),
+        prior_label_map=cfg.baseline.get("prior_label_map", None),
+        min_score=cfg.baseline.get("min_score", 0.0),
         work_dir=cfg.baseline.get("work_dir", "./baselines"),
         db_basename=cfg.baseline.get("db_basename", "db"),
     )
@@ -453,6 +458,13 @@ def main(cfg: DictConfig):
         )
         train_dataset = ProteinDataset.from_records(train_records)
         test_dataset = ProteinDataset.from_records(test_records)
+
+    if cfg.baseline.get("include_val_in_reference", False) and test_dataset is not val_dataset:
+        # SPROF-GO's label diffusion references train + val annotations.
+        train_dataset = ProteinDataset.from_records(
+            list(train_dataset.records.values()) + list(val_dataset.records.values())
+        )
+        logger.info("Reference set includes the validation split.")
 
     logger.info("Train dataset size: %d", len(train_dataset.records))
     logger.info("Test dataset size: %d", len(test_dataset.records))

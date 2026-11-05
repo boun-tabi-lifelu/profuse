@@ -130,6 +130,10 @@ def _instantiate_base_model(config: DictConfig, *, base_model_cls: Optional[Type
     task_transform = (
         instantiate(cfg.task_transform) if "task_transform" in cfg and cfg.task_transform else None
     )
+    # Only passed when configured, so BaseModel subclasses without the argument still build.
+    extra_kwargs = {}
+    if "hierarchy_constraint" in cfg and cfg.hierarchy_constraint:
+        extra_kwargs["hierarchy_constraint"] = instantiate(cfg.hierarchy_constraint)
 
     return base_cls(
         protein_encoder=protein_encoder,
@@ -140,6 +144,7 @@ def _instantiate_base_model(config: DictConfig, *, base_model_cls: Optional[Type
         featuriser=featuriser,
         go_featuriser=go_featuriser,
         task_transform=task_transform,
+        **extra_kwargs,
     )
 
 

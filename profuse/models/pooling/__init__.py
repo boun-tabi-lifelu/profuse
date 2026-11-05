@@ -1,4 +1,5 @@
 from .base import BasePooling, MeanPooling, SumPooling, MaxPooling
+from .attention import MultiHeadAttentionPooling
 
 
 def get_pooling_module(pooling_type: str, **kwargs) -> BasePooling:
@@ -18,6 +19,6 @@ def get_pooling_module(pooling_type: str, **kwargs) -> BasePooling:
     elif pooling_type == "max":
         return MaxPooling(**kwargs)
     elif pooling_type == "attention":
-        raise NotImplementedError("AttentionPooling not implemented yet")
+        return MultiHeadAttentionPooling(**kwargs)
     else:
         raise ValueError(f"Unsupported pooling type: {pooling_type}") 

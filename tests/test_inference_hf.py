@@ -586,6 +586,82 @@ def test_main_recovers_label_map_from_local_run_sidecar(monkeypatch, tmp_path):
     assert json.loads(label_map_path.read_text()) == run_label2id
 
 
+@pytest.mark.parametrize("apply_constraint", [True, False])
+def test_main_drops_hierarchy_constraint_only_when_disabled(monkeypatch, tmp_path, apply_constraint):
+    repo_root = tmp_path
+    run_dir_rel = Path("models/cafa5/BPO/sprof_go_run")
+    run_dir_abs = repo_root / run_dir_rel
+    run_dir_abs.mkdir(parents=True)
+    (run_dir_abs / "config.yaml").write_text(
+        "\n".join(["model: {}", "dataset:", "  source: data/checkpoint_dataset", "  format: json"]) + "\n"
+    )
+    run_label2id = {"GO:0000001": 0, "GO:0000002": 1}
+    (run_dir_abs / "go_terms_to_ids.json").write_text(json.dumps(run_label2id))
+
+    constraint = object()
+
+    class _DummyModel:
+        hierarchy_constraint = constraint
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return None
+
+        def predict_loader(self, loader, **kwargs):
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            self.mgr = types.SimpleNamespace(go_terms_to_ids=dict(run_label2id))
+
+        def setup(self, stage=None):
+            return None
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    model = _DummyModel()
+    monkeypatch.setattr(
+        inference_module,
+        "to_absolute_path",
+        lambda path_str: str(Path(path_str) if Path(path_str).is_absolute() else repo_root / path_str),
+    )
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(
+            get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir="outputs/inference"))
+        ),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: model))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(run_dir_rel),
+                "model_filename": "model.pt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": "predictions.csv",
+                "apply_hierarchy_constraint": apply_constraint,
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert model.hierarchy_constraint is (constraint if apply_constraint else None)
+
+
 def test_main_realigns_dataset_label_space_when_only_indices_differ(monkeypatch, tmp_path):
     repo_root = tmp_path
     run_dir_rel = Path("models/cafa3/MFO/esm1b_run")
@@ -769,3 +845,148 @@ def test_main_resolves_local_fasta_path_against_original_cwd(monkeypatch, tmp_pa
     assert calls["load_dir"] == str(model_dir_abs)
     assert calls["fasta_path"] == str(fasta_abs)
     assert (model_dir_abs / "predictions.csv").exists()
+
+
+def test_main_keeps_training_loader_featuriser_with_dataset_override(monkeypatch, tmp_path):
+    model_dir = tmp_path / "checkpoints"
+    model_dir.mkdir()
+    (tmp_path / "label2id.json").write_text(json.dumps({"GO:0000001": 0}))
+    OmegaConf.save(
+        OmegaConf.create(
+            {
+                "model": {"featuriser": None, "label2id": str(tmp_path / "label2id.json")},
+                "dataset": {
+                    "source": "data/train_dataset",
+                    "featurize_in_dataloader": True,
+                    "input_featuriser": {"_target_": "types.SimpleNamespace", "feature_key": "esm1b"},
+                },
+            }
+        ),
+        model_dir / "config.yaml",
+    )
+    calls = {}
+
+    class _DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            pass
+
+        def predict_loader(self, loader, **kwargs):
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            calls["dataset_kwargs"] = kwargs
+            self.mgr = types.SimpleNamespace(go_terms_to_ids={"GO:0000001": 0})
+
+        def setup(self, stage=None):
+            pass
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", lambda p: str(Path(p) if Path(p).is_absolute() else tmp_path / p))
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "run")))),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: _DummyModel()))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(model_dir),
+                "model_filename": "best_model.ckpt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "output_csv": str(tmp_path / "predictions.csv"),
+                "dataset": {"source": "data/full_test", "format": None, "dataset_type": "sequence"},
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert calls["dataset_kwargs"]["source"] == str(tmp_path / "data/full_test")
+    assert calls["dataset_kwargs"]["input_featuriser"] == types.SimpleNamespace(feature_key="esm1b")
+    assert calls["dataset_kwargs"]["featurize_in_dataloader"] is True
+
+
+def test_main_recovers_label_map_from_run_dir_above_checkpoints(monkeypatch, tmp_path):
+    run_dir = tmp_path / "models/cafa5/MFO/run"
+    model_dir = run_dir / "checkpoints"
+    model_dir.mkdir(parents=True)
+    (model_dir / "config.yaml").write_text("model: {}\ndataset:\n  source: data/train\n")
+    run_label2id = {"GO:0000001": 0, "GO:0000002": 1}
+    (run_dir / "go_terms_to_ids.json").write_text(json.dumps(run_label2id))
+    calls = {}
+
+    class _DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            pass
+
+        def bind_dataset(self, mgr):
+            calls["bound_label2id"] = dict(mgr.go_terms_to_ids)
+
+        def predict_loader(self, loader, **kwargs):
+            calls["id_to_go"] = kwargs.get("id_to_go")
+            return []
+
+    class _DummyDataModule:
+        def __init__(self, **kwargs):
+            # a different dataset whose label space differs from the model's
+            self.mgr = types.SimpleNamespace(go_terms_to_ids={"GO:0000002": 0})
+
+        def setup(self, stage=None):
+            pass
+
+        def test_dataloader(self):
+            return ["batch"]
+
+    monkeypatch.setattr(inference_module, "to_absolute_path", lambda p: str(Path(p) if Path(p).is_absolute() else tmp_path / p))
+    monkeypatch.setattr(
+        inference_module,
+        "HydraConfig",
+        types.SimpleNamespace(get=lambda: types.SimpleNamespace(run=types.SimpleNamespace(dir=str(tmp_path / "out")))),
+    )
+    monkeypatch.setattr(inference_module.BaseModel, "load_from_dir", staticmethod(lambda load_dir, **kwargs: _DummyModel()))
+    monkeypatch.setattr(inference_module, "ProteinDataModule", _DummyDataModule)
+    monkeypatch.setattr(inference_module, "_realign_dataset_label_space_to_model",
+                        lambda model_label2id, dataset_manager, dataset_split: setattr(dataset_manager, "go_terms_to_ids", dict(model_label2id)))
+
+    cfg = OmegaConf.create(
+        {
+            "inference": {
+                "model_source": "local",
+                "model_dir": str(model_dir),
+                "model_filename": "best_model.ckpt",
+                "map_location": "cpu",
+                "source": "dataset",
+                "split": "test",
+                "batch_size": 2,
+                "num_workers": 0,
+                "device": "cpu",
+                "threshold": 0.0,
+                "enforce_label_space_match": False,
+                "output_csv": str(tmp_path / "predictions.csv"),
+            }
+        }
+    )
+
+    inference_module.main.__wrapped__(cfg)
+
+    assert calls["bound_label2id"] == run_label2id
+    assert calls["id_to_go"] == {0: "GO:0000001", 1: "GO:0000002"}

@@ -67,6 +67,10 @@ inference:
   # run a checkpoint on a different label space and accept incomparable outputs.
   enforce_label_space_match: true
 
+  # Apply the checkpoint's eval-time hierarchy constraint (e.g. SPROF-GO's max
+  # constraint), if it has one. false scores the raw model outputs.
+  apply_hierarchy_constraint: true
+
   # Example override (UNCOMMENT to use a different dataset at inference):
   #
   # dataset:

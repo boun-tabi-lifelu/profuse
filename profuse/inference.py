@@ -331,6 +331,15 @@ def main(cfg: DictConfig) -> None:
     if inference_dataset_cfg is not None:
         dataset_cfg = inference_dataset_cfg
         logger.info("Using dataset configuration from cfg.inference.dataset for inference.")
+        # A loader-side featuriser belongs to the model (featurize_in_dataloader runs),
+        # so keep it when only the data source is overridden.
+        train_featuriser = (
+            train_dataset_cfg.get("input_featuriser", None) if train_dataset_cfg is not None else None
+        )
+        if train_featuriser is not None and dataset_cfg.get("input_featuriser", None) is None:
+            dataset_cfg = copy.deepcopy(dataset_cfg)
+            OmegaConf.update(dataset_cfg, "input_featuriser", train_featuriser, force_add=True)
+            OmegaConf.update(dataset_cfg, "featurize_in_dataloader", True, force_add=True)
     else:
         dataset_cfg = train_dataset_cfg
         if dataset_cfg is not None:
@@ -404,6 +413,9 @@ def main(cfg: DictConfig) -> None:
 
     if id_to_go is None and model_source == "local" and run_dir is not None:
         sidecar_label2id_path = Path(run_dir) / "go_terms_to_ids.json"
+        if not sidecar_label2id_path.exists() and Path(run_dir).name == "checkpoints":
+            # train.py writes the label map to the run directory, one level above.
+            sidecar_label2id_path = Path(run_dir).parent / "go_terms_to_ids.json"
         if sidecar_label2id_path.exists():
             with sidecar_label2id_path.open("r", encoding="utf-8") as handle:
                 sidecar_label2id = normalize_label2id(json.load(handle))
@@ -435,6 +447,10 @@ def main(cfg: DictConfig) -> None:
         if id_to_go:
             logger.info("Recovered %d GO terms from loaded model metadata.", len(id_to_go))
     model_label2id = id2label_to_label2id(id_to_go) if id_to_go is not None else None
+    if not cfg.inference.get("apply_hierarchy_constraint", True) and getattr(model, "hierarchy_constraint", None) is not None:
+        logger.info("Dropping the model's hierarchy constraint (%s): scoring raw outputs.",
+                    model.hierarchy_constraint.__class__.__name__)
+        model.hierarchy_constraint = None
     model.to(device)
     model.eval()
     logger.info("Model loaded and moved to %s", device)

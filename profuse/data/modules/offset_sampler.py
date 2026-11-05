@@ -93,7 +93,9 @@ class OffsetAwareBatchSampler(Sampler[list[int]]):
         return ordered
 
     def __iter__(self) -> Iterator[list[int]]:
-        rng = random.Random(self.seed + self._epoch)
+        # One stream per (seed, epoch); seed + epoch would give seed s at epoch e+1
+        # the same order as seed s+1 at epoch e.
+        rng = random.Random(f"{self.seed}:{self._epoch}")
         self._epoch += 1
 
         chunks = [
@@ -114,7 +116,11 @@ class OffsetAwareBatchSampler(Sampler[list[int]]):
                 yield batch
 
     def __len__(self) -> int:
-        n = len(self._ordered_indices)
+        # Batches are cut per chunk, so count them per chunk. Chunk sizes do not
+        # depend on the shuffle. A count that differs from __iter__ ends the
+        # epoch before Lightning's last expected batch, which skips validation.
+        full_chunks, rest = divmod(len(self._ordered_indices), self.chunk_size)
+        sizes = [self.chunk_size] * full_chunks + ([rest] if rest else [])
         if self.drop_last:
-            return n // self.batch_size
-        return (n + self.batch_size - 1) // self.batch_size
+            return sum(size // self.batch_size for size in sizes)
+        return sum(-(-size // self.batch_size) for size in sizes)

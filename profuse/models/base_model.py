@@ -152,6 +152,7 @@ class BaseModel(nn.Module, abc.ABC):
         featuriser: Optional[nn.Module] = None,  # TODO: BaseFeaturizer class
         go_featuriser: Optional[nn.Module] = None,
         task_transform: Optional[nn.Module] = None,
+        hierarchy_constraint: Optional[nn.Module] = None,
     ):
         super().__init__()
         self.protein_encoder = protein_encoder
@@ -159,7 +160,9 @@ class BaseModel(nn.Module, abc.ABC):
         self.go_encoder = go_encoder
         self.featuriser = featuriser
         self.go_featuriser = go_featuriser
-        self.task_transform = task_transform 
+        self.task_transform = task_transform
+        # Optional HierarchyMaxConstraint applied to the concatenated head logits in eval mode.
+        self.hierarchy_constraint = hierarchy_constraint
 
         if isinstance(heads, (list, ListConfig)):
             self.heads = nn.ModuleList(heads)
@@ -183,7 +186,8 @@ class BaseModel(nn.Module, abc.ABC):
             f"fusions={list(fusion.keys()) if isinstance(fusion, dict) else list(fusion) if fusion is not None else []}, "
             f"featuriser={None if featuriser is None else featuriser.__class__.__name__}, "
             f"go_featuriser={None if go_featuriser is None else go_featuriser.__class__.__name__}, "
-            f"task_transform={None if task_transform is None else task_transform.__class__.__name__}"
+            f"task_transform={None if task_transform is None else task_transform.__class__.__name__}, "
+            f"hierarchy_constraint={None if hierarchy_constraint is None else hierarchy_constraint.__class__.__name__}"
         )
     
     def bind_dataset(self, dataset_manager) -> None:
@@ -204,6 +208,8 @@ class BaseModel(nn.Module, abc.ABC):
             self.label2id = dataset_manager.go_terms_to_ids
         if not hasattr(self, "id2label") or getattr(self, "id2label") is None:
             self.id2label = {v: k for k, v in dataset_manager.go_terms_to_ids.items()}
+        if getattr(self, "hierarchy_constraint", None) is not None:
+            self.hierarchy_constraint.bind_dataset(dataset_manager, self.label2id)
 
     def encode_protein(
         self,
@@ -417,9 +423,14 @@ class BaseModel(nn.Module, abc.ABC):
         for head in self.heads:
             annotations.append(head(protein_repr, go_repr))
 
+        logits = torch.cat([annotation.logits for annotation in annotations], dim=1)
+        if self.hierarchy_constraint is not None and not self.training:
+            # Training passes raw logits to the objective (MCLoss needs them).
+            logits = self.hierarchy_constraint(logits)
+
         return BatchAnnotationOutput(
-            logits=torch.cat([annotation.logits for annotation in annotations], dim=1),
-            protein_ids=protein_input.protein_ids, 
+            logits=logits,
+            protein_ids=protein_input.protein_ids,
         )
     
     def predict(self, protein_input: BatchProteinInput, go_input: BatchGOInput = None) -> BatchAnnotationOutput:
@@ -518,7 +529,12 @@ class BaseModel(nn.Module, abc.ABC):
             "fusions": list(self.fusions.keys()),
             "featuriser": self.featuriser.cfg if self.featuriser and hasattr(self.featuriser, 'cfg') else None,
             "go_featuriser": self.go_featuriser.cfg if self.go_featuriser and hasattr(self.go_featuriser, 'cfg') else None,
-            "task_transform": self.task_transform.__class__.__name__ if self.task_transform else None
+            "task_transform": self.task_transform.__class__.__name__ if self.task_transform else None,
+            "hierarchy_constraint": (
+                self.hierarchy_constraint.__class__.__name__
+                if getattr(self, "hierarchy_constraint", None) is not None
+                else None
+            ),
         }
     
     def save(self, config, save_dir: str, filename: str = "model.pt"):

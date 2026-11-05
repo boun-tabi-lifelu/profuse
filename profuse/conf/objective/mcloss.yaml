@@ -1,0 +1,7 @@
+# C-HMCNN / SPROF-GO max-constraint loss. Pair with a model that sets
+# hierarchy_constraint (eval-time max over descendants).
+# null go_obo_path -> the dataset manager's go-basic.obo.
+_target_: profuse.models.losses.hierarchy.MaxConstraintLoss
+
+num_classes: ${dataset.num_classes}
+go_obo_path: null

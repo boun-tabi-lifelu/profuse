@@ -1,0 +1,4 @@
+# C-HMCNN / SPROF-GO max constraint over GO descendants (profuse/models/hierarchy.py).
+# null go_obo_path -> the dataset manager's go-basic.obo.
+_target_: profuse.models.hierarchy.HierarchyMaxConstraint
+go_obo_path: null
