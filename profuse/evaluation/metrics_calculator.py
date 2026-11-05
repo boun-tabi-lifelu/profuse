@@ -140,13 +140,80 @@ class MetricsCalculator:
     def _compute_term_macro_aupr(
         ground_truth: np.ndarray,
         predictions: np.ndarray,
+        chunk_size: int = 1024,
+    ) -> float:
+        """
+        Compute GO-term macro AUPR as the mean of exact per-term average precision.
+
+        For each term with at least one positive, proteins are ranked by score and
+        AP = sum_k (R_k - R_{k-1}) * P_k over the distinct score values, so tied
+        scores form one threshold. This is the definition used by
+        ``sklearn.metrics.average_precision_score``. No threshold grid is used:
+        scores below the grid's first threshold still count, and the value does
+        not change under any order-preserving rescaling of a term's scores.
+        Terms with no positive are skipped. ``chunk_size`` terms are ranked at a
+        time to bound memory.
+        """
+        if ground_truth.size == 0 or predictions.size == 0:
+            return 0.0
+
+        gt = np.asarray(ground_truth, dtype=bool)
+        pred = np.asarray(predictions, dtype=np.float64)
+        if gt.shape != pred.shape:
+            raise ValueError("ground_truth and predictions must have the same shape")
+
+        valid_terms = gt.any(axis=0)
+        n_valid = int(valid_terms.sum())
+        if n_valid == 0:
+            return 0.0
+        gt = gt[:, valid_terms]
+        pred = pred[:, valid_terms]
+
+        n = gt.shape[0]
+        n_predicted = np.arange(1, n + 1, dtype=np.float64)[:, None]
+        row = np.arange(n)[:, None]
+        ap_sum = 0.0
+        for start in range(0, gt.shape[1], chunk_size):
+            p = pred[:, start:start + chunk_size]
+            order = np.argsort(-p, axis=0, kind="stable")
+            scores = np.take_along_axis(p, order, axis=0)
+            labels = np.take_along_axis(gt[:, start:start + chunk_size], order, axis=0)
+            precision = np.cumsum(labels, axis=0, dtype=np.float64) / n_predicted
+
+            # Each positive contributes 1/P times the precision at its own score
+            # threshold, i.e. at the last row of its block of tied scores.
+            block_end = np.ones(scores.shape, dtype=bool)
+            block_end[:-1] = scores[1:] != scores[:-1]
+            end_row = np.where(block_end, row, n)
+            end_row = np.minimum.accumulate(end_row[::-1], axis=0)[::-1]
+            precision_at_threshold = np.take_along_axis(precision, end_row, axis=0)
+
+            ap = (precision_at_threshold * labels).sum(axis=0) / labels.sum(axis=0)
+            ap_sum += float(ap.sum())
+        return ap_sum / n_valid
+
+    @staticmethod
+    def _compute_term_macro_aupr_grid(
+        ground_truth: np.ndarray,
+        predictions: np.ndarray,
         tau_arr: np.ndarray,
     ) -> float:
         """
-        Compute GO-term macro AUPR (label-wise macro average).
+        Previous GO-term macro AUPR: per-term precision and recall on the threshold
+        grid, integrated with the trapezoid rule (``_compute_aupr``).
 
-        For each term, build its precision-recall curve across thresholds,
-        then average AUPR over terms with at least one positive instance.
+        Kept only to compare with results computed before the evaluator switched
+        to exact average precision (``_compute_term_macro_aupr``); the evaluator
+        no longer calls it. It underestimates per-term AUPR, most for terms with
+        few test positives:
+          - scores below ``tau_arr[0]`` (0.001 by default) never count as
+            predicted, so a term whose positives score lower gets 0;
+          - thresholds where a term has no prediction, or only negatives, add a
+            point at precision 0, recall 0, and the curve is integrated from it;
+          - with one test positive, recall jumps from 0 to 1 in one step, and the
+            trapezoid pairs a recall-0 precision with whichever recall-1
+            precision ``np.argsort`` places next, so the value depends on the
+            order of tied recalls.
         """
         if ground_truth.size == 0 or predictions.size == 0 or tau_arr.size == 0:
             return 0.0
@@ -535,14 +602,8 @@ class MetricsCalculator:
         metric_type = "weighted" if use_weighted else "unweighted"
         logger.info(f"  Computing {metric_type} metrics over {len(self.tau_arr)} thresholds")
         
-        # Select terms based on metric type
-        if use_weighted and ontology.toi_ia is not None:
-            # Weighted: use only terms with IA > 0
-            terms_of_interest = [ontology.ids[idx] for idx in ontology.toi_ia]
-        else:
-            # Unweighted: use all terms
-            terms_of_interest = ontology.ids
-        
+        terms_of_interest = [ontology.ids[idx] for idx in self._term_indices(ontology, use_weighted)]
+
         logger.info(f"  Using {len(terms_of_interest)} terms for {metric_type} evaluation")
         
         # Align by term IDs
@@ -592,11 +653,7 @@ class MetricsCalculator:
         metric_type = "weighted" if use_weighted else "unweighted"
         logger.info(f"  Computing {metric_type} metrics over {len(self.tau_arr)} thresholds (FAST)")
 
-        # Select terms based on metric type
-        if use_weighted and ontology.toi_ia is not None:
-            terms_of_interest = [ontology.ids[idx] for idx in ontology.toi_ia]
-        else:
-            terms_of_interest = ontology.ids
+        terms_of_interest = [ontology.ids[idx] for idx in self._term_indices(ontology, use_weighted)]
 
         logger.info(f"  Using {len(terms_of_interest)} terms for {metric_type} evaluation")
 
@@ -818,6 +875,45 @@ class MetricsCalculator:
 
         return results
 
+    @staticmethod
+    def _term_indices(ontology, use_weighted: bool) -> List[int]:
+        """Indices into `ontology.ids` scored by the threshold metrics: the ontology's terms of interest (all terms, or
+        only terms with a parent when orphans are not allowed, i.e. without the roots, as CAFA-evaluator -no_orphans),
+        restricted to IA > 0 terms for the weighted metrics."""
+        toi = getattr(ontology, "toi", None)
+        idx = np.asarray(toi, dtype=int) if isinstance(toi, (np.ndarray, list, tuple)) else np.arange(len(ontology.ids))
+        if use_weighted and ontology.toi_ia is not None:
+            idx = np.intersect1d(idx, np.asarray(ontology.toi_ia, dtype=int))
+        return idx.tolist()
+
+    @staticmethod
+    def _restrict_to_rows(gt: GroundTruth, pred: Prediction, gt_rows: np.ndarray) -> tuple[GroundTruth, Prediction]:
+        """Copies of `gt` and `pred` holding only the proteins at ground-truth rows `gt_rows`, matched by protein id."""
+        row_to_uid = {row: uid for uid, row in gt.ids.items()}
+        uids = [row_to_uid[int(r)] for r in gt_rows]
+        pred_rows = gt_rows if pred.ids == gt.ids else np.array([pred.ids[uid] for uid in uids], dtype=int)
+        ids = {uid: i for i, uid in enumerate(uids)}
+
+        def take(m, rows):
+            return None if m is None else m[rows]
+
+        gt_sub = GroundTruth(ids=ids, matrix=take(gt.matrix, gt_rows), namespace=gt.namespace, idx_topo=gt.idx_topo)
+        gt_sub.propagated_matrix = take(gt.propagated_matrix, gt_rows)
+        pred_sub = Prediction(ids=dict(ids), matrix=take(pred.matrix, pred_rows), namespace=pred.namespace,
+                              idx_topo=pred.idx_topo)
+        pred_sub.propagated_matrix = take(pred.propagated_matrix, pred_rows)
+        return gt_sub, pred_sub
+
+    def _annotated_view(self, gt: GroundTruth, pred: Prediction, keep: np.ndarray, namespace: str,
+                        kind: str) -> tuple[GroundTruth, Prediction, int]:
+        """(gt, pred, n) restricted to the proteins in `keep` (proteins with ground truth among the evaluated terms)."""
+        n = int(keep.sum())
+        if 0 < n < len(keep):
+            logger.info("%s %s metrics: %d of %d proteins have no ground-truth term among the evaluated terms and are "
+                        "left out of the protein-centric metrics", namespace, kind, len(keep) - n, len(keep))
+            gt, pred = self._restrict_to_rows(gt, pred, np.flatnonzero(keep))
+        return gt, pred, n
+
     def evaluate(
         self,
         predictions: Dict[OntologyAspect, Prediction],
@@ -846,16 +942,30 @@ class MetricsCalculator:
             logger.info("[%d/%d] Evaluating aspect: %s", idx_ns, len(predictions), namespace)
             ont = go_ontology.get_ontology(namespace)
 
-            gt_ns_ids = [ground_truth[namespace].idx_topo[i] for i in ont.ids]
-            gt_matrix = ground_truth[namespace].propagated_matrix[:, gt_ns_ids]
+            gt_ns, pred_ns = ground_truth[namespace], predictions[namespace]
+            gt_ns_ids = [gt_ns.idx_topo[i] for i in ont.ids]
+            gt_matrix = np.asarray(gt_ns.propagated_matrix[:, gt_ns_ids])
 
-            n_proteins, n_terms = gt_matrix.shape
+            # Threshold metrics score the ontology's terms of interest (no roots when orphans are not allowed) and
+            # average over the proteins with at least one ground-truth term among them (positive-IA terms for the
+            # weighted metrics), as the CAFA 5 evaluator does (CAFA-evaluator-PK: toi, proteins_has_gt). Otherwise a
+            # protein whose ground truth is entirely masked (excluded terms, a label-space restriction, a root-only
+            # annotation) stays in the recall and coverage denominators as a zero-recall protein. The term-centric
+            # metrics below keep all proteins and terms.
+            unweighted_terms = self._term_indices(ont, use_weighted=False)
+            n_terms = len(unweighted_terms)
             if n_terms == 0:
+                continue
+            gt_unw, pred_unw, n_proteins = self._annotated_view(
+                gt_ns, pred_ns, gt_matrix[:, unweighted_terms].any(axis=1), namespace, "unweighted")
+            if n_proteins == 0:
+                logger.warning("[%d/%d] No protein has a ground-truth term for %s - skipping", idx_ns,
+                               len(predictions), namespace)
                 continue
 
             ne = np.full(len(self.tau_arr), n_proteins)
 
-            df_unw = self._compute_metrics_fast(predictions[namespace], ground_truth[namespace], ont, use_weighted=False)
+            df_unw = self._compute_metrics_fast(pred_unw, gt_unw, ont, use_weighted=False)
             df_unw = self._normalize(df_unw, namespace, ne, n_proteins, n_terms)
             dfs.append(df_unw)
 
@@ -867,9 +977,12 @@ class MetricsCalculator:
                     namespace,
                     len(ont.toi_ia),
                 )
-                ne_w = np.full(len(self.tau_arr), n_proteins)
-                df_w = self._compute_metrics_fast(predictions[namespace], ground_truth[namespace], ont, use_weighted=True)
-                df_w = self._normalize(df_w, namespace, ne_w, n_proteins, n_terms, compute_tn=False)
+                gt_w, pred_w, n_proteins_w = self._annotated_view(
+                    gt_ns, pred_ns, gt_matrix[:, self._term_indices(ont, use_weighted=True)].any(axis=1), namespace,
+                    "weighted")
+                ne_w = np.full(len(self.tau_arr), n_proteins_w)
+                df_w = self._compute_metrics_fast(pred_w, gt_w, ont, use_weighted=True)
+                df_w = self._normalize(df_w, namespace, ne_w, n_proteins_w, n_terms, compute_tn=False)
                 dfs_w.append(df_w)
             elif ont.ic_arr is None:
                 logger.info("[%d/%d] Weighted metrics disabled for %s (no IA loaded)", idx_ns, len(predictions), namespace)
@@ -952,7 +1065,6 @@ class MetricsCalculator:
                 ns_eval.aupr_term_macro = self._compute_term_macro_aupr(
                     gt_matrix_prop,
                     pred_matrix_prop,
-                    self.tau_arr,
                 )
                 grade_metrics["aupr_term_macro"] = ns_eval.aupr_term_macro
 
