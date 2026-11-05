@@ -1,5 +1,7 @@
 # DeepGOPlus Family Experiments
 
+> **Final test set (2026-11-05).** Results here use the earlier profuse-cafa5 val/test files. The final releases keep only each protein's target aspects under the CAFA 5 13-code evidence rule (test: 582 proteins, 10,916 annotations; training unchanged); see [profuse_cafa5_final.md](profuse_cafa5_final.md). The models and predictions behind the paper tables are collected in `outputs/paper_final/`.
+
 This guide covers:
 
 - `deepgoplus`
@@ -282,3 +284,139 @@ Train, infer, and evaluate exactly as above, but with:
 export DATASET_ID=$FILTERED_DATASET_ID
 export GO_OBO=$ROOT/data/benchmarks/$FILTERED_DATASET_ID/go.obo
 ```
+
+## Paper baseline table: cut vs unrestricted ground truth
+
+The paper's baseline table compares BLASTp, DIAMOND and MMseqs2 with
+ProteinCNN (One-Hot) = `deepgoplus` and ProteinCNN (ESM) = `deepgoplus_w_esm1b`
+on four benchmarks: `profuse-cafa3-min{10,50}` and `profuse-cafa5-min{10,50}`.
+Each benchmark is reported as "All" and "Low-hom." (the `subset_seq_30`
+output directory).
+
+- There is one run per cell; the prediction files are in
+  `/cta/share/users/profuse/predictions-new/<family>/<method dir>/`.
+- The paper numbers were produced by
+  `scripts/run_deepgoplus_prediction_benchmarks.sh`, which writes to
+  `results/deepgoplus_predictions_new/`.
+- Metrics are read from `metrics_best.csv`:
+  - F<sub>w</sub> = column `f_w` in row `f_w`
+  - S<sub>w</sub> = column `s_w` in row `s_w`
+  - AUPR<sub>w</sub> = column `aupr_w` in row `aupr_w`
+
+The paper numbers use the **cut** ground truth (`profuse-<family>-l-min<N>`):
+test annotations restricted to that variant's training vocabulary. The
+**unres** ground truth uses the full test annotations of the base benchmark.
+Every method's predictions stay inside the min10 or min50 vocabulary,
+including the alignment baselines, which transfer only filtered training
+annotations. So under `unres` all methods lose the same unreachable labels.
+
+For CAFA5, `unres` scores the test *file* with `profuse evaluate`. Loading the
+`profuse-cafa5` directory drops 15 test proteins, whose FASTA IDs were exported
+as `X_1` (see "Ground truths" in
+[cafa3_cafa5_drift.md](cafa3_cafa5_drift.md)). The file gives 460 / 489 / 475
+test proteins (MFO / BPO / CCO). The prediction files in `predictions-new`
+already cover them.
+
+| Family | `cut` GT (paper) | `unres` GT | OBO | IA | Low-hom. manifest |
+| --- | --- | --- | --- | --- | --- |
+| `cafa3` | `profuse-cafa3-l-min<N>` (directory) | `cafa3` (directory) | `cafa3/go.obo` | `cafa3/IA_computed.txt` | `cafa3/test.csv` |
+| `profuse-cafa5` | `profuse-cafa5-l-min<N>` (directory) | `profuse-cafa5/test_annotations.tsv` (file) | `cafa5/go-basic.obo` | `cafa5/IA.txt` | `cut`: `profuse-cafa5/test_trainvalref.csv`; `unres`: extended copy (below) |
+
+All paths are under `data/benchmarks/`.
+
+`test_trainvalref.csv` lists only the 590 min10 test proteins. For `unres`,
+extend it to all 606 test proteins using the identity to train+val stored in
+`profuse-cafa5/test.txt`. None of the 16 added proteins is below 30%, so the
+Low-hom. subset stays at the same 60 proteins:
+
+```bash
+python - <<'EOF'
+import pandas as pd
+
+B = "data/benchmarks/profuse-cafa5"
+full = set(pd.read_csv(f"{B}/test_annotations.tsv", sep="\t").EntryID)
+ref = pd.read_csv(f"{B}/test_trainvalref.csv")
+t = pd.read_csv(f"{B}/test.txt")   # a CSV despite the extension
+t["uid"] = [u[:-2] if u not in full and u.endswith("_1") and u[:-2] in full else u for u in t.uid]
+x = t.set_index("uid")["temporal_similarity_stratified_seq_max_to_reference"]
+add = pd.DataFrame({"uid": sorted(full - set(ref.uid))})
+for thr in (30, 40, 50, 70, 95):
+    add[f"seq_{thr}"] = [bool(x[u] < thr / 100) for u in add.uid]
+for c in ("seq_hard", "seq_medium", "seq_easy"):
+    add[c] = False
+pd.concat([ref, add[ref.columns]]).to_csv("outputs/baselines_lowhom/profuse-cafa5_test_full_trainvalref.csv", index=False)
+EOF
+```
+
+Score the 60 prediction files (5 methods × 4 benchmarks × 3 aspects) under both
+ground truths. `--test-subset seq_30` limits the subsets to the one the table
+reports:
+
+```bash
+export ROOT=$PWD
+export PRED_ROOT=/cta/share/users/profuse/predictions-new
+
+score () {  # FAMILY MIN METHOD PRED_CSV GT
+  local B=$ROOT/data/benchmarks
+  local OBO=$B/cafa3/go.obo IA=$B/cafa3/IA_computed.txt CSV=$B/cafa3/test.csv
+  if [[ $1 == profuse-cafa5 ]]; then
+    OBO=$B/cafa5/go-basic.obo IA=$B/cafa5/IA.txt CSV=$B/profuse-cafa5/test_trainvalref.csv
+  fi
+  local GT_DIR=$B/$1
+  [[ $5 == cut ]] && GT_DIR=$B/profuse-${1#profuse-}-l-min$2
+  local OUT=$ROOT/outputs/baselines_lowhom/$5/$1/min$2/$3/$(basename "$4" .csv)
+  [[ -f $OUT/subset_seq_30/metrics_best.csv ]] && return 0
+  mkdir -p "$OUT"
+  if [[ $1 == profuse-cafa5 && $5 == unres ]]; then
+    profuse evaluate $B/profuse-cafa5/test_annotations.tsv "$4" \
+      --go-obo "$OBO" --ia-file "$IA" \
+      --test-subset-manifest $ROOT/outputs/baselines_lowhom/profuse-cafa5_test_full_trainvalref.csv --test-subset seq_30 \
+      --th-step 0.001 --n-cpu 4 \
+      --save-dir "$OUT" > "$OUT/eval.log" 2>&1
+  else
+    profuse benchmark run "$GT_DIR" "$4" \
+      --split test --go-obo "$OBO" --ia-file "$IA" \
+      --test-subset-manifest "$CSV" --test-subset seq_30 \
+      --th-step 0.001 --n-cpu 4 \
+      --save-dir "$OUT" > "$OUT/eval.log" 2>&1
+  fi
+}
+export -f score
+
+for FAMILY in cafa3 profuse-cafa5; do
+  for MIN in 10 50; do
+    for PAIR in deepgoplus:deepgoplus_s${MIN}_02032026 deepgoplus_w_esm1b:deepgoplus_w_esm1b_s${MIN} \
+                diamond:diamond_s${MIN} blastknn:blastknn_s${MIN} mmseqs2:mmseqs2_s${MIN}; do
+      for PRED in $PRED_ROOT/$FAMILY/${PAIR#*:}/predictions_*.csv; do
+        for GT in cut unres; do echo "$FAMILY $MIN ${PAIR%%:*} $PRED $GT"; done
+      done
+    done
+  done
+done | xargs -P 12 -L 1 bash -c 'score "$@"' _
+```
+
+Build the table for each ground truth:
+
+```bash
+python - <<'EOF'
+import glob
+import pandas as pd
+
+rows = []
+for p in glob.glob("outputs/baselines_lowhom/*/*/*/*/*/*/metrics_best.csv"):
+    gt, family, mn, method, pred, view = p.split("/")[2:8]
+    m = pd.read_csv(p).set_index("best_metric")
+    rows.append(dict(
+        gt=gt, benchmark=f"{family.replace('profuse-', '')}-{mn}", method=method,
+        view="All" if view == "All" else "Low-hom", aspect=pred.split("_")[1],
+        f_w=m.loc["f_w", "f_w"], s_w=m.loc["s_w", "s_w"], aupr_w=m.loc["aupr_w", "aupr_w"],
+    ))
+df = pd.DataFrame(rows)
+assert (df.groupby(["gt", "benchmark"]).size() == 30).all(), "expected 5 methods x 3 aspects x 2 views"
+t = df.set_index(["gt", "benchmark", "method", "aspect", "view"])[["f_w", "s_w", "aupr_w"]]
+print(t.unstack(["aspect", "view"]).sort_index(axis=1).round(3).to_string())
+EOF
+```
+
+Rows with `gt=cut` reproduce the paper table. For example, `cafa3-min10`
+`blastknn` BPO All gives `0.483`, `16.170` and `0.323`.

@@ -1,5 +1,7 @@
 # ESM1b MLP CAFA3/CAFA5 Data-Ontology Drift
 
+> **Final test set (2026-11-05).** Results here use the earlier profuse-cafa5 val/test files. The final releases keep only each protein's target aspects under the CAFA 5 13-code evidence rule (test: 582 proteins, 10,916 annotations; training unchanged); see [profuse_cafa5_final.md](profuse_cafa5_final.md). The models and predictions behind the paper tables are collected in `outputs/paper_final/`.
+
 This guide follows the style of [esm1b_mlp_split_sensitivity.md](esm1b_mlp_split_sensitivity.md): explicit
 setup, explicit condition definitions, and explicit head choices.
 
@@ -247,7 +249,284 @@ CAFA5. It does not modify the original checkpoint.
 - `models/<train_dataset_id>/<ASPECT>/<run>/checkpoints/`
 - `predictions/<condition>/<run>/test/`
 - `results/<condition>/<run>/test/<aspect>/`
+- `outputs/cafa3_cafa5_drift/predictions/<condition>/<run>/test/` (regenerated
+  predictions, see below)
+- `outputs/cafa3_cafa5_drift/eval/{cut,unres}/<condition>/<run>/test/<aspect>/`
+  (Tables 3–4 rescoring)
+- `outputs/cafa3_cafa5_drift/predictions_fulltest/<condition>/<run>/test/`,
+  `infer_dataset/` and `runtime_configs/` (CAFA5 predictions on the full test
+  set, see "Ground truths")
+- `outputs/paper_unrestricted/` (LaTeX tables, built by `make_tables.py`)
 
+## Paper Tables 3–4: cut vs unrestricted ground truth
+
+Tables 3–4 use the conditions `ref_d3o3_min10` (C3), `d3o3_to_d5o5_min10`
+(C3→C5) and `ref_d5o5_min10` (C5). Every model in these tables was trained on
+the base min10 splits, whose checkpoints are in `models/profuse-cafa3-l-min10/`
+and `models/profuse-cafa5-l-min10/`.
+
+- Table 3 is the unseeded run (no `_seed` suffix), trained on 2026-04-23.
+- Table 4 is the mean ± sample std (`ddof=1`) over the unseeded run and
+  `_seed1` to `_seed4`, which were trained overnight on 2026-07-26/27.
+- Metrics are read from `metrics_best.csv` as in the ESM1b-MLP guide:
+  - F<sub>max,w</sub> = column `f_w` in row `f_w`
+  - S<sub>min,w</sub> = column `s_w` in row `s_w`
+  - AUPR<sub>w</sub> = column `aupr_w` in row `aupr_w`
+
+### Which prediction files the paper numbers use
+
+The seed 1–4 files are not where the run names suggest. The 07-26
+base-split batch was copied into `*_seqsim_s30_tv` directories. The later
+sequence-similarity reruns from 07-27 (checkpoints in
+`models/profuse-cafa3-l-min10_seqsim_s30_tv/`) then overwrote
+`predictions/ref_d3o3_min10*/…_seed{1..4}_*` and the matching `results/`
+entries. As a result:
+
+- `results/ref_d3o3_min10*/…_seed*` no longer reproduce Table 4;
+- `results/invalid_d3o3_to_d5o5_min10_seqsim_s30_tv/` holds the base-split
+  C3→C5 seeds.
+
+| Condition | Unseeded run | Seeds 1–4 |
+| --- | --- | --- |
+| `ref_d3o3_min10` | `predictions/ref_d3o3_min10/<run>/` | regenerate from `models/profuse-cafa3-l-min10/` (below) |
+| `d3o3_to_d5o5_min10` | `predictions/d3o3_to_d5o5_min10/<run>/` | `predictions/d3o3_to_d5o5_min10_seqsim_s30_tv/<run>/` |
+| `ref_d5o5_min10` | `predictions/ref_d5o5_min10/<run>/` | `predictions/ref_d5o5_min10_seqsim_s30_tv/<run>/` |
+
+Regenerate the C3 seed predictions from the base-split checkpoints. Pass an
+absolute `inference.output_csv`: a relative path is resolved inside the
+checkpoint directory. Re-running the unseeded checkpoint this way reproduces
+its stored prediction file byte for byte.
+
+```bash
+export ROOT=$PWD
+for ASPECT in BPO CCO MFO; do
+  for SEED in 1 2 3 4; do
+    RUN=esm1b_mlp_common_mlp_deep_ref_d3o3_min10_seed${SEED}_${ASPECT,,}
+    CUDA_VISIBLE_DEVICES=0 python -m profuse.inference \
+      inference.model_source=local \
+      inference.model_dir=$ROOT/models/profuse-cafa3-l-min10/$ASPECT/$RUN/checkpoints \
+      inference.model_filename=best_model.ckpt \
+      inference.source=dataset \
+      inference.split=test \
+      inference.batch_size=128 \
+      inference.enforce_label_space_match=true \
+      inference.output_csv=$ROOT/outputs/cafa3_cafa5_drift/predictions/ref_d3o3_min10/$RUN/test/predictions_${ASPECT}_${RUN}.csv \
+      +inference.dataset.source=$ROOT/data/benchmarks/profuse-cafa3-l-min10 \
+      +inference.dataset.format=null \
+      +inference.dataset.dataset_name=null \
+      +inference.dataset.download_if_missing=false \
+      +inference.dataset.go_obo_path=$ROOT/data/benchmarks/cafa3/go.obo \
+      +inference.dataset.aspect=$ASPECT \
+      +inference.dataset.transform_labels=true \
+      +inference.dataset.dataset_type=sequence
+  done
+done
+```
+
+### Ground truths
+
+The paper numbers use the **cut** ground truth: the test annotations of the
+min10 dataset, restricted to that dataset's training vocabulary. The **unres**
+ground truth uses the full test annotations of the base benchmark.
+
+C3→C5 is always scored against the same ground truth as C5, never against the
+CAFA3 vocabulary. CAFA5 terms that the CAFA3-trained model has no output for
+therefore count as misses (see diagnostic 1 below). This is intended: the gap
+is a limitation of the model, so it should show up in its scores.
+
+**CAFA5 unres: score the test file, not the benchmark directory.** 15
+`profuse-cafa5` proteins are listed in both the validation and the test split.
+The exported `test_sequences.fasta` and `test.txt` name their test copies
+`X_1`, while `test_annotations.tsv` uses `X`. As a result:
+
+- loading the `profuse-cafa5` directory silently drops these proteins;
+- `profuse-cafa5-l-min10` was built without them (446 / 474 / 461 test
+  proteins, while `profuse-cafa5-l-min50` keeps 460 / 489 / 475);
+- the stored C3→C5 and C5 predictions cover only the min10 test proteins.
+
+For `unres`, the CAFA5 conditions are therefore scored with `profuse evaluate`
+on `profuse-cafa5/test_annotations.tsv`, using predictions regenerated on the
+full test set (below). The `cut` numbers keep the min10 protein set, as in the
+paper.
+
+| Condition | OBO | IA | `cut` GT (paper) | `unres` GT |
+| --- | --- | --- | --- | --- |
+| `ref_d3o3_min10` | `cafa3/go.obo` | `cafa3/IA_computed.txt` | `profuse-cafa3-l-min10` (directory) | `cafa3` (directory) |
+| `d3o3_to_d5o5_min10`, `ref_d5o5_min10` | `cafa5/go-basic.obo` | `cafa5/IA.txt` | `profuse-cafa5-l-min10` (directory) | `profuse-cafa5/test_annotations.tsv` (file) |
+
+All paths are under `data/benchmarks/`. The scored test proteins
+(MFO / BPO / CCO) are:
+
+- CAFA3, both ground truths: 1,085 / 2,130 / 1,094
+- CAFA5 `cut`: 446 / 474 / 461
+- CAFA5 `unres`: 460 / 489 / 475
+
+Build a test-only copy of `profuse-cafa5` with the original FASTA IDs restored
+and no validation split. The loader needs a training split, so a 200-protein
+slice is included; its content is not used:
+
+```bash
+python - <<'EOF'
+import shutil
+from pathlib import Path
+import pandas as pd
+
+src, D = Path("data/benchmarks/profuse-cafa5"), Path("outputs/cafa3_cafa5_drift/infer_dataset/profuse-cafa5-test")
+D.mkdir(parents=True, exist_ok=True)
+shutil.copy(src / "test_annotations.tsv", D)
+full = set(pd.read_csv(src / "test_annotations.tsv", sep="\t").EntryID)
+with open(D / "test_sequences.fasta", "w") as out:          # restore X_1 -> X
+    for line in open(src / "test_sequences.fasta"):
+        if line.startswith(">"):
+            pid = line[1:].split()[0]
+            if pid not in full and pid.endswith("_1") and pid[:-2] in full:
+                line = ">" + pid[:-2] + line[1 + len(pid):]
+        out.write(line)
+tr = pd.read_csv(src / "train_annotations.tsv", sep="\t")
+keep = set(list(dict.fromkeys(tr.EntryID))[:200])
+tr[tr.EntryID.isin(keep)].to_csv(D / "train_annotations.tsv", sep="\t", index=False)
+with open(D / "train_sequences.fasta", "w") as out:
+    write = False
+    for line in open(src / "train_sequences.fasta"):
+        if line.startswith(">"):
+            write = line[1:].split()[0] in keep
+        if write:
+            out.write(line)
+EOF
+```
+
+Regenerate the C3→C5 and C5 predictions on the full test set (30 jobs, about a
+minute each). The C3→C5 checkpoints are the base-split CAFA3 ones, with their
+config patched to read CAFA5 embeddings. Do not reuse
+`.runtime_model_configs/`: its seed links now point to the seqsim-trained
+reruns. On the proteins both files cover, the new predictions match the stored
+ones to within 1e-5.
+
+```bash
+export ROOT=$PWD
+
+infer () {  # CONDITION RUN ASPECT GPU
+  local MODEL_DIR=$ROOT/models/profuse-cafa5-l-min10/$3/$2/checkpoints
+  if [[ $1 == d3o3_to_d5o5_min10 ]]; then
+    local SRC=$ROOT/models/profuse-cafa3-l-min10/$3/$2/checkpoints E=$ROOT/data/embeddings/profuse-cafa5-esm1b-all
+    MODEL_DIR=$ROOT/outputs/cafa3_cafa5_drift/runtime_configs/$1/$3/$2
+    mkdir -p "$MODEL_DIR"
+    ln -sfn "$(realpath "$SRC/best_model.ckpt")" "$MODEL_DIR/best_model.ckpt"
+    python -c "import sys; from omegaconf import OmegaConf as O; c = O.load(sys.argv[1]); p = c.model.featuriser.precomputed_cfg; p.manifest_path, p.cache_dir, p.local_dir = sys.argv[3] + '/manifest.json', sys.argv[3], sys.argv[3]; O.save(c, sys.argv[2])" \
+      "$SRC/config.yaml" "$MODEL_DIR/config.yaml" "$E"
+  fi
+  CUDA_VISIBLE_DEVICES=$4 python -m profuse.inference \
+    inference.model_source=local \
+    inference.model_dir=$MODEL_DIR \
+    inference.model_filename=best_model.ckpt \
+    inference.source=dataset \
+    inference.split=test \
+    inference.batch_size=128 \
+    inference.enforce_label_space_match=false \
+    inference.output_csv=$ROOT/outputs/cafa3_cafa5_drift/predictions_fulltest/$1/$2/test/predictions_${3}_${2}.csv \
+    +inference.dataset.source=$ROOT/outputs/cafa3_cafa5_drift/infer_dataset/profuse-cafa5-test \
+    +inference.dataset.format=null \
+    +inference.dataset.dataset_name=null \
+    +inference.dataset.download_if_missing=false \
+    +inference.dataset.go_obo_path=$ROOT/data/benchmarks/cafa5/go-basic.obo \
+    +inference.dataset.aspect=$3 \
+    +inference.dataset.transform_labels=true \
+    +inference.dataset.dataset_type=sequence
+}
+export -f infer
+
+i=0
+for CONDITION in ref_d5o5_min10 d3o3_to_d5o5_min10; do
+  for ASPECT in BPO CCO MFO; do
+    HEAD_PRESET=common_mlp_deep
+    [[ $CONDITION == ref_d5o5_min10 && $ASPECT == BPO ]] && HEAD_PRESET=common_mlp_large
+    for SEED_TAG in "" _seed1 _seed2 _seed3 _seed4; do
+      echo "$CONDITION esm1b_mlp_${HEAD_PRESET}_${CONDITION}${SEED_TAG}_${ASPECT,,} $ASPECT $((i++ % 3))"
+    done
+  done
+done | xargs -P 6 -L 1 bash -c 'infer "$@"' _
+```
+
+Score the 15 runs per condition under both ground truths:
+
+```bash
+export ROOT=$PWD
+
+score () {  # CONDITION RUN ASPECT PRED GT
+  local B=$ROOT/data/benchmarks
+  local OUT=$ROOT/outputs/cafa3_cafa5_drift/eval/$5/$1/$2/test/${3,,}
+  [[ -f $OUT/metrics_best.csv ]] && return 0
+  mkdir -p "$OUT"
+  if [[ $1 == ref_d3o3_min10 ]]; then
+    local GT_DIR=$B/cafa3
+    [[ $5 == cut ]] && GT_DIR=$B/profuse-cafa3-l-min10
+    profuse benchmark run "$GT_DIR" "$4" --split test \
+      --go-obo $B/cafa3/go.obo --ia-file $B/cafa3/IA_computed.txt --n-cpu 4 \
+      --save-dir "$OUT" > "$OUT/eval.log" 2>&1
+  elif [[ $5 == cut ]]; then
+    profuse benchmark run $B/profuse-cafa5-l-min10 "$4" --split test \
+      --go-obo $B/cafa5/go-basic.obo --ia-file $B/cafa5/IA.txt --n-cpu 4 \
+      --save-dir "$OUT" > "$OUT/eval.log" 2>&1
+  else
+    profuse evaluate $B/profuse-cafa5/test_annotations.tsv "$4" \
+      --go-obo $B/cafa5/go-basic.obo --ia-file $B/cafa5/IA.txt --th-step 0.001 --n-cpu 4 \
+      --save-dir "$OUT" > "$OUT/eval.log" 2>&1
+  fi
+}
+export -f score
+
+for ASPECT in BPO CCO MFO; do
+  for CONDITION in ref_d3o3_min10 d3o3_to_d5o5_min10 ref_d5o5_min10; do
+    HEAD_PRESET=common_mlp_deep
+    [[ $CONDITION == ref_d5o5_min10 && $ASPECT == BPO ]] && HEAD_PRESET=common_mlp_large
+    for SEED_TAG in "" _seed1 _seed2 _seed3 _seed4; do
+      RUN=esm1b_mlp_${HEAD_PRESET}_${CONDITION}${SEED_TAG}_${ASPECT,,}
+      for GT in cut unres; do
+        if [[ $GT == unres && $CONDITION != ref_d3o3_min10 ]]; then
+          PRED_DIR=$ROOT/outputs/cafa3_cafa5_drift/predictions_fulltest/$CONDITION
+        elif [[ -z $SEED_TAG ]]; then
+          PRED_DIR=$ROOT/predictions/$CONDITION
+        elif [[ $CONDITION == ref_d3o3_min10 ]]; then
+          PRED_DIR=$ROOT/outputs/cafa3_cafa5_drift/predictions/$CONDITION
+        else
+          PRED_DIR=$ROOT/predictions/${CONDITION}_seqsim_s30_tv
+        fi
+        echo "$CONDITION $RUN $ASPECT $PRED_DIR/$RUN/test/predictions_${ASPECT}_${RUN}.csv $GT"
+      done
+    done
+  done
+done | xargs -P 12 -L 1 bash -c 'score "$@"' _
+```
+
+Build Table 3 (unseeded run) and Table 4 (mean ± std) for each ground truth.
+`mi_w` and `ru_w` are taken at the S<sub>min,w</sub> threshold, for the
+misinformation / remaining-uncertainty decomposition:
+
+```bash
+python - <<'EOF'
+import glob, re
+import pandas as pd
+
+rows = []
+for p in glob.glob("outputs/cafa3_cafa5_drift/eval/*/*/*/test/*/metrics_best.csv"):
+    gt, cond, run, _, aspect = p.split("/")[3:8]
+    m = pd.read_csv(p).set_index("best_metric")
+    rows.append(dict(
+        gt=gt, cond=cond, aspect=aspect.upper(),
+        seed=int((re.search(r"_seed(\d+)_", run) or [None, 0])[1]),
+        fmax_w=m.loc["f_w", "f_w"], smin_w=m.loc["s_w", "s_w"], aupr_w=m.loc["aupr_w", "aupr_w"],
+        mi_w=m.loc["s_w", "mi_w"], ru_w=m.loc["s_w", "ru_w"],
+    ))
+df = pd.DataFrame(rows)
+keys, metrics = ["gt", "cond", "aspect"], ["fmax_w", "smin_w", "aupr_w", "mi_w", "ru_w"]
+assert (df.groupby(keys).size() == 5).all(), "expected 5 runs per cell"
+print("Table 3\n", df[df.seed == 0].set_index(keys)[metrics].unstack("aspect").round(3).to_string())
+print("Table 4\n", df.groupby(keys)[metrics].agg(["mean", "std"]).round(3).to_string())
+EOF
+```
+
+Rows with `gt=cut` reproduce the paper tables exactly. For example, C3→C5 BPO
+gives `0.334±0.006`, `28.374±0.216` and `0.257±0.005` in Table 4.
 
 ## Post-Hoc Diagnostics
 

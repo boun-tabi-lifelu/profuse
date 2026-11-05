@@ -35,6 +35,10 @@ Then use the family-specific guide you need:
   PFresGO's GO-term decoder (GO self-attention + GO-to-residue
   cross-attention) on ESM-1b residues and anc2vec,
   `model=cross_attn_fusion_esm1b_anc2vec`
+- [profuse_cafa5_final.md](profuse_cafa5_final.md): final profuse-cafa5
+  releases (target-aspect val/test under the CAFA 5 13-code evidence rule),
+  their comparison with the official CAFA 5 scores, and the organized
+  collection of all paper models and predictions (`outputs/paper_final/`)
 - [profuse_cafa5_go_component_ablation.md](profuse_cafa5_go_component_ablation.md):
   GO representation × objective ablation on `profuse-cafa5-l-min10`, term-slice
   tables by training frequency, IA and depth

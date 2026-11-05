@@ -241,3 +241,26 @@ These commands upload the same files produced by the split export:
   train/val variants if the actual train protein set changes.
 - `gh release upload --clobber` only replaces an existing asset with the same
   name, but it deletes the old asset before re-uploading the new one.
+
+## Releases with unrestricted test sets
+
+`scripts/build_label_variant_releases.py --protocol unrestricted` builds a second release set under
+`data/releases_unrestricted/`. Within each family, every archive ships the
+same full benchmark test set, instead of test annotations restricted to that
+variant's training vocabulary. The set has 11 archives:
+
+- CAFA3 min10/min50 and their `random_tv` / `seqsim_s30_tv` splits;
+- `profuse-cafa5`, CAFA5 min10/min50, and the min10 `random_tv` / `seqsim_s30_tv`
+  splits.
+
+The archives also fix the 15 CAFA5 test IDs exported as `X_1` and bundle the
+paper's `IA.txt`. `data/releases_unrestricted/README.md` describes the contents,
+test-set definitions and checks.
+
+The archives, README and checksums are uploaded to the **private** Hugging Face
+dataset repo `lifelu/profuse-datasets-unrestricted`. With `--protocol cut`, the same
+script builds the paper-protocol versions (test annotations cut to each training
+label space, 10 archives) under `data/releases_cut/`. Those are uploaded to the
+private repo `lifelu/profuse-datasets-cut`. They are not on the GitHub
+release, and the registered benchmark URLs in `profuse/data/benchmarks/builtin.py`
+still point to the earlier archives.

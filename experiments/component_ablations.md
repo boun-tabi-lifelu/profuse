@@ -1,5 +1,7 @@
 # `profuse-cafa5` ESM1b Component Ablations
 
+> **Final test set (2026-11-05).** Results here use the earlier profuse-cafa5 val/test files. The final releases keep only each protein's target aspects under the CAFA 5 13-code evidence rule (test: 582 proteins, 10,916 annotations; training unchanged); see [profuse_cafa5_final.md](profuse_cafa5_final.md). The models and predictions behind the paper tables are collected in `outputs/paper_final/`.
+
 This guide runs a small component grid on `profuse-cafa5` using pooled ESM1b
 protein embeddings. The run names describe the components directly instead of
 using reference-model names.

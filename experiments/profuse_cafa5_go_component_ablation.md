@@ -1,5 +1,7 @@
 # `profuse-cafa5` GO Representation Ablation
 
+> **Final test set (2026-11-05).** Results here use the earlier profuse-cafa5 val/test files. The final releases keep only each protein's target aspects under the CAFA 5 13-code evidence rule (test: 582 proteins, 10,916 annotations; training unchanged); see [profuse_cafa5_final.md](profuse_cafa5_final.md). The models and predictions behind the paper tables are collected in `outputs/paper_final/`.
+
 This guide runs the GO term representation experiment on
 `profuse-cafa5-l-min10` with the latent protein-GO fusion model. It isolates
 the GO-side representation while keeping the protein encoder fixed to pooled
@@ -149,14 +151,15 @@ bash experiments/scripts/run_profuse_cafa5_go_component_ablation.sh
 
 The paper reports AUPR<sub>t</sub> (`aupr_term_macro`) per term bin:
 
-- training-frequency bins 10–20 / 20–50 / 50–100 / 100+.
-- IA bins: 0–1 / 1–2 / 2–4 / 4+, using the IA file passed to the evaluator
+- Table 5 (main text): training-frequency bins 10–20 / 20–50 / 50–100 / 100+.
+- IA bins (main text): 0–1 / 1–2 / 2–4 / 4+, using the IA file passed to the evaluator
   (`data/benchmarks/cafa5/IA.txt`). `ia:0-0` is also evaluated and written to the CSV.
 - Depth bins (supplement): 0–4 / 4–7 / 7–10, shortest path from the root.
 
 `frequency` in `--term-filters` is the number of training proteins annotated with
 the term (after propagation), read from the benchmark's train split. Use
-`support:` to bin by positives in the evaluated ground truth instead. 
+`support:` to bin by positives in the evaluated ground truth instead. Results in
+`results_go2/` predate this change: their `frequency` bins are test-set support.
 
 Re-evaluate the reported cells (3 representations × 2 objectives × 3 aspects = 18
 jobs) from the existing predictions, without retraining:
@@ -174,6 +177,17 @@ done; done; done | xargs -P 9 -L 1 bash -c '
     --n-cpu 8 --term-filters "$TF" --save-dir "$OUT" > "$OUT/eval.log" 2>&1'
 ```
 
+Render the three tables, plus a before/after comparison of Table 5. Each table is
+written as a complete booktabs table (`go_<prop>_auprt_table.tex`), as body rows
+only (`go_<prop>_auprt_rows.tex`), as a CSV, and with the evaluable terms per bin.
+The depth table leaves out depth 10+ (1 BPO term, none in CCO/MFO); the CSV keeps it.
+
+```bash
+python experiments/scripts/render_go_term_slice_tables.py \
+  --results-root results_go_trainfreq \
+  --old-results-root results_go2 \
+  --out-dir results_go_trainfreq/tables
+```
 
 ## Paired Comparison of Representations and Objectives
 
@@ -198,7 +212,17 @@ python experiments/scripts/compare_go_term_aupr_paired.py \
 - The intervals cover term sampling only. With one training seed per cell they
   do not include seed-to-seed variance.
 
-## Seeds
+## Published Runs and Extra Seeds
+
+The published Table 5 models (`models_go/go_protein_go_fusion_*`, trained
+2026-05-01) use a latent fusion with cosine scoring, a learned logit scale and a
+learned per-term bias, trained with AdamW and global gradient-norm clipping at 0.1.
+`LatentFusion` supports these options again (`scoring`, `use_logit_scale`,
+`learn_term_bias`; off by default). The anc2vec and SBERT checkpoint configs were
+revised from `go_encoder.embedding_dim` to `output_dim` (in `checkpoints/config.yaml`
+and in the `.ckpt` hyper-parameters; originals in `models_go/_backup_pre_output_dim/`).
+With that, inference from the 18 published checkpoints reproduces
+`predictions_go/` exactly.
 
 `run_go_ablation_seeds.py` trains more seeds of the 18 reported cells from each
 published run's own training config (same model, fixed `pos_weight`, optimizer and
@@ -213,6 +237,9 @@ WT=<worktree or checkout with the code to use; data/ must resolve>
 cd "$WT" && WANDB_MODE=offline python /path/to/profuse/experiments/scripts/run_go_ablation_seeds.py \
   --root /path/to/profuse --code-dir "$WT" --seeds 1 2 3 --gpus 0 1 2 --slots-per-gpu 3
 ```
+
+Pool the published run and the seeds (tables show mean±SD over the runs;
+`go_first_run_vs_others.csv` compares the published run with the seeds):
 
 ```bash
 python experiments/scripts/render_go_term_slice_tables.py \

@@ -1,5 +1,7 @@
 # Interaction of split sensitivity and cross benchmark drift
 
+> **Final test set (2026-11-05).** Results here use the earlier profuse-cafa5 val/test files. The final releases keep only each protein's target aspects under the CAFA 5 13-code evidence rule (test: 582 proteins, 10,916 annotations; training unchanged); see [profuse_cafa5_final.md](profuse_cafa5_final.md). The models and predictions behind the paper tables are collected in `outputs/paper_final/`.
+
 export ROOT=$PWD
 export DATASET_ID=profuse-cafa5-l-min10
 export DATASET_DIR=$ROOT/data/benchmarks/$DATASET_ID

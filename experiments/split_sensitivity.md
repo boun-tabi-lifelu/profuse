@@ -1,5 +1,7 @@
 # ESM1b MLP Experiments 
 
+> **Final test set (2026-11-05).** Results here use the earlier profuse-cafa5 val/test files. The final releases keep only each protein's target aspects under the CAFA 5 13-code evidence rule (test: 582 proteins, 10,916 annotations; training unchanged); see [profuse_cafa5_final.md](profuse_cafa5_final.md). The models and predictions behind the paper tables are collected in `outputs/paper_final/`.
+
 This guide covers pooled ESM1b protein embeddings plus an MLP head through
 `model=esm_precomputed_preset`. It includes:
 
@@ -432,6 +434,107 @@ profuse benchmark run \
   --save-dir $ROOT/results/$BENCHMARK_ID/$RUN/$SPLIT/${ASPECT,,}
 ```
 
+## Paper Tables 1–2: cut vs unrestricted ground truth
+
+Tables 1–2 report this model on the four CAFA3 train/val variants
+(`profuse-cafa3-l-min{10,50}_{random_tv,seqsim_s30_tv}`), trained with
+[scripts/seed_split_sensitivity.sh](scripts/seed_split_sensitivity.sh).
+
+- Table 1 is the unseeded run: the run name has no `_seed` suffix, and training
+  used `seed=null`.
+- Table 2 is the mean ± sample std (`ddof=1`) over the unseeded run and
+  `_seed1` to `_seed4`.
+- Each metric is read from its own row of `metrics_best.csv`:
+  - F<sub>max,w</sub> = column `f_w` in row `f_w`
+  - S<sub>min,w</sub> = column `s_w` in row `s_w`
+  - AUPR<sub>w</sub> = column `aupr_w` in row `aupr_w`
+- "All" is the `All/` output directory and "Low-hom." is `subset_seq_30/`.
+
+The paper numbers are scored against the **cut** ground truth: each variant's
+own `test_annotations.tsv`. These annotations are propagated and then
+restricted to that variant's training vocabulary, which removes rare test
+terms that no model with the vocabulary can predict. The **unres** ground truth
+scores the same predictions against the CAFA3 leaf annotations in
+`data/benchmarks/cafa3`, which the evaluator propagates over `is_a` and
+`part_of`. The two differ only in the test labels:
+
+- the GO file, `IA_computed.txt` and `test.csv` have the same md5 in all of
+  these directories;
+- the test proteins are the same (MFO / BPO / CCO: 1,085 / 2,130 / 1,094).
+
+The cut raises the scores, more for `min50` than for `min10`.
+
+| GT | Benchmark directory passed to `profuse benchmark run` |
+| --- | --- |
+| `cut` (paper) | `data/benchmarks/<BENCHMARK_ID>` |
+| `unres` | `data/benchmarks/cafa3` |
+
+Score the existing test predictions under both ground truths. Each call takes
+about 3 minutes on one core, so the loop runs them in parallel:
+
+```bash
+export ROOT=$PWD
+
+score () {  # BENCHMARK_ID RUN ASPECT GT
+  local GT_DIR=$ROOT/data/benchmarks/cafa3
+  [[ $4 == cut ]] && GT_DIR=$ROOT/data/benchmarks/$1
+  local OUT=$ROOT/outputs/split_sensitivity/$4/$1/$2/test/${3,,}
+  [[ -f $OUT/subset_seq_30/metrics_best.csv ]] && return 0
+  mkdir -p "$OUT"
+  profuse benchmark run "$GT_DIR" \
+    "$ROOT/predictions/$1/$2/test/predictions_${3}_${2}.csv" \
+    --split test \
+    --go-obo $ROOT/data/benchmarks/cafa3/go.obo \
+    --ia-file $ROOT/data/benchmarks/cafa3/IA_computed.txt \
+    --test-subset-manifest $ROOT/data/benchmarks/cafa3/test.csv \
+    --test-subset seq_30 \
+    --n-cpu 4 \
+    --save-dir "$OUT" > "$OUT/eval.log" 2>&1
+}
+export -f score
+
+for BENCHMARK_ID in profuse-cafa3-l-min10_random_tv profuse-cafa3-l-min10_seqsim_s30_tv \
+                    profuse-cafa3-l-min50_random_tv profuse-cafa3-l-min50_seqsim_s30_tv; do
+  [[ $BENCHMARK_ID == *min10* ]] && HEAD_PRESET=common_mlp_deep || HEAD_PRESET=common_mlp
+  for ASPECT in BPO CCO MFO; do
+    for SEED_TAG in "" _seed1 _seed2 _seed3 _seed4; do
+      for GT in cut unres; do
+        echo "$BENCHMARK_ID esm1b_mlp_preset_${HEAD_PRESET}_${BENCHMARK_ID}${SEED_TAG}_${ASPECT,,} $ASPECT $GT"
+      done
+    done
+  done
+done | xargs -P 12 -L 1 bash -c 'score "$@"' _
+```
+
+Build Table 1 (unseeded run) and Table 2 (mean ± std) for each ground truth:
+
+```bash
+python - <<'EOF'
+import glob, re
+import pandas as pd
+
+rows = []
+for p in glob.glob("outputs/split_sensitivity/*/*/*/test/*/*/metrics_best.csv"):
+    gt, bench, run, _, aspect, view = p.split("/")[2:8]
+    m = pd.read_csv(p).set_index("best_metric")
+    rows.append(dict(
+        gt=gt, label=bench.split("-l-")[1].split("_")[0],
+        split="random" if "random" in bench else "seqsim",
+        view="All" if view == "All" else "Low-hom", aspect=aspect.upper(),
+        seed=int((re.search(r"_seed(\d+)_", run) or [None, 0])[1]),
+        fmax_w=m.loc["f_w", "f_w"], smin_w=m.loc["s_w", "s_w"], aupr_w=m.loc["aupr_w", "aupr_w"],
+    ))
+df = pd.DataFrame(rows)
+keys, metrics = ["gt", "label", "split", "view", "aspect"], ["fmax_w", "smin_w", "aupr_w"]
+assert (df.groupby(keys).size() == 5).all(), "expected 5 runs per cell"
+print("Table 1\n", df[df.seed == 0].set_index(keys)[metrics].unstack("aspect").round(3).to_string())
+print("Table 2\n", df.groupby(keys)[metrics].agg(["mean", "std"]).round(3).to_string())
+EOF
+```
+
+Rows with `gt=cut` reproduce the paper tables exactly. For example, min10 /
+random / All / BPO gives `0.418±0.016`, `16.875±0.259` and `0.340±0.014`.
+
 ## Output layout
 
 These commands write to:
@@ -439,3 +542,5 @@ These commands write to:
 - `models/<benchmark_id>/<aspect>/<run_name>/`
 - `predictions/<benchmark_id>/<run_name>/{val,test}/`
 - `results/<benchmark_id>/<run_name>/{val,test}/`
+- `outputs/split_sensitivity/{cut,unres}/<benchmark_id>/<run_name>/test/<aspect>/{All,subset_seq_30}/`
+  (Tables 1–2 rescoring)

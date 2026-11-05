@@ -1,0 +1,212 @@
+"""Build label-variant dataset releases under one of two test-set protocols.
+
+    unrestricted  every release in a family (CAFA3, CAFA5) ships the full benchmark test
+                  set, byte-identical across variants
+    cut           each release's test annotations are the full test set restricted to its
+                  training label space (the paper protocol); the other test files are shared
+
+Train/val files are the same under both protocols. Run from the repo root:
+
+    python scripts/build_label_variant_releases.py --protocol unrestricted
+    python scripts/build_label_variant_releases.py --protocol cut
+
+Outputs, for <protocol>:
+    data/releases_<protocol>/staging/<name>/   release contents
+    data/releases_<protocol>/<name>.zip        archives (same layout as data/releases/)
+    data/releases_<protocol>/SHA256SUMS
+"""
+import argparse
+import hashlib
+import shutil
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+
+from profuse.dataset_release import collect_release_files
+
+ROOT = Path(".").resolve()
+B = ROOT / "data/benchmarks"
+WORK = ROOT / "data/releases_unrestricted/_work"   # shared: canonical test sets, CAFA5 min10 export
+ROOTS = {"GO:0003674", "GO:0008150", "GO:0005575"}
+
+# ------------------------------------------------------------------ canonical test sets
+def cafa3_test(dst: Path) -> None:
+    """Full CAFA3 test set: leaf annotations propagated within aspect (is_a + part_of), roots excluded.
+
+    The 145 leaf rows whose terms are absent from the 2016 GO release (empty aspect) are kept
+    as-is, exactly as in the previous min10/min50 releases.
+    """
+    from profuse.data.goontology import GOOntology
+
+    go = GOOntology(valid_rel=("is_a", "part_of"), allow_orphans=True).load(obo_file=B / "cafa3/go.obo", ia_file=None)
+    leaf = pd.read_csv(B / "cafa3/test_annotations.tsv", sep="\t", keep_default_na=False)
+    rows = []
+    for (pid, asp), g in leaf[leaf.aspect != ""].groupby(["EntryID", "aspect"]):
+        rows += [(pid, t, asp) for t in sorted(go.propagate_set(asp, g.term) - ROOTS)]
+    prop = pd.DataFrame(rows, columns=["EntryID", "term", "aspect"])
+    blank = leaf[leaf.aspect == ""][["EntryID", "term", "aspect"]]
+    test = pd.concat([prop, blank]).drop_duplicates().sort_values(["EntryID", "aspect", "term"], kind="stable")
+    # the cut files must be exactly this set restricted to their training vocabulary
+    for mn in (10, 50):
+        cut = pd.read_csv(B / f"profuse-cafa3-l-min{mn}/test_annotations.tsv", sep="\t", keep_default_na=False)
+        voc = pd.read_csv(B / f"profuse-cafa3-l-min{mn}/train_annotations.tsv", sep="\t", keep_default_na=False)[["term", "aspect"]].drop_duplicates()
+        restricted = pd.concat([test.merge(voc, on=["term", "aspect"]), blank])
+        assert set(map(tuple, restricted.values)) == set(map(tuple, cut[["EntryID", "term", "aspect"]].values)), f"min{mn} cut != full ∩ vocab"
+    test.to_csv(dst / "test_annotations.tsv", sep="\t", index=False)
+    shutil.copy(ROOT / "data/releases/staging/profuse-cafa3-L-min10/test_sequences.fasta", dst / "test_sequences.fasta")
+    shutil.copy(ROOT / "data/releases/staging/profuse-cafa3-L-min10/test.txt", dst / "test.txt")
+    shutil.copy(B / "cafa3/test.csv", dst / "test.csv")
+    shutil.copy(B / "cafa3/IA_computed.txt", dst / "IA.txt")
+    shutil.copy(B / "cafa3/go.obo", dst / "go.obo")
+    shutil.copy(B / "cafa3/go.obo", dst / "go-basic.obo")
+
+
+def cafa5_test(dst: Path) -> None:
+    """Full profuse-cafa5 test set, with the 15 test FASTA/metadata IDs exported as X_1 restored to X."""
+    src = B / "profuse-cafa5"
+    ann = pd.read_csv(src / "test_annotations.tsv", sep="\t", keep_default_na=False)
+    full = set(ann.EntryID)
+    fix = lambda u: u[:-2] if (u not in full and u.endswith("_1") and u[:-2] in full) else u
+    shutil.copy(src / "test_annotations.tsv", dst / "test_annotations.tsv")
+    with open(dst / "test_sequences.fasta", "w") as out:
+        for line in open(src / "test_sequences.fasta"):
+            if line.startswith(">"):
+                pid = line[1:].split()[0]
+                line = ">" + fix(pid) + line[1 + len(pid):]
+            out.write(line)
+    meta = pd.read_csv(src / "test.txt", keep_default_na=False)
+    meta["uid"] = meta.uid.map(fix)
+    meta.to_csv(dst / "test.txt", index=False)
+    manifest = pd.read_csv(src / "test.csv")
+    manifest["uid"] = manifest.uid.map(fix)
+    seq = pd.read_csv(ROOT / "outputs/baselines_lowhom/profuse-cafa5_test_full_trainvalref.csv")   # seq_* vs train+val, all 606
+    manifest = manifest.merge(seq, on="uid", how="left", validate="one_to_one")
+    assert manifest[seq.columns].notna().all().all() and set(manifest.uid) == full
+    manifest.to_csv(dst / "test.csv", index=False)
+    shutil.copy(B / "cafa5/IA.txt", dst / "IA.txt")
+    shutil.copy(B / "cafa5/go-basic.obo", dst / "go-basic.obo")
+    shutil.copy(B / "cafa5/go-basic.obo", dst / "go.obo")
+
+
+# ------------------------------------------------------------------ releases: name -> (family, train/val source)
+RELEASES = {
+    "profuse-cafa3-L-min10": ("cafa3", ROOT / "data/releases/staging/profuse-cafa3-L-min10"),
+    "profuse-cafa3-L-min50": ("cafa3", ROOT / "data/releases/staging/profuse-cafa3-L-min50"),
+    "profuse-cafa3-L-min10_random_tv": ("cafa3", B / "profuse-cafa3-l-min10_random_tv"),
+    "profuse-cafa3-L-min10_seqsim_s30_tv": ("cafa3", B / "profuse-cafa3-l-min10_seqsim_s30_tv"),
+    "profuse-cafa3-L-min50_random_tv": ("cafa3", B / "profuse-cafa3-l-min50_random_tv"),
+    "profuse-cafa3-L-min50_seqsim_s30_tv": ("cafa3", B / "profuse-cafa3-l-min50_seqsim_s30_tv"),
+    "profuse-cafa5": ("cafa5", B / "profuse-cafa5"),
+    "profuse-cafa5-L-min10": ("cafa5", WORK / "profuse-cafa5-l-min10_export"),
+    "profuse-cafa5-L-min50": ("cafa5", B / "profuse-cafa5-l-min50"),
+    "profuse-cafa5-L-min10_random_tv": ("cafa5", B / "profuse-cafa5-l-min10_random_tv"),
+    "profuse-cafa5-L-min10_seqsim_s30_tv": ("cafa5", B / "profuse-cafa5-l-min10_seqsim_tv"),
+}
+
+# cut protocol: directory whose training annotations define each release's label space.
+# Train/val repartitions inherit their parent's label space, as in the paper; the
+# unfiltered profuse-cafa5 has no label-space cut and is not part of the cut releases.
+VOCAB = {
+    "profuse-cafa3-L-min10": B / "profuse-cafa3-l-min10",
+    "profuse-cafa3-L-min50": B / "profuse-cafa3-l-min50",
+    "profuse-cafa3-L-min10_random_tv": B / "profuse-cafa3-l-min10",
+    "profuse-cafa3-L-min10_seqsim_s30_tv": B / "profuse-cafa3-l-min10",
+    "profuse-cafa3-L-min50_random_tv": B / "profuse-cafa3-l-min50",
+    "profuse-cafa3-L-min50_seqsim_s30_tv": B / "profuse-cafa3-l-min50",
+    "profuse-cafa5-L-min10": WORK / "profuse-cafa5-l-min10_export",
+    "profuse-cafa5-L-min50": B / "profuse-cafa5-l-min50",
+    "profuse-cafa5-L-min10_random_tv": WORK / "profuse-cafa5-l-min10_export",
+    "profuse-cafa5-L-min10_seqsim_s30_tv": WORK / "profuse-cafa5-l-min10_export",
+}
+# earlier cut test files the restriction must reproduce exactly (CAFA5 min10 is not listed:
+# its dataset.h5 test split lost 15 proteins whose test FASTA IDs were exported as X_1)
+PREVIOUS_CUT = {
+    B / "profuse-cafa3-l-min10": B / "profuse-cafa3-l-min10/test_annotations.tsv",
+    B / "profuse-cafa3-l-min50": B / "profuse-cafa3-l-min50/test_annotations.tsv",
+    B / "profuse-cafa5-l-min50": B / "profuse-cafa5-l-min50/test_annotations.tsv",
+}
+
+
+def cut_to_vocab(full_tsv: Path, vocab_dir: Path, dst_tsv: Path) -> None:
+    """Restrict the full test annotations to the training label space of vocab_dir.
+
+    Rows with an empty aspect (CAFA3 terms missing from the 2016 GO release) are kept,
+    as in the earlier cut releases.
+    """
+    full = pd.read_csv(full_tsv, sep="\t", keep_default_na=False)
+    voc = pd.read_csv(vocab_dir / "train_annotations.tsv", sep="\t", keep_default_na=False)[["term", "aspect"]].drop_duplicates()
+    keep = full.merge(voc.assign(_in_vocab=True), on=["term", "aspect"], how="left")._in_vocab.fillna(False).to_numpy() | (full.aspect == "").to_numpy()
+    cut = full[keep]
+    if vocab_dir in PREVIOUS_CUT:
+        prev = pd.read_csv(PREVIOUS_CUT[vocab_dir], sep="\t", keep_default_na=False)
+        rows = lambda df: set(map(tuple, df[["EntryID", "term", "aspect"]].values))
+        assert rows(cut) == rows(prev), f"cut of {vocab_dir.name} differs from its earlier test file"
+    cut.to_csv(dst_tsv, sep="\t", index=False)
+
+
+def copy_train_val(src: Path, dst: Path) -> None:
+    for split in ("train", "val"):
+        files = {s: src / f"{split}{s}" for s in ("_annotations.tsv", "_sequences.fasta", ".txt")}
+        if split == "val" and not files["_annotations.tsv"].exists():
+            continue
+        a = pd.read_csv(files["_annotations.tsv"], sep="\t", keep_default_na=False)
+        if a.term.isin(ROOTS).any():          # only the HDF5 export carries root terms
+            a = a[~a.term.isin(ROOTS)]
+            a.to_csv(dst / f"{split}_annotations.tsv", sep="\t", index=False)
+        else:
+            shutil.copy(files["_annotations.tsv"], dst / f"{split}_annotations.tsv")
+        shutil.copy(files["_sequences.fasta"], dst / f"{split}_sequences.fasta")
+        if files[".txt"].exists():
+            shutil.copy(files[".txt"], dst / f"{split}.txt")
+        else:                                  # id list, as in the other releases
+            ids = [l[1:].split()[0] for l in open(files["_sequences.fasta"]) if l.startswith(">")]
+            (dst / f"{split}.txt").write_text("".join(i + "\n" for i in ids))
+
+
+def sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--protocol", choices=["unrestricted", "cut"], required=True)
+    protocol = parser.parse_args().protocol
+    OUT = ROOT / f"data/releases_{protocol}"
+    STAGE = OUT / "staging"
+
+    canon = {}
+    for fam, fn in (("cafa3", cafa3_test), ("cafa5", cafa5_test)):
+        d = WORK / f"canonical_test_{fam}"
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        fn(d)
+        canon[fam] = d
+    sums = []
+    for name, (fam, src) in RELEASES.items():
+        if protocol == "cut" and name not in VOCAB:
+            continue
+        dst = STAGE / name
+        shutil.rmtree(dst, ignore_errors=True)
+        dst.mkdir(parents=True)
+        copy_train_val(src, dst)
+        for f in canon[fam].iterdir():
+            shutil.copy(f, dst / f.name)
+        if protocol == "cut":
+            cut_to_vocab(canon[fam] / "test_annotations.tsv", VOCAB[name], dst / "test_annotations.tsv")
+        files = collect_release_files(dst, require_test_csv=True) + [dst / "IA.txt"]
+        zpath = OUT / f"{name}.zip"
+        with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for f in files:
+                z.write(f, arcname=f"{name}/{f.name}")
+        sums.append(f"{sha256(zpath)}  {zpath.name}")
+        print(f"{name}: {len(files)} files -> {zpath.name}")
+    (OUT / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+
+
+if __name__ == "__main__":
+    main()

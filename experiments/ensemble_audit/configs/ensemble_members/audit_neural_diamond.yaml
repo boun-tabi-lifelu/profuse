@@ -1,0 +1,13 @@
+# ProteinCNN M4r seed 0 (live checkpoint) + DiamondScore predictions (file), MFO.
+members:
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: cnn
+    use_probabilities: true
+    id2label: /cta/users/guludogan/profuse/models/profuse-cafa3-l-min50/MFO/proteincnn_rerun_min50_mfo_seed0/go_terms_to_ids.json
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: /cta/users/guludogan/profuse/models/profuse-cafa3-l-min50/MFO/proteincnn_rerun_min50_mfo_seed0/checkpoints
+      filename: best_model.ckpt
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: diamond
+    filepath: /cta/users/guludogan/profuse/outputs/deepgocnn_comparison/deepgoplus_ensemble/D2_diamondscore_unrestricted/csv/predictions_MFO.csv

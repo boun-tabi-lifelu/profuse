@@ -1,0 +1,64 @@
+# SPROF-GO (Yuan et al., Brief. Bioinform. 2023) on ESM-1b residue embeddings
+# instead of ProtT5. Train with objective=mcloss; label diffusion is the
+# baseline=label_diffusion step on the saved predictions.
+#
+# Paper settings: Adam lr 2e-4, betas (0.9, 0.99), weight decay 1e-5,
+# batch size 20, <= 30 epochs, early-stopping patience 4, 5 seeds averaged.
+# Fast data path (as in the residue MLP runs), e.g.
+#   +dataset.featurize_in_dataloader=true
+#   +dataset.offset_sampler_index_path=data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap/embeddings_index.json
+#
+# Differences from SPROF-GO: the output MLP uses ReLU without its LayerNorm
+# (SPROF-GO: Linear-LeakyReLU-LayerNorm-Dropout-Linear), default PyTorch
+# init instead of Xavier, no min-max input scaling, and ESM-1b truncates at
+# 1022 residues (SPROF-GO trains on <= 2000).
+defaults:
+  - /pooling@pooling: attention
+  - /prediction_head@heads: common_mlp
+  - /hierarchy_constraint@hierarchy_constraint: max
+  - _self_
+
+_target_: profuse.models.base_model.BaseModel
+
+pooling:
+  input_dim: 1280
+  hidden_dim: 256
+  num_layers: 2
+  num_heads: 8
+  attention_dim: 64
+  dropout: 0.1
+
+heads:
+  input_dim: 2048  # pooling.num_heads * pooling.hidden_dim
+  output_dim: ${dataset.num_classes}
+  hidden_dims: [2048]
+  dropout: 0.1
+  activation: relu
+
+protein_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
+  feature_key: esm1b
+  source_name: esm1b
+  level: residue
+  output_dim: 1280
+
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg:
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: sequence
+    precomputed_cfg:
+      _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
+      feature_key: esm1b
+      level: residue
+      backend: memmap
+      manifest_path: data/embeddings/profuse-cafa5-esm1b-residue-all/manifest.json
+      cache_dir: data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap
+      base_name: embeddings
+      build_if_missing: false
+    trim_residue_to_sequence: true
+
+go_encoder: null
+fusion: null
+go_featuriser: null
+task_transform: null

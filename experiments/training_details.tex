@@ -1,0 +1,116 @@
+\section{Training Details}
+
+Unless stated otherwise, neural experiments use the shared \texttt{profuse.train}
+Hydra defaults: binary cross-entropy objective, AdamW optimizer with learning
+rate \(10^{-3}\) and weight decay \(0\), no learning-rate scheduler, early
+stopping on validation loss with patience 10, and checkpointing of the single
+best validation-loss model as \texttt{best\_model.ckpt}. Checkpoint files are
+weight-only by default. Training is run separately for each GO aspect
+(\texttt{MFO}, \texttt{BPO}, and \texttt{CCO}).
+
+\subsection{Structure-Based Experiments}
+
+The structure-based PDBch experiments cover \texttt{deepfri},
+\texttt{deepfri\_esm}, and the non-neural \texttt{FoldseekBaseline}. The
+\texttt{deepfri} and \texttt{deepfri\_esm} wrappers call
+\texttt{experiments/scripts/run/train\_and\_benchmark\_splits.sh}, which trains
+and evaluates each aspect in sequence.
+
+The neural structure models are trained for 100 epochs with batch size 32. The
+trainer accelerator is set to \texttt{auto}. Optimization uses AdamW with
+learning rate \(10^{-3}\), weight decay \(0\), and no scheduler. Early stopping
+and model selection monitor \texttt{val\_loss}.
+
+\texttt{deepfri} uses a GAT structure encoder with three hidden layers of size
+512, four attention heads, ELU activations, encoder dropout 0.3, CA-only
+protein graphs, \texttt{knn\_10} and \texttt{eps\_10.0} structural edges, sum
+pooling, and a prediction MLP with hidden dimension 512 and dropout 0.3.
+\texttt{deepfri\_esm} keeps the same GAT, pooling, and head setup, but injects
+precomputed residue-level ESM1b embeddings as node features through the memmap
+precomputed-embedding backend.
+
+The \texttt{FoldseekBaseline} is not gradient-trained. It builds a Foldseek
+database over training structures, searches test structures against it, and
+transfers GO labels from aligned training proteins. The documented baseline
+uses \(k=300\), E-value \(10^{-3}\), Foldseek sensitivity 9.5, and either
+percent-identity or TM-score based scoring.
+
+\subsection{DeepGOPlus Family Experiments}
+
+The DeepGOPlus family experiments cover \texttt{deepgoplus} and
+\texttt{deepgoplus\_w\_esm1b}. Commands train one aspect at a time for 50
+epochs. The documented commands do not override \texttt{dataset.batch\_size}, so
+they use the dataset default batch size 16 unless an explicit override is added.
+The default trainer is CUDA-backed, with \texttt{CUDA\_VISIBLE\_DEVICES}
+selecting the visible GPU.
+
+Both models use BCE, AdamW with learning rate \(10^{-3}\), weight decay \(0\),
+and no scheduler. Early stopping and checkpointing monitor \texttt{val\_loss}.
+
+\texttt{deepgoplus} uses one-hot amino-acid sequence inputs with maximum
+sequence length 2000, a CNN encoder with 512 filters and maximum kernel size
+129, and a linear prediction head. \texttt{deepgoplus\_w\_esm1b} uses the same
+CNN and prediction-head shape, but replaces one-hot sequence channels with
+1280-dimensional residue-level ESM1b features loaded from the memmap
+precomputed-embedding backend.
+
+\subsection{CAFA3/CAFA5 Data-Ontology Drift}
+
+The CAFA3/CAFA5 drift runner trains one condition and one aspect at a time. Its
+default training length is 50 epochs. It sets training batch size 128,
+inference batch size 128, dataloader workers 4, and trainer accelerator
+\texttt{auto}. Optimization uses BCE, AdamW with learning rate \(10^{-3}\),
+weight decay \(0\), and no scheduler. Early stopping and checkpointing monitor
+\texttt{val\_loss}.
+
+All drift conditions use pooled ESM1b protein embeddings through
+\texttt{model=esm\_precomputed\_preset}. CAFA3-min10 conditions use the
+\texttt{common\_mlp\_deep} head, with hidden dimensions \([512,512]\) and
+dropout 0.1. For the CAFA5-min10 label space, \texttt{MFO} and \texttt{CCO}
+also use \texttt{common\_mlp\_deep}, while \texttt{BPO} uses
+\texttt{common\_mlp\_large}, with hidden dimensions \([1024,512]\) and dropout
+0.2. The cross-dataset \texttt{d3o3\_to\_d5o5\_min10} condition trains in the
+CAFA3-min10 label space and evaluates on CAFA5-min10 with the inference
+label-space guard disabled.
+
+\subsection{Sequential Component Ablations}
+
+The sequential component-ablation runner trains every requested combination of
+component, objective, and aspect. By default, it uses 50 epochs, training batch
+size 128, inference batch size 128, dataloader workers 4, and trainer
+accelerator \texttt{auto}. It uses AdamW with learning rate \(10^{-3}\), weight
+decay \(0\), and no scheduler. Early stopping and checkpointing monitor
+\texttt{val\_loss}.
+
+The default component set is \texttt{protein\_embedding\_mlp} and
+\texttt{protein\_go\_fusion}; the runner can also be restricted to individual
+components. \texttt{protein\_embedding\_mlp} uses pooled ESM1b protein
+embeddings with encoder dimension 1280 and the \texttt{common\_mlp} prediction
+head by default, i.e. hidden dimension 512 and dropout 0.1.
+\texttt{protein\_go\_fusion} combines pooled ESM1b protein embeddings with
+trainable simple GO embeddings of dimension 256, latent fusion, and a
+classwise-refinement prediction head.
+
+The runner supports \texttt{bce}, \texttt{asl}, \texttt{zlpr}, and
+\texttt{bceclass}. The experiment grid emphasizes BCE and ZLPR comparisons, but
+the script default includes all four objectives unless \texttt{OBJECTIVES} is
+set explicitly.
+
+\subsection{Split-Sensitivity Experiments}
+
+The split-sensitivity experiments use pooled ESM1b protein embeddings through
+\texttt{model=esm\_precomputed\_preset}. Each command trains one aspect at a
+time for 50 epochs. The documented commands do not override
+\texttt{dataset.batch\_size}, so they use the dataset default batch size 16
+unless an explicit override is added. The default trainer is CUDA-backed, with
+\texttt{CUDA\_VISIBLE\_DEVICES} selecting the visible GPU.
+
+Optimization uses BCE, AdamW with learning rate \(10^{-3}\), weight decay \(0\),
+and no scheduler. Early stopping and checkpointing monitor \texttt{val\_loss}.
+
+Head capacity is selected by label-space size. \texttt{common\_mlp} uses hidden
+dimensions \([512]\) and dropout 0.1. \texttt{common\_mlp\_deep} uses hidden
+dimensions \([512,512]\) and dropout 0.1. \texttt{common\_mlp\_large} uses
+hidden dimensions \([1024,512]\) and dropout 0.2. The CAFA3 min10 variants use
+\texttt{common\_mlp\_deep}; the CAFA3 min50, random train/validation, and
+sequence-similarity train/validation variants use \texttt{common\_mlp}.
