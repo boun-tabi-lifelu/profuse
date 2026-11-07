@@ -11,12 +11,6 @@ every test chain counted. Low-homology views: `struct_50`, the 667 test chains w
 (normalised by the test chain) to any training chain is below 0.5, 421 of them without any hit; and `seq_30`, the
 1,717 chains below 30% sequence identity (`nrPDB-GO_test.csv`). `data/test_manifest.csv` holds both.
 
-**Pitfalls fixed on this branch.** Cached graphs kept the labels of the aspect that built them. The ESM-1b memmap
-built from the shards was keyed by file keys (`154L-A_1`) while records use uids (`154l_A`), so every lookup missed and
-the model trained on all-zero features. Feature reads in the main process ran at 0.35-0.7 it/s (8 DataLoader workers:
-~6 it/s). The structural split measured Foldseek sequence identity, so the earlier "TM-score < 0.4" subset (1,379
-chains) was identity < 40%; and the earlier table scored Foldseek's low-homology view only on chains it predicted for.
-
 ## Commands (repository root)
 
 ```bash
@@ -55,20 +49,3 @@ for pred in predictions/pdbch/{structgnn_onehot,structgnn_esm1b,foldseek_*}/pred
     --save-dir results/pdbch/$(basename $(dirname $pred))/$(basename $pred .csv)
 done
 ```
-
-These commands reproduce the reported values at their precision (checked on CCO: F_max/AUPR within .0001, S_min,w
-within .002). The reported scores counted 3,416 test chains, including 5jm5_A, which has no structure, and took IA from
-29,902 training chains; `benchmark run` uses the 3,415 and 29,898 chains with structures.
-
-## Results (F_max,w; StructGNN: mean of five seeds)
-
-| | BPO | CCO | MFO | BPO, TM<0.5 | CCO, TM<0.5 | MFO, TM<0.5 |
-|---|---|---|---|---|---|---|
-| Foldseek (TM-score) | .488 | .525 | .619 | .240 | .258 | .291 |
-| Foldseek (bit score × identity) | .523 | .537 | .663 | .240 | .258 | .295 |
-| StructGNN (One-hot) | .370 | .494 | .410 | .384 | .505 | .367 |
-| StructGNN (ESM-1b) | .491 | .593 | .633 | .458 | .593 | .516 |
-
-On the full test set Foldseek leads StructGNN (ESM-1b) in F_max,w, S_min,w and AUPR_t in BPO and MFO; StructGNN (ESM-1b)
-leads in AUPR_w everywhere and on every metric in CCO. Foldseek predicts for a third of the structurally novel chains;
-there StructGNN (ESM-1b) is best on every metric.
