@@ -157,6 +157,7 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
         foldseek = FoldseekBaseline(
             work_dir=str(work_dir),
             similarity_metric=str(split_cfg.get("foldseek_metric", "qtm_score")),
+            k=int(split_cfg.get("foldseek_k", 1000)),
         )
         return StructuralSimilaritySplit(
             thresholds=thresholds,
