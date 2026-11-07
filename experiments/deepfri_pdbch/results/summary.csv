@@ -20,13 +20,6 @@ DeepFRI (ESM-1b),BPO,Low struct. sim. (TM<0.5),f,0.53022,0.008785613239837025,5
 DeepFRI (ESM-1b),BPO,Low struct. sim. (TM<0.5),f_w,0.4577,0.008173126696680995,5
 DeepFRI (ESM-1b),BPO,Low struct. sim. (TM<0.5),s,51.412220000000005,1.3410435328504442,5
 DeepFRI (ESM-1b),BPO,Low struct. sim. (TM<0.5),s_w,57.00828,1.06785652453876,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),aupr,0.49288,0.010636352758347204,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),aupr_term_macro,0.20078000000000001,0.006821436798798329,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),aupr_w,0.4231,0.009050966799187824,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),f,0.51518,0.00869752838454695,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),f_w,0.45418000000000003,0.00785601680242602,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),s,45.4163,0.8207977765564423,5
-DeepFRI (ESM-1b),BPO,Struct. hit identity <40% (old subset),s_w,50.78002,0.624113793310165,5
 DeepFRI (ESM-1b),CCO,<30% seq. id.,aupr,0.67868,0.01122461580634281,5
 DeepFRI (ESM-1b),CCO,<30% seq. id.,aupr_term_macro,0.29922,0.008040335813882395,5
 DeepFRI (ESM-1b),CCO,<30% seq. id.,aupr_w,0.5866,0.012001458244730125,5
@@ -48,13 +41,6 @@ DeepFRI (ESM-1b),CCO,Low struct. sim. (TM<0.5),f,0.66164,0.011122634579990482,5
 DeepFRI (ESM-1b),CCO,Low struct. sim. (TM<0.5),f_w,0.5926400000000001,0.012658909905675158,5
 DeepFRI (ESM-1b),CCO,Low struct. sim. (TM<0.5),s,8.96238,0.19280139262982596,5
 DeepFRI (ESM-1b),CCO,Low struct. sim. (TM<0.5),s_w,12.433440000000001,0.21086911343295406,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),aupr,0.68828,0.015380897243008953,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),aupr_term_macro,0.2968,0.00889971909669066,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),aupr_w,0.59962,0.015236535039174728,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),f,0.6591,0.005583905443325465,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),f_w,0.58682,0.007597828637183135,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),s,8.09186,0.012115403418789228,5
-DeepFRI (ESM-1b),CCO,Struct. hit identity <40% (old subset),s_w,11.233799999999999,0.05029915506248633,5
 DeepFRI (ESM-1b),MFO,<30% seq. id.,aupr,0.56708,0.019131440092162458,5
 DeepFRI (ESM-1b),MFO,<30% seq. id.,aupr_term_macro,0.49998000000000004,0.006357043337904827,5
 DeepFRI (ESM-1b),MFO,<30% seq. id.,aupr_w,0.50914,0.013499740738251229,5
@@ -76,13 +62,6 @@ DeepFRI (ESM-1b),MFO,Low struct. sim. (TM<0.5),f,0.55552,0.003341706151055189,5
 DeepFRI (ESM-1b),MFO,Low struct. sim. (TM<0.5),f_w,0.51554,0.004376414057193412,5
 DeepFRI (ESM-1b),MFO,Low struct. sim. (TM<0.5),s,6.985519999999999,0.08432992944382178,5
 DeepFRI (ESM-1b),MFO,Low struct. sim. (TM<0.5),s_w,13.344800000000001,0.1020131609156389,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),aupr,0.5640799999999999,0.015702452037818834,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),aupr_term_macro,0.46844,0.006092864679278534,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),aupr_w,0.5104599999999999,0.012588208768526194,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),f,0.59456,0.005135464925398705,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),f_w,0.55184,0.0048164302133426335,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),s,6.4353,0.04060658813542483,5
-DeepFRI (ESM-1b),MFO,Struct. hit identity <40% (old subset),s_w,11.894499999999999,0.05479767330827063,5
 DeepFRI (structure),BPO,<30% seq. id.,aupr,0.36038000000000003,0.004728318940173121,5
 DeepFRI (structure),BPO,<30% seq. id.,aupr_term_macro,0.09018,0.0018322117781522948,5
 DeepFRI (structure),BPO,<30% seq. id.,aupr_w,0.2907,0.0035461246452993937,5
@@ -104,13 +83,6 @@ DeepFRI (structure),BPO,Low struct. sim. (TM<0.5),f,0.46618000000000004,0.004225
 DeepFRI (structure),BPO,Low struct. sim. (TM<0.5),f_w,0.38364,0.006712153156774677,5
 DeepFRI (structure),BPO,Low struct. sim. (TM<0.5),s,54.22134,0.3528121284763352,5
 DeepFRI (structure),BPO,Low struct. sim. (TM<0.5),s_w,60.5225,0.3166819382282479,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),aupr,0.37632,0.0069904935448078485,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),aupr_term_macro,0.08068,0.002953303235362053,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),aupr_w,0.2955,0.005626277632680421,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),f,0.42661999999999994,0.0021428952377566296,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),f_w,0.35604,0.00304762202380807,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),s,49.67912,0.247122281472148,5
-DeepFRI (structure),BPO,Struct. hit identity <40% (old subset),s_w,55.0904,0.25054056557771437,5
 DeepFRI (structure),CCO,<30% seq. id.,aupr,0.5506800000000001,0.011625704279741531,5
 DeepFRI (structure),CCO,<30% seq. id.,aupr_term_macro,0.15764,0.004927778404108697,5
 DeepFRI (structure),CCO,<30% seq. id.,aupr_w,0.44523999999999997,0.008873725260565598,5
@@ -132,13 +104,6 @@ DeepFRI (structure),CCO,Low struct. sim. (TM<0.5),f,0.58746,0.005350046728767896
 DeepFRI (structure),CCO,Low struct. sim. (TM<0.5),f_w,0.50456,0.003260061349116013,5
 DeepFRI (structure),CCO,Low struct. sim. (TM<0.5),s,10.43126,0.1704293049918358,5
 DeepFRI (structure),CCO,Low struct. sim. (TM<0.5),s_w,14.036079999999998,0.14310126484416497,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),aupr,0.5652999999999999,0.008104011352410637,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),aupr_term_macro,0.1318,0.005306599664568639,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),aupr_w,0.4633,0.006817990906418099,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),f,0.5764199999999999,0.007251689458326263,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),f_w,0.48866,0.004112541793100707,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),s,9.598600000000001,0.1502400246272608,5
-DeepFRI (structure),CCO,Struct. hit identity <40% (old subset),s_w,12.964920000000001,0.10285055663437094,5
 DeepFRI (structure),MFO,<30% seq. id.,aupr,0.33986,0.004731595925266644,5
 DeepFRI (structure),MFO,<30% seq. id.,aupr_term_macro,0.21616,0.006161412175792165,5
 DeepFRI (structure),MFO,<30% seq. id.,aupr_w,0.27994,0.005004298152588428,5
@@ -160,13 +125,6 @@ DeepFRI (structure),MFO,Low struct. sim. (TM<0.5),f,0.41032,0.008316068782784321
 DeepFRI (structure),MFO,Low struct. sim. (TM<0.5),f_w,0.36658,0.00912315734819915,5
 DeepFRI (structure),MFO,Low struct. sim. (TM<0.5),s,8.9237,0.08601674255631891,5
 DeepFRI (structure),MFO,Low struct. sim. (TM<0.5),s_w,15.996080000000001,0.12835375724925233,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),aupr,0.32766,0.004938927008976757,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),aupr_term_macro,0.17002,0.00667734977367517,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),aupr_w,0.27774,0.004521393590476271,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),f,0.39264,0.004145238231995844,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),f_w,0.33927999999999997,0.004830838436544945,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),s,9.337439999999999,0.04803387346446298,5
-DeepFRI (structure),MFO,Struct. hit identity <40% (old subset),s_w,15.80726,0.10612232564357099,5
 Foldseek (TM-score),BPO,<30% seq. id.,aupr,0.2724,,1
 Foldseek (TM-score),BPO,<30% seq. id.,aupr_term_macro,0.1916,,1
 Foldseek (TM-score),BPO,<30% seq. id.,aupr_w,0.2461,,1
@@ -188,13 +146,6 @@ Foldseek (TM-score),BPO,Low struct. sim. (TM<0.5),f,0.2689,,1
 Foldseek (TM-score),BPO,Low struct. sim. (TM<0.5),f_w,0.2396,,1
 Foldseek (TM-score),BPO,Low struct. sim. (TM<0.5),s,63.4886,,1
 Foldseek (TM-score),BPO,Low struct. sim. (TM<0.5),s_w,65.0635,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),aupr,0.2391,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),aupr_term_macro,0.164,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),aupr_w,0.2129,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),f,0.4378,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),f_w,0.3977,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),s,49.761,,1
-Foldseek (TM-score),BPO,Struct. hit identity <40% (old subset),s_w,53.4526,,1
 Foldseek (TM-score),CCO,<30% seq. id.,aupr,0.2913,,1
 Foldseek (TM-score),CCO,<30% seq. id.,aupr_term_macro,0.2332,,1
 Foldseek (TM-score),CCO,<30% seq. id.,aupr_w,0.2528,,1
@@ -216,13 +167,6 @@ Foldseek (TM-score),CCO,Low struct. sim. (TM<0.5),f,0.2922,,1
 Foldseek (TM-score),CCO,Low struct. sim. (TM<0.5),f_w,0.258,,1
 Foldseek (TM-score),CCO,Low struct. sim. (TM<0.5),s,15.0565,,1
 Foldseek (TM-score),CCO,Low struct. sim. (TM<0.5),s_w,16.9401,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),aupr,0.2531,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),aupr_term_macro,0.1954,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),aupr_w,0.2159,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),f,0.4836,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),f_w,0.432,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),s,11.2915,,1
-Foldseek (TM-score),CCO,Struct. hit identity <40% (old subset),s_w,13.5524,,1
 Foldseek (TM-score),MFO,<30% seq. id.,aupr,0.3157,,1
 Foldseek (TM-score),MFO,<30% seq. id.,aupr_term_macro,0.4591,,1
 Foldseek (TM-score),MFO,<30% seq. id.,aupr_w,0.2878,,1
@@ -244,13 +188,6 @@ Foldseek (TM-score),MFO,Low struct. sim. (TM<0.5),f,0.314,,1
 Foldseek (TM-score),MFO,Low struct. sim. (TM<0.5),f_w,0.2911,,1
 Foldseek (TM-score),MFO,Low struct. sim. (TM<0.5),s,8.6281,,1
 Foldseek (TM-score),MFO,Low struct. sim. (TM<0.5),s_w,15.5997,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),aupr,0.2906,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),aupr_term_macro,0.397,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),aupr_w,0.2673,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),f,0.5254,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),f_w,0.4937,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),s,6.9001,,1
-Foldseek (TM-score),MFO,Struct. hit identity <40% (old subset),s_w,12.4513,,1
 Foldseek (bitscore x identity),BPO,<30% seq. id.,aupr,0.2855,,1
 Foldseek (bitscore x identity),BPO,<30% seq. id.,aupr_term_macro,0.2092,,1
 Foldseek (bitscore x identity),BPO,<30% seq. id.,aupr_w,0.2605,,1
@@ -272,13 +209,6 @@ Foldseek (bitscore x identity),BPO,Low struct. sim. (TM<0.5),f,0.269,,1
 Foldseek (bitscore x identity),BPO,Low struct. sim. (TM<0.5),f_w,0.2396,,1
 Foldseek (bitscore x identity),BPO,Low struct. sim. (TM<0.5),s,63.0756,,1
 Foldseek (bitscore x identity),BPO,Low struct. sim. (TM<0.5),s_w,64.6342,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),aupr,0.253,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),aupr_term_macro,0.1806,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),aupr_w,0.2269,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),f,0.4518,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),f_w,0.412,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),s,48.8943,,1
-Foldseek (bitscore x identity),BPO,Struct. hit identity <40% (old subset),s_w,52.6764,,1
 Foldseek (bitscore x identity),CCO,<30% seq. id.,aupr,0.2971,,1
 Foldseek (bitscore x identity),CCO,<30% seq. id.,aupr_term_macro,0.2492,,1
 Foldseek (bitscore x identity),CCO,<30% seq. id.,aupr_w,0.2602,,1
@@ -300,13 +230,6 @@ Foldseek (bitscore x identity),CCO,Low struct. sim. (TM<0.5),f,0.2924,,1
 Foldseek (bitscore x identity),CCO,Low struct. sim. (TM<0.5),f_w,0.2582,,1
 Foldseek (bitscore x identity),CCO,Low struct. sim. (TM<0.5),s,15.0953,,1
 Foldseek (bitscore x identity),CCO,Low struct. sim. (TM<0.5),s_w,17.0027,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),aupr,0.2593,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),aupr_term_macro,0.203,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),aupr_w,0.2228,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),f,0.4906,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),f_w,0.4397,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),s,11.1837,,1
-Foldseek (bitscore x identity),CCO,Struct. hit identity <40% (old subset),s_w,13.4283,,1
 Foldseek (bitscore x identity),MFO,<30% seq. id.,aupr,0.3258,,1
 Foldseek (bitscore x identity),MFO,<30% seq. id.,aupr_term_macro,0.486,,1
 Foldseek (bitscore x identity),MFO,<30% seq. id.,aupr_w,0.3007,,1
@@ -328,10 +251,3 @@ Foldseek (bitscore x identity),MFO,Low struct. sim. (TM<0.5),f,0.3175,,1
 Foldseek (bitscore x identity),MFO,Low struct. sim. (TM<0.5),f_w,0.2954,,1
 Foldseek (bitscore x identity),MFO,Low struct. sim. (TM<0.5),s,8.5818,,1
 Foldseek (bitscore x identity),MFO,Low struct. sim. (TM<0.5),s_w,15.4964,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),aupr,0.3015,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),aupr_term_macro,0.4253,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),aupr_w,0.2807,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),f,0.5428,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),f_w,0.5134,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),s,6.6756,,1
-Foldseek (bitscore x identity),MFO,Struct. hit identity <40% (old subset),s_w,12.0425,,1
