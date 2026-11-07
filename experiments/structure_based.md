@@ -9,9 +9,10 @@ This note covers the structure-based PDBch experiments:
 > The five-seed runs and Foldseek comparison reported in the paper, scored with the protocol of the main tables and
 > on a structural-novelty subset (best Foldseek TM-score to training < 0.5), are in
 > [deepfri_pdbch/README.md](deepfri_pdbch/README.md). Read it before running `deepfri_esm`: the ESM-1b memmap needs a
-> uid-keyed index (`deepfri_pdbch/remap_memmap_index.py`), otherwise the model trains on all-zero features. Both
-> configs now use the DeepFRI 10 Å contact map only (`edge_types: [eps_10.0]`). The `test_lt_*` / `struct_*` subsets
-> written by the structural-similarity split use Foldseek sequence identity unless `foldseek_metric=tm_score` is set.
+> uid-keyed index, otherwise the model trains on all-zero features. Both configs now use the DeepFRI 10 Å contact map
+> only (`edge_types: [eps_10.0]`). The structural-similarity split now measures similarity as the query-normalised
+> TM-score (`foldseek_metric: qtm_score`, the default). Splits and `test_lt_*` / `struct_*` subsets built before
+> 2026-11 used Foldseek sequence identity (`pident`), so their thresholds are identity fractions, not TM-scores.
 
 Use the shared conventions in [experiments_overview.md](experiments_overview.md)
 first. The current training path is script-first: the model scripts delegate to

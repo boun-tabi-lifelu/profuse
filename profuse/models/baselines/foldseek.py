@@ -14,7 +14,9 @@ from profuse.models.baselines.utils import (
     run_command_with_error_handling,
 )
 
-_VALID_SIMILARITY_METRICS = ("pident", "tm_score")
+_VALID_SIMILARITY_METRICS = ("pident", "tm_score", "qtm_score")
+# Foldseek output field that carries each similarity metric.
+_SIMILARITY_FIELDS = {"tm_score": "alntmscore", "qtm_score": "qtmscore"}
 _CUDA_DISABLED_VALUES = {"", "-1", "none", "void", "novisibledevices"}
 
 logger = logging.getLogger(__name__)
@@ -47,7 +49,7 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         evalue_threshold: float = 1e-3,
         sensitivity: float = 9.5,
         foldseek_exe: str = "foldseek",
-        outfmt: str = "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore",
+        outfmt: str = "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore,qtmscore",
         work_dir: str = "./models/baselines/foldseek",
         db_basename: str = "foldseek_db",
         db_input_dir: str | None = None,
@@ -66,8 +68,8 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             sensitivity: Foldseek -s parameter (float).
             foldseek_exe: Foldseek executable (default: "foldseek").
             outfmt: Foldseek --format-output string.  Must contain the fields
-                    used by AlignmentHit.  Default includes ``alntmscore`` so
-                    TM-score is always available.
+                    used by AlignmentHit.  Default includes ``alntmscore`` and
+                    ``qtmscore`` so both TM-score variants are available.
             work_dir: Directory to store DB and tmp files.
             db_basename: Basename for Foldseek DB.
             db_input_dir: Path to structure collection for training DB.
@@ -75,13 +77,18 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             query_input_dir: Directory containing structure files for queries.
             structure_suffix: Suffix appended to protein_id for query structure
                               files, e.g. ".pdb" or ".cif".
-            similarity_metric: Which structural metric to expose per hit.
-                               ``"pident"`` (default) uses percent identity;
-                               ``"tm_score"`` uses Foldseek's alntmscore (0–1).
-                               When ``"tm_score"`` is selected, ``alntmscore``
-                               must be present in *outfmt* and the scoring
-                               scheme should be ``"tm_score"`` or
-                               ``"max_tm_score"``.
+            similarity_metric: Which metric max_similarity_to_train (and the
+                               structural splits built on it) reports per hit.
+                               ``"pident"`` (default) is the percent sequence identity
+                               of the structural alignment, not a structural measure;
+                               ``"tm_score"`` is Foldseek's alntmscore (0–1, normalised
+                               by the alignment length, so high for short partial
+                               alignments); ``"qtm_score"`` is Foldseek's qtmscore (0–1,
+                               TM-score normalised by the query length), the usual
+                               measure of structural novelty (TM-score < 0.5: no
+                               same-fold template). The selected field must be in
+                               *outfmt*. It does not change annotation transfer: the
+                               TM-score scoring schemes use alntmscore.
             use_gpu: ``True`` forces ``--gpu 1``, ``False`` disables GPU,
                      and ``None`` auto-enables GPU when a CUDA device is visible.
         """
@@ -108,11 +115,12 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         self.use_gpu = self._resolve_use_gpu(use_gpu)
         self.search_db_path = self.db_path
 
-        # Validate that alntmscore is in outfmt when tm_score is selected
-        if similarity_metric == "tm_score" and "alntmscore" not in outfmt.split(","):
+        # The selected TM-score variant must be in the Foldseek output.
+        field = _SIMILARITY_FIELDS.get(similarity_metric)
+        if field is not None and field not in outfmt.split(","):
             raise ValueError(
-                "similarity_metric='tm_score' requires 'alntmscore' to be present "
-                "in outfmt. Add 'alntmscore' to the outfmt string."
+                f"similarity_metric='{similarity_metric}' requires '{field}' to be present "
+                f"in outfmt. Add '{field}' to the outfmt string."
             )
 
         self.db_input_dir = db_input_dir
@@ -285,9 +293,8 @@ class FoldseekBaseline(AlignmentBasedBaseline):
             self.search_db_path = self.db_path
 
     def _resolve_similarity_field(self, metric: str) -> Optional[str]:
-        if metric == "tm_score":
-            return "alntmscore" if "alntmscore" in self._field_idx else None
-        return metric if metric in self._field_idx else None
+        field = _SIMILARITY_FIELDS.get(metric, metric)
+        return field if field in self._field_idx else None
 
     # ------------------------------------------------------------------ #
     # Database creation

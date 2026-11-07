@@ -209,7 +209,7 @@ def main(cfg: DictConfig):
         foldseek_sensitivity=cfg.baseline.get("foldseek_sensitivity", 9.5),
         foldseek_outfmt=cfg.baseline.get(
             "foldseek_outfmt",
-            "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore",
+            "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore,qtmscore",
         ),
         db_input_dir=cfg.baseline.get("db_input_dir", None),
         query_input_dir=cfg.baseline.get("query_input_dir", None),

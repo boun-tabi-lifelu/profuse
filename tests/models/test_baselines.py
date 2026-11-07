@@ -180,6 +180,20 @@ class TestFoldseekBaseline:
         )
 
     @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_similarity_metric_maps_to_foldseek_field(self, _mock_check, temp_work_dir):
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), similarity_metric="qtm_score")
+
+        assert baseline._resolve_similarity_field("qtm_score") == "qtmscore"   # TM-score normalised by the query
+        assert baseline._resolve_similarity_field("tm_score") == "alntmscore"
+        assert baseline._resolve_similarity_field("pident") == "pident"
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_qtm_score_requires_qtmscore_in_outfmt(self, _mock_check, temp_work_dir):
+        with pytest.raises(ValueError, match="qtmscore"):
+            FoldseekBaseline(work_dir=str(temp_work_dir), similarity_metric="qtm_score",
+                             outfmt="query,target,evalue,bits,pident,alntmscore")
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
     def test_is_gpu_runtime_error_ignores_command_gpu_flag_text(self, _mock_check, temp_work_dir):
         baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=True)
 
@@ -288,9 +302,9 @@ class TestFoldseekBaseline:
             if operation_name == "Foldseek batch convertalis":
                 Path(cmd[5]).write_text(
                     "\n".join([
-                        "Q1\tTR1\t1e-10\t100\t90\t42\t100\t110\t95\t0.30",
-                        "Q1\tTR2\t1e-20\t120\t95\t55\t100\t120\t98\t0.50",
-                        "Q2\tTR1\t1e-5\t80\t70\t10\t90\t110\t70\t0.20",
+                        "Q1\tTR1\t1e-10\t100\t90\t42\t100\t110\t95\t0.30\t0.28",
+                        "Q1\tTR2\t1e-20\t120\t95\t55\t100\t120\t98\t0.50\t0.45",
+                        "Q2\tTR1\t1e-5\t80\t70\t10\t90\t110\t70\t0.20\t0.15",
                     ])
                     + "\n"
                 )
@@ -395,8 +409,8 @@ class TestFoldseekBaseline:
                 Path(cmd[5]).write_text(
                     "\n".join(
                         [
-                            "Q1\tTR1\t1e-10\t100\t90\t50\t100\t110\t95\t0.30",
-                            "Q2\tTR2\t1e-20\t120\t95\t60\t100\t120\t98\t0.50",
+                            "Q1\tTR1\t1e-10\t100\t90\t50\t100\t110\t95\t0.30\t0.28",
+                            "Q2\tTR2\t1e-20\t120\t95\t60\t100\t120\t98\t0.50\t0.45",
                         ]
                     )
                     + "\n"
