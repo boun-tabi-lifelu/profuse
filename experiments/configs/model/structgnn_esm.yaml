@@ -1,9 +1,9 @@
 defaults:
   - /pooling@pooling: mean
-  - /prediction_head@heads: deepfri
+  - /prediction_head@heads: structgnn
   - _self_
 
-# DeepFRI variant with precomputed residue embeddings as node features.
+# StructGNN with precomputed residue embeddings (ESM-1b) as node features.
 _target_: profuse.models.base_model.BaseModel
 
 # Normalize the pooled protein vector before the head. With SumPooling this
@@ -24,7 +24,7 @@ protein_encoder:
   heads: 4
   return_concat: true
   use_layernorm: true
-  source_tag: deepfri_esm
+  source_tag: structgnn_esm
 
 go_encoder: null
 fusion: null
@@ -37,7 +37,7 @@ featuriser:
       _target_: profuse.features.featurizer.StructureConfig
       representation: ca
       scalar_node_features: []
-      # Same structural edges as `deepfri` (DeepFRI 10 A Calpha contact map), so the
+      # Same structural edges as `structgnn` (DeepFRI 10 A Calpha contact map), so the
       # two models differ only in node features.
       edge_types: [eps_10.0]
       scalar_edge_features: [edge_distance]

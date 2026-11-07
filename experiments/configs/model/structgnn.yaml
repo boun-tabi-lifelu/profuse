@@ -1,9 +1,9 @@
 defaults:
   - /pooling@pooling: mean
-  - /prediction_head@heads: deepfri
+  - /prediction_head@heads: structgnn
   - _self_
 
-# DeepFRI: GNN on protein contact graphs -> sum pooling -> MLP head
+# StructGNN: DeepFRI-style GAT on the C-alpha contact map -> mean pooling -> MLP head
 _target_: profuse.models.base_model.BaseModel
 
 protein_encoder:
@@ -19,7 +19,7 @@ protein_encoder:
   heads: 4
   return_concat: true
   use_layernorm: true
-  source_tag: deepfri
+  source_tag: structgnn
 
 featuriser:
   _target_: profuse.features.featurizer.ProteinFeaturizer

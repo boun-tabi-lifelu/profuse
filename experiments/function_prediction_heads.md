@@ -124,10 +124,10 @@ They use
 So the current default experiment config and the model-side DeepGOPlus default
 are now aligned to the paper-style one-hidden-layer classifier.
 
-### `deepfri` and `deepfri_esm`
+### `structgnn` and `structgnn_esm`
 
 They use
-[deepfri_paper.yaml](profuse/experiments/configs/prediction_head/deepfri_paper.yaml):
+[structgnn.yaml](profuse/experiments/configs/prediction_head/structgnn.yaml):
 
 - input dim: `1536`
 - output dim: `${dataset.num_classes}`
@@ -223,8 +223,8 @@ This means the same head preset can now be reused across:
 
 - `deepgoplus`
 - `deepgoplus_w_esm1b`
-- `deepfri`
-- `deepfri_esm`
+- `structgnn`
+- `structgnn_esm`
 - `po2go_precomputed`
 
 without manually hardcoding `8192`, `1536`, or `${dataset.num_classes}` in
@@ -264,7 +264,7 @@ while keeping head capacity closer across families.
 It does not make all models perfectly identical at the prediction layer
 semantics level.
 
-- `deepgoplus`, `deepfri`, and pooled-ESM classifiers feed one protein
+- `deepgoplus`, `structgnn`, and pooled-ESM classifiers feed one protein
   embedding into the head and predict all classes directly.
 - `po2go_precomputed` feeds classwise fusion scores into the head and refines
   them.
@@ -301,7 +301,7 @@ For preset-builder models:
 - [common_mlp_large.yaml](profuse/profuse/conf/prediction_head/common_mlp_large.yaml)
 - [deepgoplus_paper.yaml](profuse/experiments/configs/prediction_head/deepgoplus_paper.yaml)
 - [deepgoplus_linear.yaml](profuse/experiments/configs/prediction_head/deepgoplus_linear.yaml)
-- [deepfri_paper.yaml](profuse/experiments/configs/prediction_head/deepfri_paper.yaml)
+- [structgnn.yaml](profuse/experiments/configs/prediction_head/structgnn.yaml)
 - [po2go_refine.yaml](profuse/experiments/configs/prediction_head/po2go_refine.yaml)
 - [interlabelgo_linear.yaml](profuse/experiments/configs/prediction_head/interlabelgo_linear.yaml)
 - [interlabelgo_paper.yaml](profuse/experiments/configs/fusion/interlabelgo_paper.yaml)

@@ -12,7 +12,7 @@ The scripts are organized around shared split runners in `experiments/scripts/ru
 - `run/baseline_and_benchmark_splits.sh`: baseline train/eval per split, then benchmark.
 - `run/ensemble_and_benchmark_splits.sh`: ensemble inference per split, then benchmark.
 
-Model-specific scripts under `deepgoplus/`, `po2go/`, `deepfri/`, `diamond/`, and `mmseqs2/` are thin wrappers around these shared runners.
+Model-specific scripts under `deepgoplus/`, `po2go/`, `structgnn/`, `diamond/`, and `mmseqs2/` are thin wrappers around these shared runners.
 
 ## Why this layout
 
@@ -36,7 +36,7 @@ All wrappers accept extra args and pass them to the shared runner, for example:
 
 ```bash
 bash experiments/scripts/deepgoplus/lifelu/cafa3/run_deepgoplus_s50.sh --dry-run
-bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh --benchmark-cpus 16
+bash experiments/scripts/structgnn/lifelu/pdbch/run_structgnn.sh --benchmark-cpus 16
 ```
 
 ## Canonical runner examples

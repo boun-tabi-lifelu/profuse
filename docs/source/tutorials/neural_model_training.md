@@ -71,14 +71,14 @@ python -m profuse.train \
   exp_name=po2go_transformer_cafa3_bpo
 ```
 
-### DeepFRI (structure)
+### StructGNN (DeepFRI-style structure GNN)
 
 ```bash
 python -m profuse.train \
-  model=deepfri \
+  model=structgnn \
   dataset=pdb \
   dataset.aspect=MFO \
-  exp_name=deepfri_pdb_mfo
+  exp_name=structgnn_pdb_mfo
 ```
 
 ### Common overrides
