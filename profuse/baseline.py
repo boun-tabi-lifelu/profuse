@@ -114,6 +114,14 @@ def _push_baseline_to_hub_if_requested(
     logger.info("Pushed baseline artifacts to HF Hub: %s", repo_id)
 
 
+def _foldseek_aligner(model: Baseline) -> Optional[FoldseekBaseline]:
+    """The Foldseek baseline doing the searches: the model itself or its aligner."""
+    for candidate in (model, getattr(model, "aligner", None)):
+        if isinstance(candidate, FoldseekBaseline):
+            return candidate
+    return None
+
+
 def _resolve_foldseek_structures_dir(
     cfg: DictConfig,
     mgr: Optional[ProteinDatasetManager] = None,
@@ -216,6 +224,7 @@ def main(cfg: DictConfig):
         structure_suffix=cfg.baseline.get("structure_suffix", ".pdb"),
         similarity_metric=cfg.baseline.get("similarity_metric", "pident"),
         foldseek_use_gpu=cfg.baseline.get("foldseek_use_gpu", None),
+        aligner=cfg.baseline.get("aligner", "diamond"),
         diffusion_lambda=cfg.baseline.get("diffusion_lambda", 1.0),
         identity_cutoff=cfg.baseline.get("identity_cutoff", 0.1),
         prior_predictions=cfg.baseline.get("prior_predictions", None),
@@ -256,7 +265,7 @@ def main(cfg: DictConfig):
     if mode == "inference":
         logger.info("Running in INFERENCE mode.")
 
-        is_foldseek = baseline_cfg.baseline_type == "foldseek"
+        is_foldseek = _foldseek_aligner(model) is not None
         query_dir: Optional[Path] = None
         if fasta_path is not None:
             fasta_path = Path(fasta_path)
@@ -265,7 +274,7 @@ def main(cfg: DictConfig):
             query_dir_raw = cfg.baseline.get("query_input_dir", None)
             if not query_dir_raw:
                 raise ValueError(
-                    "mode='inference' with baseline.baseline_type=foldseek "
+                    "mode='inference' with a Foldseek baseline or aligner "
                     "requires cfg.baseline.query_input_dir."
                 )
 
@@ -301,9 +310,9 @@ def main(cfg: DictConfig):
                 baseline_type=baseline_cfg.baseline_type,
             )
             if is_foldseek:
-                assert isinstance(model, FoldseekBaseline)
-                model.query_input_dir = str(query_dir)
-                model.structure_suffix = baseline_cfg.structure_suffix
+                foldseek = _foldseek_aligner(model)
+                foldseek.query_input_dir = str(query_dir)
+                foldseek.structure_suffix = baseline_cfg.structure_suffix
         else:
             # Check if training database exists, if not build it automatically
             train_records_path = Path(baseline_cfg.work_dir) / "train_records.pkl"
@@ -340,23 +349,23 @@ def main(cfg: DictConfig):
                     len(train_dataset.records),
                 )
                 if is_foldseek:
-                    assert isinstance(model, FoldseekBaseline)
+                    foldseek = _foldseek_aligner(model)
                     structures_dir = _resolve_foldseek_structures_dir(cfg, mgr)
-                    model.prepare_training_structure_dir(
+                    foldseek.prepare_training_structure_dir(
                         train_dataset,
                         structures_dir=structures_dir,
                         structure_suffix=baseline_cfg.structure_suffix,
                     )
-                    model.query_input_dir = str(query_dir)
-                    model.structure_suffix = baseline_cfg.structure_suffix
+                    foldseek.query_input_dir = str(query_dir)
+                    foldseek.structure_suffix = baseline_cfg.structure_suffix
                 model.train(train_dataset)
                 logger.info("Training database built successfully!")
             else:
                 logger.info("Found existing training database at %s", train_records_path)
                 if is_foldseek:
-                    assert isinstance(model, FoldseekBaseline)
-                    model.query_input_dir = str(query_dir)
-                    model.structure_suffix = baseline_cfg.structure_suffix
+                    foldseek = _foldseek_aligner(model)
+                    foldseek.query_input_dir = str(query_dir)
+                    foldseek.structure_suffix = baseline_cfg.structure_suffix
 
         if hasattr(model, "ensure_train_records_loaded"):
             model.ensure_train_records_loaded()
@@ -474,10 +483,10 @@ def main(cfg: DictConfig):
         baseline_cfg.baseline_type,
         len(train_dataset.records),
     )
-    if baseline_cfg.baseline_type == "foldseek":
-        assert isinstance(model, FoldseekBaseline)
+    foldseek = _foldseek_aligner(model)
+    if foldseek is not None:
         structures_dir = _resolve_foldseek_structures_dir(cfg, mgr)
-        model.prepare_dataset_structure_dirs(
+        foldseek.prepare_dataset_structure_dirs(
             train_dataset,
             test_dataset,
             structures_dir=structures_dir,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, asdict
 from typing import Literal, Dict, Any, Optional
 
+from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
 from profuse.models.baselines.base import Baseline
 from profuse.models.baselines.naive import NaiveBaseline
 from profuse.models.baselines.blast import BlastBaseline
@@ -15,6 +16,7 @@ from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 
 
 BaselineType = Literal["naive", "blast", "diamond", "mmseqs2", "foldseek", "label_diffusion"]
+AlignerType = Literal["blast", "diamond", "mmseqs2", "foldseek"]
 
 ScoringScheme = Literal[
     "best_hit",
@@ -66,7 +68,9 @@ class BaselineConfig:
     similarity_metric: Literal["pident", "tm_score"] = "pident"
     foldseek_use_gpu: Optional[bool] = None
 
-    # Label diffusion (baseline_type="label_diffusion")
+    # Label diffusion (baseline_type="label_diffusion"); the aligner is built
+    # from the tool-specific knobs above.
+    aligner: AlignerType = "diamond"
     diffusion_lambda: float = 1.0
     identity_cutoff: float = 0.1
     prior_predictions: Optional[str] = None
@@ -81,18 +85,9 @@ class BaselineConfig:
         return asdict(self)
 
 
-def create_baseline(cfg: BaselineConfig) -> Baseline:
-    """
-    Factory that builds the correct baseline model from a BaselineConfig.
-
-    Returns:
-        An instance of NaiveBaseline / BlastBaseline / DiamondBaseline / MMSeqs2Baseline
-    """
-    if cfg.baseline_type == "naive":
-        # Assume NaiveBaseline only needs max_predictions (or nothing)
-        return NaiveBaseline(max_predictions=cfg.max_predictions)
-
-    if cfg.baseline_type == "blast":
+def _create_aligner(cfg: BaselineConfig, baseline_type: str) -> AlignmentBasedBaseline:
+    """BLAST / DIAMOND / MMseqs2 / Foldseek baseline built from ``cfg``."""
+    if baseline_type == "blast":
         return BlastBaseline(
             scoring_scheme=cfg.scoring_scheme,
             k=cfg.k,
@@ -103,7 +98,7 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
             db_basename=cfg.db_basename,
         )
 
-    if cfg.baseline_type == "diamond":
+    if baseline_type == "diamond":
         return DiamondBaseline(
             max_predictions=cfg.max_predictions,
             scoring_scheme=cfg.scoring_scheme,
@@ -116,25 +111,7 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
             db_basename=cfg.db_basename,
         )
 
-    if cfg.baseline_type == "label_diffusion":
-        return LabelDiffusionBaseline(
-            lamda=cfg.diffusion_lambda,
-            identity_cutoff=cfg.identity_cutoff,
-            prior_predictions=cfg.prior_predictions,
-            prior_label_map=cfg.prior_label_map,
-            min_score=cfg.min_score,
-            max_predictions=cfg.max_predictions,
-            scoring_scheme=cfg.scoring_scheme,
-            k=cfg.k,
-            coverage_threshold=cfg.coverage_threshold,
-            evalue_threshold=cfg.e_value,
-            sensitivity=cfg.sensitivity,
-            diamond_exe=cfg.diamond_exe,
-            work_dir=cfg.work_dir,
-            db_basename=cfg.db_basename,
-        )
-
-    if cfg.baseline_type == "mmseqs2":
+    if baseline_type == "mmseqs2":
         return MMSeqs2Baseline(
             scoring_scheme=cfg.scoring_scheme,
             k=cfg.k,
@@ -146,7 +123,7 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
             db_basename=cfg.db_basename,
         )
 
-    if cfg.baseline_type == "foldseek":
+    if baseline_type == "foldseek":
         return FoldseekBaseline(
             max_predictions=cfg.max_predictions,
             scoring_scheme=cfg.scoring_scheme,
@@ -164,5 +141,33 @@ def create_baseline(cfg: BaselineConfig) -> Baseline:
             similarity_metric=cfg.similarity_metric,
             use_gpu=cfg.foldseek_use_gpu,
         )
+
+    raise ValueError(f"Unknown aligner: {baseline_type}")
+
+
+def create_baseline(cfg: BaselineConfig) -> Baseline:
+    """
+    Factory that builds the correct baseline model from a BaselineConfig.
+
+    Returns:
+        An instance of NaiveBaseline / BlastBaseline / DiamondBaseline /
+        MMSeqs2Baseline / FoldseekBaseline / LabelDiffusionBaseline
+    """
+    if cfg.baseline_type == "naive":
+        # Assume NaiveBaseline only needs max_predictions (or nothing)
+        return NaiveBaseline(max_predictions=cfg.max_predictions)
+
+    if cfg.baseline_type == "label_diffusion":
+        return LabelDiffusionBaseline(
+            aligner=_create_aligner(cfg, cfg.aligner),
+            lamda=cfg.diffusion_lambda,
+            identity_cutoff=cfg.identity_cutoff,
+            prior_predictions=cfg.prior_predictions,
+            prior_label_map=cfg.prior_label_map,
+            min_score=cfg.min_score,
+        )
+
+    if cfg.baseline_type in ("blast", "diamond", "mmseqs2", "foldseek"):
+        return _create_aligner(cfg, cfg.baseline_type)
 
     raise ValueError(f"Unknown baseline_type: {cfg.baseline_type}")

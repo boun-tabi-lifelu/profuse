@@ -59,6 +59,10 @@ class BlastBaseline(AlignmentBasedBaseline):
             f"evalue_threshold={self.evalue_threshold}, "
             f"max_predictions={self.max_predictions}, "
             f"work_dir={self.work_dir}, db_basename={self.db_basename}")
+
+    def _extra_config(self) -> Dict[str, Any]:
+        return {"blast_exe": self.blast_exe, "outfmt": self.outfmt}
+
     # ------------------------------------------------------------------ #
     # Database creation
     # ------------------------------------------------------------------ #

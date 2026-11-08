@@ -4,18 +4,23 @@ Port of SPROF-GO's ``script/label_diffusion.py`` (Yuan et al., Brief.
 Bioinform. 2023, https://github.com/biomed-AI/SPROF-GO, MIT licence), which
 implements the S2F diffusion (Torres et al., Bioinformatics 2021):
 
-1. DIAMOND-search the queries against the annotated reference set; reference
-   hits above ``identity_cutoff`` become seeds.
-2. Build a homology graph over seeds + queries from an all-vs-all DIAMOND
-   search (edge weight = max sequence identity, self = 1).
+1. Search the queries against the annotated reference set; reference hits
+   above ``identity_cutoff`` become seeds.
+2. Build a homology graph over seeds + queries from an all-vs-all search
+   (edge weight = max similarity per pair, self = 1).
 3. Re-weight edges with the Jaccard similarity of neighbourhoods, normalise
    by degree and form the graph Laplacian ``L``.
 4. Diffuse: ``F = (I + lambda * L)^-1 [Y_seeds; P_queries]`` and return the
    query rows. ``P_queries`` are prior scores (e.g. a model's predictions);
    without a prior they are zero and only seed labels are propagated.
 
+Both searches run with one alignment baseline (BLAST, DIAMOND, MMseqs2 or
+Foldseek) and its settings; SPROF-GO uses DIAMOND --very-sensitive with 25
+targets and e-value 1e-3. The similarity is the alignment's sequence identity,
+or Foldseek's alntmscore when that aligner's ``similarity_metric='tm_score'``.
+
 Differences from the reference code: the graph diagonal is set to 1
-explicitly (the original relies on DIAMOND self-hits), FASTA headers use
+explicitly (the original relies on DIAMOND self-hits), graph nodes get
 internal ids, and the query rows of ``(I + lambda * L)^-1`` come from sparse
 LU solves instead of a full sparse inverse. The diffusion is transductive
 over each prediction batch (``evaluate_dataset`` batches 5000 queries, the
@@ -24,7 +29,6 @@ same cap SPROF-GO's predict.py uses).
 
 import json
 import logging
-import os
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -35,70 +39,27 @@ import scipy.sparse as ssp
 from scipy.sparse.linalg import splu
 
 from profuse.label_space import load_prediction_label_map, normalize_label2id
+from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
+from profuse.models.baselines.blast import BlastBaseline
 from profuse.models.baselines.diamond import DiamondBaseline
-from profuse.models.baselines.utils import check_executable, run_command_with_error_handling
+from profuse.models.baselines.foldseek import FoldseekBaseline
+from profuse.models.baselines.mmseqs2 import MMSeqs2Baseline
 
 logger = logging.getLogger(__name__)
+
+# Aligners label diffusion can run on, by the name used in configs.
+ALIGNERS: Dict[str, type] = {
+    "blast": BlastBaseline,
+    "diamond": DiamondBaseline,
+    "mmseqs2": MMSeqs2Baseline,
+    "foldseek": FoldseekBaseline,
+}
+_DIFFUSION_KEYS = ("lamda", "identity_cutoff", "prior_predictions", "prior_label_map", "min_score")
 
 
 # ---------------------------------------------------------------------- #
 # Diffusion algorithm
 # ---------------------------------------------------------------------- #
-
-def _write_fasta(path: str, ids: Sequence[str], seqs: Sequence[str]) -> None:
-    with open(path, "w") as f:
-        for pid, seq in zip(ids, seqs):
-            f.write(f">{pid}\n{seq}\n")
-
-
-def diamond_identity_hits(
-    query_fasta: str,
-    db_fasta: str,
-    work_dir: str,
-    *,
-    diamond_exe: str = "diamond",
-    sensitivity: str = "very-sensitive",
-    max_target_seqs: Optional[int] = None,
-    evalue: Optional[float] = None,
-    threads: int = 0,
-) -> List[Tuple[str, str, float]]:
-    """Return (query_id, subject_id, identity in [0, 1]) for DIAMOND blastp hits.
-
-    ``None`` for ``max_target_seqs`` / ``evalue`` keeps DIAMOND's defaults
-    (25 / 0.001), as SPROF-GO does.
-    """
-    exe = check_executable(diamond_exe)
-    db = os.path.join(work_dir, Path(db_fasta).stem + ".dmnd")
-    out = os.path.join(work_dir, Path(query_fasta).stem + ".hits.tsv")
-    run_command_with_error_handling(
-        [exe, "makedb", "--in", db_fasta, "--db", db, "--quiet"],
-        "build DIAMOND database for label diffusion",
-    )
-    cmd = [
-        exe, "blastp",
-        "--query", query_fasta,
-        "--db", db,
-        "--out", out,
-        "--outfmt", "6", "qseqid", "sseqid", "pident",
-        "--threads", str(threads if threads > 0 else (os.cpu_count() or 4)),
-        "--quiet",
-    ]
-    if sensitivity != "default":
-        cmd.append(f"--{sensitivity}")
-    if max_target_seqs is not None:
-        cmd.extend(["--max-target-seqs", str(max_target_seqs)])
-    if evalue is not None:
-        cmd.extend(["--evalue", str(evalue)])
-    run_command_with_error_handling(cmd, "run DIAMOND search for label diffusion")
-
-    hits = []
-    with open(out) as f:
-        for line in f:
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) >= 3:
-                hits.append((parts[0], parts[1], float(parts[2]) / 100.0))
-    return hits
-
 
 def homology_graph(
     num_nodes: int,
@@ -182,35 +143,44 @@ def diffuse(
 # Baseline
 # ---------------------------------------------------------------------- #
 
-class LabelDiffusionBaseline(DiamondBaseline):
-    """DIAMOND homology label diffusion, optionally on top of prior predictions.
+class LabelDiffusionBaseline(AlignmentBasedBaseline):
+    """Homology label diffusion on any alignment baseline, optionally on top of prior predictions.
+
+    ``aligner`` (a BLAST, DIAMOND, MMseqs2 or Foldseek baseline) holds the
+    reference database and runs both the seed search and the all-vs-all graph
+    search with its own settings (k, e-value, coverage, sensitivity); the
+    database and train records live in the aligner's ``work_dir``.
 
     ``prior_predictions`` is a predictions CSV (protein_id, go_term_id, score),
     e.g. a neural model's test predictions; diffusion then runs in that
     model's label space (its ``*.go_terms_to_ids.json`` sidecar, or
     ``prior_label_map``), as in SPROF-GO. Without a prior the label space is
-    the seeds' GO terms. Defaults follow SPROF-GO: --very-sensitive, DIAMOND's
-    default 25 targets and e-value 1e-3, identity cutoff 0.1, lambda 1.
+    the seeds' GO terms.
     """
 
     def __init__(
         self,
+        aligner: AlignmentBasedBaseline,
         lamda: float = 1.0,
         identity_cutoff: float = 0.1,
         prior_predictions: Optional[str] = None,
         prior_label_map: Optional[str] = None,
         min_score: float = 0.0,
-        k: Optional[int] = 25,
-        sensitivity: str = "very-sensitive",
-        evalue_threshold: Optional[float] = 0.001,
-        **kwargs,
     ):
+        if not isinstance(aligner, tuple(ALIGNERS.values())):
+            raise TypeError(
+                f"aligner must be one of {sorted(ALIGNERS)} baselines, got {type(aligner).__name__}."
+            )
         super().__init__(
-            k=k,
-            sensitivity=sensitivity,
-            evalue_threshold=evalue_threshold,
-            **kwargs,
+            scoring_scheme=aligner.scoring_scheme_name,
+            k=aligner.k,
+            coverage_threshold=aligner.coverage_threshold,
+            evalue_threshold=aligner.evalue_threshold,
+            max_predictions=aligner.max_predictions,
+            work_dir=aligner.work_dir,
+            db_basename=aligner.db_basename,
         )
+        self.aligner = aligner
         self.lamda = float(lamda)
         self.identity_cutoff = float(identity_cutoff)
         self.prior_predictions = prior_predictions
@@ -218,16 +188,50 @@ class LabelDiffusionBaseline(DiamondBaseline):
         self.min_score = float(min_score)
         self._prior: Optional[Tuple[Dict[str, int], Dict[str, Dict[int, float]]]] = None
 
-    def _extra_config(self) -> Dict[str, Any]:
+    @property
+    def aligner_name(self) -> str:
+        return next(name for name, cls in ALIGNERS.items() if isinstance(self.aligner, cls))
+
+    # ------------------------------------------------------------------ #
+    # Database, artifacts and config: delegated to the aligner
+    # ------------------------------------------------------------------ #
+
+    def _build_database(self, train_data) -> None:
+        self.aligner._build_database(train_data)
+
+    def _run_alignment_search(self, query_seq: str, query_id: str) -> List[Dict[str, Any]]:
+        return self.aligner._run_alignment_search(query_seq, query_id)
+
+    def restore_artifact(self, root: str) -> None:
+        super().restore_artifact(root)
+        self.aligner.restore_artifact(root)
+
+    def to_config_dict(self) -> Dict[str, Any]:
         return dict(
+            aligner=self.aligner_name,
+            aligner_config=self.aligner.to_config_dict(),
             lamda=self.lamda,
             identity_cutoff=self.identity_cutoff,
             prior_predictions=self.prior_predictions,
             prior_label_map=self.prior_label_map,
             min_score=self.min_score,
-            sensitivity=self.sensitivity,
-            diamond_exe=self.diamond_exe,
         )
+
+    @classmethod
+    def from_config_dict(cls, cfg: Dict[str, Any]) -> "LabelDiffusionBaseline":
+        cfg = dict(cfg)
+        name = cfg.pop("aligner", "diamond")
+        aligner_cfg = cfg.pop("aligner_config", None)
+        if aligner_cfg is None:
+            # Flat config saved when label diffusion always ran on DIAMOND.
+            aligner_cfg = {k: v for k, v in cfg.items() if k not in _DIFFUSION_KEYS}
+            cfg = {k: v for k, v in cfg.items() if k in _DIFFUSION_KEYS}
+        aligner = ALIGNERS[name].from_config_dict(dict(aligner_cfg))
+        return cls(aligner=aligner, **cfg)
+
+    # ------------------------------------------------------------------ #
+    # Prediction
+    # ------------------------------------------------------------------ #
 
     def _load_prior(self) -> Tuple[Dict[str, int], Dict[str, Dict[int, float]]]:
         """(label2id, {protein_id: {label_idx: score}}) from the prior predictions CSV."""
@@ -249,6 +253,9 @@ class LabelDiffusionBaseline(DiamondBaseline):
             self._prior = (label2id, scores)
         return self._prior
 
+    def predict(self, protein_id: str, record) -> List[str]:
+        return [term for term, _ in self.predict_with_scores(protein_id, record)]
+
     def predict_with_scores(self, protein_id: str, record) -> List[Tuple[str, float]]:
         """Single-protein path (e.g. ensemble members): diffusion over a one-query graph."""
         return [(term, score) for _, term, score in self.predict_batch_with_scores([(protein_id, record)])]
@@ -261,22 +268,14 @@ class LabelDiffusionBaseline(DiamondBaseline):
         self.ensure_train_records_loaded()
 
         # 1) seeds: reference proteins hit by any query above the identity cutoff
-        hits_by_query = self._run_batch_alignment_search(
-            [{"protein_id": pid, "sequence": rec.sequence, "uid": rec.uid} for pid, rec in items],
-            num_threads=num_threads,
-        )
+        hits_by_query = self.aligner.search_batch(items, num_threads=num_threads)
         seeds = sorted({
             hit["sseqid"]
             for hits in hits_by_query.values()
             for hit in hits
-            if hit["pident"] / 100.0 > self.identity_cutoff
+            if hit["sseqid"] in self.train_records
+            and self.aligner.hit_similarity(hit) > self.identity_cutoff
         })
-        missing = [s for s in seeds if not getattr(self.train_records[s], "sequence", None)]
-        if missing:
-            raise ValueError(
-                f"{len(missing)} reference records have no sequence (e.g. {missing[0]}); "
-                "label diffusion needs reference sequences. Re-run mode=train_eval."
-            )
 
         # 2) label space, seed labels and prior scores
         if self.prior_predictions:
@@ -299,32 +298,19 @@ class LabelDiffusionBaseline(DiamondBaseline):
             for j, score in prior.get(str(rec.uid), {}).items():
                 initial[q, j] = score
         logger.info(
-            "Label diffusion: %d queries, %d seeds, %d labels%s.",
-            len(items), len(seeds), len(label2id),
+            "Label diffusion (%s): %d queries, %d seeds, %d labels%s.",
+            self.aligner_name, len(items), len(seeds), len(label2id),
             f", {sum(str(rec.uid) in prior for _, rec in items)} with prior scores" if self.prior_predictions else "",
         )
 
         # 3) homology graph over seeds + queries (seeds first)
-        node_names = [f"s{i}" for i in range(len(seeds))] + [f"q{i}" for i in range(len(items))]
-        node_index = {name: i for i, name in enumerate(node_names)}
         with tempfile.TemporaryDirectory(prefix="label_diffusion_", dir=self.work_dir) as tmp:
-            graph_fasta = os.path.join(tmp, "graph.fasta")
-            _write_fasta(
-                graph_fasta,
-                node_names,
-                [self.train_records[s].sequence for s in seeds] + [rec.sequence for _, rec in items],
-            )
-            hits = diamond_identity_hits(
-                graph_fasta, graph_fasta, tmp,
-                diamond_exe=self.diamond_exe,
-                sensitivity=self.sensitivity,
-                max_target_seqs=self.k,
-                evalue=self.evalue_threshold,
-                threads=num_threads,
+            hits = self.aligner.all_vs_all_search(
+                [(s, self.train_records[s]) for s in seeds], items, tmp, num_threads=num_threads
             )
         Q = homology_graph(
-            len(node_names),
-            [(node_index[a], node_index[b], ident) for a, b, ident in hits],
+            len(seeds) + len(items),
+            [(i, j, self.aligner.hit_similarity(hit)) for i, j, hit in hits],
             identity_cutoff=self.identity_cutoff,
         )
 

@@ -2,7 +2,7 @@ import os
 import pickle
 import logging
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Sequence, Tuple
 from tqdm import tqdm
 from profuse.data.dataset import ProteinDataset, ProteinRecord
 from profuse.models.baselines.base import Baseline
@@ -188,6 +188,58 @@ class AlignmentBasedBaseline(Baseline, ProfuseHubArtifactMixin):
             if prev is None or hit.bitscore > prev.bitscore:
                 best[hit.sseqid] = hit
         return list(best.values())
+
+    # ----------------------------------------------------------------------
+    # Tool-agnostic searches (e.g. for LabelDiffusionBaseline)
+    # ----------------------------------------------------------------------
+
+    def hit_similarity(self, hit: Dict[str, Any]) -> float:
+        """Similarity of a raw hit in [0, 1]: the alignment's percent identity / 100."""
+        return float(hit["pident"]) / 100.0
+
+    def search_batch(
+        self, items: Sequence[Tuple[str, ProteinRecord]], num_threads: int = 0
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Search (protein_id, record) items against the reference database.
+
+        Returns {protein_id: raw hits} with this baseline's search settings.
+        """
+        return self._run_batch_alignment_search(
+            [{"protein_id": pid, "sequence": rec.sequence, "uid": rec.uid} for pid, rec in items],
+            num_threads=num_threads,
+        )
+
+    def copy_with_work_dir(self, work_dir: str, **overrides: Any) -> "AlignmentBasedBaseline":
+        """A baseline with the same search settings whose database lives in ``work_dir``."""
+        return type(self).from_config_dict({**self.to_config_dict(), "work_dir": work_dir, **overrides})
+
+    def all_vs_all_search(
+        self,
+        references: Sequence[Tuple[str, ProteinRecord]],
+        queries: Sequence[Tuple[str, ProteinRecord]],
+        work_dir: str,
+        num_threads: int = 0,
+    ) -> List[Tuple[int, int, Dict[str, Any]]]:
+        """Search references + queries against each other with this baseline's settings.
+
+        Nodes are numbered references first, then queries. Returns (i, j, raw hit)
+        for every hit of node i on node j, self-hits excluded. The database is
+        built under ``work_dir``. Sequence aligners read ``record.sequence``.
+        """
+        nodes = [(f"r{i}", pid, rec) for i, (pid, rec) in enumerate(references)]
+        nodes += [(f"q{i}", pid, rec) for i, (pid, rec) in enumerate(queries)]
+        missing = [pid for _, pid, rec in nodes if not getattr(rec, "sequence", None)]
+        if missing:
+            raise ValueError(
+                f"{len(missing)} records have no sequence (e.g. {missing[0]}). Reference "
+                "records restored from annotations.tsv carry none; re-run mode=train_eval."
+            )
+        records = [ProteinRecord(uid=name, sequence=rec.sequence) for name, _, rec in nodes]
+        graph = self.copy_with_work_dir(work_dir)
+        graph._build_database(ProteinDataset.from_records(records))
+        hits = graph.search_batch([(r.uid, r) for r in records], num_threads=num_threads)
+        index = {r.uid: i for i, r in enumerate(records)}
+        return [(index[h["qseqid"]], index[h["sseqid"]], h) for hs in hits.values() for h in hs]
 
     # ----------------------------------------------------------------------
     # Alignment API: reuse baselines for splitting and diagnostics
