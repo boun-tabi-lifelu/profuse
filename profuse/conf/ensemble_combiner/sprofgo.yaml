@@ -1,0 +1,40 @@
+# SPROF-GO (Yuan et al., Brief. Bioinform. 2023): S2F homology label diffusion (Torres et al.,
+# Bioinformatics 2021) with the member scores as the prior,
+#   score = query rows of (I + lamda * L)^-1 [Y_seeds; prior],
+# where L is the Laplacian of the homology graph over the batch's proteins and the reference
+# proteins they hit (DIAMOND identity > identity_cutoff), and Y_seeds the reference labels.
+# The prior is the weighted mean of the members (a single member: its own scores).
+#
+# Parameters are SPROF-GO's: lamda 1, identity cutoff 0.1, DIAMOND --very-sensitive with its
+# default 25 targets and e-value 1e-3. The aligner runs both the seed search and the graph search;
+# any alignment baseline works (DiamondBaseline, MMseqs2Baseline, BlastBaseline, FoldseekBaseline).
+# reference_dir is the aligner's work_dir with the reference (train_records.pkl + database), built
+# once, e.g. by
+#   python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.work_dir=<dir> ...
+# on the proteins to diffuse from (SPROF-GO: training + validation proteins); the work_dir of a
+# DIAMOND baseline (baseline=diamond) works as well.
+#
+# SPROF-GO diffuses in the model's label space: label_space below is the member's label map
+# (its predictions' *.go_terms_to_ids.json). The diffusion is transductive over each inference
+# batch, so use a batch size of SPROF-GO's order (inference.batch_size=5000).
+reference_dir: ???
+label_map: ???
+
+combiner:
+  _target_: profuse.models.ensemble.base.LabelDiffusionCombiner
+  num_threads: 0
+  diffusion:
+    _target_: profuse.models.baselines.label_diffusion.LabelDiffusionBaseline
+    lamda: 1.0
+    identity_cutoff: 0.1
+    aligner:
+      _target_: profuse.models.baselines.diamond.DiamondBaseline
+      work_dir: ${ensemble_combiner.reference_dir}
+      db_basename: database
+      k: 25
+      sensitivity: very-sensitive
+      evalue_threshold: 0.001
+
+label_space:
+  _target_: profuse.models.ensemble.base.GlobalFixedLabelSpace
+  label_map: ${ensemble_combiner.label_map}
