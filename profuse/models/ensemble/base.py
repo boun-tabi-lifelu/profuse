@@ -67,14 +67,19 @@ logger = logging.getLogger(__name__)
 UnknownLabelPolicy = Literal["drop", "warn", "error"]
 
 
-def _accepts_label_ids(fn) -> bool:
-    """True if ``fn`` takes a ``label_ids`` keyword (resolvers/combiners written
-    before it was added keep their three-argument signature)."""
+def _accepts_kwarg(fn, name: str) -> bool:
+    """True if ``fn`` takes keyword ``name`` (or ``**kwargs``). Resolvers/combiners written
+    before a keyword was added keep their original signature."""
     try:
         params = inspect.signature(fn).parameters.values()
     except (TypeError, ValueError):
         return False
-    return any(p.name == "label_ids" or p.kind is p.VAR_KEYWORD for p in params)
+    return any(p.name == name or p.kind is p.VAR_KEYWORD for p in params)
+
+
+def _accepts_label_ids(fn) -> bool:
+    """True if ``fn`` takes a ``label_ids`` keyword."""
+    return _accepts_kwarg(fn, "label_ids")
 
 """
 Label space policies
@@ -996,6 +1001,77 @@ class MetaLearnerCombiner(EnsembleCombiner):
         return self._coerce_estimator_output(raw, device=cat.device, num_labels=member_scores[0].shape[1])
 
 
+class LabelDiffusionCombiner(EnsembleCombiner):
+    """
+    SPROF-GO combination (Yuan et al., Brief. Bioinform. 2023): homology label diffusion
+    (S2F, Torres et al. 2021) with the members' scores as the prior.
+
+    The prior is ``prior_combiner`` applied to the member scores (default: the weighted
+    mean, i.e. a single member's own scores). The prior of the batch's proteins is then
+    diffused over a homology graph of those proteins and the reference proteins they hit,
+    ``F = (I + lamda * L)^-1 [Y_seeds; prior]`` (``LabelDiffusionBaseline.diffuse_scores``),
+    in the ensemble's label space; seed labels outside it are dropped. SPROF-GO diffuses
+    in the model's label space, so pair this combiner with a ``GlobalFixedLabelSpace`` over
+    the member's label map.
+
+    ``diffusion`` is a ``LabelDiffusionBaseline`` (or its config) whose ``work_dir`` holds the
+    reference (``train_records.pkl`` and DIAMOND database from ``profuse.baseline
+    mode=train_eval baseline=label_diffusion``, e.g. train + val proteins). Its
+    ``prior_predictions`` is not used. The diffusion is transductive over each ensemble
+    batch: SPROF-GO diffuses up to 5,000 queries at once, so run inference with a batch
+    size of that order. Proteins without a sequence keep their prior.
+    """
+
+    def __init__(
+        self,
+        diffusion: Any,
+        prior_combiner: Optional[EnsembleCombiner] = None,
+        num_threads: int = 0,
+    ):
+        super().__init__()
+        if isinstance(diffusion, (DictConfig, dict)):
+            diffusion = instantiate(diffusion)
+        if not hasattr(diffusion, "diffuse_scores"):
+            raise TypeError(f"diffusion must provide diffuse_scores(); got {type(diffusion).__name__}.")
+        self.diffusion = diffusion
+        self.prior_combiner = prior_combiner if prior_combiner is not None else WeightedSumCombiner(
+            normalize_weights=True
+        )
+        self.num_threads = int(num_threads)
+
+    def forward(
+        self,
+        member_scores,
+        member_weights,
+        *,
+        member_names=None,
+        label_ids=None,
+        protein_ids=None,
+        sequences=None,
+    ):
+        if label_ids is None or protein_ids is None:
+            raise ValueError("LabelDiffusionCombiner needs label_ids and protein_ids (use it inside EnsembleModel).")
+        extra = {"label_ids": label_ids} if _accepts_label_ids(self.prior_combiner.forward) else {}
+        prior = self.prior_combiner(member_scores, member_weights, member_names=member_names, **extra)
+        if sequences is None:
+            sequences = [None] * len(protein_ids)
+        if len(sequences) != len(protein_ids) or prior.shape != (len(protein_ids), len(label_ids)):
+            raise ValueError(
+                f"LabelDiffusionCombiner: {len(protein_ids)} proteins, {len(sequences)} sequences, "
+                f"{len(label_ids)} labels, prior {tuple(prior.shape)}."
+            )
+        keep = [i for i, seq in enumerate(sequences) if seq]
+        out = prior.detach().clone()
+        if keep:
+            items = [(str(protein_ids[i]), ProteinRecord(uid=str(protein_ids[i]), sequence=sequences[i])) for i in keep]
+            label2id = {str(go): j for j, go in enumerate(label_ids)}
+            diffused = self.diffusion.diffuse_scores(
+                items, prior[keep].detach().cpu().numpy(), label2id, num_threads=self.num_threads,
+            )
+            out[keep] = torch.as_tensor(diffused, dtype=out.dtype, device=out.device)
+        return out
+
+
 # ════════════════════════════════════════════════════════════════
 # Ensemble model
 # ════════════════════════════════════════════════════════════════
@@ -1067,10 +1143,15 @@ class EnsembleModel(nn.Module):
     def forward(self, protein_input, go_input=None):
         scores = self._collect_member_scores(protein_input, go_input)
         names = [m.name for m in self.members]
-        extra = (
-            {"label_ids": list(self.label_space.idx_to_go)}
-            if _accepts_label_ids(self.combiner.forward) else {}
-        )
+        extra = {}
+        if _accepts_label_ids(self.combiner.forward):
+            extra["label_ids"] = list(self.label_space.idx_to_go)
+        # Combiners that need the batch's proteins (e.g. LabelDiffusionCombiner, which builds a
+        # homology graph over them) declare protein_ids / sequences keywords.
+        if _accepts_kwarg(self.combiner.forward, "protein_ids"):
+            extra["protein_ids"] = list(protein_input.protein_ids)
+        if _accepts_kwarg(self.combiner.forward, "sequences"):
+            extra["sequences"] = getattr(protein_input, "sequences", None)
         combined = self.combiner(scores, self.member_weights, member_names=names, **extra)
         if self.apply_sigmoid:
             combined = torch.sigmoid(combined)

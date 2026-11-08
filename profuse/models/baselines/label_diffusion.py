@@ -259,8 +259,53 @@ class LabelDiffusionBaseline(DiamondBaseline):
         if not items:
             return []
         self.ensure_train_records_loaded()
+        seeds = self._seeds(items, num_threads=num_threads)
 
-        # 1) seeds: reference proteins hit by any query above the identity cutoff
+        # label space and prior scores
+        if self.prior_predictions:
+            label2id, prior = self._load_prior()
+        else:
+            terms = sorted({t for s in seeds for t in self.train_records[s].get_go_terms()})
+            label2id, prior = {t: i for i, t in enumerate(terms)}, {}
+        initial = np.zeros((len(items), len(label2id)))
+        for q, (_, rec) in enumerate(items):
+            for j, score in prior.get(str(rec.uid), {}).items():
+                initial[q, j] = score
+        if self.prior_predictions:
+            logger.info("Label diffusion: %d of %d queries have prior scores.",
+                        sum(str(rec.uid) in prior for _, rec in items), len(items))
+
+        scores = self._diffuse_with_seeds(items, seeds, label2id, initial, num_threads=num_threads)
+        id2label = {i: t for t, i in label2id.items()}
+        q_rows, l_cols = np.nonzero(scores > self.min_score)
+        results = [(items[q][1].uid, id2label[j], float(scores[q, j])) for q, j in zip(q_rows, l_cols)]
+        logger.info("Generated %d predictions from batch", len(results))
+        return results
+
+    def diffuse_scores(
+        self,
+        items: List[Tuple[str, Any]],
+        initial: np.ndarray,
+        label2id: Dict[str, int],
+        num_threads: int = 0,
+    ) -> np.ndarray:
+        """Diffuse given prior scores over the homology graph of ``items`` and the reference.
+
+        ``initial`` is ``[len(items), len(label2id)]`` (row ``q`` is the prior of ``items[q]``);
+        seed labels outside ``label2id`` are dropped, as with a prior file. Returns the
+        diffused scores in the same shape. Used by the SPROF-GO ensemble combiner.
+        """
+        initial = np.asarray(initial, dtype=np.float64)
+        if initial.shape != (len(items), len(label2id)):
+            raise ValueError(f"initial has shape {initial.shape}; expected ({len(items)}, {len(label2id)}).")
+        if not items:
+            return initial
+        self.ensure_train_records_loaded()
+        seeds = self._seeds(items, num_threads=num_threads)
+        return self._diffuse_with_seeds(items, seeds, label2id, initial, num_threads=num_threads)
+
+    def _seeds(self, items: List[Tuple[str, Any]], num_threads: int = 0) -> List[str]:
+        """Reference proteins hit by any query above the identity cutoff."""
         hits_by_query = self._run_batch_alignment_search(
             [{"protein_id": pid, "sequence": rec.sequence, "uid": rec.uid} for pid, rec in items],
             num_threads=num_threads,
@@ -277,13 +322,17 @@ class LabelDiffusionBaseline(DiamondBaseline):
                 f"{len(missing)} reference records have no sequence (e.g. {missing[0]}); "
                 "label diffusion needs reference sequences. Re-run mode=train_eval."
             )
+        return seeds
 
-        # 2) label space, seed labels and prior scores
-        if self.prior_predictions:
-            label2id, prior = self._load_prior()
-        else:
-            terms = sorted({t for s in seeds for t in self.train_records[s].get_go_terms()})
-            label2id, prior = {t: i for i, t in enumerate(terms)}, {}
+    def _diffuse_with_seeds(
+        self,
+        items: List[Tuple[str, Any]],
+        seeds: List[str],
+        label2id: Dict[str, int],
+        initial: np.ndarray,
+        num_threads: int = 0,
+    ) -> np.ndarray:
+        """Seed labels, homology graph over seeds + queries (seeds first), diffusion."""
         rows, cols = [], []
         for i, s in enumerate(seeds):
             for t in self.train_records[s].get_go_terms():
@@ -294,17 +343,8 @@ class LabelDiffusionBaseline(DiamondBaseline):
         seed_labels = ssp.csr_matrix(
             (np.ones(len(rows)), (rows, cols)), shape=(len(seeds), len(label2id))
         )
-        initial = np.zeros((len(items), len(label2id)))
-        for q, (_, rec) in enumerate(items):
-            for j, score in prior.get(str(rec.uid), {}).items():
-                initial[q, j] = score
-        logger.info(
-            "Label diffusion: %d queries, %d seeds, %d labels%s.",
-            len(items), len(seeds), len(label2id),
-            f", {sum(str(rec.uid) in prior for _, rec in items)} with prior scores" if self.prior_predictions else "",
-        )
+        logger.info("Label diffusion: %d queries, %d seeds, %d labels.", len(items), len(seeds), len(label2id))
 
-        # 3) homology graph over seeds + queries (seeds first)
         node_names = [f"s{i}" for i in range(len(seeds))] + [f"q{i}" for i in range(len(items))]
         node_index = {name: i for i, name in enumerate(node_names)}
         with tempfile.TemporaryDirectory(prefix="label_diffusion_", dir=self.work_dir) as tmp:
@@ -327,11 +367,4 @@ class LabelDiffusionBaseline(DiamondBaseline):
             [(node_index[a], node_index[b], ident) for a, b, ident in hits],
             identity_cutoff=self.identity_cutoff,
         )
-
-        # 4) diffuse and emit triples
-        scores = diffuse(initial, seed_labels, Q, lamda=self.lamda)
-        id2label = {i: t for t, i in label2id.items()}
-        q_rows, l_cols = np.nonzero(scores > self.min_score)
-        results = [(items[q][1].uid, id2label[j], float(scores[q, j])) for q, j in zip(q_rows, l_cols)]
-        logger.info("Generated %d predictions from batch", len(results))
-        return results
+        return diffuse(initial, seed_labels, Q, lamda=self.lamda)
