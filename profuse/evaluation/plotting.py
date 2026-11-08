@@ -612,99 +612,56 @@ def plot_pr_curves(
     results_dir: Union[str, Path],
     ontologies: List[str] = ["MFO", "BPO", "CCO"],
     output_path: Optional[Path] = None,
-    figsize: tuple = (12, 12)
+    figsize: tuple = (7, 5.5),
+    variant: str = "unweighted",
 ) -> None:
     """
-    Plot Precision-Recall curves for multiple models.
-    
+    Plot precision-recall curves for the models found in a results directory, one figure per ontology.
+
+    Each curve has one point per threshold (``metrics_full.csv``) with iso-F lines and a marker at its F_max point.
+    To compare repeated runs (seeds) or several test sets in one figure, use
+    :func:`profuse.evaluation.pr_curves.plot_pr_curve_grid` or ``profuse plot-pr-curves``.
+
     Args:
         results_dir: Directory containing model results (all/ and best/ subdirs)
         ontologies: List of ontologies to plot
-        output_path: Where to save the figure (optional)
+        output_path: Where to save the figure (optional); with several ontologies, ``_<ONT>`` is appended
         figsize: Figure size (width, height)
-    
+        variant: ``"unweighted"`` (pr/rc), ``"weighted"`` (IA-weighted pr_w/rc_w) or ``"micro"``
     """
+    from profuse.evaluation.pr_curves import VARIANTS, default_styles, draw_pr_panel, mean_pr_curve
+
     results_dir = Path(results_dir)
-    # Find metrics files (handles both old and new structures)
-
     metrics_files = _find_metrics_files(results_dir, "metrics_full.csv")
-
-    
-
     if not metrics_files:
-
         raise ValueError(f"No metrics_full.csv files found in {results_dir}")
-
-    
-
-    # Load all model results
-
-    model_data = {}
-
-    for model_name, csv_file in metrics_files.items():
-
-        df = pd.read_csv(csv_file)
-
-        model_data[model_name] = df
-
-    
-
-    if not model_data:
-
-        raise ValueError(f"No metrics files found")
-    
-    colors = plt.cm.tab20(np.linspace(0, 1, len(model_data)))
-    linestyles = ['-', '--', '-.', ':'] * 3
+    v = VARIANTS[variant]
+    names = sorted(metrics_files)
+    styles = default_styles(names)
+    suffix = "" if variant == "unweighted" else f"_{variant}"
     for ont in ontologies:
-        # Check if there is any data for this ontology before creating figure
-        has_data = False
-        for model_name, df in model_data.items():
-             if len(df[df['ns'] == ont]) > 0:
-                 has_data = True
-                 break
-        
-        if not has_data:
-            print(f"Skipping PR curve for {ont}: No data found.")
+        curves = []
+        for model_name in names:
+            try:
+                curves.append(mean_pr_curve([metrics_files[model_name]], ont, variant, model_name))
+            except ValueError as exc:  # no rows for this ontology, or the variant's columns are missing
+                print(f"  Skipping {model_name} in {ont} PR curves: {exc}")
+        if not curves:
+            print(f"Skipping {variant} PR curve for {ont}: No data found.")
             continue
 
         fig, ax = plt.subplots(figsize=figsize)
-        # Force square axes so x and y scales are equal
-        ax.set_aspect('equal', adjustable='box')
-        # Draw F-score isolines
-        recall_vals = np.linspace(0.01, 1, 100)
-        for f_val in [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]:
-            precision_vals = (f_val * recall_vals) / (2 * recall_vals - f_val)
-            valid_mask = (precision_vals >= 0) & (precision_vals <= 1)
-            ax.plot(recall_vals[valid_mask], precision_vals[valid_mask],
-                    'gray', linewidth=0.5, linestyle='--', alpha=0.4, zorder=1)
-            valid_recall = recall_vals[valid_mask]
-            valid_precision = precision_vals[valid_mask]
-            if len(valid_recall) > 0:
-                label_r = valid_recall[-1]
-                label_p = valid_precision[-1]
-                if label_r < 0.95:
-                    ax.text(label_r, label_p, f'{f_val:.1f}',
-                            fontsize=8, color='gray', alpha=0.6)
-        # Plot model PR curves
-        for i, (model_name, df) in enumerate(sorted(model_data.items())):
-            ont_df = df[df['ns'] == ont].sort_values('rc')
-            if len(ont_df) == 0:
-                continue
-            ax.plot(ont_df['rc'], ont_df['pr'],
-                    label=model_name, color=colors[i],
-                    linewidth=2.5, alpha=0.9,
-                    linestyle=linestyles[i % len(linestyles)],
-                    zorder=3)
-        ax.set_xlabel('Recall', fontsize=13, fontweight='bold')
-        ax.set_ylabel('Precision', fontsize=13, fontweight='bold')
-        ax.set_title(f'{ont} Precision-Recall Curves', fontsize=14, fontweight='bold', pad=20)
-        # Use [0,1] limits so the plot area is square and consistent
-        ax.set_xlim([0, 1])
-        ax.set_ylim([0, 1])
-        ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), framealpha=0.9, fontsize=10)
-        ax.grid(True, alpha=0.3, linewidth=0.8)
-        ax.tick_params(labelsize=11)
-        plt.tight_layout(rect=[0, 0, 0.85, 1])
+        draw_pr_panel(ax, curves, styles)
+        ax.set_xlabel(v.recall_label, fontsize=11)
+        ax.set_ylabel(v.precision_label, fontsize=11)
+        n = {c.n_proteins for c in curves}
+        n_txt = f" (n={n.pop()})" if len(n) == 1 and None not in n else ""
+        ax.set_title(f"{ont} precision-recall curves{n_txt}", fontsize=12)
+        labels = [f"{c.label} ({v.fmax_label} {c.run_fmax.max():.3f})" for c in curves]
+        handles = [plt.Line2D([], [], color=styles[c.label]["color"], ls=styles[c.label]["linestyle"], lw=1.6,
+                              marker=styles[c.label]["marker"], ms=5, mec="white", mew=0.6) for c in curves]
+        ax.legend(handles, labels, loc="center left", bbox_to_anchor=(1.02, 0.5), framealpha=0.9, fontsize=9)
+        plt.tight_layout()
         if output_path:
             requested_output = Path(output_path)
             if len(ontologies) == 1:
@@ -713,10 +670,22 @@ def plot_pr_curves(
                 out_suffix = requested_output.suffix or ".png"
                 out_path = requested_output.with_name(f"{requested_output.stem}_{ont}{out_suffix}")
         else:
-            out_path = Path(results_dir) / 'plots' / f'pr_curves_{ont}.png'
-        _save_figure_outputs(fig, out_path, label=f"PR curve for {ont}")
+            out_path = Path(results_dir) / 'plots' / f'pr_curves{suffix}_{ont}.png'
+        _save_figure_outputs(fig, out_path, label=f"{variant} PR curve for {ont}")
         plt.close(fig)
     return None
+
+
+def _has_weighted_curves(results_dir: Union[str, Path]) -> bool:
+    """True when the metrics_full files in a results directory carry IA-weighted precision and recall."""
+    for csv_file in _find_metrics_files(Path(results_dir), "metrics_full.csv").values():
+        try:
+            columns = pd.read_csv(csv_file, nrows=0).columns
+        except Exception:
+            continue
+        if {"pr_w", "rc_w"} <= set(columns):
+            return True
+    return False
 
 
 def plot_metric_distribution(
@@ -1054,14 +1023,17 @@ def _generate_plots_for_bin(
     """Generate all plots for a single bin (or for non-filtered evaluation)."""
     prefix = f"{bin_name}_" if bin_name else ""
     
-    # 1. PR Curves (one per ontology)
-    for ont in ["MFO", "BPO", "CCO"]:
-        output_path = output_dir / f"pr_curves_{ont}.png"
-        try:
-            plot_pr_curves(bin_dir, ontologies=[ont], output_path=output_path)
-            _record_saved_outputs(saved_files, f'{prefix}pr_curves_{ont}', output_path)
-        except Exception as e:
-            print(f"  Warning: Could not generate PR curves for {ont}: {e}")
+    # 1. PR Curves (one per ontology); IA-weighted curves too when the evaluation used an IA file
+    variants = ["unweighted"] + (["weighted"] if _has_weighted_curves(bin_dir) else [])
+    for variant in variants:
+        stem = "pr_curves" if variant == "unweighted" else f"pr_curves_{variant}"
+        for ont in ["MFO", "BPO", "CCO"]:
+            output_path = output_dir / f"{stem}_{ont}.png"
+            try:
+                plot_pr_curves(bin_dir, ontologies=[ont], output_path=output_path, variant=variant)
+                _record_saved_outputs(saved_files, f'{prefix}{stem}_{ont}', output_path)
+            except Exception as e:
+                print(f"  Warning: Could not generate {variant} PR curves for {ont}: {e}")
     
     # 2. F-max comparison
     output_path = output_dir / "fmax_comparison.png"
