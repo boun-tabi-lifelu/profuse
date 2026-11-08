@@ -638,6 +638,68 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # ------------------------------------------------------------------ #
+    # Tool-agnostic searches (see AlignmentBasedBaseline)
+    # ------------------------------------------------------------------ #
+
+    def hit_similarity(self, hit: Dict[str, Any]) -> float:
+        """``alntmscore`` when ``similarity_metric='tm_score'``, else percent identity / 100."""
+        if self.similarity_metric == "tm_score":
+            return float(hit["tm_score"])
+        return super().hit_similarity(hit)
+
+    def search_batch(
+        self, items: List[Tuple[str, Any]], num_threads: int = 0
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """Search the items' structures (``query_input_dir/<protein_id><suffix>``)."""
+        if self.query_input_dir is None:
+            raise RuntimeError(
+                "FoldseekBaseline requires `query_input_dir` to be set before batched search."
+            )
+        return self._run_batch_alignment_search(
+            self.query_input_dir, {pid for pid, _ in items}, num_threads=num_threads
+        )
+
+    def all_vs_all_search(
+        self,
+        references: List[Tuple[str, Any]],
+        queries: List[Tuple[str, Any]],
+        work_dir: str,
+        num_threads: int = 0,
+    ) -> List[Tuple[int, int, Dict[str, Any]]]:
+        """Structure version of ``AlignmentBasedBaseline.all_vs_all_search``.
+
+        Reference structures are read from ``db_input_dir/<id><suffix>`` and query
+        structures from ``query_input_dir/<protein_id><suffix>``.
+        """
+        sources = (("r", self.db_input_dir, references), ("q", self.query_input_dir, queries))
+        for role, src_dir, _ in sources:
+            if src_dir is None or not os.path.isdir(src_dir):
+                raise RuntimeError(
+                    f"Foldseek all-vs-all search needs a structure directory for the "
+                    f"{'reference' if role == 'r' else 'query'} proteins, got {src_dir!r}."
+                )
+
+        node_dir = Path(work_dir) / "structures"
+        node_dir.mkdir(parents=True, exist_ok=True)
+        names: List[str] = []
+        for prefix, src_dir, pairs in sources:
+            for i, (pid, _) in enumerate(pairs):
+                src = Path(src_dir) / f"{pid}{self.structure_suffix}"
+                if not src.exists():
+                    raise FileNotFoundError(f"Foldseek structure for '{pid}' not found at {src}")
+                name = f"{prefix}{i}"
+                (node_dir / f"{name}{self.structure_suffix}").symlink_to(src.resolve())
+                names.append(name)
+
+        graph = self.copy_with_work_dir(
+            work_dir, db_input_dir=str(node_dir), query_input_dir=str(node_dir)
+        )
+        graph._build_database(None)
+        hits = graph.search_batch([(name, None) for name in names], num_threads=num_threads)
+        index = {name: i for i, name in enumerate(names)}
+        return [(index[h["qseqid"]], index[h["sseqid"]], h) for hs in hits.values() for h in hs]
+
     def predict_batch_with_scores(
         self, items: List[Tuple[str, Any]], num_threads: int = 0
     ) -> List[Tuple[str, str, float]]:

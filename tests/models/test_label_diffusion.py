@@ -8,8 +8,11 @@ import pytest
 import scipy.sparse as ssp
 from scipy.sparse.linalg import inv
 
+from profuse.models.baselines.alignment_based import AlignmentBasedBaseline
+from profuse.models.baselines.diamond import DiamondBaseline
 from profuse.models.baselines.factory import BaselineConfig, create_baseline
 from profuse.models.baselines.label_diffusion import (
+    ALIGNERS,
     LabelDiffusionBaseline,
     diffuse,
     diffusion_laplacian,
@@ -87,22 +90,69 @@ def test_isolated_query_keeps_its_prior():
     assert out[0, 0] > 0
 
 
+SEQUENCE_ALIGNERS = ("diamond", "mmseqs2", "blast")
+_EXES = {"diamond": ("diamond",), "mmseqs2": ("mmseqs",), "blast": ("blastp", "makeblastdb")}
+_SENSITIVITY = {"diamond": "very-sensitive", "mmseqs2": "sensitive", "blast": "sensitive"}
+
+
+def _label_diffusion(aligner, work_dir, **kwargs):
+    missing = [exe for exe in _EXES[aligner] if shutil.which(exe) is None]
+    if missing:
+        pytest.skip(f"{', '.join(missing)} not installed")
+    return create_baseline(BaselineConfig(
+        baseline_type="label_diffusion",
+        aligner=aligner,
+        sensitivity=_SENSITIVITY[aligner],
+        k=25,
+        e_value=1e-3,
+        coverage_threshold=None,
+        work_dir=str(work_dir),
+        **kwargs,
+    ))
+
+
 @pytest.mark.alignment
-def test_factory_builds_label_diffusion(tmp_path):
+@pytest.mark.parametrize("aligner", SEQUENCE_ALIGNERS)
+def test_factory_builds_label_diffusion(tmp_path, aligner):
+    baseline = _label_diffusion(aligner, tmp_path, diffusion_lambda=0.5, identity_cutoff=0.2)
+    assert isinstance(baseline, LabelDiffusionBaseline)
+    assert isinstance(baseline, AlignmentBasedBaseline) and not isinstance(baseline, DiamondBaseline)
+    assert type(baseline.aligner) is ALIGNERS[aligner]
+    assert baseline.aligner.k == 25 and baseline.aligner.evalue_threshold == 1e-3
+    assert baseline.work_dir == baseline.aligner.work_dir
+    assert baseline.lamda == 0.5 and baseline.identity_cutoff == 0.2
+    cfg = baseline.to_config_dict()
+    assert cfg["lamda"] == 0.5 and cfg["aligner"] == aligner
+
+
+@pytest.mark.alignment
+@pytest.mark.parametrize("aligner", SEQUENCE_ALIGNERS)
+def test_config_round_trip_keeps_aligner_settings(tmp_path, aligner):
+    baseline = _label_diffusion(aligner, tmp_path, diffusion_lambda=0.5)
+    restored = LabelDiffusionBaseline.from_config_dict(baseline.to_config_dict())
+    assert type(restored.aligner) is type(baseline.aligner)
+    assert restored.to_config_dict() == baseline.to_config_dict()
+
+
+@pytest.mark.alignment
+def test_flat_diamond_config_still_loads(tmp_path):
     if shutil.which("diamond") is None:
         pytest.skip("DIAMOND not installed")
-    baseline = create_baseline(BaselineConfig(
-        baseline_type="label_diffusion",
-        diffusion_lambda=0.5,
-        identity_cutoff=0.2,
-        sensitivity="very-sensitive",
-        k=25,
-        coverage_threshold=None,
-        work_dir=str(tmp_path),
+    # to_config_dict() of the DIAMOND-only implementation
+    restored = LabelDiffusionBaseline.from_config_dict(dict(
+        max_predictions=-1, scoring_scheme="bitscore", k=25, coverage_threshold=None,
+        evalue_threshold=0.001, work_dir=str(tmp_path), db_basename="database",
+        lamda=0.5, identity_cutoff=0.2, prior_predictions=None, prior_label_map=None,
+        min_score=0.0, sensitivity="very-sensitive", diamond_exe="diamond",
     ))
-    assert isinstance(baseline, LabelDiffusionBaseline)
-    assert baseline.lamda == 0.5 and baseline.identity_cutoff == 0.2
-    assert baseline.to_config_dict()["lamda"] == 0.5
+    assert isinstance(restored.aligner, DiamondBaseline)
+    assert restored.aligner.sensitivity == "very-sensitive" and restored.aligner.k == 25
+    assert restored.lamda == 0.5 and restored.identity_cutoff == 0.2
+
+
+def test_rejects_non_alignment_aligner():
+    with pytest.raises(TypeError):
+        LabelDiffusionBaseline(aligner=object())
 
 
 SEQ_A = (
@@ -131,10 +181,8 @@ class SimpleDataset:
 
 
 @pytest.mark.alignment
-def test_baseline_end_to_end_with_prior(tmp_path):
-    if shutil.which("diamond") is None:
-        pytest.skip("DIAMOND not installed")
-
+@pytest.mark.parametrize("aligner", SEQUENCE_ALIGNERS)
+def test_baseline_end_to_end_with_prior(tmp_path, aligner):
     prior_csv = tmp_path / "prior.csv"
     pd.DataFrame({
         "protein_id": ["Q1", "Q1", "Q2"],
@@ -142,7 +190,7 @@ def test_baseline_end_to_end_with_prior(tmp_path):
         "score": [0.1, 0.4, 0.9],
     }).to_csv(prior_csv, index=False)
 
-    baseline = LabelDiffusionBaseline(prior_predictions=str(prior_csv), work_dir=str(tmp_path / "work"))
+    baseline = _label_diffusion(aligner, tmp_path / "work", prior_predictions=str(prior_csv))
     baseline.train(SimpleDataset({
         "R1": SimpleRecord("R1", SEQ_A, ["GO:A"]),
         "R2": SimpleRecord("R2", SEQ_B, ["GO:B"]),
@@ -161,11 +209,9 @@ def test_baseline_end_to_end_with_prior(tmp_path):
 
 
 @pytest.mark.alignment
-def test_baseline_without_prior_uses_seed_terms(tmp_path):
-    if shutil.which("diamond") is None:
-        pytest.skip("DIAMOND not installed")
-
-    baseline = LabelDiffusionBaseline(work_dir=str(tmp_path / "work"))
+@pytest.mark.parametrize("aligner", SEQUENCE_ALIGNERS)
+def test_baseline_without_prior_uses_seed_terms(tmp_path, aligner):
+    baseline = _label_diffusion(aligner, tmp_path / "work")
     baseline.train(SimpleDataset({
         "R1": SimpleRecord("R1", SEQ_A, ["GO:A", "GO:C"]),
         "R2": SimpleRecord("R2", SEQ_B, ["GO:B"]),

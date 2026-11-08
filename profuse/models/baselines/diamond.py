@@ -73,6 +73,9 @@ class DiamondBaseline(AlignmentBasedBaseline):
         self.diamond_exe = check_executable(diamond_exe)
         self.outfmt = outfmt
 
+    def _extra_config(self) -> Dict[str, Any]:
+        return {"sensitivity": self.sensitivity, "diamond_exe": self.diamond_exe, "outfmt": self.outfmt}
+
     def _sensitivity_args(self) -> List[str]:
         return [] if self.sensitivity == "default" else [f"--{self.sensitivity}"]
 

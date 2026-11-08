@@ -89,7 +89,9 @@ class MMSeqs2Baseline(AlignmentBasedBaseline):
                     f"sensitivity={self.sensitivity}, "
                     f"max_predictions={max_predictions}, "
                     f"work_dir={work_dir}, db_basename={db_basename}")
-    
+
+    def _extra_config(self) -> Dict[str, Any]:
+        return {"sensitivity": self.sensitivity, "mmseqs_exe": self.mmseqs_exe, "outfmt": self.outfmt}
 
     # ------------------------------------------------------------------ #
     # Database creation
