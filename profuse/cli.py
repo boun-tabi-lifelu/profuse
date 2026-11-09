@@ -2204,7 +2204,30 @@ def list():
 @click.option("--propagate", is_flag=True, help="Apply GO term propagation and show propagated statistics")
 @click.option("--go-obo", help="Path to GO OBO file for propagation (default: uses bundled file)")
 @click.option("--go-obo-version", help="GO OBO version to download (e.g., 2024-01-01)")
-def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str):
+@click.option("--latex", "print_latex", is_flag=True, help="Print LaTeX tables for the benchmark statistics")
+@click.option(
+    "--latex-output",
+    type=click.Path(path_type=Path, dir_okay=False, writable=True),
+    help="Write LaTeX tables for the benchmark statistics to a .tex file",
+)
+@click.option(
+    "--subsets-dir",
+    type=click.Path(path_type=Path, file_okay=False, exists=True, readable=True),
+    help=(
+        "Directory with subset ID files (e.g. test_lt_40.txt) to include as "
+        "additional rows. Requires --propagate to use the same pipeline as training."
+    ),
+)
+def show(
+    name,
+    refresh: bool,
+    propagate: bool,
+    go_obo: str,
+    go_obo_version: str,
+    print_latex: bool,
+    latex_output: Optional[Path],
+    subsets_dir: Optional[Path],
+):
     """Show detailed metadata and statistics for a specific benchmark dataset.
     
     Displays comprehensive information about a registered benchmark including:
@@ -2231,6 +2254,12 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         
         --go-obo-version TEXT
             GO OBO version to download (e.g., '2024-01-01')
+
+        --latex
+            Print copy-paste-ready LaTeX tables in addition to the text report
+
+        --latex-output PATH
+            Save copy-paste-ready LaTeX tables to a .tex file
     
     Examples:
         # Show cached statistics for CAFA5
@@ -2241,6 +2270,9 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         
         # Show statistics with GO propagation
         profuse benchmark show cafa5 --propagate
+
+        # Save LaTeX tables for a manuscript
+        profuse benchmark show cafa5 --latex-output cafa5_dataset_stats.tex
     """
     from profuse.data.benchmarks.registry import benchmark_registry
     from profuse.data.benchmarks.downloader import BenchmarkDownloader
@@ -2257,6 +2289,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
     except ValueError:
         click.echo(f"Benchmark '{name}' not found or benchmarks not yet registered.")
         return
+
 
     # Display basic metadata
     click.echo("=" * 80)
@@ -2315,7 +2348,8 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 benchmark_name=name,
                 dataset_dir=dataset_dir,
                 dataset_format=benchmark_spec.format,
-                loader_fn=benchmark_spec.loader_fn
+                loader_fn=benchmark_spec.loader_fn,
+                subsets_dir=Path(subsets_dir) if subsets_dir is not None else None,
             )
             stats_cache.set(name, stats)
             click.echo(f"   Statistics computed and cached")
@@ -2336,8 +2370,10 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 click.echo(f"  {line}")
             return
 
-    # Display comprehensive statistics
-    click.echo(f"\nDataset Statistics (Original):")
+    # Display comprehensive statistics from the same manager-processing path used by training.
+    click.echo(f"\nDataset Statistics (Manager-Processed):")
+    click.echo("  Source: ProteinDatasetManager load path used for training")
+    click.echo("  GO Processing: aspect fixing and propagation are applied when a GO OBO file is available")
     click.echo(f"  Total Proteins: {stats.total_proteins:,}")
     click.echo(f"  Total Annotations: {stats.total_annotations:,}")
     if stats.total_proteins > 0:
@@ -2351,11 +2387,33 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 count = stats.annotations_by_aspect[aspect]
                 unique = stats.unique_terms_by_aspect.get(aspect, 0)
                 click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms")
+
+    if getattr(stats, "support_thresholds", None):
+        click.echo(f"\n  Support-Threshold Variants:")
+        ordered_support = sorted(
+            stats.support_thresholds.items(),
+            key=lambda item: int(item[1].get("support_threshold", 0)),
+        )
+        for label, support_stats in ordered_support:
+            threshold = support_stats.get("support_threshold", label.lstrip("s"))
+            click.echo(
+                f"    S{threshold}: {support_stats.get('total_annotations', 0):,} annotations, "
+                f"avg {support_stats.get('avg_annotations_per_protein', 0.0):.2f}/protein"
+            )
+            for aspect in ['MFO', 'BPO', 'CCO']:
+                ann_count = support_stats.get("annotations_by_aspect", {}).get(aspect, 0)
+                term_count = support_stats.get("unique_terms_by_aspect", {}).get(aspect, 0)
+                protein_count = support_stats.get("proteins_by_aspect", {}).get(aspect, 0)
+                if ann_count or term_count or protein_count:
+                    click.echo(
+                        f"      {aspect}: {term_count:,} terms, "
+                        f"{protein_count:,} proteins, {ann_count:,} annotations"
+                    )
     
     # Apply GO propagation if requested
     if propagate:
         click.echo(f"\n{'=' * 80}")
-        click.echo("Applying GO Propagation...")
+        click.echo("Recomputing Manager-Processed Statistics With GO Propagation...")
         click.echo(f"{'=' * 80}")
         
         # Resolve GO OBO file
@@ -2366,21 +2424,21 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
         
         # If no GO OBO provided, check for bundled file
         if resolved_go_obo is None:
-            bundled_obo = dataset_dir / "go-basic.obo"
-            if bundled_obo.exists():
-                resolved_go_obo = str(bundled_obo)
-                click.echo(f"Using bundled GO OBO: {bundled_obo}")
-            else:
+            bundled_obo = _resolve_bundled_or_variant_go_obo(dataset_dir)
+            if bundled_obo is None:
                 click.echo("Error: No GO OBO file found. Provide --go-obo or --go-obo-version")
                 click.echo("Skipping propagation analysis.")
                 resolved_go_obo = None
+            else:
+                resolved_go_obo = str(bundled_obo)
+                click.echo(f"Using bundled GO OBO: {bundled_obo}")
         
         if resolved_go_obo:
             try:
                 from profuse.data.dataset_manager import ProteinDatasetManager
                 from profuse.data.goontology import GOOntology
                 
-                # Store original stats before propagation
+                # Store cached manager-processed stats before recomputing with the requested GO OBO.
                 original_annotation_count = stats.total_annotations
                 original_annotations_by_aspect = stats.annotations_by_aspect.copy()
                 
@@ -2401,8 +2459,8 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                 
                 prop_stats = compute_propagated_stats(dataset)
                 
-                # Display propagated statistics
-                click.echo(f"\nDataset Statistics (After Propagation):")
+                # Display recomputed manager-processed statistics
+                click.echo(f"\nDataset Statistics (Manager-Processed With Requested GO OBO):")
                 click.echo(f"  Total Proteins: {stats.total_proteins:,}")
                 click.echo(f"  Total Annotations: {prop_stats.total_annotations:,}")
                 if stats.total_proteins > 0:
@@ -2416,7 +2474,7 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                     click.echo(f"    {aspect}: {count:,} annotations, {unique:,} unique terms, {prots:,} proteins")
                 
                 # Show comparison
-                click.echo(f"\n  Propagation Impact:")
+                click.echo(f"\n  Difference From Cached Manager-Processed Stats:")
                 increase = prop_stats.total_annotations - original_annotation_count
                 increase_pct = (increase / original_annotation_count * 100) if original_annotation_count > 0 else 0
                 click.echo(f"    Total increase: +{increase:,} annotations ({increase_pct:.1f}%)")
@@ -2450,16 +2508,36 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                                 click.echo(f"    By Aspect: {aspect_dist}")
                 
                 # Update stats with propagated values and save to cache
-                click.echo(f"\n  Saving propagated statistics to cache...")
+                click.echo(f"\n  Saving manager-processed statistics to cache...")
                 stats.total_annotations = prop_stats.total_annotations
                 stats.avg_annotations_per_protein = prop_stats.avg_annotations_per_protein
                 stats.annotations_by_aspect = prop_stats.annotations_by_aspect
                 stats.unique_terms_by_aspect = prop_stats.unique_terms_by_aspect
                 stats.proteins_by_aspect = prop_stats.proteins_by_aspect
-                
+                stats.splits = prop_stats.split_stats
+
+                # Fallback for datasets whose splits live in train.txt/val.txt/test.txt
+                # rather than dataset.metadata["splits"]: recompute through the manager
+                # so Train/Val/Test rows still appear in the propagated table.
+                if not stats.splits:
+                    from profuse.data.benchmarks.stats_cache import _split_stats_dict_from_manager
+                    split_summary = mgr.compute_all_split_statistics()
+                    if isinstance(split_summary, dict) and split_summary:
+                        stats.splits = _split_stats_dict_from_manager(split_summary)
+
+                # Optional: append per-subset rows from subsets_dir
+                if subsets_dir is not None:
+                    from profuse.data.benchmarks.stats_cache import compute_subset_split_stats
+                    subset_stats = compute_subset_split_stats(dataset, Path(subsets_dir))
+                    if subset_stats:
+                        stats.splits = {**stats.splits, **subset_stats}
+                        click.echo(
+                            f"  - Added {len(subset_stats)} subset rows from {subsets_dir}"
+                        )
+
                 # Save updated stats to cache
                 stats_cache.set(name, stats)
-                click.echo(f"  - Propagated statistics saved to cache")
+                click.echo(f"  - Manager-processed statistics saved to cache")
                 
             except Exception as e:
                 click.echo(f"Error during propagation: {e}")
@@ -2499,6 +2577,48 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
                     # Fallback to old format if only annotations are available
                     aspects_str = ", ".join([f"{k}: {v:,}" for k, v in split.annotations_by_aspect.items()])
                     click.echo(f"    By Aspect: {aspects_str}")
+
+    if getattr(stats, "similarity_subsets", None):
+        def _format_counts(counts):
+            return ", ".join(f"{key}: {value:,}" for key, value in counts.items())
+
+        click.echo(f"\nSimilarity Subsets:")
+        manifests = stats.similarity_subsets.get("manifests", {})
+        for manifest_name, manifest_stats in sorted(manifests.items()):
+            click.echo(
+                f"  Manifest {manifest_name}: "
+                f"{manifest_stats.get('protein_count', 0):,} proteins"
+            )
+            counts = manifest_stats.get("column_counts", {})
+            if counts:
+                click.echo(f"    Columns: {_format_counts(counts)}")
+
+        metadata_stats = stats.similarity_subsets.get("metadata", {})
+        for split_type, split_stats in sorted(metadata_stats.items()):
+            click.echo(f"  {split_type}: {split_stats.get('protein_count', 0):,} proteins")
+            if split_stats.get("sequence_bin_counts"):
+                click.echo(f"    Sequence bins: {_format_counts(split_stats['sequence_bin_counts'])}")
+            if split_stats.get("structure_bin_counts"):
+                click.echo(f"    Structure bins: {_format_counts(split_stats['structure_bin_counts'])}")
+            if split_stats.get("combined_bucket_counts"):
+                click.echo(f"    Buckets: {_format_counts(split_stats['combined_bucket_counts'])}")
+            if split_stats.get("sequence_difficulty_counts"):
+                click.echo(f"    Sequence difficulty: {_format_counts(split_stats['sequence_difficulty_counts'])}")
+            if split_stats.get("structure_difficulty_counts"):
+                click.echo(f"    Structure difficulty: {_format_counts(split_stats['structure_difficulty_counts'])}")
+            if split_stats.get("structure_score_missing_count"):
+                click.echo(
+                    f"    Missing structure scores: "
+                    f"{split_stats['structure_score_missing_count']:,}"
+                )
+
+        subset_files = stats.similarity_subsets.get("subset_files", {})
+        if subset_files:
+            counts = {
+                name: subset_stats.get("protein_count", 0)
+                for name, subset_stats in sorted(subset_files.items())
+            }
+            click.echo(f"  Subset files: {_format_counts(counts)}")
     
     # File system information
     click.echo(f"\nFile System:")
@@ -2513,6 +2633,20 @@ def show(name, refresh: bool, propagate: bool, go_obo: str, go_obo_version: str)
     click.echo(f"  {dataset_dir.name}/")
     for line in stats.file_structure:
         click.echo(f"  {line}")
+
+    if print_latex or latex_output:
+        from profuse.data.benchmarks.stats_cache import (
+            format_benchmark_stats_latex,
+            write_benchmark_stats_latex,
+        )
+
+        if latex_output:
+            written_path = write_benchmark_stats_latex(stats, latex_output)
+            click.echo(f"\nLaTeX statistics written to: {written_path}")
+
+        if print_latex:
+            click.echo(f"\nLaTeX Statistics:")
+            click.echo(format_benchmark_stats_latex(stats))
     
     click.echo("\n" + "=" * 80)
 
@@ -2641,6 +2775,33 @@ def _get_data_root():
 
     return get_data_root()
 
+
+def _resolve_bundled_or_variant_go_obo(benchmark_root: Path) -> Optional[Path]:
+    """Find a benchmark OBO, including sibling-base OBOs for derived variants."""
+    for candidate in (
+        benchmark_root / "go.obo",
+        benchmark_root / "go-basic.obo",
+    ):
+        if candidate.exists():
+            return candidate
+
+    for suffix in (
+        "_seqsim_s30_tv",
+        "_seqsim_tv",
+        "_random_tv",
+    ):
+        if benchmark_root.name.endswith(suffix):
+            base_root = benchmark_root.with_name(benchmark_root.name[: -len(suffix)])
+            for candidate in (
+                base_root / "go.obo",
+                base_root / "go-basic.obo",
+            ):
+                if candidate.exists():
+                    return candidate
+
+    return None
+
+
 def _resolve_benchmark_resources(
     *,
     name: str,
@@ -2707,11 +2868,7 @@ def _resolve_benchmark_resources(
     # GO OBO: explicit path > download by version > bundled file
     resolved_go_obo = EvaluationDownloader.download_go_obo(go_obo=go_obo, go_obo_version=go_obo_version)
     if resolved_go_obo is None:
-        bundled_candidates = [
-            benchmark_root / "go.obo",
-            benchmark_root / "go-basic.obo",
-        ]
-        bundled = next((p for p in bundled_candidates if p.exists()), None)
+        bundled = _resolve_bundled_or_variant_go_obo(benchmark_root)
         if bundled is None:
             raise click.BadParameter(
                 "No GO OBO provided and no bundled go.obo/go-basic.obo found in the benchmark. "

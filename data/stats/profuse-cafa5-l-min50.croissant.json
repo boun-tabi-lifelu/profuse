@@ -1,0 +1,583 @@
+{
+  "@context": "https://mlcommons.org/croissant/1.0/context.json",
+  "@type": "Dataset",
+  "name": "ProFuSE-CAFA5-min50",
+  "description": "Profuse CAFA5 dataset filtered labels with at least 50 annotations. Distributed as a ZIP release asset for protein function prediction benchmarking. GO terms are filtered to minimum annotation frequency/support of 50. Uses GO ontology release 2023-01-01. Contains 142,947 proteins and 4,910,823 GO annotations.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5-l-min50.zip",
+  "sameAs": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0",
+  "identifier": "profuse-cafa5-l-min50",
+  "version": "v1.0.0",
+  "dateCreated": "2026-05-05",
+  "keywords": [
+    "protein function prediction",
+    "Gene Ontology",
+    "CAFA",
+    "ProFuSE",
+    "CAFA5"
+  ],
+  "distribution": [
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa5-l-min50 release ZIP",
+      "contentUrl": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5-l-min50.zip",
+      "encodingFormat": "application/zip",
+      "description": "Release archive for ProFuSE-CAFA5-min50.",
+      "contentSize": 69761719,
+      "additionalProperty": [
+        {
+          "name": "sha256",
+          "value": "f3dc3402e92758fcedb9e188cff619a1ae66d49c17f88689c8a251fff6d84982"
+        },
+        {
+          "name": "local_archive_path",
+          "value": "data/benchmarks/profuse-cafa5-l-min50/profuse-cafa5-l-min50.zip"
+        },
+        {
+          "name": "expected_size_bytes",
+          "value": 69730304
+        },
+        {
+          "name": "actual_archive_size_bytes",
+          "value": 69761719
+        }
+      ]
+    }
+  ],
+  "variableMeasured": [
+    {
+      "name": "protein_id",
+      "description": "Protein identifier, usually UniProt accession or benchmark target identifier."
+    },
+    {
+      "name": "sequence",
+      "description": "Amino-acid sequence for the protein record when included in the asset."
+    },
+    {
+      "name": "go_terms",
+      "description": "Gene Ontology annotations associated with the protein."
+    },
+    {
+      "name": "go_aspect",
+      "description": "GO aspect for an annotation: MFO, BPO, or CCO."
+    },
+    {
+      "name": "split",
+      "description": "Dataset split membership."
+    },
+    {
+      "name": "train_split",
+      "description": "Training split records or membership file when present."
+    },
+    {
+      "name": "validation_split",
+      "description": "Validation split records or membership file when present."
+    },
+    {
+      "name": "test_split",
+      "description": "Test split records or membership file when present."
+    },
+    {
+      "name": "support_threshold_label_space",
+      "description": "GO label-space variant after minimum training-support filtering."
+    },
+    {
+      "name": "sequence_similarity_bucket",
+      "description": "Sequence-similarity subset or difficulty bucket when available."
+    },
+    {
+      "name": "structure_similarity_bucket",
+      "description": "Structure-similarity subset or difficulty bucket when available."
+    },
+    {
+      "name": "has_usable_structure",
+      "description": "Whether a usable structure/similarity score is available for subset reporting."
+    }
+  ],
+  "additionalProperty": [
+    {
+      "name": "benchmark_name",
+      "value": "profuse-cafa5-l-min50"
+    },
+    {
+      "name": "display_name",
+      "value": "ProFuSE-CAFA5-min50"
+    },
+    {
+      "name": "release_version",
+      "value": "v1.0.0"
+    },
+    {
+      "name": "release_page",
+      "value": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0"
+    },
+    {
+      "name": "source_dataset",
+      "value": "CAFA5"
+    },
+    {
+      "name": "dataset_format",
+      "value": "split_proteins"
+    },
+    {
+      "name": "archive_root",
+      "value": "profuse-cafa5-l-min50"
+    },
+    {
+      "name": "download_url",
+      "value": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa5-l-min50.zip"
+    },
+    {
+      "name": "expected_size_bytes",
+      "value": 69730304
+    },
+    {
+      "name": "actual_archive_size_bytes",
+      "value": 69761719
+    },
+    {
+      "name": "sha256",
+      "value": "f3dc3402e92758fcedb9e188cff619a1ae66d49c17f88689c8a251fff6d84982"
+    },
+    {
+      "name": "go_version",
+      "value": "2023-01-01"
+    },
+    {
+      "name": "go_obo_path",
+      "value": "data/benchmarks/profuse-cafa5-l-min50/go-basic.obo"
+    },
+    {
+      "name": "min_annotation_frequency",
+      "value": 50
+    },
+    {
+      "name": "split_strategy",
+      "value": "temporal similarity stratified split"
+    },
+    {
+      "name": "statistics_available",
+      "value": true
+    },
+    {
+      "name": "total_proteins",
+      "value": 142947
+    },
+    {
+      "name": "total_annotations",
+      "value": 4910823
+    },
+    {
+      "name": "avg_annotations_per_protein",
+      "value": 34.35415223824214
+    },
+    {
+      "name": "proteins_with_structures",
+      "value": 0
+    },
+    {
+      "name": "proteins_sequence_only",
+      "value": 142947
+    },
+    {
+      "name": "annotations_by_aspect",
+      "value": {
+        "MFO": 552278,
+        "BPO": 3267894,
+        "CCO": 1090651
+      }
+    },
+    {
+      "name": "unique_terms_by_aspect",
+      "value": {
+        "MFO": 853,
+        "BPO": 4863,
+        "CCO": 697
+      }
+    },
+    {
+      "name": "proteins_by_aspect",
+      "value": {
+        "MFO": 79804,
+        "BPO": 93350,
+        "CCO": 93632
+      }
+    },
+    {
+      "name": "splits",
+      "value": {
+        "train": {
+          "name": "train",
+          "protein_count": 140732,
+          "annotation_count": 4833635,
+          "annotations_by_aspect": {
+            "MFO": 542241,
+            "BPO": 3218009,
+            "CCO": 1073385
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 853,
+            "BPO": 4863,
+            "CCO": 697
+          },
+          "proteins_by_aspect": {
+            "MFO": 78095,
+            "BPO": 91589,
+            "CCO": 92061
+          },
+          "proteins_with_structures": 0,
+          "avg_annotations_per_protein": 34.3463817752892
+        },
+        "val": {
+          "name": "val",
+          "protein_count": 1610,
+          "annotation_count": 54725,
+          "annotations_by_aspect": {
+            "MFO": 7123,
+            "BPO": 35543,
+            "CCO": 12059
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 570,
+            "BPO": 3144,
+            "CCO": 435
+          },
+          "proteins_by_aspect": {
+            "MFO": 1249,
+            "BPO": 1272,
+            "CCO": 1096
+          },
+          "proteins_with_structures": 0,
+          "avg_annotations_per_protein": 33.99068322981366
+        },
+        "test": {
+          "name": "test",
+          "protein_count": 605,
+          "annotation_count": 22463,
+          "annotations_by_aspect": {
+            "BPO": 14342,
+            "CCO": 5207,
+            "MFO": 2914
+          },
+          "unique_terms_by_aspect": {
+            "BPO": 2186,
+            "CCO": 317,
+            "MFO": 433
+          },
+          "proteins_by_aspect": {
+            "BPO": 489,
+            "CCO": 475,
+            "MFO": 460
+          },
+          "proteins_with_structures": 0,
+          "avg_annotations_per_protein": 37.12892561983471
+        }
+      }
+    },
+    {
+      "name": "support_thresholds",
+      "value": {
+        "s10": {
+          "total_proteins": 142947,
+          "total_annotations": 4910823,
+          "annotations_by_aspect": {
+            "MFO": 552278,
+            "BPO": 3267894,
+            "CCO": 1090651
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 853,
+            "BPO": 4863,
+            "CCO": 697
+          },
+          "proteins_by_aspect": {
+            "MFO": 79804,
+            "BPO": 93350,
+            "CCO": 93632
+          },
+          "proteins_with_structures": 0,
+          "proteins_sequence_only": 142947,
+          "structure_percentage": 0.0,
+          "avg_annotations_per_protein": 34.35415223824214,
+          "support_threshold": 10,
+          "splits": {
+            "train": {
+              "name": "train",
+              "protein_count": 140732,
+              "annotation_count": 4833635,
+              "annotations_by_aspect": {
+                "MFO": 542241,
+                "BPO": 3218009,
+                "CCO": 1073385
+              },
+              "unique_terms_by_aspect": {
+                "MFO": 853,
+                "BPO": 4863,
+                "CCO": 697
+              },
+              "proteins_by_aspect": {
+                "MFO": 78095,
+                "BPO": 91589,
+                "CCO": 92061
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 34.3463817752892
+            },
+            "val": {
+              "name": "val",
+              "protein_count": 1610,
+              "annotation_count": 54725,
+              "annotations_by_aspect": {
+                "MFO": 7123,
+                "BPO": 35543,
+                "CCO": 12059
+              },
+              "unique_terms_by_aspect": {
+                "MFO": 570,
+                "BPO": 3144,
+                "CCO": 435
+              },
+              "proteins_by_aspect": {
+                "MFO": 1249,
+                "BPO": 1272,
+                "CCO": 1096
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 33.99068322981366
+            },
+            "test": {
+              "name": "test",
+              "protein_count": 605,
+              "annotation_count": 22463,
+              "annotations_by_aspect": {
+                "BPO": 14342,
+                "CCO": 5207,
+                "MFO": 2914
+              },
+              "unique_terms_by_aspect": {
+                "BPO": 2186,
+                "CCO": 317,
+                "MFO": 433
+              },
+              "proteins_by_aspect": {
+                "BPO": 489,
+                "CCO": 475,
+                "MFO": 460
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 37.12892561983471
+            }
+          }
+        },
+        "s50": {
+          "total_proteins": 142947,
+          "total_annotations": 4910823,
+          "annotations_by_aspect": {
+            "MFO": 552278,
+            "BPO": 3267894,
+            "CCO": 1090651
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 853,
+            "BPO": 4863,
+            "CCO": 697
+          },
+          "proteins_by_aspect": {
+            "MFO": 79804,
+            "BPO": 93350,
+            "CCO": 93632
+          },
+          "proteins_with_structures": 0,
+          "proteins_sequence_only": 142947,
+          "structure_percentage": 0.0,
+          "avg_annotations_per_protein": 34.35415223824214,
+          "support_threshold": 50,
+          "splits": {
+            "train": {
+              "name": "train",
+              "protein_count": 140732,
+              "annotation_count": 4833635,
+              "annotations_by_aspect": {
+                "MFO": 542241,
+                "BPO": 3218009,
+                "CCO": 1073385
+              },
+              "unique_terms_by_aspect": {
+                "MFO": 853,
+                "BPO": 4863,
+                "CCO": 697
+              },
+              "proteins_by_aspect": {
+                "MFO": 78095,
+                "BPO": 91589,
+                "CCO": 92061
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 34.3463817752892
+            },
+            "val": {
+              "name": "val",
+              "protein_count": 1610,
+              "annotation_count": 54725,
+              "annotations_by_aspect": {
+                "MFO": 7123,
+                "BPO": 35543,
+                "CCO": 12059
+              },
+              "unique_terms_by_aspect": {
+                "MFO": 570,
+                "BPO": 3144,
+                "CCO": 435
+              },
+              "proteins_by_aspect": {
+                "MFO": 1249,
+                "BPO": 1272,
+                "CCO": 1096
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 33.99068322981366
+            },
+            "test": {
+              "name": "test",
+              "protein_count": 605,
+              "annotation_count": 22463,
+              "annotations_by_aspect": {
+                "BPO": 14342,
+                "CCO": 5207,
+                "MFO": 2914
+              },
+              "unique_terms_by_aspect": {
+                "BPO": 2186,
+                "CCO": 317,
+                "MFO": 433
+              },
+              "proteins_by_aspect": {
+                "BPO": 489,
+                "CCO": 475,
+                "MFO": 460
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 37.12892561983471
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "similarity_subsets",
+      "value": {
+        "thresholds": [
+          "30",
+          "40",
+          "50",
+          "70",
+          "95"
+        ],
+        "manifests": {
+          "test.csv": {
+            "protein_count": 590,
+            "column_counts": {
+              "seq_30": 60,
+              "seq_40": 117,
+              "seq_50": 171,
+              "seq_70": 276,
+              "seq_95": 519,
+              "seq_hard": 60,
+              "seq_medium": 216,
+              "seq_easy": 314
+            }
+          }
+        },
+        "metadata": {
+          "temporal_similarity_stratified": {
+            "protein_count": 590,
+            "sequence_score_count": 590,
+            "structure_score_count": 590,
+            "sequence_threshold_counts": {
+              "lt_30": 63,
+              "lt_40": 118,
+              "lt_50": 170,
+              "lt_70": 276,
+              "lt_95": 519
+            },
+            "sequence_bin_counts": {
+              "lt_30": 63,
+              "30_40": 55,
+              "40_50": 52,
+              "50_70": 106,
+              "70_95": 243,
+              "ge_95": 71
+            },
+            "structure_threshold_counts": {
+              "lt_30": 86,
+              "lt_40": 92,
+              "lt_50": 111,
+              "lt_70": 158,
+              "lt_95": 451
+            },
+            "structure_bin_counts": {
+              "lt_30": 86,
+              "30_40": 6,
+              "40_50": 19,
+              "50_70": 47,
+              "70_95": 293,
+              "ge_95": 139
+            },
+            "sequence_difficulty_counts": {},
+            "structure_difficulty_counts": {},
+            "combined_bucket_counts": {
+              "LK": 361,
+              "NK_easy": 176,
+              "NK_intermediate": 33,
+              "NK_hard": 16,
+              "NK_remote": 4
+            },
+            "subset_counts": {},
+            "missing_structure_count": 0,
+            "structure_score_missing_count": 18,
+            "has_usable_structure_count": 572
+          }
+        }
+      }
+    },
+    {
+      "name": "key_files",
+      "value": [
+        "train.txt",
+        "test.txt",
+        "val.txt",
+        "train_annotations.tsv",
+        "val_annotations.tsv",
+        "test_annotations.tsv",
+        "train_sequences.fasta",
+        "val_sequences.fasta",
+        "test_sequences.fasta",
+        "go-basic.obo",
+        "IA.txt"
+      ]
+    },
+    {
+      "name": "file_structure",
+      "value": [
+        "\u251c\u2500\u2500 .DS_Store (6.0 KB)",
+        "\u251c\u2500\u2500 IA.txt (1.0 MB)",
+        "\u251c\u2500\u2500 go-basic.obo (29.6 MB)",
+        "\u251c\u2500\u2500 profuse-cafa5-l-min50.zip (66.5 MB)",
+        "\u251c\u2500\u2500 test.csv (30.2 KB)",
+        "\u251c\u2500\u2500 test.txt (102.9 KB)",
+        "\u251c\u2500\u2500 test_annotations.tsv (510.7 KB)",
+        "\u251c\u2500\u2500 test_sequences.fasta (362.8 KB)",
+        "\u251c\u2500\u2500 train.txt (3.9 MB)",
+        "\u251c\u2500\u2500 train_annotations.tsv (107.0 MB)",
+        "\u251c\u2500\u2500 train_sequences.fasta (76.7 MB)",
+        "\u251c\u2500\u2500 val.txt (121.3 KB)",
+        "\u251c\u2500\u2500 val_annotations.tsv (1.2 MB)",
+        "\u2514\u2500\u2500 val_sequences.fasta (933.4 KB)"
+      ]
+    },
+    {
+      "name": "local_benchmark_dir",
+      "value": "/cta/users/omart/profuse/data/benchmarks/profuse-cafa5-l-min50"
+    }
+  ]
+}

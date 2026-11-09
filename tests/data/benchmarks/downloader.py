@@ -18,6 +18,7 @@ class TestBenchmarkDownloader:
         assert downloader.output_dir == tmp_path / "benchmarks"
         assert "cafa5" in benchmark_registry.names()
         assert "blast_knn" in benchmark_registry.names()
+        assert "profuse-blastknn-new" in benchmark_registry.names()
     
     def test_invalid_dataset_name(self, benchmark_downloader):
         """Test download with invalid dataset name."""

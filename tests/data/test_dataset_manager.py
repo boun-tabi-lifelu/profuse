@@ -92,6 +92,103 @@ def test_ensure_ready_local_loads_and_transforms(tmp_path: Path, monkeypatch: py
     assert torch.sum(labels_test).item() == 2
 
 
+def test_compute_support_threshold_statistics_reports_s10_s50(tmp_path: Path):
+    ds = ProteinDataset()
+    for idx in range(50):
+        annotations = [GOAnnotation("GO:0050", aspect="MFO")]
+        if idx < 10:
+            annotations.append(GOAnnotation("GO:0010", aspect="MFO"))
+        if idx == 0:
+            annotations.append(GOAnnotation("GO:0001", aspect="MFO"))
+        ds.add_record(
+            ProteinRecord(
+                uid=f"P{idx:02d}",
+                sequence="AAAA",
+                go_annotations=annotations,
+                metadata={"split": "train" if idx < 40 else "test"},
+            )
+        )
+
+    mgr = ProteinDatasetManager(source=tmp_path, transform_labels=False)
+    mgr.dataset = ds
+    mgr._loaded = True
+
+    stats = mgr.compute_support_threshold_statistics()
+
+    assert stats["s10"]["total_annotations"] == 60
+    assert stats["s10"]["unique_terms_by_aspect"]["MFO"] == 2
+    assert stats["s50"]["total_annotations"] == 50
+    assert stats["s50"]["unique_terms_by_aspect"]["MFO"] == 1
+    assert stats["s50"]["splits"]["train"]["annotation_count"] == 40
+    assert stats["s50"]["splits"]["test"]["annotation_count"] == 10
+
+
+def test_compute_similarity_subset_statistics_from_metadata_and_manifests(tmp_path: Path):
+    ds = ProteinDataset()
+    records = [
+        ("P1", 0.20, 0.60, "NK_remote", False),
+        ("P2", 0.45, 0.10, "NK_intermediate", True),
+        ("P3", 0.85, 0.90, "NK_easy", False),
+    ]
+    for uid, seq_score, struct_score, category, struct_missing in records:
+        ds.add_record(
+            ProteinRecord(
+                uid=uid,
+                sequence="AAAA",
+                metadata={
+                    "split": "test",
+                    "splits": {
+                        "temporal_similarity_stratified": {
+                            "seq_max_to_reference": seq_score,
+                            "struct_max_to_reference": struct_score,
+                            "category": category,
+                            "has_usable_structure": not struct_missing,
+                            "struct_score_missing": struct_missing,
+                        }
+                    },
+                },
+            )
+        )
+
+    (tmp_path / "test.csv").write_text(
+        "uid,has_usable_structure,struct_score_missing,NK_easy,NK_remote\n"
+        "P1,True,False,False,True\n"
+        "P2,False,True,False,False\n"
+        "P3,True,False,True,False\n"
+    )
+    (tmp_path / "test_NK_remote.txt").write_text("P1\n")
+
+    mgr = ProteinDatasetManager(source=tmp_path, transform_labels=False)
+    mgr.dataset = ds
+    mgr._loaded = True
+
+    stats = mgr.compute_similarity_subset_statistics(thresholds=(0.3, 0.7, 0.95))
+    metadata = stats["metadata"]["temporal_similarity_stratified"]
+
+    assert metadata["protein_count"] == 3
+    assert metadata["sequence_bin_counts"] == {
+        "lt_30": 1,
+        "30_70": 1,
+        "70_95": 1,
+        "ge_95": 0,
+    }
+    assert metadata["structure_bin_counts"] == {
+        "lt_30": 1,
+        "30_70": 1,
+        "70_95": 1,
+        "ge_95": 0,
+    }
+    assert metadata["combined_bucket_counts"] == {
+        "NK_remote": 1,
+        "NK_intermediate": 1,
+        "NK_easy": 1,
+    }
+    assert metadata["structure_score_missing_count"] == 1
+    assert stats["manifests"]["test.csv"]["column_counts"]["NK_easy"] == 1
+    assert stats["manifests"]["test.csv"]["column_counts"]["NK_remote"] == 1
+    assert stats["subset_files"]["test_NK_remote"]["protein_count"] == 1
+
+
 def test_ensure_ready_triggers_download_when_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_dataset: ProteinDataset):
     # Mock the data root function
     monkeypatch.setattr("profuse.data.utils.get_data_root", lambda: tmp_path)
@@ -529,6 +626,102 @@ def test_split_style_autodetect_prefers_temporal_similarity_over_temporal_prefix
     assert "splits" in rec.metadata
     assert "temporal_similarity_stratified" in rec.metadata["splits"]
     assert "temporal" not in rec.metadata["splits"]
+
+
+def test_profuse_cafa5_format_preserves_similarity_split_metadata(tmp_path: Path):
+    """Registered profuse-cafa5 format should keep rich split metadata."""
+    rows = [
+        ("train", "TR1", 0.20, 0.60, "NK_remote", False),
+        ("val", "VA1", 0.45, 0.10, "NK_intermediate", True),
+        ("test", "TE1", 0.85, 0.90, "NK_easy", False),
+    ]
+    for split, uid, seq_score, struct_score, category, struct_missing in rows:
+        (tmp_path / f"{split}_sequences.fasta").write_text(f">{uid}\nMAAA\n")
+        (tmp_path / f"{split}_annotations.tsv").write_text(
+            f"EntryID\tterm\taspect\n{uid}\tGO:9000\tMFO\n"
+        )
+        (tmp_path / f"{split}.txt").write_text(
+            "uid,temporal_similarity_stratified,"
+            "temporal_similarity_stratified_partition,"
+            "temporal_similarity_stratified_category,"
+            "temporal_similarity_stratified_seq_max_to_reference,"
+            "temporal_similarity_stratified_struct_max_to_reference,"
+            "temporal_similarity_stratified_struct_score_missing,"
+            "temporal_similarity_stratified_has_usable_structure\n"
+            f"{uid},1,{split},{category},{seq_score},{struct_score},"
+            f"{struct_missing},{not struct_missing}\n"
+        )
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format="profuse-cafa5",
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    rec = mgr.dataset.records["TE1"]
+    assert "temporal_similarity_stratified" in rec.metadata["splits"]
+
+    stats = mgr.compute_similarity_subset_statistics(thresholds=(0.3, 0.7, 0.95))
+    metadata = stats["metadata"]["temporal_similarity_stratified"]
+
+    assert metadata["sequence_bin_counts"] == {
+        "lt_30": 1,
+        "30_70": 1,
+        "70_95": 1,
+        "ge_95": 0,
+    }
+    assert metadata["structure_bin_counts"] == {
+        "lt_30": 1,
+        "30_70": 1,
+        "70_95": 1,
+        "ge_95": 0,
+    }
+    assert metadata["combined_bucket_counts"] == {
+        "NK_remote": 1,
+        "NK_intermediate": 1,
+        "NK_easy": 1,
+    }
+
+
+def test_similarity_metadata_ignores_partition_only_rows(tmp_path: Path):
+    """Train/val partition markers should not inflate scored similarity counts."""
+    (tmp_path / "train_sequences.fasta").write_text(">TR1\nMAAA\n")
+    (tmp_path / "train_annotations.tsv").write_text("EntryID\tterm\taspect\nTR1\tGO:9000\tMFO\n")
+    (tmp_path / "train.txt").write_text(
+        "uid,temporal_similarity_stratified,temporal_similarity_stratified_partition\n"
+        "TR1,1,train\n"
+    )
+
+    (tmp_path / "test_sequences.fasta").write_text(">TE1\nMAAA\n")
+    (tmp_path / "test_annotations.tsv").write_text("EntryID\tterm\taspect\nTE1\tGO:9000\tMFO\n")
+    (tmp_path / "test.txt").write_text(
+        "uid,temporal_similarity_stratified,"
+        "temporal_similarity_stratified_partition,"
+        "temporal_similarity_stratified_category,"
+        "temporal_similarity_stratified_seq_max_to_reference,"
+        "temporal_similarity_stratified_struct_max_to_reference\n"
+        "TE1,1,test,NK_easy,0.85,0.90\n"
+    )
+
+    mgr = ProteinDatasetManager(
+        source=tmp_path,
+        format="profuse-cafa5",
+        aspect="MFO",
+        download_if_missing=True,
+        transform_labels=False,
+    )
+    mgr.ensure_ready()
+
+    stats = mgr.compute_similarity_subset_statistics(thresholds=(0.3, 0.7, 0.95))
+    metadata = stats["metadata"]["temporal_similarity_stratified"]
+
+    assert metadata["protein_count"] == 1
+    assert metadata["sequence_score_count"] == 1
+    assert metadata["structure_score_count"] == 1
+    assert metadata["combined_bucket_counts"] == {"NK_easy": 1}
 
 
 def test_registry_spec_without_loader_fn_uses_spec_format(

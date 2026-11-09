@@ -1,0 +1,99 @@
+{
+  "@context": "https://mlcommons.org/croissant/1.0/context.json",
+  "@type": "Dataset",
+  "name": "ProFuSE Datasets Croissant Metadata Index",
+  "description": "Index of Croissant JSON metadata files generated for ProFuSE dataset release assets.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0",
+  "dateCreated": "2026-05-05",
+  "distribution": [
+    {
+      "@type": "DataDownload",
+      "name": "cafa3",
+      "contentUrl": "data/stats/cafa3.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "cafa5",
+      "contentUrl": "data/stats/cafa5.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-blastknn-new",
+      "contentUrl": "data/stats/profuse-blastknn-new.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3",
+      "contentUrl": "data/stats/profuse-cafa3.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3-l-min10",
+      "contentUrl": "data/stats/profuse-cafa3-l-min10.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3-l-min10_random_tv",
+      "contentUrl": "data/stats/profuse-cafa3-l-min10_random_tv.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3-l-min10_seqsim_s30_tv",
+      "contentUrl": "data/stats/profuse-cafa3-l-min10_seqsim_s30_tv.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3-l-min50",
+      "contentUrl": "data/stats/profuse-cafa3-l-min50.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3-l-min50_random_tv",
+      "contentUrl": "data/stats/profuse-cafa3-l-min50_random_tv.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa3-l-min50_seqsim_s30_tv",
+      "contentUrl": "data/stats/profuse-cafa3-l-min50_seqsim_s30_tv.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa5-l-min10",
+      "contentUrl": "data/stats/profuse-cafa5-l-min10.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa5-l-min50",
+      "contentUrl": "data/stats/profuse-cafa5-l-min50.croissant.json",
+      "encodingFormat": "application/json"
+    },
+    {
+      "@type": "DataDownload",
+      "name": "profuse-cafa5-new",
+      "contentUrl": "data/stats/profuse-cafa5-new.croissant.json",
+      "encodingFormat": "application/json"
+    }
+  ],
+  "additionalProperty": [
+    {
+      "name": "release_version",
+      "value": "v1.0.0"
+    },
+    {
+      "name": "metadata_directory",
+      "value": "data/stats"
+    }
+  ]
+}

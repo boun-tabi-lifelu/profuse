@@ -1,0 +1,545 @@
+{
+  "@context": "https://mlcommons.org/croissant/1.0/context.json",
+  "@type": "Dataset",
+  "name": "CAFA3",
+  "description": "CAFA3 benchmark dataset. Distributed as a ZIP release asset for protein function prediction benchmarking. Uses GO ontology release 2016-01-16. Contains 70,169 proteins and 3,514,137 GO annotations.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "url": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-3-protein-function-prediction.zip",
+  "sameAs": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0",
+  "identifier": "cafa3",
+  "version": "v1.0.0",
+  "dateCreated": "2026-05-05",
+  "keywords": [
+    "protein function prediction",
+    "Gene Ontology",
+    "CAFA",
+    "ProFuSE",
+    "CAFA3"
+  ],
+  "distribution": [
+    {
+      "@type": "DataDownload",
+      "name": "cafa3 release ZIP",
+      "contentUrl": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-3-protein-function-prediction.zip",
+      "encodingFormat": "application/zip",
+      "description": "Release archive for CAFA3.",
+      "contentSize": 100116627,
+      "additionalProperty": [
+        {
+          "name": "sha256",
+          "value": "e828042d925c4506bcc541d6d98aba98846d852ea6bf9202a8e5e7835497322f"
+        },
+        {
+          "name": "local_archive_path",
+          "value": "data/benchmarks/cafa3/cafa3.zip"
+        },
+        {
+          "name": "expected_size_bytes",
+          "value": 89128960
+        },
+        {
+          "name": "actual_archive_size_bytes",
+          "value": 100116627
+        }
+      ]
+    }
+  ],
+  "variableMeasured": [
+    {
+      "name": "protein_id",
+      "description": "Protein identifier, usually UniProt accession or benchmark target identifier."
+    },
+    {
+      "name": "sequence",
+      "description": "Amino-acid sequence for the protein record when included in the asset."
+    },
+    {
+      "name": "go_terms",
+      "description": "Gene Ontology annotations associated with the protein."
+    },
+    {
+      "name": "go_aspect",
+      "description": "GO aspect for an annotation: MFO, BPO, or CCO."
+    },
+    {
+      "name": "split",
+      "description": "Dataset split membership."
+    },
+    {
+      "name": "train_split",
+      "description": "Training split records or membership file when present."
+    },
+    {
+      "name": "validation_split",
+      "description": "Validation split records or membership file when present."
+    },
+    {
+      "name": "test_split",
+      "description": "Test split records or membership file when present."
+    },
+    {
+      "name": "support_threshold_label_space",
+      "description": "GO label-space variant after minimum training-support filtering."
+    }
+  ],
+  "additionalProperty": [
+    {
+      "name": "benchmark_name",
+      "value": "cafa3"
+    },
+    {
+      "name": "display_name",
+      "value": "CAFA3"
+    },
+    {
+      "name": "release_version",
+      "value": "v1.0.0"
+    },
+    {
+      "name": "release_page",
+      "value": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/tag/v1.0.0"
+    },
+    {
+      "name": "source_dataset",
+      "value": "CAFA3"
+    },
+    {
+      "name": "dataset_format",
+      "value": "cafa3"
+    },
+    {
+      "name": "archive_root",
+      "value": "cafa-3-protein-function-prediction"
+    },
+    {
+      "name": "download_url",
+      "value": "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-3-protein-function-prediction.zip"
+    },
+    {
+      "name": "expected_size_bytes",
+      "value": 89128960
+    },
+    {
+      "name": "actual_archive_size_bytes",
+      "value": 100116627
+    },
+    {
+      "name": "sha256",
+      "value": "e828042d925c4506bcc541d6d98aba98846d852ea6bf9202a8e5e7835497322f"
+    },
+    {
+      "name": "go_version",
+      "value": "2016-01-16"
+    },
+    {
+      "name": "go_obo_path",
+      "value": "data/benchmarks/cafa3/go.obo"
+    },
+    {
+      "name": "split_strategy",
+      "value": "train/test split"
+    },
+    {
+      "name": "statistics_available",
+      "value": true
+    },
+    {
+      "name": "total_proteins",
+      "value": 70169
+    },
+    {
+      "name": "total_annotations",
+      "value": 3514137
+    },
+    {
+      "name": "avg_annotations_per_protein",
+      "value": 50.081047186079324
+    },
+    {
+      "name": "proteins_with_structures",
+      "value": 0
+    },
+    {
+      "name": "proteins_sequence_only",
+      "value": 70169
+    },
+    {
+      "name": "annotations_by_aspect",
+      "value": {
+        "MFO": 342127,
+        "CCO": 789470,
+        "BPO": 2382394
+      }
+    },
+    {
+      "name": "unique_terms_by_aspect",
+      "value": {
+        "MFO": 6393,
+        "CCO": 2466,
+        "BPO": 19812
+      }
+    },
+    {
+      "name": "proteins_by_aspect",
+      "value": {
+        "MFO": 36171,
+        "CCO": 50422,
+        "BPO": 52943
+      }
+    },
+    {
+      "name": "splits",
+      "value": {
+        "train": {
+          "name": "train",
+          "protein_count": 66841,
+          "annotation_count": 3439629,
+          "annotations_by_aspect": {
+            "MFO": 334132,
+            "CCO": 776257,
+            "BPO": 2329240
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 6351,
+            "CCO": 2453,
+            "BPO": 19745
+          },
+          "proteins_by_aspect": {
+            "MFO": 35086,
+            "CCO": 49328,
+            "BPO": 50813
+          },
+          "proteins_with_structures": 0,
+          "avg_annotations_per_protein": 51.45986744662707
+        },
+        "test": {
+          "name": "test",
+          "protein_count": 3328,
+          "annotation_count": 74508,
+          "annotations_by_aspect": {
+            "BPO": 53154,
+            "CCO": 13213,
+            "MFO": 7995
+          },
+          "unique_terms_by_aspect": {
+            "BPO": 4518,
+            "CCO": 555,
+            "MFO": 1063
+          },
+          "proteins_by_aspect": {
+            "BPO": 2130,
+            "CCO": 1094,
+            "MFO": 1085
+          },
+          "proteins_with_structures": 0,
+          "avg_annotations_per_protein": 22.388221153846153
+        }
+      }
+    },
+    {
+      "name": "support_thresholds",
+      "value": {
+        "s10": {
+          "total_proteins": 70169,
+          "total_annotations": 3458287,
+          "annotations_by_aspect": {
+            "MFO": 328259,
+            "CCO": 784562,
+            "BPO": 2345466
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 1807,
+            "CCO": 1123,
+            "BPO": 8819
+          },
+          "proteins_by_aspect": {
+            "MFO": 36159,
+            "CCO": 50420,
+            "BPO": 52935
+          },
+          "proteins_with_structures": 0,
+          "proteins_sequence_only": 70169,
+          "structure_percentage": 0.0,
+          "avg_annotations_per_protein": 49.285111658994715,
+          "support_threshold": 10,
+          "splits": {
+            "train": {
+              "name": "train",
+              "protein_count": 66841,
+              "annotation_count": 3385032,
+              "annotations_by_aspect": {
+                "MFO": 320566,
+                "CCO": 771403,
+                "BPO": 2293063
+              },
+              "unique_terms_by_aspect": {
+                "MFO": 1807,
+                "CCO": 1123,
+                "BPO": 8819
+              },
+              "proteins_by_aspect": {
+                "MFO": 35074,
+                "CCO": 49326,
+                "BPO": 50805
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 50.64304842835984
+            },
+            "test": {
+              "name": "test",
+              "protein_count": 3328,
+              "annotation_count": 73255,
+              "annotations_by_aspect": {
+                "BPO": 52403,
+                "CCO": 13159,
+                "MFO": 7693
+              },
+              "unique_terms_by_aspect": {
+                "BPO": 3947,
+                "CCO": 511,
+                "MFO": 817
+              },
+              "proteins_by_aspect": {
+                "BPO": 2130,
+                "CCO": 1094,
+                "MFO": 1085
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 22.01171875
+            }
+          }
+        },
+        "s50": {
+          "total_proteins": 70169,
+          "total_annotations": 3303201,
+          "annotations_by_aspect": {
+            "MFO": 303720,
+            "CCO": 771340,
+            "BPO": 2228141
+          },
+          "unique_terms_by_aspect": {
+            "MFO": 633,
+            "CCO": 533,
+            "BPO": 3642
+          },
+          "proteins_by_aspect": {
+            "MFO": 36129,
+            "CCO": 50420,
+            "BPO": 52935
+          },
+          "proteins_with_structures": 0,
+          "proteins_sequence_only": 70169,
+          "structure_percentage": 0.0,
+          "avg_annotations_per_protein": 47.07493337513717,
+          "support_threshold": 50,
+          "splits": {
+            "train": {
+              "name": "train",
+              "protein_count": 66841,
+              "annotation_count": 3232801,
+              "annotations_by_aspect": {
+                "MFO": 296598,
+                "CCO": 758362,
+                "BPO": 2177841
+              },
+              "unique_terms_by_aspect": {
+                "MFO": 633,
+                "CCO": 533,
+                "BPO": 3642
+              },
+              "proteins_by_aspect": {
+                "MFO": 35045,
+                "CCO": 49326,
+                "BPO": 50805
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 48.365539115213714
+            },
+            "test": {
+              "name": "test",
+              "protein_count": 3328,
+              "annotation_count": 70400,
+              "annotations_by_aspect": {
+                "BPO": 50300,
+                "CCO": 12978,
+                "MFO": 7122
+              },
+              "unique_terms_by_aspect": {
+                "BPO": 2716,
+                "CCO": 393,
+                "MFO": 511
+              },
+              "proteins_by_aspect": {
+                "BPO": 2130,
+                "CCO": 1094,
+                "MFO": 1084
+              },
+              "proteins_with_structures": 0,
+              "avg_annotations_per_protein": 21.153846153846153
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "similarity_subsets",
+      "value": {}
+    },
+    {
+      "name": "key_files",
+      "value": [
+        "go.obo"
+      ]
+    },
+    {
+      "name": "file_structure",
+      "value": [
+        "\u251c\u2500\u2500 Test (Targets)/",
+        "\u2502   \u251c\u2500\u2500 Mapping files/",
+        "\u2502   \u2502   \u251c\u2500\u2500 mapping.208963.map (149.6 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mapping.237561.map (327.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mapping.7227.map (1.1 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.10090.map (421.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.10116.map (183.4 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.160488.map (17.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.170187.map (12.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.223283.map (17.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.224308.map (106.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.243232.map (45.8 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.243273.map (12.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.273057.map (12.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.284812.map (130.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.321314.map (22.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.3702.map (354.8 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.44689.map (102.8 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.559292.map (172.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.7955.map (71.6 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.83333.map (108.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.8355.map (81.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.85962.map (14.4 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.9606.map (486.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 sp_species.99287.map (43.6 KB)",
+        "\u2502   \u2502   \u2514\u2500\u2500 target_moonlight.map (1008.0 B)",
+        "\u2502   \u251c\u2500\u2500 Target files/",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.10090.fasta (9.6 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.10116.fasta (4.1 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.160488.fasta (251.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.170187.fasta (187.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.208963.fasta (2.0 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.223283.fasta (239.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.224308.fasta (1.3 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.237561.fasta (6.2 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.243232.fasta (550.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.243273.fasta (188.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.273057.fasta (153.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.284812.fasta (2.4 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.321314.fasta (296.8 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.3702.fasta (6.9 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.44689.fasta (2.3 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.559292.fasta (3.1 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.7227.fasta (7.3 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.7955.fasta (1.4 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.83333.fasta (1.5 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.8355.fasta (1.6 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.85962.fasta (207.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.9606.fasta (11.5 MB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 target.99287.fasta (620.0 KB)",
+        "\u2502   \u2502   \u2514\u2500\u2500 target_moonlight.fasta (18.5 KB)",
+        "\u2502   \u251c\u2500\u2500 groundtruth/",
+        "\u2502   \u2502   \u251c\u2500\u2500 leafonly_BPO.txt (86.4 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 leafonly_CCO.txt (42.8 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 leafonly_MFO.txt (42.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 leafonly_all.txt (171.4 KB)",
+        "\u2502   \u2502   \u2514\u2500\u2500 targets.txt (44.1 KB)",
+        "\u2502   \u251c\u2500\u2500 lists/",
+        "\u2502   \u2502   \u251c\u2500\u2500 too_few/",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_ARATH_type1.txt (2.6 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_ARATH_type2.txt (949.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_BACSU_type1.txt (750.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_CANAX_type1.txt (300.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_DANRE_type1.txt (442.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_DICDI_type1.txt (252.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_DROME_type1.txt (481.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_DROME_type2.txt (286.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_ECOLI_type1.txt (434.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_ECOLI_type2.txt (1.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_HUMAN_type1.txt (3.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_HUMAN_type2.txt (8.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_MOUSE_type1.txt (1.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_MOUSE_type2.txt (980.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_RAT_type1.txt (392.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_RAT_type2.txt (294.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_SCHPO_type1.txt (465.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_SCHPO_type2.txt (4.8 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_all_type1.txt (11.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_all_type2.txt (17.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_all_typex.txt (28.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_eukarya_type1.txt (9.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_eukarya_type2.txt (16.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_prokarya_type1.txt (1.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 bpo_prokarya_type2.txt (1.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_ARATH_type1.txt (2.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_ARATH_type2.txt (845.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_DICDI_type1.txt (294.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_DROME_type1.txt (364.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_DROME_type2.txt (936.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_ECOLI_type1.txt (210.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_ECOLI_type2.txt (630.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_HUMAN_type1.txt (2.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_HUMAN_type2.txt (1.7 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_MOUSE_type1.txt (1.1 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_MOUSE_type2.txt (1.1 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_RAT_type1.txt (350.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_RAT_type2.txt (434.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_all_type1.txt (8.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_all_type2.txt (6.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_all_typex.txt (14.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_eukarya_type1.txt (7.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_eukarya_type2.txt (5.3 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_prokarya_type1.txt (435.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 cco_prokarya_type2.txt (735.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_ARATH_type1.txt (1.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_ARATH_type2.txt (2.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_BACSU_type1.txt (420.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_DROME_type1.txt (390.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_DROME_type2.txt (1001.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_ECOLI_type1.txt (322.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_ECOLI_type2.txt (1.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_HUMAN_type1.txt (1.9 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_HUMAN_type2.txt (1.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_MOUSE_type1.txt (644.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_MOUSE_type2.txt (742.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_RAT_type1.txt (210.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_SALTY_type1.txt (224.0 B)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_SCHPO_type2.txt (1.2 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_all_type1.txt (6.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_all_type2.txt (8.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_all_typex.txt (14.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_eukarya_type1.txt (5.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_eukarya_type2.txt (7.5 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_prokarya_type1.txt (1.0 KB)",
+        "\u2502   \u2502   \u251c\u2500\u2500 mfo_prokarya_type2.txt (1.1 KB)",
+        "\u2502   \u2502   \u2514\u2500\u2500 xxo_all_typex.txt (57.4 KB)",
+        "\u2502   \u251c\u2500\u2500 .DS_Store (6.0 KB)",
+        "\u2502   \u251c\u2500\u2500 00README.txt (4.1 KB)",
+        "\u2502   \u251c\u2500\u2500 CAFA3 Rules.pdf (252.1 KB)",
+        "\u2502   \u251c\u2500\u2500 CAFA3_target_track.xlsx (8.0 KB)",
+        "\u2502   \u251c\u2500\u2500 test_terms.tsv (171.4 KB)",
+        "\u2502   \u2514\u2500\u2500 testsuperset.fasta (63.9 MB)",
+        "\u251c\u2500\u2500 Train/",
+        "\u2502   \u251c\u2500\u2500 00README.txt (2.6 KB)",
+        "\u2502   \u251c\u2500\u2500 proteins.txt (457.1 KB)",
+        "\u2502   \u251c\u2500\u2500 uniprot_sprot_exp.fasta (34.7 MB)",
+        "\u2502   \u2514\u2500\u2500 uniprot_sprot_exp.txt (7.4 MB)",
+        "\u251c\u2500\u2500 .DS_Store (6.0 KB)",
+        "\u251c\u2500\u2500 IA_computed.txt (941.3 KB)",
+        "\u251c\u2500\u2500 cafa3.zip (95.5 MB)",
+        "\u2514\u2500\u2500 go.obo (32.5 MB)"
+      ]
+    },
+    {
+      "name": "local_benchmark_dir",
+      "value": "/cta/users/omart/profuse/data/benchmarks/cafa3"
+    }
+  ]
+}

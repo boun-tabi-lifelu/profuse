@@ -2517,6 +2517,8 @@ class TestBenchmarkCommand(TestCLIBase):
         
         assert result.exit_code == 0
         assert "Recalculating statistics" in result.output
+        assert "Dataset Statistics (Manager-Processed)" in result.output
+        assert "Source: ProteinDatasetManager load path used for training" in result.output
         assert "Test benchmark" in result.output
         mock_compute_stats.assert_called_once()
     
@@ -2630,6 +2632,213 @@ class TestBenchmarkCommand(TestCLIBase):
         assert "Total Proteins: 100" in result.output
         assert "Total Annotations: 500" in result.output
         mock_cache.get.assert_called_once_with('cafa5')
+
+    @patch('profuse.data.benchmarks.stats_cache.BenchmarkStatsCache')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_support_threshold_variants(self, mock_get_root, mock_registry, mock_cache_cls, runner, tmp_output_dir):
+        """Test benchmark show displays support-threshold variant statistics."""
+        mock_get_root.return_value = tmp_output_dir
+
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = None
+
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats
+
+        cached_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=1000,
+            total_annotations=5000,
+            avg_annotations_per_protein=5.0,
+            support_thresholds={
+                "s50": {
+                    "support_threshold": 50,
+                    "total_annotations": 3000,
+                    "avg_annotations_per_protein": 3.0,
+                    "annotations_by_aspect": {"MFO": 1200, "BPO": 1800},
+                    "unique_terms_by_aspect": {"MFO": 60, "BPO": 90},
+                    "proteins_by_aspect": {"MFO": 500, "BPO": 700},
+                },
+                "s10": {
+                    "support_threshold": 10,
+                    "total_annotations": 4500,
+                    "avg_annotations_per_protein": 4.5,
+                    "annotations_by_aspect": {"MFO": 1800, "BPO": 2700},
+                    "unique_terms_by_aspect": {"MFO": 120, "BPO": 180},
+                    "proteins_by_aspect": {"MFO": 650, "BPO": 850},
+                },
+            },
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=[],
+            key_files=[],
+        )
+
+        mock_cache = Mock()
+        mock_cache.get.return_value = cached_stats
+        mock_cache_cls.return_value = mock_cache
+
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa5'])
+
+        assert result.exit_code == 0
+        assert "Support-Threshold Variants:" in result.output
+        assert result.output.index("S10: 4,500 annotations") < result.output.index("S50: 3,000 annotations")
+        assert "S10: 4,500 annotations, avg 4.50/protein" in result.output
+        assert "MFO: 120 terms, 650 proteins, 1,800 annotations" in result.output
+        assert "S50: 3,000 annotations, avg 3.00/protein" in result.output
+        assert "BPO: 90 terms, 700 proteins, 1,800 annotations" in result.output
+
+    @patch('profuse.data.benchmarks.stats_cache.BenchmarkStatsCache')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_similarity_subsets(self, mock_get_root, mock_registry, mock_cache_cls, runner, tmp_output_dir):
+        """Test benchmark show displays similarity subset statistics."""
+        mock_get_root.return_value = tmp_output_dir
+
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "json"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = None
+
+        mock_registry._reg = {'cafa3-s50': mock_spec}
+        mock_registry.get.return_value = mock_spec
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa3-s50"
+        dataset_dir.mkdir(parents=True)
+
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats
+
+        cached_stats = BenchmarkStats(
+            name="cafa3-s50",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="json",
+            total_proteins=100,
+            total_annotations=500,
+            similarity_subsets={
+                "manifests": {
+                    "test.csv": {
+                        "protein_count": 1234,
+                        "column_counts": {"lt_40": 1000, "gte_40": 234},
+                    }
+                },
+                "metadata": {
+                    "similarity_stratified": {
+                        "protein_count": 2000,
+                        "sequence_bin_counts": {"lt_40": 100, "40_70": 200},
+                        "structure_bin_counts": {"lt_50": 30},
+                        "combined_bucket_counts": {"low_low": 22},
+                        "sequence_difficulty_counts": {"easy": 12},
+                        "structure_difficulty_counts": {"hard": 8},
+                        "structure_score_missing_count": 7,
+                    }
+                },
+                "subset_files": {
+                    "test_lt_40.csv": {"protein_count": 100},
+                    "test_lt_70.csv": {"protein_count": 200},
+                },
+            },
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=[],
+            key_files=[],
+        )
+
+        mock_cache = Mock()
+        mock_cache.get.return_value = cached_stats
+        mock_cache_cls.return_value = mock_cache
+
+        result = runner.invoke(cli, ['benchmark', 'show', 'cafa3-s50'])
+
+        assert result.exit_code == 0
+        assert "Similarity Subsets:" in result.output
+        assert "Manifest test.csv: 1,234 proteins" in result.output
+        assert "Columns: lt_40: 1,000, gte_40: 234" in result.output
+        assert "similarity_stratified: 2,000 proteins" in result.output
+        assert "Sequence bins: lt_40: 100, 40_70: 200" in result.output
+        assert "Structure bins: lt_50: 30" in result.output
+        assert "Buckets: low_low: 22" in result.output
+        assert "Sequence difficulty: easy: 12" in result.output
+        assert "Structure difficulty: hard: 8" in result.output
+        assert "Missing structure scores: 7" in result.output
+        assert "Subset files: test_lt_40.csv: 100, test_lt_70.csv: 200" in result.output
+
+    @patch('profuse.data.benchmarks.stats_cache.BenchmarkStatsCache')
+    @patch('profuse.data.benchmarks.registry.benchmark_registry')
+    @patch('profuse.cli._get_data_root')
+    def test_benchmark_show_writes_latex_output(self, mock_get_root, mock_registry, mock_cache_cls, runner, tmp_output_dir):
+        """Test benchmark show can write statistics as LaTeX tables."""
+        mock_get_root.return_value = tmp_output_dir
+
+        mock_spec = Mock()
+        mock_spec.description = "Test benchmark"
+        mock_spec.format = "cafa5"
+        mock_spec.url = "http://example.com"
+        mock_spec.expected_size = None
+
+        mock_registry._reg = {'cafa5': mock_spec}
+        mock_registry.get.return_value = mock_spec
+
+        dataset_dir = tmp_output_dir / "benchmarks" / "cafa5"
+        dataset_dir.mkdir(parents=True)
+
+        from profuse.data.benchmarks.stats_cache import BenchmarkStats, SplitStats
+
+        cached_stats = BenchmarkStats(
+            name="cafa5",
+            calculation_timestamp="2026-01-14T10:00:00",
+            dataset_format="cafa5",
+            total_proteins=100,
+            total_annotations=500,
+            annotations_by_aspect={"MFO": 200},
+            unique_terms_by_aspect={"MFO": 50},
+            proteins_by_aspect={"MFO": 80},
+            avg_annotations_per_protein=5.0,
+            splits={
+                "train": SplitStats(
+                    name="train",
+                    protein_count=80,
+                    annotation_count=400,
+                    annotations_by_aspect={"MFO": 160},
+                    unique_terms_by_aspect={"MFO": 40},
+                    proteins_by_aspect={"MFO": 70},
+                    avg_annotations_per_protein=5.0,
+                )
+            },
+            actual_size_bytes=1024,
+            actual_size_mb=0.001,
+            file_structure=[],
+            key_files=[],
+        )
+
+        mock_cache = Mock()
+        mock_cache.get.return_value = cached_stats
+        mock_cache_cls.return_value = mock_cache
+        latex_path = tmp_output_dir / "cafa5_stats.tex"
+
+        result = runner.invoke(
+            cli,
+            ['benchmark', 'show', 'cafa5', '--latex-output', str(latex_path)],
+        )
+
+        assert result.exit_code == 0
+        assert "LaTeX statistics written to" in result.output
+        assert latex_path.exists()
+        latex = latex_path.read_text()
+        assert "\\label{tab:cafa5-overview}" in latex
+        assert "All & 100 & 500 & 5.00 & 0 \\\\" in latex
+        assert "All & MFO & 80 & 50 & 200 \\\\" in latex
     
     @patch('profuse.data.benchmarks.stats_cache.compute_benchmark_stats')
     @patch('profuse.data.benchmarks.registry.benchmark_registry')
