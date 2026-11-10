@@ -3,6 +3,10 @@
 Command guides for the experiments in this repository. Start with the paper's reproduction guide; the other guides
 add model details, experiments around the paper's results, and the scripts and configs they use.
 
+Layout: this index; one guide per topic, `experiments/<topic>.md`, named after the paper's model (`attnpoolmlp.md`),
+benchmark (`pdbch.md`) or benchmark and experiment (`cafa3_split_sensitivity.md`); the scripts in
+`experiments/scripts/` and the Hydra configs in `experiments/configs/`, each with its README.
+
 ## The paper
 
 - [paper_reproduction.md](paper_reproduction.md): the commands behind every result of the paper, with the settings
@@ -39,8 +43,9 @@ add model details, experiments around the paper's results, and the scripts and c
 
 ## Scripts and configs
 
-- [scripts/README.md](scripts/README.md): the train / predict / benchmark runners, baseline, ensemble and embedding
-  scripts, and the dataset-generation steps.
+- [scripts/README.md](scripts/README.md): the train / predict / benchmark runners, one folder per model or baseline
+  (`proteincnn/`, `meanpoolmlp/`, `crossattnfusion/`, `structgnn/`, `deepgoplus/`, `diamond/`, `mmseqs2/`,
+  `foldseek/`, ...), the helpers of the paper guide (`paper/`), embedding scripts and the dataset-generation steps.
 - [configs/README.md](configs/README.md): the experiment Hydra configs, how Hydra finds them, the configs of the
   paper's models, and the prediction-head presets.
 
