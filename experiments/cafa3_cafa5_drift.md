@@ -46,20 +46,21 @@ at most 50 epochs, [512, 512] with dropout 0.1, except [1024, 512] with dropout 
 
 ## Runner
 
-[scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh](scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh) runs one condition
-and one aspect: train, predict the test split of the test dataset, and `profuse benchmark run` with the test OBO and
-IA. Select the GPU with `CUDA_VISIBLE_DEVICES`.
+[scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh](scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh)
+runs one condition and one aspect: train, predict the test split of the test dataset, and `profuse benchmark run` with
+the test OBO and IA. Select the GPU with `CUDA_VISIBLE_DEVICES`.
 
 ```bash
 # print the commands of one condition and aspect
-CONDITION=ref_d3o3_min10 ASPECT=MFO DRY_RUN=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+CONDITION=ref_d3o3_min10 ASPECT=MFO DRY_RUN=1 bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
 # run one condition, aspect and seed
-CONDITION=d3o5_min10 ASPECT=BPO SEED=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+CONDITION=d3o5_min10 ASPECT=BPO SEED=1 bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
 # the full matrix for seeds 1-5
 for SEED in 1 2 3 4 5; do
   for CONDITION in ref_d3o3_min10 d3o5_min10 d3o3_to_d5o5_min10 ref_d5o5_min10; do
     for ASPECT in MFO BPO CCO; do
-      SEED=$SEED CONDITION=$CONDITION ASPECT=$ASPECT bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+      SEED=$SEED CONDITION=$CONDITION ASPECT=$ASPECT \
+        bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
     done
   done
 done

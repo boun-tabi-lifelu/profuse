@@ -4,10 +4,10 @@
 # Set variables, train, infer, evaluate.
 #
 # Examples:
-#   CONDITION=ref_d3o3_min10 ASPECT=MFO bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
-#   CONDITION=ref_d5o5_min10 ASPECT=BPO bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
-#   CONDITION=d3o3_to_d5o5_min10 ASPECT=CCO DRY_RUN=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
-#   CONDITION=ref_d3o3_min10 ASPECT=MFO SEED=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+#   CONDITION=ref_d3o3_min10 ASPECT=MFO bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
+#   CONDITION=ref_d5o5_min10 ASPECT=BPO bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
+#   CONDITION=d3o3_to_d5o5_min10 ASPECT=CCO DRY_RUN=1 bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
+#   CONDITION=ref_d3o3_min10 ASPECT=MFO SEED=1 bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh
 #
 # The protein embeddings are the per-protein means over the ESM-1b residue
 # embeddings (experiments/paper_reproduction.md, Section 2).

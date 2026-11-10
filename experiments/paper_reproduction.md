@@ -431,8 +431,8 @@ protein ids and their order, as in the paper's builds.
 data/benchmarks/cafa5/go-basic.obo --output-dir data/embeddings/profuse-cafa5-sbert-go`). The invocations that built
 the two stores were not recorded; their manifests give the model and OBO.
 
-**PDBch ESM-1b residues.** From [pdbch.md](pdbch.md) (Section 1); shards from `experiments/scripts/embed_pdb_esm.sh`,
-memmap as `outputs/deepfri_pdbch_seeds/build_memmap.py`:
+**PDBch ESM-1b residues.** From [pdbch.md](pdbch.md) (Section 1); shards from
+`experiments/scripts/embed_pdbch_esm1b.sh`, memmap as `outputs/deepfri_pdbch_seeds/build_memmap.py`:
 
 ```bash
 E=data/embeddings/pdb_esm1b
@@ -643,7 +643,7 @@ The "C3 → C5 (no retraining)" rows of Table 1 apply the CAFA3 min10 MeanPoolML
 profuse-cafa5 test set and score them like every profuse-cafa5 model: final test set, CAFA 5 GO release (2023-01-01)
 and the release's `IA.txt`. Sources: `outputs/esm_mlp_clean/run_clean.py` (method `esm_mlp_deep_cafa3model`; the
 commands are line 1 of `logs/<run>.infer.log` and of `scores/profuse-cafa5-min10/esm_mlp_deep_cafa3model/<seed>/<A>/eval.log`),
-which replays condition `d3o3_to_d5o5_min10` of `experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh`
+which replays condition `d3o3_to_d5o5_min10` of `experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh`
 (`experiments/cafa3_cafa5_drift.md`) on the clean residue-mean stores; table generator
 `profuse-oup/experiments/v7/make_v7.py` (`tab_benchmark`, reading `v4/results_long_esm_clean_v4.csv`, which
 `v4/collect_v4.py` collects from those score directories). The drift script itself read the padded-mean stores and

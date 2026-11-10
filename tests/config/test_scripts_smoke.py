@@ -1,4 +1,4 @@
-"""Smoke tests for split runner shell scripts (dry-run mode)."""
+"""Smoke tests for the experiment runner shell scripts (dry-run mode)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
     [
         [
             "bash",
-            "experiments/scripts/deepgoplus/run_deepgoplus.sh",
+            "experiments/scripts/proteincnn/run_proteincnn_onehot.sh",
             "cafa3",
             "deepgoplus_s50",
             "50",
@@ -33,20 +33,40 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
             "--dry-run",
         ],
         [
+            "env",
+            "ASPECTS=BPO",
             "bash",
-            "experiments/scripts/deepgoplus/run_deepgoplus_ensemble.sh",
+            "experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh",
+            "--skip-benchmark",
+            "--dry-run",
+        ],
+        [
+            "env",
+            "DRY_RUN=1",
+            "bash",
+            "experiments/scripts/foldseek/run_foldseek_pdbch.sh",
+            "tm_score",
+        ],
+        [
+            "bash",
+            "experiments/scripts/deepgoplus/run_deepgoplus_cafa3_pipeline.sh",
+            "--dry-run",
+        ],
+        [
+            "bash",
+            "experiments/scripts/deepgoplus/run_deepgoplus_cafa3.sh",
             "diamond",
             "50",
             "--dry-run",
         ],
         [
             "bash",
-            "experiments/scripts/diamond/cafa3/run_diamond_baseline.sh",
+            "experiments/scripts/diamond/run_diamond_cafa3.sh",
             "--dry-run",
         ],
         [
             "bash",
-            "experiments/scripts/deepgoplus/run_deepgoplus.sh",
+            "experiments/scripts/proteincnn/run_proteincnn_onehot.sh",
             "cafa3",
             "deepgoplus_vanilla",
             "--dry-run",

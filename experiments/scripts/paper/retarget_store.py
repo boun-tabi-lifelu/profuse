@@ -4,7 +4,7 @@ profuse.inference builds the model from the config.yaml next to the checkpoint, 
 benchmark's embedding store (e.g. the CAFA3 residue-mean store) cannot read another benchmark's proteins. This writes
 <out>/config.yaml, a copy of <model-dir>/config.yaml with model.featuriser.precomputed_cfg.{manifest_path, cache_dir,
 local_dir} set to --store, and <out>/<model-filename>, a symlink to the original checkpoint. Pass <out> as
-inference.model_dir. Same patch as experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh and
+inference.model_dir. Same patch as experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_cafa5_drift.sh and
 outputs/esm_mlp_clean/run_clean.py (C3 -> C5 transfer of the paper's Table 1).
 
 usage: python experiments/scripts/paper/retarget_store.py --model-dir RUN/checkpoints --store STORE_DIR --out OUT_DIR

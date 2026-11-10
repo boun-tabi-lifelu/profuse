@@ -3,8 +3,8 @@
 Extract ground truth from a benchmark dataset and save to CAFA format.
 
 Usage:
-    python extract_ground_truth.py --benchmark profuse-cafa5 --split test --output ground_truth_test.txt
-    python extract_ground_truth.py --benchmark profuse-cafa5 --split test --output ground_truth_test.txt --ontologies MFO,BPO
+    python experiments/scripts/extract_ground_truth.py --benchmark profuse-cafa5 --split test --output ground_truth_test.txt
+    python experiments/scripts/extract_ground_truth.py --benchmark profuse-cafa5 --split test --output ground_truth_test.txt --ontologies MFO,BPO
 """
 
 import argparse

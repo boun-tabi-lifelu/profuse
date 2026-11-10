@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 
-# Wrapper: run DeepGOPlus (ProteinCNN, one-hot) training + benchmark across
-# MFO/BPO/CCO (run/train_and_benchmark_splits.sh).
+# ProteinCNN (one-hot; model=deepgoplus, the CNN of DeepGOPlus) training +
+# benchmark across MFO/BPO/CCO (run/train_and_benchmark_splits.sh). The
+# DeepGOPlus combination with DIAMOND or MMseqs2 is deepgoplus/run_deepgoplus_cafa3.sh.
 #
-#   bash experiments/scripts/deepgoplus/run_deepgoplus.sh cafa3 deepgoplus_vanilla
-#   bash experiments/scripts/deepgoplus/run_deepgoplus.sh cafa3 deepgoplus_s10 10
-#   bash experiments/scripts/deepgoplus/run_deepgoplus.sh cafa3 deepgoplus_s50 50 --dry-run
+#   bash experiments/scripts/proteincnn/run_proteincnn_onehot.sh cafa3 deepgoplus_vanilla
+#   bash experiments/scripts/proteincnn/run_proteincnn_onehot.sh cafa3 deepgoplus_s10 10
+#   bash experiments/scripts/proteincnn/run_proteincnn_onehot.sh cafa3 deepgoplus_s50 50 --dry-run
 #
 # On cafa3 a support threshold T selects the released profuse-cafa3-l-min<T>
 # (T = 10 or 50) under $PROFUSE_DATA_DIR/benchmarks (default data/benchmarks);

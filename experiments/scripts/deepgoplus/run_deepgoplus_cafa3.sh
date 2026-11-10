@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 
-# DeepGOPlus on CAFA3: ensemble ProteinCNN (one-hot) with an alignment baseline
-# across MFO/BPO/CCO and benchmark each aspect
-# (run/ensemble_and_benchmark_splits.sh; members in
-# experiments/configs/ensemble_members/cafa3_deepgoplus_<homology>[_s50]_<aspect>.yaml).
+# DeepGOPlus on CAFA3: the weighted-sum combination of ProteinCNN (one-hot)
+# with an alignment baseline (DIAMOND, as in DeepGOPlus, or MMseqs2) across
+# MFO/BPO/CCO, then benchmark each aspect (run/ensemble_and_benchmark_splits.sh;
+# members in experiments/configs/ensemble_members/cafa3_deepgoplus_<homology>[_s50]_<aspect>.yaml).
 #
-# Usage: run_deepgoplus_ensemble.sh <diamond|mmseqs2> [support_threshold] [runner args...]
-#   bash experiments/scripts/deepgoplus/run_deepgoplus_ensemble.sh diamond
-#   bash experiments/scripts/deepgoplus/run_deepgoplus_ensemble.sh mmseqs2 50 --dry-run
+# Usage: run_deepgoplus_cafa3.sh <diamond|mmseqs2> [support_threshold] [runner args...]
+#   bash experiments/scripts/deepgoplus/run_deepgoplus_cafa3.sh diamond
+#   bash experiments/scripts/deepgoplus/run_deepgoplus_cafa3.sh mmseqs2 50 --dry-run
 #
-# Inputs: the ProteinCNN runs of run_deepgoplus.sh (cafa3 deepgoplus_vanilla, or
-# deepgoplus_s50 50, which trains on profuse-cafa3-l-min50) and the baseline
-# predictions of diamond/cafa3/run_diamond_baseline.sh or
-# mmseqs2/cafa3/run_mmseqs2_baseline.sh. Member configs exist for no threshold and 50.
+# Inputs: the ProteinCNN runs of proteincnn/run_proteincnn_onehot.sh (cafa3
+# deepgoplus_vanilla, or deepgoplus_s50 50, which trains on
+# profuse-cafa3-l-min50) and the baseline predictions of
+# diamond/run_diamond_cafa3.sh or mmseqs2/run_mmseqs2_cafa3.sh. Member configs
+# exist for no threshold and 50.
 
 set -euo pipefail
 
@@ -47,7 +48,7 @@ case "${SUPPORT_THRESHOLD}" in
     EXP_PREFIX="deepgoplus_s50_${HOMOLOGY}_ensemble_cafa3"
     MEMBERS_PREFIX="cafa3_deepgoplus_${HOMOLOGY}_s50"
     EXTRA+=(--ensemble-override +dataset.support_threshold=50)
-    # ProteinCNN member: the run of `run_deepgoplus.sh cafa3 deepgoplus_s50 50`
+    # ProteinCNN member: the run of `proteincnn/run_proteincnn_onehot.sh cafa3 deepgoplus_s50 50`
     for aspect in MFO BPO CCO; do
       a="${aspect,,}"
       EXTRA+=(--ensemble-override-"${a}"

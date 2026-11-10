@@ -31,8 +31,9 @@ here; run and prediction directories `deepfri_struct_eps10` / `deepfri_esm1b_eps
 ## 1. ESM-1b residue embeddings (StructGNN (ESM) only)
 
 Residue shards (`data/embeddings/pdb_esm1b`, `manifest.json` and `shard_*.pt`) from
-`experiments/scripts/embed_pdb_esm.sh`, then a memmap over all shards (`outputs/deepfri_pdbch_seeds/build_memmap.py`,
-about 138 GB) whose index is re-keyed from PDBch file keys (`154L-A_1`) to the dataset's record uids (`154l_A`):
+`experiments/scripts/embed_pdbch_esm1b.sh`, then a memmap over all shards
+(`outputs/deepfri_pdbch_seeds/build_memmap.py`, about 138 GB) whose index is re-keyed from PDBch file keys (`154L-A_1`)
+to the dataset's record uids (`154l_A`):
 
 ```bash
 E=data/embeddings/pdb_esm1b
@@ -43,8 +44,8 @@ python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as
   m=json.load(open(p)); m['index']={u(k.rsplit('_',1)[0]): v for k, v in m['index'].items()}; json.dump(m, open(p, 'w'))"
 ```
 
-The invocation that wrote the shards (2026-02-24) was not recorded; `embed_pdb_esm.sh` is the repository's script for
-them. Without the re-keyed index the loader finds no embedding for any chain and trains on zero features; the
+The invocation that wrote the shards (2026-02-24) was not recorded; `embed_pdbch_esm1b.sh` is the repository's script
+for them. Without the re-keyed index the loader finds no embedding for any chain and trains on zero features; the
 training script does not check this, so look for `ids missing from index` in the training log.
 
 ## 2. StructGNN training

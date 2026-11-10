@@ -2,7 +2,7 @@
 # Generate ESM-1b embeddings for the PDBch dataset at residue level.
 # These embeddings are read by the StructGNN (ESM) model (model=structgnn_esm).
 #
-#   bash experiments/scripts/embed_pdb_esm.sh
+#   bash experiments/scripts/embed_pdbch_esm1b.sh
 #
 # Environment (paths relative to the repository root unless absolute):
 #   PDBCH_DIR   PDBch benchmark (default: data/benchmarks_dep/PDBch)

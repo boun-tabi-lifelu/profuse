@@ -31,15 +31,15 @@ comparison between label filters also changes those; the repartitions within one
 
 ## Runner for the four repartitions
 
-[scripts/esm1b/train_eval_all_cafa3_tv.sh](scripts/esm1b/train_eval_all_cafa3_tv.sh) trains the three aspects on each
-repartition with the Section 3.8 overrides, predicts the unrestricted release of the repartition
+[scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh](scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh)
+trains the three aspects on each repartition with the Section 3.8 overrides, predicts the unrestricted release of the repartition
 (`data/releases_unrestricted/staging/profuse-cafa3-L-min{10,50}_{random,seqsim_s30}_tv`) and scores it with
 `profuse evaluate` as in Section 5. It needs `data/scoring/cafa3_manifest.csv` (Section 5). Select the GPU with
 `CUDA_VISIBLE_DEVICES`.
 
 ```bash
-for SEED in 1 2 3 4; do SEED=$SEED bash experiments/scripts/esm1b/train_eval_all_cafa3_tv.sh; done
-bash experiments/scripts/esm1b/train_eval_all_cafa3_tv.sh        # the run without seed= (seed 0)
+for SEED in 1 2 3 4; do SEED=$SEED bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh; done
+bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh   # the run without seed= (seed 0)
 ```
 
 Runs are named `esm1b_mlp_preset_<head>_<benchmark>_<aspect>[_seed<N>]` under `models/<benchmark>/<ASPECT>/`, with

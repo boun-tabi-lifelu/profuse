@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# shellcheck source=lib/memmap_inference.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/memmap_inference.sh"
+# shellcheck source=../lib/memmap_inference.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/memmap_inference.sh"
 
-ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 
 BENCHMARK_DIR="${BENCHMARK_DIR:-$ROOT/data/benchmarks/profuse-cafa5-l-min10}"

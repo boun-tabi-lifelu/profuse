@@ -4,7 +4,7 @@ set -euo pipefail
 # Train MeanPoolMLP (ESM-1b residue means) on the four CAFA3 repartitions, predict
 # the test proteins and score them (experiments/paper_reproduction.md, Sections 3.8, 4, 5).
 #
-#   [SEED=1] bash experiments/scripts/esm1b/train_eval_all_cafa3_tv.sh
+#   [SEED=1] bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh
 #
 # Select the GPU with CUDA_VISIBLE_DEVICES. ROOT (default: the repository root)
 # and PYTHON_BIN (default: python) can be set in the environment.

@@ -132,12 +132,12 @@ precision; in fp32 one run saturated an A6000 (4.7 it/s, against 9.8 it/s in `bf
 
 ## Runner script
 
-[scripts/run_cross_attn_fusion_cafa5_memmap.sh](scripts/run_cross_attn_fusion_cafa5_memmap.sh) trains, predicts and
-benchmarks CrossAttnFusion (anc2vec) for one seed and one or more aspects on the residue memmap, with the optimiser,
+[scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh](scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh)
+trains, predicts and benchmarks CrossAttnFusion (anc2vec) for one seed and one or more aspects on the residue memmap, with the optimiser,
 batch size, epochs, patience and precision of the PFresGO-derived recipe (GPU from `CUDA_VISIBLE_DEVICES`):
 
 ```bash
-ASPECTS="MFO BPO CCO" SEED=1 bash experiments/scripts/run_cross_attn_fusion_cafa5_memmap.sh
+ASPECTS="MFO BPO CCO" SEED=1 bash experiments/scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh
 ```
 
 Environment variables: `ACTION` (`train`, `infer`, `evaluate` or `all`), `SPLIT` (`val` or `test`), `NUM_LAYERS`
