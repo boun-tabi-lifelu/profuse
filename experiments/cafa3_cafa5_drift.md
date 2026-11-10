@@ -4,12 +4,13 @@ A drift experiment with MeanPoolMLP (`model=esm_precomputed_preset` on ESM-1b re
 spaces: four conditions that change the training data, the ontology, or both, between CAFA3 and CAFA 5. The
 experiment as a whole is not in the paper.
 
-**The paper's C3 → C5 transfer** (the "C3 → C5 (no retraining)" rows of main-text Table 1) is in
-[experiments/paper/README.md](paper/README.md), Section 3.8, subsection "C3 → C5 transfer (main-text Table 1)": the
-CAFA3 min10 MeanPoolMLP models of that section applied to the profuse-cafa5 test set, scored with Section 5. Those
-rows were produced by `outputs/esm_mlp_clean/run_clean.py` on the residue-mean stores, not by the runner below, which
-reads the min10 test split and scores it with `profuse benchmark run`; numbers from this page's runner are not the
-reported ones. The C3 → C3 and C5 → C5 rows are the paper guide's Sections 3.8 and 3.2.
+**The paper's C3 → C5 transfer** (the MeanPoolMLP "C3 → C5" rows of the main-text cross-benchmark table: CAFA3 models
+applied to the CAFA 5 test set without retraining) is in [experiments/paper/README.md](paper/README.md), Section 3.8,
+subsection "C3 → C5 transfer": the CAFA3 min10 MeanPoolMLP models of that section applied to the profuse-cafa5 test
+set, scored with Section 5. Those rows were produced by `outputs/esm_mlp_clean/run_clean.py` on the residue-mean
+stores, not by the runner below, which reads the min10 test split and scores it with `profuse benchmark run`;
+numbers from this page's runner are not the reported ones. The table's C3 → C3 and C5 → C5 MeanPoolMLP rows are the
+paper guide's Sections 3.8 and 3.2.
 
 ## Conditions
 
