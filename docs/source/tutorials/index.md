@@ -18,6 +18,7 @@ cafa5_dataset_creation
 baseline_training
 neural_model_training
 ensemble_training
+homology_combinations
 new_model
 evaluation
 plotting
