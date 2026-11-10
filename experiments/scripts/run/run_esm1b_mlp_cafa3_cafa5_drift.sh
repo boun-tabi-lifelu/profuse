@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-ROOT="${ROOT:-$(pwd)}"
+ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"   # default: the repository root
 cd "$ROOT"
 
 CONDITION="${CONDITION:-${1:-ref_d3o3_min10}}"
