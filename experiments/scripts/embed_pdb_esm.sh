@@ -1,12 +1,12 @@
 #!/bin/bash
-# Generate ESM-2 embeddings for the PDB dataset at residue level.
-# These embeddings are required by the deepfri_esm model pipeline.
+# Generate ESM-1b embeddings for the PDBch dataset at residue level.
+# These embeddings are read by the StructGNN (ESM) model (model=structgnn_esm).
 
 # We disable pooling to ensure we get residue-level [L, D] embeddings,
 # and specify the output directory which the model config will later read.
 python profuse/embed_protein.py \
     dataset.dataset_name=pdbch \
-    dataset.format=pdb \
+    dataset.format=pdbch \
     dataset.source=data/benchmarks_dep/PDBch \
     dataset.dataset_type=structure \
     dataset.structure_raw_dir=data/benchmarks_dep/PDBch/pdb \

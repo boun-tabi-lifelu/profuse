@@ -13,4 +13,7 @@ exec "${RUNNER}" \
   --exp-prefix deepgoplus_s50_diamond_ensemble_cafa3 \
   --ensemble-members-prefix cafa3_deepgoplus_diamond_s50 \
   --ensemble-override +dataset.support_threshold=50 \
+  --ensemble-override-mfo ensemble_members.members.0.model.load_dir=models/profuse-cafa3-l-min50/MFO/deepgoplus_onehot_cafa3_bce_s50_mfo/checkpoints \
+  --ensemble-override-bpo ensemble_members.members.0.model.load_dir=models/profuse-cafa3-l-min50/BPO/deepgoplus_onehot_cafa3_bce_s50_bpo/checkpoints \
+  --ensemble-override-cco ensemble_members.members.0.model.load_dir=models/profuse-cafa3-l-min50/CCO/deepgoplus_onehot_cafa3_bce_s50_cco/checkpoints \
   "$@"

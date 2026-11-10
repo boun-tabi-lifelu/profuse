@@ -26,7 +26,7 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
         ],
         [
             "bash",
-            "experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh",
+            "experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh",
             "--dry-run",
         ],
         [

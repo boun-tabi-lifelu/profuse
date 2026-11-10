@@ -4,9 +4,10 @@
 #
 #   ASPECTS="MFO BPO CCO" SEED=1 GPU=0 bash experiments/scripts/run_cross_attn_fusion_cafa5_memmap.sh
 #
-# Defaults follow PFresGO's train_PFresGO.py: Adam lr 1e-4, betas
-# (0.95, 0.95), BCE, batch size 32, <= 100 epochs, early stopping on val_loss
-# with patience 5, 2 decoder layers (1 for BPO).
+# Defaults are the PFresGO-derived recipe of the reported runs
+# (experiments/paper/README.md, Section 3.6): Adam lr 1e-4, betas (0.95, 0.95),
+# BCE, batch size 16, <= 20 epochs, early stopping on val_loss with patience 5,
+# bf16 mixed precision, 2 decoder layers (1 for BPO).
 set -euo pipefail
 
 ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -24,9 +25,10 @@ MEMMAP_STORE="${MEMMAP_STORE:-$ROOT/data/embedding_store/profuse-cafa5-esm1b-res
 ACTION="${ACTION:-all}"          # train | infer | evaluate | all
 SPLIT="${SPLIT:-test}"           # val | test
 SEED="${SEED:-1}"
-EPOCHS="${EPOCHS:-100}"
+EPOCHS="${EPOCHS:-20}"
 PATIENCE="${PATIENCE:-5}"
-BATCH_SIZE="${BATCH_SIZE:-32}"
+BATCH_SIZE="${BATCH_SIZE:-16}"
+PRECISION="${PRECISION:-bf16-mixed}"
 LR="${LR:-1e-4}"
 NUM_LAYERS="${NUM_LAYERS:-}"     # empty: 1 for BPO, 2 otherwise
 NUM_WORKERS="${NUM_WORKERS:-2}"
@@ -112,6 +114,7 @@ for ASPECT in "${ASPECTS[@]}"; do
       '+optimizer.optimizer.betas=[0.95,0.95]' \
       trainer.max_epochs="$EPOCHS" \
       callbacks.early_stopping.patience="$PATIENCE" \
+      +trainer.precision="$PRECISION" \
       hydra.run.dir="$MODEL_DIR" \
       exp_name="$RUN" \
       objective=bce \

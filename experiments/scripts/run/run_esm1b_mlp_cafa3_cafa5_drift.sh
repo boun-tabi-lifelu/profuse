@@ -4,10 +4,13 @@
 # Set variables, train, infer, evaluate.
 #
 # Examples:
-#   CONDITION=ref_d3o3_min10 ASPECT=MFO bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift_v3.sh
-#   CONDITION=ref_d5o5_min10 ASPECT=BPO CUDA_VISIBLE_DEVICES=0 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift_v3.sh
-#   CONDITION=d3o3_to_d5o5_min10 ASPECT=CCO DRY_RUN=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift_v3.sh
+#   CONDITION=ref_d3o3_min10 ASPECT=MFO bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+#   CONDITION=ref_d5o5_min10 ASPECT=BPO bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+#   CONDITION=d3o3_to_d5o5_min10 ASPECT=CCO DRY_RUN=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
 #   CONDITION=ref_d3o3_min10 ASPECT=MFO SEED=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
+#
+# The protein embeddings are the per-protein means over the ESM-1b residue
+# embeddings (experiments/paper/README.md, Section 2).
 
 set -euo pipefail
 
@@ -46,8 +49,8 @@ CAFA5_OBO="${CAFA5_OBO:-$ROOT/data/benchmarks/cafa5/go-basic.obo}"
 CAFA3_IA="${CAFA3_IA:-$ROOT/data/benchmarks/cafa3/IA_computed.txt}"
 CAFA5_IA="${CAFA5_IA:-$ROOT/data/benchmarks/cafa5/IA.txt}"
 
-CAFA3_EMBED_DIR="${CAFA3_EMBED_DIR:-$ROOT/data/embeddings/cafa3-esm1b-all}"
-CAFA5_EMBED_DIR="${CAFA5_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-esm1b-all}"
+CAFA3_EMBED_DIR="${CAFA3_EMBED_DIR:-$ROOT/data/embeddings/cafa3-esm1b-all-residuemean}"
+CAFA5_EMBED_DIR="${CAFA5_EMBED_DIR:-$ROOT/data/embeddings/profuse-cafa5-esm1b-all-residuemean}"
 
 run_cmd() {
   if [[ "$DRY_RUN" == "1" ]]; then

@@ -39,7 +39,7 @@ OUTPUT_DIR="${2:-}"
 
 if [[ -z "$DATASET_NAME" || -z "$OUTPUT_DIR" ]]; then
   echo "Usage: $0 <dataset-name> <output-dir>"
-  echo "  dataset-name: profuse-cafa3 | profuse-cafa5"
+  echo "  dataset-name: a dataset config, e.g. cafa3 | profuse-cafa5"
   echo "  output-dir  : e.g., data/embeddings/profuse-cafa5-esm1b-all"
   exit 1
 fi
