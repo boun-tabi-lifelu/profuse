@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Predict the CAFA 5 NK+LK targets of one aspect with one trained run (the paper's CAFA 5 predictions).
 #
-# usage: experiments/paper/predict_cafa5_nklk.sh FAMILY RUN_DIR ASPECT OUT_CSV [extra inference overrides...]
+# usage: experiments/scripts/paper/predict_cafa5_nklk.sh FAMILY RUN_DIR ASPECT OUT_CSV [extra inference overrides...]
 #   FAMILY  residue   ESM-1b residues read in the dataloader (ProteinCNN (ESM), AttnPoolMLP, CrossAttnFusion)
 #           protein   model-level protein-mean featuriser (MeanPoolMLP, LatentFusion)
 #           sequence  no precomputed features (ProteinCNN (One-hot))

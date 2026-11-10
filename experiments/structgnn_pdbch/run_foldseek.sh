@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Foldseek baseline on PDBch (unpropagated labels), as in the paper (experiments/paper/README.md, Section 6): training
-# chains of the aspect as the database, up to 300 hits, E-value 1e-3, sensitivity 9.5; the terms of each hit are
+# Foldseek baseline on PDBch (unpropagated labels), as in the paper (experiments/paper_reproduction.md, Section 6):
+# training chains of the aspect as the database, up to 300 hits, E-value 1e-3, sensitivity 9.5; the terms of each hit are
 # weighted by bit score x identity (bitscore_identity, the rule of the BLASTp/DIAMOND/MMseqs2 baselines) or by the
 # alignment TM-score (tm_score). Runs on the CPU.
 #

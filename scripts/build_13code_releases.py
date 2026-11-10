@@ -9,7 +9,7 @@ the rows themselves are the earlier ones (on the target aspects they equal a reg
 
 Target aspects come from `profuse create-split temporal --exp-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP`
 on the rebuilt GOA 2022-11-17 / 2023-07-12 / 2023-12-04 snapshots: its val.txt and test.txt are the --flags inputs
-(experiments/paper/releases.md).
+(experiments/paper_reproduction.md, Section 2.1).
 
 * Train files, IA.txt and the GO files are unchanged.
 * Test (same in every release): rows of the unrestricted test set whose (protein, aspect) is a 13-code test target.

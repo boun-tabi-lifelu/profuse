@@ -8,7 +8,7 @@ proteins are included; they are not used. The paper's predictions read such a co
 (outputs/cafa3_cafa5_drift/infer_dataset/profuse-cafa5-test, built from data/benchmarks/profuse-cafa5 with the code of
 experiments/cafa3_cafa5_drift.md on branch experiments/paper-writeups-and-release-builders, which this script repeats).
 
-usage: python experiments/paper/make_infer_dataset.py data/benchmarks/profuse-cafa5 data/infer/profuse-cafa5-test
+usage: python experiments/scripts/paper/make_infer_dataset.py data/benchmarks/profuse-cafa5 data/infer/profuse-cafa5-test
 """
 import argparse
 import shutil

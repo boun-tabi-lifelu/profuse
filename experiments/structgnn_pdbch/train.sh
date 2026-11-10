@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One StructGNN run on PDBch, as in the paper (experiments/paper/README.md, Section 3.9): three-layer GAT on the 10 A
-# C-alpha contact map, AdamW lr 1e-3 (weight decay 0), BCE, batch 32, at most 100 epochs, early stopping on the
+# One StructGNN run on PDBch, as in the paper (experiments/paper_reproduction.md, Section 3.9): three-layer GAT on the
+# 10 A C-alpha contact map, AdamW lr 1e-3 (weight decay 0), BCE, batch 32, at most 100 epochs, early stopping on the
 # validation loss with patience 10. PDBch labels are not propagated: PDBCH has no go-basic.obo, so the loader does not
 # propagate (the training log shows "go_obo_path exists: False").
 #

@@ -16,7 +16,7 @@ otherwise the CAFA 5 FASTA. Residues: rows copied from the trimmed profuse-cafa5
 it are embedded with live ESM-1b (first 1,022 residues, as the store's long proteins), after checking on 14 stored
 proteins (12 random, the 2 longest) that live ESM-1b reproduces the stored rows. Residue models (ProteinCNN (ESM),
 AttnPoolMLP, CrossAttnFusion) read store/residue-memmap; MeanPoolMLP and LatentFusion read store/residuemean
-(experiments/paper/predict_cafa5_nklk.sh points a model at them).
+(experiments/scripts/paper/predict_cafa5_nklk.sh points a model at them).
 
 Ported from outputs/cafa5_nklk/build_inputs.py (main checkout, untracked; it ran on 2026-11-04 from the
 profuse-pfresgo worktree) and the inline command that wrote the per-aspect query FASTAs right after it (recorded in
@@ -24,8 +24,8 @@ the session log, not in a file). Only the hard-coded paths became arguments and 
 (data/cafa5-nklk -> dataset, data/queries_<A>.fasta -> queries_<A>.fasta).
 
 usage (profuse environment, repository root; a GPU for the live ESM-1b step):
-  python experiments/paper/build_cafa5_nklk_inputs.py cafa5_nklk --zenodo cafa5_eval_zenodo/full_evaluation
-  python experiments/paper/build_cafa5_nklk_inputs.py cafa5_nklk --zenodo ... --no-embeddings   # dataset + queries
+  python experiments/scripts/paper/build_cafa5_nklk_inputs.py cafa5_nklk --zenodo cafa5_eval_zenodo/full_evaluation
+  python experiments/scripts/paper/build_cafa5_nklk_inputs.py cafa5_nklk --zenodo ... --no-embeddings   # dataset + queries
 """
 import argparse
 import json

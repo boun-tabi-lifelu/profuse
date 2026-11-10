@@ -7,7 +7,8 @@
 # [knn_10, eps_10.0]). Same file as experiments/configs/model/structgnn.yaml on
 # branch experiments/deepfri-pdbch-structural-novelty, except that the head is
 # referenced by its name on this branch (prediction_head/deepfri.yaml, identical
-# to prediction_head/structgnn.yaml there). Command: experiments/paper/README.md.
+# to prediction_head/structgnn.yaml there). Command:
+# experiments/paper_reproduction.md, Section 3.9.
 defaults:
   - /pooling@pooling: mean
   - /prediction_head@heads: deepfri

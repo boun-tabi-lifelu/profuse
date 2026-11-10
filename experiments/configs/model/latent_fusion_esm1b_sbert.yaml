@@ -3,12 +3,12 @@
 # scripts/build_sbert_embeddings.py).
 # Protein input: protein-level ESM-1b, the per-protein mean of the trimmed
 # residue memmap (data/embeddings/profuse-cafa5-esm1b-all-residuemean, built by
-# experiments/paper/build_residuemean_store.py). Head: classwise refine
-# (C -> [512] -> C, dropout 0.1). Reproduces the model section of the reported
-# runs' configs (experiments/s13_new_methods/latentfusion/configs/
+# experiments/scripts/paper/build_cafa5_residuemean_store.py). Head: classwise
+# refine (C -> [512] -> C, dropout 0.1). Reproduces the model section of the
+# reported runs' configs (experiments/s13_new_methods/latentfusion/configs/
 # go_protein_go_fusion_sbert_bce_<aspect>.yaml, branch
 # experiments/s13-new-methods) with the residue-mean store paths the runs used.
-# Recipe and command: experiments/paper/README.md.
+# Recipe and command: experiments/paper_reproduction.md, Section 3.7.
 defaults:
   - /fusion@fusion: latent_fusion_esm1b
   - /prediction_head@head: classwise_refine

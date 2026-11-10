@@ -4,8 +4,8 @@ The PDBch results of the paper (supplementary structure table and the main-text 
 DeepFRI-style three-layer GAT on the 10 Å C-alpha contact map with one-hot (`model=structgnn`) or ESM-1b
 (`model=structgnn_esm`) residue features, MFO, BPO and CCO with seeds 1-5, against the Foldseek baseline with two
 transfer rules. This page is the PDBch part of the paper's reproduction guide
-([experiments/paper/README.md](../paper/README.md), Sections 3.9, 5 and 6); all commands run from the repository root
-on branch `paper/reproduction` with the environment of its Section 1 (`WANDB_MODE=disabled`).
+([experiments/paper_reproduction.md](../paper_reproduction.md), Sections 3.9, 5 and 6); all commands run from the
+repository root on branch `paper/reproduction` with the environment of its Section 1 (`WANDB_MODE=disabled`).
 
 Sources: `outputs/deepfri_pdbch_seeds/train_job.sh` (training), `run_foldseek.sh` (Foldseek), `code_state.txt` (code of
 the runs: `main` at `fd86240` plus the uncommitted 10 Å-edge configs and the `StructureDataset` label fix, both on this
@@ -18,7 +18,7 @@ branch) and the `.hydra/` overrides of `models/pdbch/<A>/deepfri_{struct,esm1b}_
 | StructGNN | GAT, 3 layers of 512 (4 heads, concatenated), edges: C-alpha pairs closer than 10 Å (`edge_types: [eps_10.0]`), mean pooling, MLP head with one hidden layer of 512 (dropout 0.3); BCE |
 | Optimisation | AdamW, lr 1e-3 for all aspects, weight decay 0, batch 32, at most 100 epochs, early stopping on the validation loss with patience 10 (best-`val_loss` checkpoint), seeds 1-5 |
 | Foldseek | training chains of the aspect as the database, `k=300`, E-value 1e-3, sensitivity 9.5; transfer weights bit score × identity (`bitscore_identity`) or TM-score (`tm_score`) |
-| Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide, Section 5](../paper/README.md#5-evaluation)) |
+| Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide, Section 5](../paper_reproduction.md#5-evaluation)) |
 
 Names at run time: `model=deepfri` / `deepfri_esm` with the uncommitted 10 Å edges are `structgnn` / `structgnn_esm`
 here; run and prediction directories `deepfri_struct_eps10` / `deepfri_esm1b_eps10` are `structgnn_onehot` /
@@ -80,7 +80,7 @@ Predictions: `predictions/pdbch/foldseek_<scheme>/predictions_<A>_foldseek.csv`;
 ## 4. Scoring
 
 Every prediction file above is scored with the PDBch commands of the paper guide,
-[Section 5 (PDBch)](../paper/README.md#5-evaluation): the full test set with the `seq_30` view, and the 667-chain
+[Section 5 (PDBch)](../paper_reproduction.md#5-evaluation): the full test set with the `seq_30` view, and the 667-chain
 TM-score < 0.5 view as a separate run on its subset ground truth. The tables report the mean and standard deviation
 over the five seeds of each StructGNN configuration.
 

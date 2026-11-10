@@ -15,7 +15,7 @@ CAFA3 test proteins); copied from experiments/deepgocnn_comparison/
 proteincnn_infer_fasta.py of the run checkout. For a run trained here pass
 --label-map <run dir>/go_terms_to_ids.json:
 
-    python experiments/paper/predict_fasta.py --run-dir <run dir> \
+    python experiments/scripts/paper/predict_fasta.py --run-dir <run dir> \
         --model-filename checkpoints/best_model.ckpt \
         --label-map <run dir>/go_terms_to_ids.json \
         --fasta data/benchmarks/profuse-cafa3-l-min50/test_sequences.fasta \
