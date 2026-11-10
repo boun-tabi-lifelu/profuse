@@ -54,7 +54,7 @@ cmd=(
 
 if [[ -n "${SUPPORT_THRESHOLD}" && "${DATASET_NAME}" == "cafa3" ]]; then
   # CAFA3 support-threshold variants train on the released profuse-cafa3-l-min<T>
-  # (released for T=10 and 50; experiments/paper/README.md, Section 3.10).
+  # (released for T=10 and 50; experiments/paper_reproduction.md, Section 3.10).
   RELEASE_ID="profuse-cafa3-l-min${SUPPORT_THRESHOLD}"
   cmd+=(
     --train-override "dataset.source=${PROFUSE_DATA_DIR:-data}/benchmarks/${RELEASE_ID}"

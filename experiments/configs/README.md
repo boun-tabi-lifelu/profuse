@@ -1,8 +1,8 @@
 # Experiment Configurations
 
 Experiment-specific Hydra configs that extend the library defaults in `profuse/conf/`. The configs behind the paper's
-results, and the commands that use them, are in [experiments/paper/README.md](../paper/README.md) (the "paper guide"
-below).
+results, and the commands that use them, are in [experiments/paper_reproduction.md](../paper_reproduction.md) (the
+"paper guide" below).
 
 ## How Hydra finds them
 

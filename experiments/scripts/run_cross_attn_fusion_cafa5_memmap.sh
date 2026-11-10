@@ -8,7 +8,7 @@
 # and ROOT (default: the repository root) can be set in the environment.
 #
 # Defaults are the PFresGO-derived recipe of the reported runs
-# (experiments/paper/README.md, Section 3.6): Adam lr 1e-4, betas (0.95, 0.95),
+# (experiments/paper_reproduction.md, Section 3.6): Adam lr 1e-4, betas (0.95, 0.95),
 # BCE, batch size 16, <= 20 epochs, early stopping on val_loss with patience 5,
 # bf16 mixed precision, 2 decoder layers (1 for BPO).
 set -euo pipefail

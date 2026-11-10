@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Train MeanPoolMLP (ESM-1b residue means) on the four CAFA3 repartitions, predict
-# the test proteins and score them (experiments/paper/README.md, Sections 3.8, 4, 5).
+# the test proteins and score them (experiments/paper_reproduction.md, Sections 3.8, 4, 5).
 #
 #   [SEED=1] bash experiments/scripts/esm1b/train_eval_all_cafa3_tv.sh
 #
@@ -17,7 +17,7 @@ export PYTHONUNBUFFERED=1
 EPOCHS="${EPOCHS:-50}"
 CAFA3_EMBED_DIR="${CAFA3_EMBED_DIR:-$ROOT/data/embeddings/cafa3-esm1b-all-residuemean}"
 SEED="${SEED:-}"   # empty: no seed= (seed null, the paper's "seed 0" run); N: seed=N
-# Prediction and scoring as in experiments/paper/README.md, Sections 4-5 (CAFA3):
+# Prediction and scoring as in experiments/paper_reproduction.md, Sections 4-5 (CAFA3):
 # predict the unrestricted release of each repartition, score against the
 # unrestricted CAFA3 test set with the seq_30 view.
 RELEASE_ROOT="${RELEASE_ROOT:-$ROOT/data/releases_unrestricted/staging}"
@@ -59,7 +59,7 @@ pick_head() {
 }
 
 [[ -f "$SCORE_GT" ]] || { echo "Missing CAFA3 test annotations: $SCORE_GT" >&2; exit 1; }
-[[ -f "$SCORE_MANIFEST" ]] || { echo "Missing $SCORE_MANIFEST (build it as in experiments/paper/README.md, Section 5)" >&2; exit 1; }
+[[ -f "$SCORE_MANIFEST" ]] || { echo "Missing $SCORE_MANIFEST (build it as in experiments/paper_reproduction.md, Section 5)" >&2; exit 1; }
 
 for BENCHMARK_DIR in "${BENCHMARK_DIRS[@]}"; do
   if [[ ! -d "$BENCHMARK_DIR" ]]; then

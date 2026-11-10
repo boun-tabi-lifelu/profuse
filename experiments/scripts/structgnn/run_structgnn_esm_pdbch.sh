@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
 # StructGNN (ESM) on PDBch: train MFO/BPO/CCO and benchmark each aspect.
-# Settings of the reported runs (experiments/paper/README.md, Section 3.9):
+# Settings of the reported runs (experiments/paper_reproduction.md, Section 3.9):
 # model=structgnn_esm (10 A contact map, ESM-1b residues from
 # data/embeddings/pdb_esm1b/memmap, read in 8 dataloader workers), batch 32,
 # <= 100 epochs, GO 2019-11-01. Build the residue store first (embed_pdb_esm.sh
-# and experiments/paper/README.md, Section 2).
+# and experiments/paper_reproduction.md, Section 2).
 #
 #   SEED=1 bash experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh [runner options]
 #

@@ -11,8 +11,8 @@ unit-tested against a line-by-line port of PFresGO's TensorFlow forward pass.
 
 ## Where the paper's commands are
 
-The commands and settings of the reported runs are in [experiments/paper/README.md](paper/README.md) (the "paper
-guide"); this page keeps what is specific to CrossAttnFusion.
+The commands and settings of the reported runs are in [experiments/paper_reproduction.md](paper_reproduction.md)
+(the "paper guide"); this page keeps what is specific to CrossAttnFusion.
 
 | Step | Paper guide |
 |---|---|

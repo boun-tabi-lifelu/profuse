@@ -13,8 +13,8 @@ SPROF-GO uses ProtT5-XL (1024-d) embeddings. AttnPoolMLP is SPROF-GO's model imp
 
 ## Where the paper's commands are
 
-The commands and settings of the reported runs are in [experiments/paper/README.md](paper/README.md) (the "paper
-guide"); this page keeps what is specific to AttnPoolMLP.
+The commands and settings of the reported runs are in [experiments/paper_reproduction.md](paper_reproduction.md)
+(the "paper guide"); this page keeps what is specific to AttnPoolMLP.
 
 | Step | Paper guide |
 |---|---|
@@ -24,7 +24,7 @@ guide"); this page keeps what is specific to AttnPoolMLP.
 | Prediction on the profuse-cafa5 test set, with or without MCM | Section 4 |
 | Scoring | Section 5 |
 | +LD (label diffusion with the model scores as prior) | Section 7 |
-| Seed ensembles (`experiments/paper/seed_mean.py`) and seed ensemble + LD | Section 8 |
+| Seed ensembles (`experiments/scripts/paper/seed_ensemble.py`) and seed ensemble + LD | Section 8 |
 
 ## Components
 
@@ -34,7 +34,7 @@ guide"); this page keeps what is specific to AttnPoolMLP.
 | Output MLP 2048 → 2048 → C | `FunctionPredictionHead` with `hidden_dims: [2048]` | `prediction_head/common_mlp` with the model's overrides |
 | Hierarchy max at inference (`max(h * CM)`) | `HierarchyMaxConstraint` (`profuse/models/hierarchy.py`), applied by `BaseModel` in eval mode only | `hierarchy_constraint: max` in the model config |
 | Hierarchy max in training (MCLoss) | `MaxConstraintLoss` (`profuse/models/losses/hierarchy.py`): BCE on the label-aware max | `objective=mcloss` |
-| 5 models per ontology, averaged | 5 seeds, prediction files averaged | `seed=1..5`, then `experiments/paper/seed_mean.py` |
+| 5 models per ontology, averaged | 5 seeds, prediction files averaged | `seed=1..5`, then `experiments/scripts/paper/seed_ensemble.py` |
 | Label diffusion (`label_diffusion.py`) | `LabelDiffusionBaseline` (`profuse/models/baselines/label_diffusion.py`); `LabelDiffusionCombiner` runs it on stored predictions | `baseline=label_diffusion`; `ensemble_combiner=sprofgo` |
 
 The model config is [configs/model/attn_pool_mlp_esm1b.yaml](configs/model/attn_pool_mlp_esm1b.yaml).
@@ -100,7 +100,7 @@ Both recipes are commands of the paper guide (Sections 3.3 and 3.4). Specific to
 For a run of SPROF-GO's full pipeline (the authors'-code check configuration), diffuse the 5-seed mean with the
 defaults of `baseline=label_diffusion`. This is the label-diffusion baseline route of the paper guide, Section 7,
 without its `k`, `sensitivity` and `include_val_in_reference` overrides (variables as in the paper guide, Section 3;
-`$MEAN5` is a seed ensemble written by `seed_mean.py`, Section 8):
+`$MEAN5` is a seed ensemble written by `seed_ensemble.py`, Section 8):
 
 ```bash
 MEAN5=predictions/attnpoolmlp_sprofgo_bce_${a}_mean/predictions_$A.csv
@@ -113,7 +113,7 @@ python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.pri
   output_dir=combined/ld_sprofgo/attnpoolmlp_sprofgo_bce_${a}_mean
 ```
 
-`seed_mean.py` writes no label-map sidecar, so `baseline.prior_label_map` names a seed's (without it the baseline
+`seed_ensemble.py` writes no label-map sidecar, so `baseline.prior_label_map` names a seed's (without it the baseline
 looks for `${MEAN5%.csv}.go_terms_to_ids.json`). Without `baseline.prior_predictions` only the reference labels are
 diffused (homology only; the paper's zero-prior LD, Section 7, passes an empty prior file in a model's label space
 instead).

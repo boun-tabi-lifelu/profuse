@@ -1,9 +1,9 @@
 # AttnPoolMLP: SPROF-GO's model (Yuan et al., Brief. Bioinform. 2023) on ESM-1b
 # residue embeddings instead of ProtT5; the paper reports it under this name.
-# Guides: experiments/attn_pool_mlp_esm1b.md and experiments/paper/README.md.
+# Guides: experiments/attn_pool_mlp_esm1b.md and experiments/paper_reproduction.md.
 #
 # The defaults below are SPROF-GO's model: head 2048 -> [2048] -> C, dropout 0.1.
-# The paper trains it two ways (experiments/paper/README.md, Sections 3.3-3.4):
+# The paper trains it two ways (experiments/paper_reproduction.md, Sections 3.3-3.4):
 # - shared recipe (the reported AttnPoolMLP): objective=bce, head [1024, 512] /
 #   dropout 0.2 for BPO and [512, 512] / 0.1 for CCO and MFO, AdamW lr 1e-3,
 #   weight decay 0, batch 128, <= 50 epochs, patience 10;

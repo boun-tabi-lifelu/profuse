@@ -5,11 +5,11 @@ on the CAFA3 min10 and min50 label spaces with the training proteins split about
 either at random (`_random_tv`) or at 30% sequence identity (`_seqsim_s30_tv`). The test set (3,328 proteins) and its
 low-homology view (`seq_30`) are the same in every variant.
 
-The commands of the reported runs are in [experiments/paper/README.md](paper/README.md) (the "paper guide"):
+The commands of the reported runs are in [experiments/paper_reproduction.md](paper_reproduction.md) (the "paper guide"):
 
 | Step | Paper guide |
 |---|---|
-| Released datasets (the four repartitions and the unrestricted CAFA3 releases used for prediction and scoring) | Section 2, "Data releases" |
+| Released datasets (the four repartitions and the unrestricted CAFA3 releases used for prediction and scoring) | Section 2.1 |
 | ESM-1b residue means for CAFA3 (`data/embeddings/cafa3-esm1b-all-residuemean`) | Section 2 |
 | Training on the original min10 split and on the repartitions | Section 3.8 |
 | Prediction of the unrestricted CAFA3 test set | Section 4 |

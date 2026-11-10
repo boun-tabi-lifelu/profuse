@@ -5,9 +5,9 @@ spaces: four conditions that change the training data, the ontology, or both, be
 experiment as a whole is not in the paper.
 
 **The paper's C3 → C5 transfer** (the MeanPoolMLP "C3 → C5" rows of the main-text cross-benchmark table: CAFA3 models
-applied to the CAFA 5 test set without retraining) is in [experiments/paper/README.md](paper/README.md), Section 3.8,
-subsection "C3 → C5 transfer": the CAFA3 min10 MeanPoolMLP models of that section applied to the profuse-cafa5 test
-set, scored with Section 5. Those rows were produced by `outputs/esm_mlp_clean/run_clean.py` on the residue-mean
+applied to the CAFA 5 test set without retraining) is in [experiments/paper_reproduction.md](paper_reproduction.md),
+Section 3.8, subsection "C3 → C5 transfer": the CAFA3 min10 MeanPoolMLP models of that section applied to the
+profuse-cafa5 test set, scored with Section 5. Those rows were produced by `outputs/esm_mlp_clean/run_clean.py` on the residue-mean
 stores, not by the runner below, which reads the min10 test split and scores it with `profuse benchmark run`;
 numbers from this page's runner are not the reported ones. The table's C3 → C3 and C5 → C5 MeanPoolMLP rows are the
 paper guide's Sections 3.8 and 3.2.
@@ -74,7 +74,7 @@ Cross-dataset inference (`d3o3_to_d5o5_min10`): the model predicts in its own CA
 turns the inference label-space guard off (`inference.enforce_label_space_match=false`) and predicts from a patched
 copy of the checkpoint config, `.runtime_model_configs/<condition>/<ASPECT>/<run>/`, whose precomputed-embedding
 paths point to the CAFA 5 store; the checkpoint itself is a symlink and is not modified. The paper's transfer does the
-same with `experiments/paper/retarget_store.py`.
+same with `experiments/scripts/paper/retarget_store.py`.
 
 Output layout:
 

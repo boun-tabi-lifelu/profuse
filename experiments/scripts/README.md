@@ -2,8 +2,8 @@
 
 Shell and Python helpers for repeated train / predict / benchmark runs, alignment baselines, ensembles, embeddings
 and dataset generation. The commands behind the paper's results, with the settings of the reported runs, are in
-[experiments/paper/README.md](../paper/README.md) (the "paper README" below); several scripts here follow those
-settings and cite its sections.
+[experiments/paper_reproduction.md](../paper_reproduction.md) (the "paper guide" below); several scripts here follow
+those settings and cite its sections.
 
 Conventions:
 
@@ -35,8 +35,8 @@ Conventions:
 | `deepgoplus/run_all_deepgoplus.sh` | The CAFA3 DeepGOPlus pipeline: vanilla, s50, MMseqs2 and DIAMOND baselines, both ensembles. |
 | `diamond/cafa3/run_diamond_baseline.sh` | DIAMOND baseline on CAFA3 (bitscore scoring) through the baseline runner. |
 | `mmseqs2/cafa3/run_mmseqs2_baseline.sh` | MMseqs2 baseline on CAFA3 (bitscore x identity) through the baseline runner. |
-| `structgnn/run_structgnn_onehot_pdbch.sh` | StructGNN (One-hot) on PDBch with the reported settings (paper README, Section 3.9). |
-| `structgnn/run_structgnn_esm_pdbch.sh` | StructGNN (ESM) on PDBch with the reported settings (paper README, Section 3.9). |
+| `structgnn/run_structgnn_onehot_pdbch.sh` | StructGNN (One-hot) on PDBch with the reported settings (paper guide, Section 3.9). |
+| `structgnn/run_structgnn_esm_pdbch.sh` | StructGNN (ESM) on PDBch with the reported settings (paper guide, Section 3.9). |
 | `esm1b/train_eval_all_cafa3_tv.sh` | MeanPoolMLP on the four CAFA3 repartitions: train, predict, score as in the paper (Sections 3.8, 4, 5). |
 | `run_cross_attn_fusion_cafa5_memmap.sh` | CrossAttnFusion (anc2vec) with the PFresGO-derived recipe of the paper (Section 3.6) on the residue memmap. |
 | `run_go_term_decoder_cafa5_memmap.sh` | GO-term decoder model (`protein_go_term_decoder_anc2vec`) on the residue memmap; not a paper model. |
@@ -107,7 +107,7 @@ bash experiments/scripts/deepgoplus/run_all_deepgoplus.sh --dry-run            #
 ```
 
 StructGNN on PDBch (`data/benchmarks_dep/PDBch`, `PDBCH_DIR`; for ESM first build the residue store with
-`embed_pdb_esm.sh` and the paper README, Section 2):
+`embed_pdb_esm.sh` and the paper guide, Section 2):
 
 ```bash
 SEED=1 bash experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh
@@ -119,7 +119,7 @@ MeanPoolMLP runs:
 ```bash
 # drift conditions: ref_d3o3_min10 | d3o5_min10 | d3o3_to_d5o5_min10 | ref_d5o5_min10
 CONDITION=ref_d5o5_min10 ASPECT=BPO SEED=1 DRY_RUN=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
-# CAFA3 repartitions; needs data/scoring/cafa3_manifest.csv (paper README, Section 5)
+# CAFA3 repartitions; needs data/scoring/cafa3_manifest.csv (paper guide, Section 5)
 SEED=1 bash experiments/scripts/esm1b/train_eval_all_cafa3_tv.sh
 ```
 

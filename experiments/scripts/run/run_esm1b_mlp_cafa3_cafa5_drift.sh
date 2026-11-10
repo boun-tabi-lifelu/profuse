@@ -10,7 +10,7 @@
 #   CONDITION=ref_d3o3_min10 ASPECT=MFO SEED=1 bash experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh
 #
 # The protein embeddings are the per-protein means over the ESM-1b residue
-# embeddings (experiments/paper/README.md, Section 2).
+# embeddings (experiments/paper_reproduction.md, Section 2).
 
 set -euo pipefail
 

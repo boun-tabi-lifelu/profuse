@@ -8,7 +8,7 @@ training split of the aspect.
 
 ## The paper's runs
 
-- **Training and prediction:** [experiments/paper/README.md](paper/README.md) (the "paper guide"), Section 6,
+- **Training and prediction:** [experiments/paper_reproduction.md](paper_reproduction.md) (the "paper guide"), Section 6,
   "Foldseek on PDBch": `k=300`, e-value 1e-3, sensitivity 9.5, `similarity_metric=pident`, with the two transfer
   rules of the paper, `baseline.scoring_scheme=bitscore_identity` (bit score × identity) and
   `baseline.scoring_scheme=tm_score` (TM-score). `experiments/structgnn_pdbch/run_foldseek.sh` runs both for every

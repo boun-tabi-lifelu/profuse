@@ -5,11 +5,11 @@ add model details, experiments around the paper's results, and the scripts and c
 
 ## The paper
 
-- [paper/README.md](paper/README.md): the commands behind every result of the paper, with the settings of the
-  reported runs.
+- [paper_reproduction.md](paper_reproduction.md): the commands behind every result of the paper, with the settings
+  of the reported runs.
   - Section 1: environment, external tools and the code each run used.
-  - Section 2: data and embeddings: benchmark directories, the data releases, ESM-1b residue stores and residue
-    means, GO-term embeddings, PDBch residues, the inference dataset.
+  - Section 2: data and embeddings: benchmark directories; the data releases, their builders and dataset cards
+    (2.1); ESM-1b residue stores and residue means, GO-term embeddings, PDBch residues, the inference dataset (2.2).
   - Section 3: training: ProteinCNN (3.1), MeanPoolMLP (3.2), AttnPoolMLP with the shared and SPROF-GO recipes (3.3,
     3.4), CrossAttnFusion with the shared and PFresGO-derived recipes (3.5, 3.6), LatentFusion (3.7), MeanPoolMLP on
     CAFA3 and the C3 → C5 transfer (3.8), StructGNN on PDBch (3.9), ProteinCNN on CAFA3 min50 (3.10).
@@ -18,7 +18,6 @@ add model details, experiments around the paper's results, and the scripts and c
   - Section 6: alignment baselines and Foldseek. Section 7: homology combinations (+WS, +LD). Section 8: seed
     ensembles and the CAFA 5 stacking. Section 9: official CAFA 5 scoring of the NK/LK targets.
   - Section 10 and the last section: what was validated, and what could not be reproduced or found.
-- [paper/releases.md](paper/releases.md): dataset cards of the released archives (built in Section 2).
 - [structgnn_pdbch/README.md](structgnn_pdbch/README.md): StructGNN and Foldseek on PDBch, the PDBch part of the
   paper guide, with its `train.sh` and `run_foldseek.sh`.
 

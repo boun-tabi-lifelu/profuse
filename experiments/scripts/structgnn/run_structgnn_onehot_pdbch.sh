@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # StructGNN (One-hot) on PDBch: train MFO/BPO/CCO and benchmark each aspect.
-# Settings of the reported runs (experiments/paper/README.md, Section 3.9):
+# Settings of the reported runs (experiments/paper_reproduction.md, Section 3.9):
 # model=structgnn (10 A contact map), batch 32, <= 100 epochs, GO 2019-11-01.
 #
 #   SEED=1 bash experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh [runner options]
