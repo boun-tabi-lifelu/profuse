@@ -68,9 +68,9 @@ What differs on this branch from the code of those runs, as far as it touches th
 **Benchmarks.** profuse-cafa5 is built from UniProt-GOA with `profuse download-dataset`, `profuse create-dataset` and
 `profuse create-split` (supplementary Section S2 and its dataset listing; [README.md](../../README.md), sections 2-2.4).
 The released archives (`profuse-cafa5`, `profuse-cafa5-L-min10`, `-L-min50`, the `_random_tv` / `_seqsim_s30_tv`
-repartitions, the six profuse-cafa3 archives and `cafa5-official-nklk`) come with a README and `SHA256SUMS`; the final
-profuse-cafa5 archives are built from the earlier unrestricted releases by `scripts/build_13code_releases.py` (branch
-`experiments/paper-writeups-and-release-builders`). Directories used below:
+repartitions, the six profuse-cafa3 archives and `cafa5-official-nklk`) come with a README and `SHA256SUMS`; their
+dataset cards are in [releases.md](releases.md), and [Data releases](#data-releases) below builds the release
+directories that scoring reads. Directories used below:
 
 | Path | Content | Used for |
 |---|---|---|
@@ -84,6 +84,109 @@ profuse-cafa5 archives are built from the earlier unrestricted releases by `scri
 The final profuse-cafa5 releases change only the validation and test sets; training files, `IA.txt` and the GO files
 are those of the earlier releases the models were trained on. The CAFA 5 GO release is
 `data/benchmarks/cafa5/go-basic.obo` (2023-01-01); its `IA.txt` equals the final release's `IA.txt`.
+
+<a id="data-releases"></a>**Data releases.** The scoring ground truths, `IA.txt` files and `test.csv` manifests are
+read from `data/releases_final/staging/profuse-cafa5` and `data/releases_unrestricted/staging/<release>`. They are built
+from the benchmark directories under `data/benchmarks/` (the table above, plus `cafa3/`, `cafa5/` and the earlier
+CAFA3 releases `data/releases/staging/profuse-cafa3-L-min{10,50}`, which `scripts/export_split_dataset.py` wrote from
+the `dataset.h5` files, as described in the earlier guide `experiments/cafa3_label_variant_release_min10_min50.md`,
+which [releases.md](releases.md) supersedes). Sources:
+`scripts/build_label_variant_releases.py` and `build_13code_releases.py` (branch
+`experiments/paper-writeups-and-release-builders`) and `build_cafa5_official_release.py` (untracked in the main
+checkout), all three with their paths turned into arguments here;
+`data/releases_unrestricted/_work/export_min10.log`, `experiments/deepgoplus_family.md` and
+`experiments/cafa3_label_variant_release_min10_min50.md` as on branch `experiments/paper-writeups-and-release-builders`
+(the `seq_*` extension and the unrestricted/cut protocols; earlier versions of both guides were in this repository
+and are superseded by this guide and `releases.md`), and the scripts and logs of the 2026-11 GOA rebuild (`goa/fetch.sh`, `rerun_profuse_cafa5.sh`,
+`logs/create_split_profuse-cafa5-fixed-htp.log` in its data root).
+
+```bash
+# 1) CAFA5 min10 train/val files from dataset.h5, root terms kept (the builder removes them)
+python -m profuse.export_split_dataset data/benchmarks/profuse-cafa5-l-min10 --go-obo data/benchmarks/cafa5/go-basic.obo \
+  --output-dir data/releases_unrestricted/_work/profuse-cafa5-l-min10_export --verbose
+# 2) seq_* flags (identity to train+val) for all 606 profuse-cafa5 test proteins: test_trainvalref.csv covers 590,
+#    the other 16 get theirs from the identity stored in test.txt
+mkdir -p outputs/baselines_lowhom
+python - <<'EOF'
+import pandas as pd
+B = "data/benchmarks/profuse-cafa5"
+full = set(pd.read_csv(f"{B}/test_annotations.tsv", sep="\t").EntryID)
+ref = pd.read_csv(f"{B}/test_trainvalref.csv")
+t = pd.read_csv(f"{B}/test.txt")   # a CSV despite the extension
+t["uid"] = [u[:-2] if u not in full and u.endswith("_1") and u[:-2] in full else u for u in t.uid]
+x = t.set_index("uid")["temporal_similarity_stratified_seq_max_to_reference"]
+add = pd.DataFrame({"uid": sorted(full - set(ref.uid))})
+for thr in (30, 40, 50, 70, 95):
+    add[f"seq_{thr}"] = [bool(x[u] < thr / 100) for u in add.uid]
+for c in ("seq_hard", "seq_medium", "seq_easy"):
+    add[c] = False
+pd.concat([ref, add[ref.columns]]).to_csv("outputs/baselines_lowhom/profuse-cafa5_test_full_trainvalref.csv", index=False)
+EOF
+# 3) the 11 unrestricted releases (data/releases_unrestricted/) and the 10 cut releases (data/releases_cut/)
+python scripts/build_label_variant_releases.py --protocol unrestricted
+python scripts/build_label_variant_releases.py --protocol cut
+# 4) 13-code target aspects: GOA 2022-11-17 / 2023-07-12 / 2023-12-04 (UniProt GOA releases 212 / 216 / 218) rebuilt
+#    with the 13 codes, then the temporal split; in a separate data root, each snapshot peaks near 500 GB
+G=goa_rebuild; EV=EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC
+mkdir -p $G/benchmarks && ln -s $PWD/data/benchmarks/cafa5 $G/benchmarks/cafa5          # CAFA 5 superset (--filter-cafa5)
+for x in t0:2022-11-17:212 t1:2023-07-12:216 t2:2023-12-04:218; do
+  IFS=: read t d n <<< "$x"; mkdir -p $G/raw/goa/release_$d
+  curl -L -o $G/raw/goa/release_$d/goa_uniprot_all-$d.gaf.gz \
+    http://ftp.ebi.ac.uk/pub/databases/GO/goa/old/UNIPROT/goa_uniprot_all.gaf.$n.gz
+  PROFUSE_DATA_DIR=$G profuse create-dataset --name cafa5_${t}_filtered --goa-version $d --evidence-codes $EV \
+    --seq-sources current-swissprot,cafa5 --go-version 2023-01-01 --filter-cafa5 --max-workers 8 --output-dir $G
+done
+PROFUSE_DATA_DIR=$G profuse create-split temporal --dataset cafa5_t0_filtered --dataset-2 cafa5_t1_filtered \
+  --dataset-3 cafa5_t2_filtered --exp-codes EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP \
+  --output $G/benchmarks/profuse-cafa5-13code
+mkdir -p data/releases_final/_work/flags_13code
+cp $G/benchmarks/profuse-cafa5-13code/{val,test}.txt data/releases_final/_work/flags_13code/
+# 5) the five final profuse-cafa5 releases (data/releases_final/), then the six unrestricted CAFA3 archives
+python scripts/build_13code_releases.py
+cp -p data/releases_unrestricted/profuse-cafa3-*.zip data/releases_final/
+grep profuse-cafa3 data/releases_unrestricted/SHA256SUMS >> data/releases_final/SHA256SUMS
+# 6) the official CAFA 5 NK/LK ground truth in the profuse layout (Zenodo files of Section 9)
+python scripts/build_cafa5_official_release.py --zenodo cafa5_eval_zenodo/full_evaluation
+(cd data/releases_final && sha256sum cafa5-official-nklk.zip >> SHA256SUMS)
+```
+
+- Step 1: the paper's export did not propagate, because its OBO path (`data/benchmarks/cafa5/go-basic.obo`, taken from
+  the profuse-cafa5 benchmark spec) was resolved inside the dataset directory, where no such file exists (export log:
+  `go_obo_path exists: False`). On this branch, a relative `--go-obo` is resolved the same way. Without `--go-obo` the
+  loader propagates with the `go-basic.obo` beside `dataset.h5` and drops the roots and one protein, and the export
+  differs (590 instead of 591 test proteins). The exporter writes each protein's terms in Python set order, which
+  depends on the string hash seed (`PYTHONHASHSEED`), so a re-export has the same rows in another order within each
+  protein, and so do the `train_annotations.tsv` / `val_annotations.tsv` of the CAFA5 min10 releases built from it.
+- Step 4: the snapshots were built with `main` at `89d0b5d` and split with branch `fix/temporal-split-new-annotations`
+  (merged as #242, whose 13-code default this branch has). `current-swissprot` takes the Swiss-Prot release of the day
+  (2026_03 for the paper), so a later rebuild can differ in proteins whose sequences changed.
+- The release builders write `<out>/staging/<name>/`, `<name>.zip` and `SHA256SUMS`; `--release <name>` builds one
+  release, and every input and output path is an argument (`--help`). How the stored `data/releases_final/SHA256SUMS`
+  got its CAFA3 and `cafa5-official-nklk` lines was not recorded; the `cp`/`grep`/`sha256sum` lines above give the
+  same file list in the same order, and its CAFA3 lines equal those of the unrestricted `SHA256SUMS`. The zips store file times, so a rebuilt
+  archive matches the stored one in its members (names, CRC, sizes) but not byte for byte, except
+  `cafa5-official-nklk.zip` (fixed times).
+- Not recorded: the command that wrote `data/benchmarks/profuse-cafa5/test_trainvalref.csv` (2026-05-02; `seq_*`
+  identity of the 590 min10 test proteins to train+val).
+
+Validated on this branch by rebuilding into a scratch directory from the stored inputs (no GOA download or snapshot
+rebuild):
+
+- Step 1 gives the stored `_work/profuse-cafa5-l-min10_export` with the same 591 test proteins and the same
+  annotation rows (5,288,373 train, 60,624 val, 24,091 test), in another order within proteins; the FASTA, id and
+  OBO files are byte-identical. Step 2 gives `profuse-cafa5_test_full_trainvalref.csv` byte for byte.
+- Step 3 with `--release profuse-cafa3-L-min10 --release profuse-cafa5` gives all 13 files of both
+  `data/releases_unrestricted/staging` directories byte for byte (zip members equal); `--release
+  profuse-cafa5-L-min10` from the step-1 re-export gives 11 of 13 files byte for byte and the two annotation files
+  with the same rows in another order.
+- Step 4's `create-split temporal`, run with this branch's code on the stored rebuilt snapshots (`--dataset` given as
+  their paths), gives the stored flags (val 1,602 and test 584 proteins; same rows and columns, in another order).
+- Step 5 (`--release profuse-cafa5`) from the rebuilt unrestricted `profuse-cafa5` and the stored flags gives the 13
+  files of `data/releases_final/staging/profuse-cafa5` (the scoring ground truth, `IA.txt` and `test.csv`) and its
+  `stats.json` entry byte for byte (zip members equal); from the flags of the step-4 rerun it gives the same 13 files
+  byte for byte.
+- Step 6 rebuilds `cafa5-official-nklk.zip` with the stored SHA-256 (`d3e418dd…`) and its 8 staging files byte for
+  byte.
 
 **ESM-1b residue embeddings (profuse-cafa5).** Residue shards, a memmap built from them, and the memmap trimmed to each
 sequence's length (the store every residue model read):
@@ -130,16 +233,20 @@ protein ids and their order, as in the paper's builds.
 data/benchmarks/cafa5/go-basic.obo --output-dir data/embeddings/profuse-cafa5-sbert-go`). The invocations that built
 the two stores were not recorded; their manifests give the model and OBO.
 
-**PDBch ESM-1b residues.** From `experiments/structgnn_pdbch/README.md` (branch
-`experiments/deepfri-pdbch-structural-novelty`); shards from `experiments/scripts/embed_pdb_esm.sh`:
+**PDBch ESM-1b residues.** From [experiments/structgnn_pdbch/README.md](../structgnn_pdbch/README.md) (Section 1);
+shards from `experiments/scripts/embed_pdb_esm.sh`, memmap as `outputs/deepfri_pdbch_seeds/build_memmap.py`:
 
 ```bash
 E=data/embeddings/pdb_esm1b
 python -c "from profuse.features.residue_store import ResidueMemmapStore as S; \
   S.build_from_shards(manifest_path='$E/manifest.json', out_dir='$E/memmap', base_name='embeddings')"
+cp $E/memmap/embeddings_index.json $E/memmap/embeddings_index.filekey.json      # keep the file-keyed index
 python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as u; p='$E/memmap/embeddings_index.json'; \
   m=json.load(open(p)); m['index']={u(k.rsplit('_',1)[0]): v for k, v in m['index'].items()}; json.dump(m, open(p, 'w'))"
 ```
+
+The re-keying applied to the stored file-keyed index gives the stored uid-keyed index (36,633 chains; the stored file
+also carries a `note` field). The invocation that wrote the shards (2026-02-24) was not recorded.
 
 **Inference dataset.** The loader renames a protein that is in both validation and test to `<id>_1`. Predictions are
 made on a test-only copy of `data/benchmarks/profuse-cafa5` with the original IDs:
@@ -332,6 +439,57 @@ python -m profuse.train model=esm_precomputed_preset dataset=cafa3 dataset.sourc
 The repartition runs keep the dataset default batch size (16). Each CAFA3 configuration has five runs: seeds 1-4 and
 one without `seed=` (seed 0). The paper has no MeanPoolMLP run on the original CAFA3 min50 split.
 
+#### C3 → C5 transfer (main-text Table 1)
+
+The "C3 → C5 (no retraining)" rows of Table 1 apply the CAFA3 min10 MeanPoolMLP models of this section to the
+profuse-cafa5 test set and score them like every profuse-cafa5 model: final test set, CAFA 5 GO release (2023-01-01)
+and the release's `IA.txt`. Sources: `outputs/esm_mlp_clean/run_clean.py` (method `esm_mlp_deep_cafa3model`; the
+commands are line 1 of `logs/<run>.infer.log` and of `scores/profuse-cafa5-min10/esm_mlp_deep_cafa3model/<seed>/<A>/eval.log`),
+which replays condition `d3o3_to_d5o5_min10` of `experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh`
+(`experiments/cafa3_cafa5_drift.md`) on the clean residue-mean stores; table generator
+`profuse-oup/experiments/v7/make_v7.py` (`tab_benchmark`, reading `v4/results_long_esm_clean_v4.csv`, which
+`v4/collect_v4.py` collects from those score directories). The drift script itself read the padded-mean stores and
+scored the earlier min10 test split; its numbers are not the reported ones.
+
+- **Models.** The transfer runs are `models/profuse-cafa3-l-min10/<A>/esm1b_mlp_common_mlp_deep_d3o3_to_d5o5_min10[_seed<N>]_<a>_clean`,
+  trained with exactly the overrides of the min10 command above under a second run name. For seeds 1-4 their
+  checkpoints equal those of the C3 → C3 runs (`..._ref_d3o3_min10_seed<N>_<a>_clean`) tensor for tensor, so the
+  C3 → C5 rows use this section's models; the two unseeded runs (seed 0) differ.
+- **Label-space mismatch.** The models predict their own CAFA3 min10 terms (BPO / CCO / MFO = 8,819 / 1,123 / 1,807),
+  not the test set's. `inference.enforce_label_space_match=false` turns the guard into a warning, and inference then
+  predicts in the model's label space (`fbcfba8`, #241). The model reads the profuse-cafa5 residue-mean store through
+  a patched copy of its config (`retarget_store.py`; the checkpoint is a symlink, the run is not changed). At scoring,
+  the evaluator maps the model terms that are alternative IDs in GO 2023-01-01 to their primary IDs (BPO / CCO / MFO
+  290 / 39 / 109 terms) and skips the obsolete ones (211 / 87 / 38). Test terms outside the model's label space get no
+  score: the model's terms cover 95.8 / 86.0 / 85.0% of the final test annotations.
+
+```bash
+RUN3=models/profuse-cafa3-l-min10/$A/meanpoolmlp_cafa3_min10_${a}_seed$S       # a CAFA3 min10 run of this section
+EXP=meanpoolmlp_cafa3_min10_to_cafa5_${a}_seed$S
+X=outputs/c3_to_c5/$A/$EXP                                                      # patched config and checkpoint link
+python experiments/paper/retarget_store.py --model-dir $RUN3/checkpoints --store $MEAN --out $X
+python -m profuse.inference inference.model_source=local inference.model_dir=$X \
+  inference.model_filename=best_model.ckpt inference.source=dataset inference.split=test \
+  inference.enforce_label_space_match=false inference.output_csv=predictions/$EXP/predictions_$A.csv \
+  +inference.dataset.source=$B/profuse-cafa5 +inference.dataset.format=null +inference.dataset.dataset_name=null \
+  +inference.dataset.download_if_missing=false +inference.dataset.go_obo_path=$OBO +inference.dataset.aspect=$A \
+  +inference.dataset.transform_labels=true +inference.dataset.dataset_type=sequence
+```
+
+Then score `$PRED=predictions/$EXP/predictions_$A.csv` with the profuse-cafa5 command of
+[Section 5](#5-evaluation). Table 1 reports the `All` view, mean ± standard deviation over the five seeds of F_max,w
+and AUPR_w. Its other MeanPoolMLP rows are this section's runs on CAFA3 (C3 → C3; CAFA3 inference of Section 4,
+CAFA3 scoring of Section 5) and the Section 3.2 runs (C5 → C5).
+
+Validated: `retarget_store.py` writes the paper's patched configs byte for byte (BPO and MFO seed 1,
+`outputs/esm_mlp_clean/runtime_model_configs/<run>/config.yaml`). Re-scoring the 15 stored C3 → C5 prediction files
+(three aspects, five seeds) with the Section 5 command reproduces every value of their stored `metrics_best.csv` in
+All, `seq_30`, NK and LK (max |diff| 0), and Table 1: F_max,w BPO .317 ± .005, CCO .558 ± .007, MFO .523 ± .010;
+AUPR_w .232 ± .003, .535 ± .011, .442 ± .004. The two commands above, run on the CPU for seed 1 of BPO and MFO from
+the transfer checkpoints, give the stored prediction files' rows (4,312,491 and 831,220; same protein-term pairs,
+max |diff| 4.5e-7 and 5.4e-7, CPU instead of GPU), and scoring them reproduces the stored metrics exactly (F_max,w
+.3127 and .5125).
+
 ### 3.9 StructGNN (One-hot, ESM) on PDBch
 
 Configs added on this branch: `model=structgnn` and `model=structgnn_esm`, i.e. `deepfri` / `deepfri_esm` with the
@@ -340,8 +498,11 @@ k-NN edges). This branch also takes labels from the record instead of a cached g
 from `96be272`): without it, graphs cached for one aspect keep that aspect's labels when reused for another.
 
 Source: overrides of `models/pdbch/<A>/deepfri_{struct,esm1b}_eps10_pdbch_<a>_s<N>` and
-`outputs/deepfri_pdbch_seeds/train_job.sh`. GAT with three layers, AdamW lr 1e-3, BCE, batch 32, at most 100 epochs,
-patience 10; PDBch labels are not propagated (no `go-basic.obo` next to the data).
+`outputs/deepfri_pdbch_seeds/train_job.sh`. GAT with three layers, AdamW lr 1e-3 for all aspects, weight decay 0,
+BCE, batch 32, at most 100 epochs, patience 10, seeds 1-5; PDBch labels are not propagated (no `go-basic.obo` next to
+the data). The PDBch workflow (ESM-1b memmap, the 30 runs with `experiments/structgnn_pdbch/train.sh`, Foldseek with
+`run_foldseek.sh`, scoring in Section 5) is [experiments/structgnn_pdbch/README.md](../structgnn_pdbch/README.md);
+`train.sh <onehot|esm> $A $S` runs the commands below.
 
 ```bash
 PDBCH=data/benchmarks_dep/PDBch
@@ -361,7 +522,10 @@ python -m profuse.train model=structgnn_esm dataset=pdb dataset.source=$PDBCH da
 ```
 
 With the default `test=true`, training ends by writing the test predictions to `output_dir`. The runs built the
-contact graphs for each aspect before training (`outputs/deepfri_pdbch_seeds/prebuild_graphs.py`).
+contact graphs for each aspect before training (`outputs/deepfri_pdbch_seeds/prebuild_graphs.py`, not in the
+repository), so that concurrent runs did not write the same cached graph; running one job per aspect alone first does
+the same. Each command composes (`--cfg job`) to the `model`, `optimizer`, `objective`, `trainer`, `callbacks`,
+`dataset` and `seed` sections of the reported seed-1 run of each aspect, paths, names and `source_tag` aside.
 
 ### 3.10 ProteinCNN on CAFA3 min50 (DeepGOCNN comparison)
 
@@ -476,23 +640,54 @@ profuse evaluate data/scoring/cafa5_final_test_min10cut.tsv $PRED --go-obo $OBO 
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results_termbins/$EXP/$A
 ```
 
-**PDBch** (`outputs/deepfri_pdbch_seeds/score_all.py`, `subset_jobs_tm50.py`): GO 2019-11-01 (`go-basic.obo` of that
-release), IA from the propagated PDBch training annotations, every test chain; the low-sequence-identity view `seq_30`
-from the manifest and the TM-score < 0.5 view (667 chains) as a separate run on its subset ground truth. The inputs
-(`test_annotations.tsv`, `test_annotations_struct_tm50.tsv`, `IA_pdbch_train.txt`, `test_manifest.csv`) were built by
-`outputs/deepfri_pdbch_seeds/prep_scoring.py` and `make_novelty_subset.py`, which are not in the repository;
-`experiments/structgnn_pdbch/data/test_manifest.csv` on branch `experiments/deepfri-pdbch-structural-novelty` has the
-`seq_30` and `struct_tm50` columns.
+**PDBch** (`outputs/deepfri_pdbch_seeds/score_all.py`, `subset_jobs.py`, `subset_jobs_tm50.py`): GO 2019-11-01
+(`go-basic.obo` of that release), IA from the propagated PDBch training annotations, every test chain counted (a chain
+without predictions scores zero); views All, `seq_30` (sequence identity < 30% to training, 1,717 chains) and
+`struct_tm50` (best Foldseek TM-score to training < 0.5, 667 chains).
+
+*Scoring inputs.* `experiments/paper/build_pdbch_scoring.py` ports the paper's builders
+(`outputs/deepfri_pdbch_seeds/prep_scoring.py`, `struct_novelty/run_k300.sh`, `make_novelty_subset.py`; main checkout,
+not in the repository):
 
 ```bash
-P=pdbch_scoring                                # directory with the four PDBch scoring inputs above
-profuse evaluate $P/test_annotations.tsv $PRED --go-obo data/raw/go/2019-11-01/go-basic.obo \
-  --ia-file $P/IA_pdbch_train.txt --test-subset-manifest $P/test_manifest.csv --test-subset seq_30 \
+PDBCH=data/benchmarks_dep/PDBch
+GO19=data/raw/go/2019-11-01/go-basic.obo      # https://release.geneontology.org/2019-11-01/ontology/go-basic.obo
+P=pdbch_scoring
+python experiments/paper/build_pdbch_scoring.py inputs --pdbch $PDBCH --go-obo $GO19 --out $P
+python experiments/paper/build_pdbch_scoring.py novelty --pdbch $PDBCH --out $P --foldseek foldseek   # CPU, ~5 min
+```
+
+- `inputs` writes the test and training ground truth from the unpropagated DeepFRI annotations (`nrPDB-GO_annot.tsv`;
+  the evaluator propagates): `test_annotations.tsv` (3,416 chains of `nrPDB-GO_test.txt`) and `train_annotations.tsv`
+  (29,902 chains); `IA_pdbch_train.txt` (IA of the propagated training annotations, is_a and part_of, 44,650 terms);
+  `test_manifest.csv` with `seq_30` (the `<30%` column of `nrPDB-GO_test.csv`); and `test_annotations_seq_30.tsv`.
+- `novelty` links the structures as `<uid>.pdb` (29,898 training and 3,415 test chains; 4 and 1 have no structure
+  file), searches test against training with the Foldseek baseline's settings (`createdb`, then `easy-search -s 9.5
+  --max-seqs 310 -e 1e-3`, output `query,target,pident,alntmscore,qtmscore,ttmscore,evalue`), and marks
+  `struct_tm50` = best `qtmscore` (TM-score normalised by the test chain) < 0.5, a chain with a structure but no hit
+  counting as novel (421 chains) and the chain without a structure (`5jm5_A`) left out. It adds the column to
+  `test_manifest.csv` and writes `test_annotations_struct_tm50.tsv`.
+
+*Scoring*, per prediction file `$PRED` of Section 3.9 or of Foldseek (Section 6): All and `seq_30` in one run,
+`struct_tm50` as a separate run on its subset ground truth (as in the paper):
+
+```bash
+profuse evaluate $P/test_annotations.tsv $PRED --go-obo $GO19 --ia-file $P/IA_pdbch_train.txt \
+  --test-subset-manifest $P/test_manifest.csv --test-subset seq_30 \
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/pdbch/$EXP/$A
-profuse evaluate $P/test_annotations_struct_tm50.tsv $PRED --go-obo data/raw/go/2019-11-01/go-basic.obo \
-  --ia-file $P/IA_pdbch_train.txt --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 \
+profuse evaluate $P/test_annotations_struct_tm50.tsv $PRED --go-obo $GO19 --ia-file $P/IA_pdbch_train.txt \
+  --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 \
   --save-dir results/pdbch/$EXP/$A/subset_struct_tm50
 ```
+
+Metrics: `results/pdbch/$EXP/$A/{All,subset_seq_30}/metrics_best.csv` and
+`results/pdbch/$EXP/$A/subset_struct_tm50/metrics_best.csv`. A separate run on a subset's ground truth gives the same
+numbers as the subset view of the full run (checked by the paper's `subset_jobs.py`); for BPO, where one view takes
+1.5-2 h on one core, the paper's `seq_30` scores of StructGNN (ESM) and of both Foldseek schemes come from separate
+runs on `$P/test_annotations_seq_30.tsv` (same options as the `struct_tm50` run). The paper's runs also scored an
+older subset (`struct_40`: best Foldseek hit *sequence identity* < 40%), which is not reported and not built here.
+The table takes F_max,w, AUPR_w and AUPR_t (`aupr_term_macro`), mean and sample SD over the five seeds
+(`score_all.py collect`; `profuse-oup/experiments/v6/structure_v6.py`).
 
 ## 6. Alignment baselines
 
@@ -693,10 +888,94 @@ cafaeval-pk/bin/pip install "git+https://github.com/claradepaolis/CAFA-evaluator
 Files: `full_evaluation/` of Zenodo 10.5281/zenodo.20186533 (`go-basic.obo` 2023-01-01, `IA_t0.tsv`, `known_t0.tsv`,
 `toi_2025_03.tsv`, `eval_terms_{no_knowledge,limited}_2025_03.tsv`).
 
-**Predictions.** Each trained model predicts the 4,015 NK and LK targets (`outputs/cafa5_nklk/predict_one.sh`,
-`run_predict.py`, `build_inputs.py` on branch `scoring/cafa5-nklk`; not on this branch). One entry is one prediction
-set over the three aspects; `make_cafa_inputs.py` writes it in the evaluator's format (tab-separated, no header,
-scores >= 0.001, alignment baselines restricted to the min10 label space):
+**Target inputs.** Source: `outputs/cafa5_nklk/build_inputs.py` (main checkout, untracked; run on 2026-11-04) and the
+inline command, recorded only in the session log, that wrote the per-aspect query FASTAs right after it; ported as
+`experiments/paper/build_cafa5_nklk_inputs.py` (paths as arguments, output layout below):
+
+```bash
+Z=cafa5_eval_zenodo/full_evaluation
+NKLK=cafa5_nklk
+python experiments/paper/build_cafa5_nklk_inputs.py $NKLK --zenodo $Z --profuse-cafa5 $B/profuse-cafa5 \
+  --cafa5 $B/cafa5 --infer-dataset data/infer/profuse-cafa5-test --memmap $RES --mean-manifest $MEAN/manifest.json
+```
+
+- `$NKLK/dataset/`: the inference dataset of the 4,015 targets (NK 1,717, LK 2,298): `test_annotations.tsv` is the
+  union of `eval_terms_no_knowledge_2025_03.tsv` and `eval_terms_limited_2025_03.tsv`; `train_*` are copied from the
+  Section 2 inference dataset (the loader wants a training split; not used). Sequences: the profuse-cafa5 sequence for
+  the 2,470 targets in profuse-cafa5, otherwise the CAFA 5 training or target FASTA (`*.fasta` under `$B/cafa5`).
+- `$NKLK/queries_<ASPECT>.fasta`: the targets with ground truth in the aspect (BPO 2,239, CCO 1,882, MFO 1,179), the
+  queries of the alignment baselines and of +WS and +LD (Section 8).
+- **Target embeddings.** `$NKLK/store/residue-memmap` holds ESM-1b residues in the format of `$RES`: the rows of the
+  2,469 targets in `$RES` are copied, the other 1,546 targets are embedded with live ESM-1b (`ESMProteinEncoder`, one
+  sequence per batch, first 1,022 residues, GPU), after a check that live ESM-1b reproduces the stored rows of 14
+  targets (12 random, the 2 longest; max relative difference 4.2e-7 in the paper's build). `$NKLK/store/residuemean`
+  holds the mean of each target's rows in the format of `$MEAN`. Residue models read the first, MeanPoolMLP and
+  LatentFusion the second. `--no-embeddings` writes only `dataset/` and the query FASTAs (enough for ProteinCNN
+  (One-hot) and the alignment baselines). The build reads scattered rows of `$RES`: point `--memmap` at a copy on a
+  local disk (the paper's build read the NVMe copy; on a network file system it takes far longer). With that, the
+  build takes a few minutes, about 1.5 min of it live ESM-1b on one GPU; the stores take 9.4 GB.
+
+**Predictions.** Source: `outputs/cafa5_nklk/predict_one.sh`, driven by `run_predict.py`, `run_predict_esm_mlp.sh` and
+`run_predict_attnpool_mlprecipe.sh` (code: branch `scoring/cafa5-nklk`, `903706e`), and
+`profuse-oup/experiments/v7/ca_mr_predict_nklk.sh` for CrossAttnFusion with the shared recipe (same procedure, main
+checkout at `fd86240`, because the scoring branch predates the `CrossAttnFusion` class). Ported as
+`experiments/paper/predict_cafa5_nklk.sh`; one aspect of one trained run:
+
+```bash
+EXP=proteincnn_esm_min10_${a}_seed$S           # a run of Section 3
+ENTRY=${EXP/_${a}_/_}                          # its entry: the run name without the aspect, proteincnn_esm_min10_seed$S
+NKLK=$NKLK experiments/paper/predict_cafa5_nklk.sh residue models/profuse-cafa5-l-min10/$A/$EXP $A \
+  predictions/cafa5_nklk/$ENTRY/predictions_$A.csv
+```
+
+The saved config of a run names its training feature stores, which lack the 1,546 targets outside profuse-cafa5. The
+script therefore predicts from an inference copy of the run (`$NKLK/infer_runs/<ASPECT>_<run>`: checkpoint symlinked,
+label maps copied) whose featuriser configs point at `$NKLK/store`, with `inference.enforce_label_space_match=false`
+(each model predicts in its own label space; GO-query models need #241, which this branch has),
+`inference.threshold=0.001`, batch 32. Arguments after the output path are passed to `profuse.inference`.
+
+| Runs (Section 3) | FAMILY | Extra arguments |
+|---|---|---|
+| ProteinCNN (One-hot) | `sequence` | |
+| ProteinCNN (ESM); CrossAttnFusion (both recipes) | `residue` | |
+| AttnPoolMLP, shared recipe | `residue` | `inference.apply_hierarchy_constraint=false` |
+| AttnPoolMLP, SPROF-GO recipe | `residue` | BCE: with and without `inference.apply_hierarchy_constraint=false`; MCLoss: none |
+| MeanPoolMLP; LatentFusion | `protein` | |
+
+The PFresGO-recipe CrossAttnFusion configs have no loader-side featuriser (trained before it was saved); the script
+passes one for them, as `predict_one.sh` did. The paper's entries (`outputs/cafa5_nklk/entries.json`) are named
+after the run-time run names without the aspect, e.g. `proteincnn_esm_min10_seed1`, `esm1b_mlp_seed0` (MeanPoolMLP,
+the run without `seed=`), `attnpool_mlprecipe_seed1`, `go_protein_go_fusion_anc2vec_bce_seed1`,
+`pfresgo_esm1b_sbert_seed1`; CrossAttnFusion with the shared recipe is `ca_mr_seed1`
+(`profuse-oup/experiments/v7`). Seed ensembles (`e5_<model>`) are the mean of the five seed files (`seed_mean.py`,
+Section 8).
+
+**Alignment baselines on the targets** (`outputs/cafa5_nklk/align_baselines.sh`, step 2): the database built by the
+Section 6 run of the aspect (its `baseline.work_dir`), queried with the targets of the aspect, then restricted to the
+min10 label space (entries `<baseline>_s10`; `outputs/cafa5_nklk/make_cafa_inputs.py` wrote these restricted copies):
+
+```bash
+W=baselines/$BASE/$A                           # work_dir of the Section 6 run; $BASE and $SET as there
+python -m profuse.baseline mode=inference baseline=$BASE $SET dataset.fasta_path=$NKLK/queries_$A.fasta \
+  dataset.dataset_name=profuse-cafa5 dataset.aspect=$A exp_name=${BASE}_profuse_cafa5_$A baseline.work_dir=$W \
+  output_dir=predictions/cafa5_nklk/${BASE}_base
+LMAP10=models/profuse-cafa5-l-min10/$A/proteincnn_esm_min10_${a}_seed1/go_terms_to_ids.json   # any min10 run
+python - $BASE $A $LMAP10 <<'EOF'
+import json, os, sys, pandas as pd
+base, a, lmap = sys.argv[1:]
+df = pd.read_csv(f"predictions/cafa5_nklk/{base}_base/predictions_{a}_{base}.csv")
+os.makedirs(f"predictions/cafa5_nklk/{base}_s10", exist_ok=True)
+df[df.go_term_id.isin(set(json.load(open(lmap))))].to_csv(
+    f"predictions/cafa5_nklk/{base}_s10/predictions_{a}_{base}_s10.csv", index=False)
+EOF
+```
+
+The restricted copies are the +WS member of Section 8 (`DIAMOND_T`). The paper restricted with the label map of
+`sprof_go_esm1b_rand_<a>_seed1`; every min10 run has the same label map (11,070 / 1,482 / 2,482 terms).
+
+**Evaluator input.** One entry is one prediction set over the three aspects; `make_cafa_inputs.py` writes it in the
+evaluator's format (tab-separated, no header, scores >= 0.001, alignment baselines restricted to the min10 label
+space):
 
 ```bash
 ENTRY=proteincnn_esm_min10_seed$S              # one entry: a model seed or an ensemble, all three aspects
@@ -704,7 +983,8 @@ P=predictions/cafa5_nklk/$ENTRY                # its predictions on the NK/LK ta
 mkdir -p cafa_inputs
 python experiments/paper/make_cafa_inputs.py --out cafa_inputs/$ENTRY.tsv \
   --pred BPO=$P/predictions_BPO.csv --pred CCO=$P/predictions_CCO.csv --pred MFO=$P/predictions_MFO.csv
-# alignment baseline: add --label-map BPO=<min10 go_terms_to_ids.json> --label-map CCO=... --label-map MFO=...
+# alignment baseline: --pred <A>=predictions/cafa5_nklk/${BASE}_base/predictions_<A>_$BASE.csv for each aspect, plus
+#   --label-map BPO=<min10 go_terms_to_ids.json> --label-map CCO=... --label-map MFO=...
 ```
 
 **Scoring** (`outputs/cafa5_nklk/score_official.sh`), once per setting `no_knowledge` and `limited`:
@@ -765,6 +1045,38 @@ Section 3 for each of BPO, CCO and MFO. No model was trained.
   - On the 1,882 CCO CAFA 5 targets (Section 8), +WS reproduces the stored predictions exactly (391,878 rows) and
     +LD gives the same 1,255,990 rows (max |diff| 6.2e-3; 340,491 vs 340,494 scores >= 0.001); these were not
     rescored with cafaeval.
+- **CAFA 5 target inputs and predictions (Section 9).** Compared with the paper's files (`outputs/cafa5_nklk`,
+  `predictions/cafa5_nklk` and the inputs that `build_inputs.py` wrote):
+  - `build_cafa5_nklk_inputs.py` rebuilds `dataset/` (`test_sequences.fasta`, `test_annotations.tsv`, `train_*`) and
+    the three query FASTAs byte for byte, and `embeddings_index.json` of the residue store byte for byte (4,015 targets,
+    1,829,765 residues). The rows of the 2,469 targets copied from `$RES` are identical; the 1,546 live-embedded targets
+    differ by at most 3.5e-5 (2.2e-6 relative; a new live ESM-1b run, the check against the stored rows gave 5.8e-7).
+    In the residue-mean store, `index.json` is byte-identical, the 2,469 copied means are identical and the others
+    within 5.7e-6; the manifest differs only in its build time.
+  - `predict_cafa5_nklk.sh` composes (`--cfg job` appended) for one MFO run of each kind: ProteinCNN (One-hot and
+    ESM), MeanPoolMLP, AttnPoolMLP (shared recipe, MCM off), CrossAttnFusion (shared and PFresGO recipe) and
+    LatentFusion (anc2vec). The composed `inference` section equals that of the paper's prediction run apart from the
+    dataset, run-copy and output paths, and the rewritten config of each inference copy equals the paper's copy apart
+    from the store root.
+  - Predictions on the targets with the rebuilt stores: ProteinCNN (ESM) seed 1 CCO gives the stored 365,961 rows
+    plus 3 at the 0.001 threshold; MeanPoolMLP seed 1 MFO and LatentFusion (anc2vec) seed 1 MFO give the stored
+    173,732 and 200,429 rows. In all three, the scores of targets copied from `$RES` are identical and those of
+    live-embedded targets differ by at most 1.6e-5. With the paper's target stores, ProteinCNN (ESM) CCO and
+    MeanPoolMLP MFO reproduce the stored prediction files byte for byte. They were not rescored with cafaeval.
+  - DIAMOND on the CCO targets (`mode=inference`, from a copy of the paper's CCO work dir) reproduces the stored
+    `diamond_base` file byte for byte (115,275 rows), and the min10 restriction snippet the stored `diamond_s10` file
+    (112,221 rows). The BLASTp and MMseqs2 commands compose; their `baseline` and `dataset` sections equal the paper's
+    apart from paths and the MMseqs2 executable.
+- **PDBch scoring (Section 5).** Compared with `outputs/deepfri_pdbch_seeds/scoring` and `struct_novelty`:
+  - `build_pdbch_scoring.py inputs` rebuilds `test_annotations.tsv`, `train_annotations.tsv`, `IA_pdbch_train.txt`
+    and `test_annotations_seq_30.tsv` byte for byte. After `novelty`, `test_manifest.csv` equals the paper's in
+    `uid`, `seq_30` and `struct_tm50` (the paper's file also has `struct_40`) and is byte-identical to
+    `experiments/structgnn_pdbch/data/test_manifest.csv` (branch `experiments/deepfri-pdbch-structural-novelty`); the
+    Foldseek hits are the paper's 152,556 hits in another row order; `test_novelty_k300.csv` and
+    `test_annotations_struct_tm50.tsv` (667 chains) are byte-identical.
+  - Re-scoring StructGNN (ESM) seed 1 CCO and Foldseek (TM-score) MFO with the two `profuse evaluate` commands of
+    Section 5 on the rebuilt inputs reproduces the paper's `metrics_best.csv` and `metrics_full.csv` byte for byte in
+    All, `seq_30` and `struct_tm50` (F_max,w .602 / .577 / .598 and .619 / .541 / .291).
 
 ## Not reproducible or not found
 
@@ -773,14 +1085,33 @@ Section 3 for each of BPO, CCO and MFO. No model was trained.
 - **ESM-1b residue stores.** The invocations that built the residue shards, the memmap and the trimmed memmap (Section 2)
   were not recorded; the commands there are reconstructions with the repository's tools.
 - **GO embedding stores.** The anc2vec and SBERT store invocations were not recorded.
+- **Data releases (Section 2).** The GOA downloads and the snapshot rebuild (`create-dataset`) behind the final
+  profuse-cafa5 releases were not rerun here (about 500 GB per snapshot; `current-swissprot` sequences change over
+  time); the 13-code temporal split was rerun from the stored snapshots. The
+  command that wrote `data/benchmarks/profuse-cafa5/test_trainvalref.csv` was not recorded. The CAFA5 min10 export
+  reproduces the stored annotation rows but not their order (Python set order). The earlier `data/benchmarks/`
+  datasets and CAFA3 releases (`data/releases/`) are inputs here, not rebuilt.
+- **PDBch (Section 3.9).** The graph pre-build script (`outputs/deepfri_pdbch_seeds/prebuild_graphs.py`) is not in the
+  repository; no StructGNN was retrained and Foldseek was not rerun here.
+- **C3 → C5 seed 0.** The unseeded CAFA3 runs (seed 0) cannot be retrained to the same weights; the transfer row's
+  seed-0 model is a second unseeded training, not the C3 → C3 seed-0 model.
 - **FASTA inference.** `profuse.inference inference.source=fasta` fails on this code (`ProteinDataset.load_sequences`
   returns a dict); `experiments/paper/predict_fasta.py` is the script the paper used instead.
-- **CAFA 5 NK/LK predictions.** Building the target inputs (sequences, residue memmap and residue means of the 4,015
-  targets) and predicting them needs `outputs/cafa5_nklk/{build_inputs.py,predict_one.sh,run_predict.py}` (branch
-  `scoring/cafa5-nklk`), which are not on this branch. The inference fix they relied on (GO-query models predict in
-  their own label space) is on this branch as `fbcfba8` (#241).
-- **PDBch scoring inputs.** The scripts that built them (`outputs/deepfri_pdbch_seeds/prep_scoring.py`,
-  `make_novelty_subset.py`) are not in the repository.
+- **CAFA 5 NK/LK predictions.** The paper's scripts (`outputs/cafa5_nklk/build_inputs.py`, `predict_one.sh`, untracked
+  in the main checkout) are ported to `experiments/paper/` (Section 9); the per-aspect query FASTAs were written by an
+  inline command recorded only in the session log, which the port repeats. The predictions ran on branch
+  `scoring/cafa5-nklk` (`903706e`; CrossAttnFusion with the shared recipe on `fd86240`), not on this branch; the
+  inference fix they relied on (GO-query models predict in their own label space) is here as `fbcfba8` (#241). A new
+  build of the target stores embeds the 1,546 targets outside profuse-cafa5 again with live ESM-1b, which is not
+  bit-reproducible (differences up to 3.5e-5), so their predictions differ slightly (up to 1.6e-5 in the three runs
+  checked; 3 extra rows at the 0.001 cut in ProteinCNN (ESM) CCO). Only those three runs and DIAMOND CCO were
+  re-predicted here; the other prediction files were not, and no re-prediction was rescored with cafaeval.
+- **PDBch scoring inputs.** The paper's builders (`outputs/deepfri_pdbch_seeds/prep_scoring.py`,
+  `struct_novelty/run_k300.sh`, `make_novelty_subset.py`; the structure links were staged by an inline command in the
+  session log) are ported as `build_pdbch_scoring.py` (Section 5). No file records how `test_annotations_seq_30.tsv`
+  was written; the port's rule rebuilds it byte for byte. The paper's manifest also has `struct_40`, an older subset
+  read from `data/benchmarks/pdbch_struct_subsets/test.csv` whose builder is not covered here; it is not a reported
+  view.
 - **Training on the final releases.** The models trained on the earlier min10 release; the final release changes its
   validation split (1,562 proteins), so early stopping on it could select other epochs.
 - **Code drift.** The runs that predate `1c023ca` were not retrained on this branch; their reproduction here is
