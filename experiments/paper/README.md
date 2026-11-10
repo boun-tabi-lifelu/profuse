@@ -50,15 +50,17 @@ the commands use the current config names.
 | MeanPoolMLP (CAFA 5 and CAFA3, clean residue-mean stores); AttnPoolMLP and CrossAttnFusion with the shared recipe | `main` checkout at `fd86240` | `esm_precomputed_preset`, `attn_pool_mlp_esm1b`, `cross_attn_fusion_esm1b_anc2vec` |
 | StructGNN (One-hot, ESM) on PDBch; Foldseek | `main` at `fd86240` plus an uncommitted change (10 A contact-map edges, labels taken from the record; `outputs/deepfri_pdbch_seeds/code_state.txt`) | `deepfri`, `deepfri_esm` |
 | ProteinCNN on CAFA3 min50 (DeepGOCNN comparison), seeds 0-2 | the main checkout on 2026-09-26/27, then at `c1d2601` (branch `feature/loss`; uncommitted changes not recorded) | `deepgoplus` |
-| +WS, +LD, zero-prior LD | branch `feat/sprofgo-combiner` (`89d4dea`; `LabelDiffusionCombiner`) | |
+| +WS, +LD, zero-prior LD | branch `feat/sprofgo-combiner` (`89d4dea`; `LabelDiffusionCombiner`), ported onto #245 as `feat/sprofgo-combiner-aligner` (`6681cf3`, merged into this branch) | `run_combiners.py` combiners `deepgoplus`, `sprofgo_ours`, `sprofgo_ours_noprior` |
 | CAFA 5 NK/LK predictions | branch `scoring/cafa5-nklk` (`903706e`) | |
 
 What differs on this branch from the code of those runs, as far as it touches the commands here:
 
 - `1c023ca` (#237) masks padding in ReducePooling and in the live ESM/InterPLM/InterProt encoders. The SPROF-GO-recipe,
   PFresGO-recipe and ProteinCNN (ESM) runs predate it; they read precomputed residue embeddings.
-- `e12aec1` (#245) runs label diffusion through an aligner object. The paper's +LD ran with `feat/sprofgo-combiner`;
-  this branch reproduces its stored scores exactly ([Section 10](#10-what-was-validated-on-this-branch)).
+- `e12aec1` (#245) runs label diffusion through an aligner object. The paper's +LD ran with the `LabelDiffusionCombiner`
+  of `feat/sprofgo-combiner`; this branch merges its port onto #245 (`feat/sprofgo-combiner-aligner`), which adds the
+  combiner as `ensemble_combiner=sprofgo` and reproduces the stored scores
+  ([Section 10](#10-what-was-validated-on-this-branch)).
 - The StructGNN configs and the `StructureDataset` label fix are added here ([Section 3.9](#39-structgnn-one-hot-esm-on-pdbch)).
 
 ## 2. Data and embeddings
@@ -535,25 +537,71 @@ python -m profuse.baseline mode=train_eval baseline=foldseek dataset=pdb dataset
 Each seed's stored test predictions are combined and scored separately. Both combinations use the DIAMOND search of
 the DIAMOND baseline (training proteins of the aspect as reference, sensitive, k=300, e-value 1e-3).
 
-**+WS** (DeepGOPlus weighted sum, `alpha * DIAMOND + (1 - alpha) * model`, alpha BPO 0.59 / CCO 0.46 / MFO 0.55):
-`ensemble_combiner=deepgoplus` with the members config `ensemble_members/homology_ws.yaml` added on this branch.
+Both run as ensembles of stored prediction files with `python -m profuse.ensemble`: +WS with
+`ensemble_combiner=deepgoplus`, +LD with the `LabelDiffusionCombiner` of `ensemble_combiner=sprofgo` (from
+`feat/sprofgo-combiner-aligner`, merged into this branch; see also `docs/source/tutorials/homology_combinations.md`).
+The DIAMOND baseline of Section 6 provides both: its predictions are the +WS member, and its `work_dir` (training
+proteins, `database.dmnd` and `train_records.pkl`) is the +LD reference.
 
 ```bash
-DIAMOND=baselines/diamond/$A/test_pred/predictions_${A}_diamond.csv   # DIAMOND baseline (Section 6)
-PRIOR=predictions/$EXP/predictions_$A.csv                            # model predictions (Section 4)
-python -m profuse.ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
-  ensemble_members.members.0.filepath=$DIAMOND ensemble_members.members.1.filepath=$PRIOR \
-  dataset=profuse-cafa5 dataset.source=$B/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
-  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A trainer.accelerator=cpu \
-  exp_name=ws_$EXP output_dir=combined/ws/$EXP
+DMD=baselines/diamond/$A                                     # work_dir of the DIAMOND baseline (Section 6)
+PRIOR=predictions/$EXP/predictions_$A.csv                     # model predictions (Section 4)
+LMAP=${PRIOR%.csv}.go_terms_to_ids.json                       # their label map (sidecar written by inference)
+DATA="dataset=profuse-cafa5 dataset.source=$B/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
+  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A trainer.accelerator=cpu"
 ```
 
-Output: `combined/ws/$EXP/predictions_<A>_ws_<EXP>.csv`, one row per (protein, term) of the union of both members.
-The paper's DIAMOND member was the stored baseline file (Section 6 caveat).
+`profuse.ensemble` does not overwrite an existing output: if `predictions_<A>_<exp_name>.csv` exists, it writes
+`..._1.csv`. Use a fresh `output_dir` per run.
+
+**+WS** (DeepGOPlus weighted sum, `alpha * DIAMOND + (1 - alpha) * model`, alpha BPO 0.59 / CCO 0.46 / MFO 0.55;
+members config `ensemble_members/homology_ws.yaml`), in the label space of the model:
+
+```bash
+python -m profuse.ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
+  ensemble_members.members.0.filepath=$DMD/test_pred/predictions_${A}_diamond.csv \
+  ensemble_members.members.1.filepath=$PRIOR \
+  +ensemble_combiner.label_space._target_=profuse.models.ensemble.base.GlobalFixedLabelSpace \
+  +ensemble_combiner.label_space.label_map=$LMAP $DATA exp_name=ws_$EXP output_dir=combined/ws/$EXP
+```
+
+The paper's DIAMOND member was the baseline restricted to the min10 label space (`diamond_s10`, Section 6), so its
++WS covers the model's terms only; the fixed label space does the same with the unrestricted baseline. Without it the
+combiner takes the union of both members' terms (for CCO, 1,246 more rows; AUPR_w .592 instead of .587).
 
 **+LD** (SPROF-GO label diffusion with the model scores as prior, identity cutoff 0.1, lambda 1, in the model's label
-space). `profuse.ensemble` on this branch has no label-diffusion combiner; the label-diffusion baseline with a prior
-does the same computation (Section 10: it reproduces the stored +LD scores exactly):
+space; members config `ensemble_members/homology_ld.yaml`). The `sprofgo` defaults are SPROF-GO's own search (k=25,
+very-sensitive); the paper's +LD uses the DIAMOND baseline's search, set below. The diffusion is transductive over the
+queries of a batch, and the paper diffused all test proteins of an aspect in one batch: with dataset input
+`dataset.batch_size` sets the batch (`inference.batch_size` applies only to `inference.source=fasta`). With the default
+batch of 16 the scores differ (for CCO, NK F_max,w .590 instead of .583).
+
+```bash
+LD="ensemble_combiner=sprofgo ensemble_combiner.reference_dir=$DMD ensemble_combiner.label_map=$LMAP \
+  ensemble_combiner.combiner.diffusion.aligner.k=300 ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive \
+  dataset.batch_size=10000"
+python -m profuse.ensemble ensemble_members=homology_ld ensemble_members.members.0.filepath=$PRIOR $LD $DATA \
+  exp_name=ld_$EXP output_dir=combined/ld/$EXP
+```
+
+The paper diffused the min10 test proteins of the aspect (BPO 489, CCO 475, MFO 460), this command the test split of
+`profuse-cafa5` (BPO 493, CCO 475, MFO 466), so the BPO and MFO graphs hold 4 and 6 more queries.
+
+**Zero-prior LD** (homology only): an empty prediction file as the member, in the label space of a model. The paper
+used the min10 label map of ProteinCNN (ESM) seed 1, so its zero-prior scores cover the model's terms only:
+
+```bash
+printf 'protein_id,go_term_id,score\n' > empty_prior.csv
+LMAP=predictions/proteincnn_esm_min10_${a}_seed1/predictions_$A.go_terms_to_ids.json
+python -m profuse.ensemble ensemble_members=homology_ld ensemble_members.members.0.filepath=empty_prior.csv \
+  ensemble_combiner=sprofgo ensemble_combiner.reference_dir=$DMD ensemble_combiner.label_map=$LMAP \
+  ensemble_combiner.combiner.diffusion.aligner.k=300 ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive \
+  dataset.batch_size=10000 $DATA exp_name=ld_zero_prior output_dir=combined/ld_zero_prior
+```
+
+**Equivalent route without the ensemble component.** The label-diffusion baseline with a prior file runs the same
+diffusion over all test proteins of the aspect (its reference is built in `baseline.work_dir`; for zero-prior LD pass
+`empty_prior.csv` and `baseline.prior_label_map=$LMAP`):
 
 ```bash
 python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
@@ -564,32 +612,12 @@ python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.k=3
   exp_name=ld_$EXP baseline.work_dir=combined/ld_reference/$A output_dir=combined/ld/$EXP
 ```
 
-Output: `combined/ld/$EXP/predictions_<A>_label_diffusion.csv`. The label space is the prior's sidecar label map
-(`$PRIOR` with `.go_terms_to_ids.json`; or `baseline.prior_label_map=`). The diffusion is transductive over the query
-batch: the paper diffused the min10 test proteins of the aspect (BPO 489, CCO 475, MFO 460) in one batch, this command
-the test split of `profuse-cafa5` (BPO 493, CCO 475, MFO 466), so BPO and MFO graphs hold 4 and 6 more queries.
-
-**Zero-prior LD** (homology only): the same command with an empty prior in the label space of a model. The paper used
-the min10 label map of ProteinCNN (ESM) seed 1, so its zero-prior scores cover the model's terms only:
-
-```bash
-printf 'protein_id,go_term_id,score\n' > empty_prior.csv
-python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
-  baseline.sensitivity=sensitive baseline.include_val_in_reference=false baseline.identity_cutoff=0.1 \
-  baseline.diffusion_lambda=1.0 baseline.prior_predictions=empty_prior.csv \
-  baseline.prior_label_map=predictions/proteincnn_esm_min10_${a}_seed1/predictions_$A.go_terms_to_ids.json \
-  dataset=profuse-cafa5 dataset.source=$B/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
-  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A \
-  exp_name=ld_zero_prior baseline.work_dir=combined/ld_reference/$A output_dir=combined/ld_zero_prior
-```
-
-Without `prior_predictions` the label space would be all GO terms of the seeds instead.
-
 Source: `outputs/homology_combiners/run_combiners.py` (combiners `deepgoplus`, `sprofgo_ours`, `sprofgo_ours_noprior`;
 run with `PYTHONPATH` = branch `feat/sprofgo-combiner`). SPROF-GO's own search (very-sensitive, k=25, e-value 1e-3,
 training and validation proteins as reference), used only for the authors'-code check, is the default of
-`baseline/label_diffusion.yaml`: the +LD command without the `k`, `sensitivity` and `include_val_in_reference`
-overrides.
+`ensemble_combiner/sprofgo.yaml` (with a reference built from training and validation proteins) and of
+`baseline/label_diffusion.yaml` (the baseline command above without the `k`, `sensitivity` and
+`include_val_in_reference` overrides).
 
 ## 8. Seed ensembles and the CAFA 5 stacking
 
@@ -599,6 +627,18 @@ overrides.
 ```bash
 python experiments/paper/seed_mean.py --out predictions/${EXP%_seed*}_mean/predictions_$A.csv \
   predictions/${EXP%_seed*}_seed{1,2,3,4,5}/predictions_$A.csv
+```
+
+**Seed ensemble + LD**: the `LabelDiffusionCombiner` diffuses the mean of its members, so the five seeds as members
+(`ensemble_members/seed_ensemble.yaml`) give the 5-seed ensemble + LD in one run, with `$LD` and `$DATA` of Section 7.
+Diffusion is linear in the prior, so this equals the paper's order (+LD per seed, then the mean of the five diffused
+files) when all seeds are diffused with the same queries in one batch:
+
+```bash
+SEEDS=""; for i in 0 1 2 3 4; do
+  SEEDS="$SEEDS ensemble_members.members.$i.filepath=predictions/${EXP%_seed*}_seed$((i+1))/predictions_$A.csv"; done
+python -m profuse.ensemble ensemble_members=seed_ensemble $SEEDS $LD $DATA \
+  exp_name=ld_e5_${EXP%_seed*} output_dir=combined/ld_e5/${EXP%_seed*}
 ```
 
 **CAFA 5 comparison** (`profuse-oup/experiments/v7/cafa5_ensembles_v7.py`, from per-seed predictions of the CAFA 5
@@ -618,7 +658,8 @@ same mean; `seed_mean.py` reproduces a stored 5-seed ensemble exactly).
 
 On the CAFA 5 targets (`profuse-oup/experiments/v7/cafa5_combos_v7.py`), +WS and +LD read a model's per-aspect
 predictions of the targets and diffuse all targets of the aspect in one batch (BPO 2,239, CCO 1,882, MFO 1,179). +LD
-reuses the reference that the Section 7 command built in `baseline.work_dir`; the DIAMOND member of +WS is the DIAMOND
+reuses the reference that the Section 7 baseline-route command built in `baseline.work_dir` (the DIAMOND baseline's
+`work_dir`, `$DMD`, gives the same scores); the DIAMOND member of +WS is the DIAMOND
 baseline on the targets restricted to the min10 label space (entry `diamond_s10`):
 
 ```bash
@@ -706,12 +747,21 @@ Section 3 for each of BPO, CCO and MFO. No model was trained.
   (shared recipe) CCO 5-seed ensemble exactly. `make_cafa_inputs.py` rebuilds two stored cafaeval entries byte for byte
   (ProteinCNN (ESM) seed 1, and DIAMOND restricted to the min10 label space). For ProteinCNN (ESM) seed 1, CCO, from
   the stored predictions:
-  - +WS (Section 7) reproduces the stored +WS predictions exactly (703,950 rows, max |diff| 0).
-  - +LD gives the same 703,950 rows as the stored +LD file; 2,436 scores differ by more than 1e-6 (at most 1.1e-3),
-    and `profuse evaluate` (Section 5) on it reproduces every value of the stored `metrics_best.csv` in All, `seq_30`,
-    NK and LK (max |diff| 0).
-  - Zero-prior LD gives the same 199,643 rows (426 proteins) as the stored file (max |diff| 1.2e-3); its scores match
-    the stored ones (max |diff| 1e-4, in one LK column).
+  - +WS (Section 7) with the stored min10 DIAMOND member reproduces the stored +WS predictions exactly (703,950 rows,
+    max |diff| 0), with or without the fixed label space. With a fresh DIAMOND baseline run (Section 6) and the fixed
+    label space, 2,017 scores differ (the DIAMOND caveat of Section 6); F_max,w .581 vs .583 on the full test set.
+  - +LD with the `LabelDiffusionCombiner` (`ensemble_combiner=sprofgo`, one batch) gives the same 703,950 rows as the
+    stored +LD file; 3,620 scores differ by more than 1e-6 (at most 1.4e-3), and `profuse evaluate` (Section 5) on it
+    reproduces every value of the stored `metrics_best.csv` in All, `seq_30`, NK and LK. The reference built by the
+    DIAMOND baseline and the one built by the label-diffusion baseline give identical +LD scores. The label-diffusion
+    baseline route (Section 7) gives the same rows (2,436 scores differ, at most 1.1e-3) and also reproduces every
+    stored metric.
+  - Seed ensemble + LD with the combiner (`ensemble_members=seed_ensemble`, the five ProteinCNN (ESM) seeds) equals
+    the mean of the five stored single-seed +LD files within 1.5e-3 (703,950 rows).
+  - Zero-prior LD with the combiner gives the same 199,643 rows (426 proteins) as the stored file (max |diff| 1.5e-3)
+    and reproduces the stored metrics (max |diff| 1e-4, in one AUPR_w value); the baseline route agrees likewise.
+  - With the default batch of 16 queries instead of one batch, the combiner's +LD differs from the stored scores by up
+    to 0.16 (NK F_max,w .590 vs .583), and zero-prior LD loses 158k of its 200k rows.
   - On the 1,882 CCO CAFA 5 targets (Section 8), +WS reproduces the stored predictions exactly (391,878 rows) and
     +LD gives the same 1,255,990 rows (max |diff| 6.2e-3; 340,491 vs 340,494 scores >= 0.001); these were not
     rescored with cafaeval.

@@ -1,0 +1,22 @@
+# A 5-seed ensemble of one configuration from stored prediction files. With
+# ensemble_combiner=weighted_sum it is the mean of the seeds (a score missing
+# from a seed counts as 0); with ensemble_combiner=sprofgo the mean of the seeds
+# is the prior of the +LD label diffusion. Set the five files, e.g.
+#   ensemble_members.members.0.filepath=<seed 1 predictions_<ASPECT>.csv> ... members.4.filepath=<seed 5>
+# Command: experiments/paper/README.md, Sections 7 and 8.
+members:
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: s1
+    filepath: ???
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: s2
+    filepath: ???
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: s3
+    filepath: ???
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: s4
+    filepath: ???
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: s5
+    filepath: ???
