@@ -1,0 +1,55 @@
+# LatentFusion (anc2vec): the paper's LatentFusion with anc2vec GO-term embeddings.
+# Protein input: protein-level ESM-1b, the per-protein mean of the trimmed
+# residue memmap (data/embeddings/profuse-cafa5-esm1b-all-residuemean, built by
+# experiments/paper/build_residuemean_store.py). Head: classwise refine
+# (C -> [512] -> C, dropout 0.1). Reproduces the model section of the reported
+# runs' configs (experiments/s13_new_methods/latentfusion/configs/
+# go_protein_go_fusion_anc2vec_bce_<aspect>.yaml, branch
+# experiments/s13-new-methods) with the residue-mean store paths the runs used.
+# Recipe and command: experiments/paper/README.md.
+defaults:
+  - /fusion@fusion: latent_fusion_esm1b
+  - /prediction_head@head: classwise_refine
+  - _self_
+
+_target_: profuse.models.sequential.protein_go_fusion.ProteinGOFusion
+pooling: null
+
+protein_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedProteinEncoder
+  feature_key: esm1b
+
+featuriser:
+  _target_: profuse.features.featurizer.ProteinFeaturizer
+  cfg:
+    _target_: profuse.features.featurizer.ProteinFeaturizerConfig
+    mode: sequence
+    precomputed_cfg:
+      _target_: profuse.features.precomputed_config.PrecomputedEmbeddingConfig
+      feature_key: esm1b
+      level: protein
+      backend: in_memory
+      manifest_path: data/embeddings/profuse-cafa5-esm1b-all-residuemean/manifest.json
+      cache_dir: data/embeddings/profuse-cafa5-esm1b-all-residuemean
+      base_name: embeddings
+      build_if_missing: false
+      overwrite: false
+      local_dir: data/embeddings/profuse-cafa5-esm1b-all-residuemean
+
+go_featuriser:
+  _target_: profuse.features.go_featurizer.PrecomputedGOEmbeddingFeaturizer
+  local_dir: data/embeddings/profuse-cafa5-anc2vec-go
+  term2id: data/embeddings/profuse-cafa5-anc2vec-go/term2id.json
+  id_column: go_id
+  embedding_column: embedding
+  feature_key: anc2vec
+  backend: in_memory
+  deduplicate: true
+
+go_encoder:
+  _target_: profuse.models.encoders.base.PrecomputedGOEncoder
+  feature_key: anc2vec
+  source_name: anc2vec
+  output_dim: 256
+
+task_transform: null
