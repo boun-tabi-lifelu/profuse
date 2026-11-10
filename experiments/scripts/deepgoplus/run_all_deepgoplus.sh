@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 
-# Run the full CAFA3 DeepGOPlus baseline/ensemble pipeline.
+# Run the full CAFA3 DeepGOPlus baseline/ensemble pipeline. Arguments (e.g.
+# --dry-run) are passed to every step.
+#
+#   bash experiments/scripts/deepgoplus/run_all_deepgoplus.sh [--dry-run]
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+SCRIPTS_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 EXTRA_ARGS=("$@")
 
 run_step() {
@@ -19,22 +22,22 @@ run_step() {
 }
 
 run_step "Step 1/6: DeepGOPlus vanilla" \
-  "${SCRIPT_DIR}/run_deepgoplus_vanilla.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_deepgoplus.sh" cafa3 deepgoplus_vanilla "${EXTRA_ARGS[@]}"
 
 run_step "Step 2/6: DeepGOPlus support-threshold=50" \
-  "${SCRIPT_DIR}/run_deepgoplus_s50.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_deepgoplus.sh" cafa3 deepgoplus_s50 50 "${EXTRA_ARGS[@]}"
 
 run_step "Step 3/6: MMseqs2 baseline" \
-  "${SCRIPTS_ROOT}/mmseqs2/cafa3/run_mmseqs2_baseline.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPTS_ROOT}/mmseqs2/cafa3/run_mmseqs2_baseline.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 4/6: Diamond baseline" \
-  "${SCRIPTS_ROOT}/diamond/cafa3/run_diamond_baseline.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPTS_ROOT}/diamond/cafa3/run_diamond_baseline.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 5/6: DeepGOPlus + MMseqs2 ensemble" \
-  "${SCRIPT_DIR}/run_ensemble_mmseqs2.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_deepgoplus_ensemble.sh" mmseqs2 "${EXTRA_ARGS[@]}"
 
 run_step "Step 6/6: DeepGOPlus + Diamond ensemble" \
-  "${SCRIPT_DIR}/run_ensemble_diamond.sh" "${EXTRA_ARGS[@]}"
+  bash "${SCRIPT_DIR}/run_deepgoplus_ensemble.sh" diamond "${EXTRA_ARGS[@]}"
 
 echo "========================================"
 echo "CAFA3 DeepGOPlus pipeline completed"

@@ -17,7 +17,10 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
     [
         [
             "bash",
-            "experiments/scripts/deepgoplus/lifelu/cafa3/run_deepgoplus_s50.sh",
+            "experiments/scripts/deepgoplus/run_deepgoplus.sh",
+            "cafa3",
+            "deepgoplus_s50",
+            "50",
             "--split-type",
             "sequence_similarity",
             "--split-thresholds",
@@ -31,7 +34,14 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
         ],
         [
             "bash",
-            "experiments/scripts/deepgoplus/lifelu/cafa3/run_ensemble_diamond_s50.sh",
+            "experiments/scripts/deepgoplus/run_deepgoplus_ensemble.sh",
+            "diamond",
+            "50",
+            "--dry-run",
+        ],
+        [
+            "bash",
+            "experiments/scripts/diamond/cafa3/run_diamond_baseline.sh",
             "--dry-run",
         ],
         [

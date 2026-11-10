@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 
-# Wrapper: run DeepGOPlus training + benchmark consistently across MFO/BPO/CCO.
+# Wrapper: run DeepGOPlus (ProteinCNN, one-hot) training + benchmark across
+# MFO/BPO/CCO (run/train_and_benchmark_splits.sh).
+#
+#   bash experiments/scripts/deepgoplus/run_deepgoplus.sh cafa3 deepgoplus_vanilla
+#   bash experiments/scripts/deepgoplus/run_deepgoplus.sh cafa3 deepgoplus_s10 10
+#   bash experiments/scripts/deepgoplus/run_deepgoplus.sh cafa3 deepgoplus_s50 50 --dry-run
+#
+# On cafa3 a support threshold T selects the released profuse-cafa3-l-min<T>
+# (T = 10 or 50) under $PROFUSE_DATA_DIR/benchmarks (default data/benchmarks);
+# on other datasets it is passed as +dataset.support_threshold=T.
+# Environment: BENCHMARK_TASK, BENCHMARK_ID, EXP_PREFIX, GO_OBO_OVERRIDE, IA_FILE.
 
 set -euo pipefail
 

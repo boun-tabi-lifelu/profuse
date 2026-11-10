@@ -13,6 +13,9 @@
 # bf16 mixed precision, 2 decoder layers (1 for BPO).
 set -euo pipefail
 
+# shellcheck source=lib/memmap_inference.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/memmap_inference.sh"
+
 ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 ASPECTS=(${ASPECTS:-${ASPECT:-MFO}})
@@ -72,6 +75,8 @@ TEST_SUBSET_ARGS=()
 if [[ -f "$BENCHMARK_DIR/${SPLIT}.csv" ]]; then
   TEST_SUBSET_ARGS=(--test-subset-manifest "$BENCHMARK_DIR/${SPLIT}.csv")
 fi
+
+memmap_inference_overrides "$MEMMAP_STORE" 1
 
 for ASPECT in "${ASPECTS[@]}"; do
   LAYERS="$NUM_LAYERS"
@@ -145,21 +150,7 @@ for ASPECT in "${ASPECTS[@]}"; do
       +inference.dataset.aspect="$ASPECT" \
       +inference.dataset.batch_size="$INFER_BATCH_SIZE" \
       +inference.dataset.num_workers="$INFER_NUM_WORKERS" \
-      +inference.dataset.offset_sampler_index_path="$MEMMAP_STORE/embeddings_index.json" \
-      +inference.dataset.offset_sampler_drop_missing=true \
-      +inference.dataset.pin_memory=true \
-      +inference.dataset.featurize_in_dataloader=true \
-      +inference.dataset.input_featuriser._target_=profuse.features.featurizer.ProteinFeaturizer \
-      +inference.dataset.input_featuriser.cfg._target_=profuse.features.featurizer.ProteinFeaturizerConfig \
-      +inference.dataset.input_featuriser.cfg.mode=sequence \
-      +inference.dataset.input_featuriser.cfg.trim_residue_to_sequence=true \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg._target_=profuse.features.precomputed_config.PrecomputedEmbeddingConfig \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg.feature_key=esm1b \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg.level=residue \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg.backend=memmap \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg.cache_dir="$MEMMAP_STORE" \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg.base_name=embeddings \
-      +inference.dataset.input_featuriser.cfg.precomputed_cfg.build_if_missing=false \
+      "${MEMMAP_INFERENCE_OVERRIDES[@]}" \
       inference.device="$DEVICE" \
       inference.map_location="$MAP_LOCATION" \
       inference.batch_size="$INFER_BATCH_SIZE" \
