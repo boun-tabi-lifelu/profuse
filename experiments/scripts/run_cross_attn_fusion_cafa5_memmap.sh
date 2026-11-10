@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Train, predict and evaluate CrossAttnFusion (model=cross_attn_fusion_esm1b_anc2vec)
-# on the ESM-1b residue memmap. See experiments/cross_attn_fusion_esm1b.md.
+# on the ESM-1b residue memmap. See experiments/crossattnfusion.md.
 #
 #   ASPECTS="MFO BPO CCO" SEED=1 bash experiments/scripts/run_cross_attn_fusion_cafa5_memmap.sh
 #

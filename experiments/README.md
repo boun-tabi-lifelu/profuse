@@ -24,16 +24,16 @@ add model details, experiments around the paper's results, and the scripts and c
 
 ## Models
 
-- [attn_pool_mlp_esm1b.md](attn_pool_mlp_esm1b.md): AttnPoolMLP, SPROF-GO's model on ESM-1b residues: how it maps to
-  SPROF-GO, the hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, data-loading notes, and label
-  diffusion with SPROF-GO's own settings.
-- [cross_attn_fusion_esm1b.md](cross_attn_fusion_esm1b.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b
-  residues: the decoder, its components and tests, differences from PFresGO, compute, and the memmap runner script.
+- [attnpoolmlp.md](attnpoolmlp.md): AttnPoolMLP, SPROF-GO's model on ESM-1b residues: how it maps to SPROF-GO, the
+  hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, data-loading notes, and label diffusion with
+  SPROF-GO's own settings.
+- [crossattnfusion.md](crossattnfusion.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b residues: the
+  decoder, its components and tests, differences from PFresGO, compute, and the memmap runner script.
 
 ## Experiments around the paper
 
-- [split_sensitivity.md](split_sensitivity.md): MeanPoolMLP on the CAFA3 random and 30%-identity train/validation
-  repartitions (the paper's split-sensitivity comparison), its runner, and how a repartition is made.
+- [cafa3_split_sensitivity.md](cafa3_split_sensitivity.md): MeanPoolMLP on the CAFA3 random and 30%-identity
+  train/validation repartitions (the paper's split-sensitivity comparison), its runner, and how a repartition is made.
 - [cafa3_cafa5_drift.md](cafa3_cafa5_drift.md): a four-condition CAFA3/CAFA 5 data-ontology drift experiment with
   MeanPoolMLP, not in the paper; the paper's C3 → C5 transfer is in the paper guide, Section 3.8.
 

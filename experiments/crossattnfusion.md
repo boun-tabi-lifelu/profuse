@@ -127,7 +127,7 @@ step.
 | CCO | 1,482 | 2 | 2.3 GiB | 0.08 s |
 
 Real runs are limited by reads from the residue memmap; the AttnPoolMLP guide
-([attn_pool_mlp_esm1b.md](attn_pool_mlp_esm1b.md)) has I/O notes for this store. Both recipes train in bf16 mixed
+([attnpoolmlp.md](attnpoolmlp.md)) has I/O notes for this store. Both recipes train in bf16 mixed
 precision; in fp32 one run saturated an A6000 (4.7 it/s, against 9.8 it/s in `bf16-mixed`).
 
 ## Runner script

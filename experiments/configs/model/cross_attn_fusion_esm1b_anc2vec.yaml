@@ -1,6 +1,6 @@
 # CrossAttnFusion (after PFresGO, Pan et al., Bioinformatics 2023) on ESM-1b
 # residue embeddings and frozen anc2vec GO embeddings.
-# See experiments/cross_attn_fusion_esm1b.md.
+# See experiments/crossattnfusion.md.
 #
 # PFresGO's settings: Adam lr 1e-4, betas (0.95, 0.95), BCE, batch size 32,
 # <= 100 epochs, early stopping on val_loss with patience 5; 2 decoder layers
