@@ -295,6 +295,22 @@ class TestStructureDataset:
                 max_sequence_length=0,
             )
     
+    def test_structure_dataset_getitem_uses_record_labels_over_cached_graph_y(self, tmp_path: Path):
+        """A cached graph stores the graph_y of the label space that built it (e.g. MFO); a run on another
+        aspect must train on the record's own labels, not on the cached ones."""
+        processed_dir = tmp_path / "processed"
+        processed_dir.mkdir()
+        structure = StructureInfo(source="pdb", structure_id="1ABC", chain="A", file_key="1ABC-A_0")
+        stale = Data(coords=torch.zeros(3, 37, 3), graph_y=torch.tensor([1.0, 0.0, 0.0, 1.0]))
+        torch.save(stale, processed_dir / "1ABC-A_0.pt")
+        record = ProteinRecord(uid="1abc_A", structures={"1ABC": structure}, labels=[0, 1, 1],
+                               metadata={"split": "train"})
+        dataset = StructureDataset([record], processed_dir=processed_dir, build_if_missing=False)
+
+        graph = dataset[0]
+
+        assert graph.graph_y.tolist() == [0.0, 1.0, 1.0]
+
     def test_structure_dataset_getitem_missing_files(self, sample_protein_dataset):
         """Test StructureDataset __getitem__ method with missing structure files."""
         try:

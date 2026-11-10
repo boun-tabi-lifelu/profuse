@@ -328,8 +328,9 @@ class StructureDataset(Dataset):
         # make labels optional
         if r.labels is not None:
             assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
-            if (not hasattr(g, "graph_y")) and (r.labels is not None):
-                g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
+            # Always take labels from the record: a cached graph's graph_y holds the labels of
+            # whichever aspect/label space built it (e.g. MFO graphs reused for BPO/CCO).
+            g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
         return self._batch_format(g)
 
     def collate_fn(self, batch: List[Data], ) ->  BatchProteinInput:
