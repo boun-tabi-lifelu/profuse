@@ -89,13 +89,15 @@ are those of the earlier releases the models were trained on. The CAFA 5 GO rele
 read from `data/releases_final/staging/profuse-cafa5` and `data/releases_unrestricted/staging/<release>`. They are built
 from the benchmark directories under `data/benchmarks/` (the table above, plus `cafa3/`, `cafa5/` and the earlier
 CAFA3 releases `data/releases/staging/profuse-cafa3-L-min{10,50}`, which `scripts/export_split_dataset.py` wrote from
-the `dataset.h5` files; `experiments/cafa3_label_variant_release_min10_min50.md`). Sources:
+the `dataset.h5` files, as described in the earlier guide `experiments/cafa3_label_variant_release_min10_min50.md`,
+which [releases.md](releases.md) supersedes). Sources:
 `scripts/build_label_variant_releases.py` and `build_13code_releases.py` (branch
 `experiments/paper-writeups-and-release-builders`) and `build_cafa5_official_release.py` (untracked in the main
 checkout), all three with their paths turned into arguments here;
 `data/releases_unrestricted/_work/export_min10.log`, `experiments/deepgoplus_family.md` and
 `experiments/cafa3_label_variant_release_min10_min50.md` as on branch `experiments/paper-writeups-and-release-builders`
-(the `seq_*` extension and the unrestricted/cut protocols; the copies on this branch predate them), and the scripts and logs of the 2026-11 GOA rebuild (`goa/fetch.sh`, `rerun_profuse_cafa5.sh`,
+(the `seq_*` extension and the unrestricted/cut protocols; earlier versions of both guides were in this repository
+and are superseded by this guide and `releases.md`), and the scripts and logs of the 2026-11 GOA rebuild (`goa/fetch.sh`, `rerun_profuse_cafa5.sh`,
 `logs/create_split_profuse-cafa5-fixed-htp.log` in its data root).
 
 ```bash
