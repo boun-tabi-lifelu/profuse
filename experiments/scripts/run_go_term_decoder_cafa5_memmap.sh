@@ -4,8 +4,6 @@ set -euo pipefail
 ROOT="${ROOT:-/cta/users/guludogan/profuse}"
 PYTHON_BIN="${PYTHON_BIN:-/cta/users/guludogan/miniconda3/envs/profuse/bin/python}"
 GPU="${GPU:-1}"
-ASPECT="${ASPECT:-MFO}"
-
 
 BENCHMARK_DIR="${BENCHMARK_DIR:-$ROOT/data/benchmarks/profuse-cafa5-l-min10}"
 BENCHMARK_ID="${BENCHMARK_ID:-$(basename "$BENCHMARK_DIR")}"
@@ -26,11 +24,7 @@ BENCHMARK_CPUS="${BENCHMARK_CPUS:-8}"
 OBJECTIVE="${OBJECTIVE:-bce}"
 TRAINER_ACCELERATOR="${TRAINER_ACCELERATOR:-auto}"
 
-if [[ -n "${ASPECT:-}" ]]; then
-  ASPECTS=("$ASPECT")
-else
-  ASPECTS=(${ASPECTS:-MFO BPO CCO})
-fi
+ASPECTS=(${ASPECTS:-${ASPECT:-MFO}})
 
 cd "$ROOT"
 export PYTHONUNBUFFERED=1

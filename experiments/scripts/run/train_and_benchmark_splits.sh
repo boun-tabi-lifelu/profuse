@@ -48,8 +48,6 @@ SPLIT_THRESHOLDS=""
 SPLIT_TEST_RATIO=0.1
 SPLIT_VAL_RATIO=0.1
 SPLIT_SEED=42
-SPLIT_SEQ_THR=50.0
-SPLIT_STRUCT_THR=0.5
 SPLIT_NUM_WORKERS=8
 SPLIT_QUERY_SUFFIX=".cif"
 
@@ -90,8 +88,6 @@ Optional:
   --split-test-ratio <float>            Default: 0.1
   --split-val-ratio <float>             Default: 0.1
   --split-seed <int>                    Default: 42
-  --split-seq-thr <float>               Temporal stratified seq threshold
-  --split-struct-thr <float>            Temporal stratified struct threshold
   --split-num-workers <int>             Default: 8
   --split-query-suffix <suffix>         Default: .cif
   --train-override <k=v>                Repeatable
@@ -141,8 +137,6 @@ while [[ $# -gt 0 ]]; do
     --split-test-ratio) SPLIT_TEST_RATIO="$2"; shift 2 ;;
     --split-val-ratio) SPLIT_VAL_RATIO="$2"; shift 2 ;;
     --split-seed) SPLIT_SEED="$2"; shift 2 ;;
-    --split-seq-thr) SPLIT_SEQ_THR="$2"; shift 2 ;;
-    --split-struct-thr) SPLIT_STRUCT_THR="$2"; shift 2 ;;
     --split-num-workers) SPLIT_NUM_WORKERS="$2"; shift 2 ;;
     --split-query-suffix) SPLIT_QUERY_SUFFIX="$2"; shift 2 ;;
     --train-override) TRAIN_OVERRIDES+=("$2"); shift 2 ;;
@@ -229,8 +223,6 @@ for aspect in "${ASPECTS[@]}"; do
       "split_runtime.test_ratio=${SPLIT_TEST_RATIO}"
       "split_runtime.val_ratio=${SPLIT_VAL_RATIO}"
       "split_runtime.seed=${SPLIT_SEED}"
-      "split_runtime.seq_thr=${SPLIT_SEQ_THR}"
-      "split_runtime.struct_thr=${SPLIT_STRUCT_THR}"
       "split_runtime.num_workers=${SPLIT_NUM_WORKERS}"
       "split_runtime.query_suffix=${SPLIT_QUERY_SUFFIX}"
     )

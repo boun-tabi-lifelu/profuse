@@ -12,5 +12,5 @@ exec "${RUNNER}" \
   --run-tag deepgoplus_mmseqs2_ensemble_s50 \
   --exp-prefix deepgoplus_s50_mmseqs2_ensemble_cafa3 \
   --ensemble-members-prefix cafa3_deepgoplus_mmseqs2_s50 \
-  --ensemble-override dataset.support_threshold=50 \
+  --ensemble-override +dataset.support_threshold=50 \
   "$@"
