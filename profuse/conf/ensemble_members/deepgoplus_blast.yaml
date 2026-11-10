@@ -1,0 +1,31 @@
+# Generic DeepGOPlus template: a trained multi-kernel CNN plus a BLASTp
+# homology member. Pair it with `ensemble_combiner=deepgoplus_alpha`.
+#
+# The BLASTp member below reads a precomputed prediction CSV, which is what
+# `python -m profuse.baseline ... baseline=blast baseline.scoring_scheme=bitscore`
+# writes. For a live blastp member instead, replace it with:
+#
+#   - _target_: profuse.models.ensemble.base.BaselineEnsembleMember
+#     name: blastp
+#     weight: 0.55
+#     baseline:
+#       _target_: profuse.models.baselines.blast.BlastBaseline
+#       scoring_scheme: bitscore
+#       k: 500
+#       evalue_threshold: 1e-3
+#       work_dir: models/baselines/blast
+members:
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: cnn
+    weight: 0.45
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: /path/to/cnn_run/checkpoints
+      filename: best_model.ckpt
+
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: blastp
+    filepath: /path/to/predictions_MFO_blast.csv
+    weight: 0.55

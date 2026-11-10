@@ -1,0 +1,20 @@
+# DeepGOPlus blend:  S = alpha * S_blastp + (1 - alpha) * S_cnn
+#
+# normalize_weights=false and ignore_missing=false are both load-bearing: nothing
+# renormalises, so a protein with no BLASTp hits degrades to (1 - alpha) * S_cnn
+# on its own, matching the reference implementation.
+#
+# Member names in alpha_map must match the names used in the ensemble_members
+# config. Override alpha with:
+#   ensemble_combiner.combiner.weight_resolver.alpha_map.blastp=0.6 \
+#   ensemble_combiner.combiner.weight_resolver.alpha_map.cnn=0.4
+combiner:
+  _target_: profuse.models.ensemble.base.WeightedSumCombiner
+  normalize_weights: false
+  ignore_missing: false
+  presence_eps: 0.0
+  weight_resolver:
+    _target_: profuse.models.ensemble.base.AlphaWeightResolver
+    alpha_map:
+      blastp: 0.55
+      cnn: 0.45

@@ -102,6 +102,7 @@ CANONICAL_MODEL_IMPORT_PATHS: Dict[str, str] = {
     "protein_go_fusion": "profuse.models.sequential.protein_go_fusion",
     "protein_structure_gnn": "profuse.models.structural.protein_structure_gnn",
     "ensemble": "profuse.models.ensemble.hub",
+    "deepgoplus_ensemble": "profuse.models.ensemble.deepgoplus",
 }
 
 LEGACY_MODEL_KEY_ALIASES: Dict[str, str] = {

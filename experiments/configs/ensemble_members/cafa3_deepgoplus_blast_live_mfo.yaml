@@ -1,0 +1,35 @@
+# Same as cafa3_deepgoplus_blast_mfo, but runs blastp at inference time instead
+# of reading a precomputed CSV. Requires a BLAST database and train_records.pkl
+# already built under `work_dir` (i.e. the baseline was trained once).
+# Pair with: ensemble_combiner=deepgoplus_alpha
+# NOTE: load_dir / filepath below follow the repo's naming convention and will not
+# exist until you have (a) trained the CNN and (b) generated BLASTp predictions.
+# Override them for your own run:
+#   ensemble_members.members.0.model.load_dir=<cnn run>/checkpoints \
+#   ensemble_members.members.1.filepath=<predictions>.csv
+# conf/ensemble.yaml defaults to trainer=gpu; pass trainer=mps or trainer=default
+# on a machine without CUDA.
+members:
+  - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
+    name: cnn
+    weight: 0.45
+    use_probabilities: true
+    id2label: ${dataset.label_map_path}
+    model:
+      _target_: profuse.models.base_model.BaseModel.load_from_dir
+      load_dir: models/cafa3/MFO/deepgoplus_onehot_cafa3_bce_mfo/checkpoints
+      filename: best_model.ckpt
+
+  - _target_: profuse.models.ensemble.base.BaselineEnsembleMember
+    name: blastp
+    weight: 0.55
+    baseline:
+      _target_: profuse.models.baselines.blast.BlastBaseline
+      scoring_scheme: bitscore
+      k: 500
+      evalue_threshold: 1e-3
+      coverage_threshold: null
+      max_predictions: -1
+      blast_exe: blastp
+      work_dir: models/baselines/cafa3/blast
+      db_basename: blast_db

@@ -5,11 +5,16 @@ import torch
 
 from profuse.models.base_model import BaseModel
 from profuse.models.ensemble.base import (
+    FilePredictionEnsembleMember,
     GlobalFixedLabelSpace,
     NeuralEnsembleMember,
     WeightedSumCombiner,
 )
 from profuse.models.ensemble.hub import HubEnsembleModel
+from profuse.models.ensemble.deepgoplus import (
+    DEFAULT_ALPHA,
+    DeepGOPlusEnsemble,
+)
 from profuse.models.prediction_heads.classifier import FunctionHeadConfig
 from profuse.models.pooling.base import ReducePoolingConfig
 from profuse.models.encoders.sequence.cnn import ProteinCNNEncoderConfig
@@ -257,3 +262,33 @@ def test_ensemble_registry_smoke():
     assert isinstance(model, HubEnsembleModel)
     cfg = model.to_config_dict()
     assert cfg["model_key"] == "ensemble"
+
+
+def test_deepgoplus_ensemble_registry_smoke(tmp_path):
+    """CNN (neural member) + BLASTp (file member) blended by alpha."""
+    label_map = {"GO:0000001": 0, "GO:0000002": 1, "GO:0000003": 2}
+    cnn_member = NeuralEnsembleMember(
+        name="cnn",
+        model=EmbeddingMLP(
+            encoder_dim=8,
+            source_name="deepgoplus_src",
+            head=_embedding_head(),
+        ),
+        id2label=label_map,
+    )
+    blast_csv = tmp_path / "blastp.csv"
+    blast_csv.write_text("protein_id,go_term_id,score\np1,GO:0000001,0.9\n")
+
+    model = DeepGOPlusEnsemble(
+        members=[cnn_member, FilePredictionEnsembleMember("blastp", str(blast_csv))],
+        label_space=GlobalFixedLabelSpace(label_map),
+        aspect="MFO",
+        member_sources={"cnn": "local://deepgoplus_src", "blastp": str(blast_csv)},
+    )
+
+    assert isinstance(model, DeepGOPlusEnsemble)
+    assert model.alpha == DEFAULT_ALPHA
+    # alpha * S_blastp + (1 - alpha) * S_cnn, with no renormalisation.
+    assert model.combiner.normalize_weights is False
+    assert model.combiner.weight_resolver.alpha_map["blastp"] == DEFAULT_ALPHA
+    assert model.to_config_dict()["model_key"] == "deepgoplus_ensemble"
