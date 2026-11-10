@@ -36,6 +36,7 @@ OUTPUT_ROOT="predictions"
 RESULTS_ROOT="results"
 SUPPORT_THRESHOLD=""
 DRY_RUN=0
+SKIP_BENCHMARK=0
 
 SPLIT_TYPE=""
 SPLIT_DATASET=""
@@ -94,7 +95,10 @@ Optional:
   --train-override-mfo <k=v>            Repeatable
   --train-override-bpo <k=v>            Repeatable
   --train-override-cco <k=v>            Repeatable
+  --skip-benchmark                      Train only; no profuse benchmark run
   --dry-run
+
+Environment: ASPECTS (default "MFO BPO CCO") selects the aspects.
 
 Example:
   $(basename "$0") \
@@ -143,6 +147,7 @@ while [[ $# -gt 0 ]]; do
     --train-override-mfo) TRAIN_OVERRIDES_MFO+=("$2"); shift 2 ;;
     --train-override-bpo) TRAIN_OVERRIDES_BPO+=("$2"); shift 2 ;;
     --train-override-cco) TRAIN_OVERRIDES_CCO+=("$2"); shift 2 ;;
+    --skip-benchmark) SKIP_BENCHMARK=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown argument: $1" ;;
@@ -176,7 +181,7 @@ if [[ -z "$GO_OBO" ]]; then
   esac
 fi
 
-if [[ "$DRY_RUN" != "1" && ! -f "$GO_OBO" ]]; then
+if [[ "$DRY_RUN" != "1" && "$SKIP_BENCHMARK" != "1" && ! -f "$GO_OBO" ]]; then
   die "GO OBO file does not exist: $GO_OBO"
 fi
 
@@ -269,6 +274,10 @@ for aspect in "${ASPECTS[@]}"; do
 
   if [[ "$DRY_RUN" != "1" && ! -f "$pred_file" ]]; then
     die "Expected prediction file not found after training: $pred_file"
+  fi
+
+  if [[ "$SKIP_BENCHMARK" == "1" ]]; then
+    continue
   fi
 
   bench_cmd=(
