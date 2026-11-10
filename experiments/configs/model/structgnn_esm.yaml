@@ -6,8 +6,8 @@
 # [knn_10]). Same file as experiments/configs/model/structgnn_esm.yaml on branch
 # experiments/deepfri-pdbch-structural-novelty, except for the head name (see
 # structgnn.yaml). The residue memmap is read from
-# data/embeddings/pdb_esm1b/memmap (build it first; experiments/paper_reproduction.md,
-# Section 2.2).
+# data/embeddings/pdb_esm1b/memmap (build it first: experiments/pdbch.md,
+# Section 1). Command: experiments/paper_reproduction.md, Section 3.9.
 defaults:
   - /pooling@pooling: mean
   - /prediction_head@heads: deepfri

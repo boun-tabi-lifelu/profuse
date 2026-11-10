@@ -431,8 +431,8 @@ protein ids and their order, as in the paper's builds.
 data/benchmarks/cafa5/go-basic.obo --output-dir data/embeddings/profuse-cafa5-sbert-go`). The invocations that built
 the two stores were not recorded; their manifests give the model and OBO.
 
-**PDBch ESM-1b residues.** From [experiments/structgnn_pdbch/README.md](structgnn_pdbch/README.md) (Section 1);
-shards from `experiments/scripts/embed_pdb_esm.sh`, memmap as `outputs/deepfri_pdbch_seeds/build_memmap.py`:
+**PDBch ESM-1b residues.** From [pdbch.md](pdbch.md) (Section 1); shards from `experiments/scripts/embed_pdb_esm.sh`,
+memmap as `outputs/deepfri_pdbch_seeds/build_memmap.py`:
 
 ```bash
 E=data/embeddings/pdb_esm1b
@@ -698,20 +698,20 @@ from `96be272`): without it, graphs cached for one aspect keep that aspect's lab
 Source: overrides of `models/pdbch/<A>/deepfri_{struct,esm1b}_eps10_pdbch_<a>_s<N>` and
 `outputs/deepfri_pdbch_seeds/train_job.sh`. GAT with three layers, AdamW lr 1e-3 for all aspects, weight decay 0,
 BCE, batch 32, at most 100 epochs, patience 10, seeds 1-5; PDBch labels are not propagated (no `go-basic.obo` next to
-the data). The PDBch workflow (ESM-1b memmap, the 30 runs with `experiments/structgnn_pdbch/train.sh`, Foldseek with
-`run_foldseek.sh`, scoring in Section 5) is [experiments/structgnn_pdbch/README.md](structgnn_pdbch/README.md);
-`train.sh <onehot|esm> $A $S` runs the commands below.
+the data). The PDBch workflow (ESM-1b memmap, the 30 runs, Foldseek, scoring in Section 5) is [pdbch.md](pdbch.md);
+`SEED=$S ASPECTS=$A bash experiments/scripts/structgnn/run_structgnn_<onehot|esm>_pdbch.sh --skip-benchmark` runs the
+commands below (`--dry-run` prints them).
 
 ```bash
 PDBCH=data/benchmarks_dep/PDBch
 NC=""; [[ $A == BPO ]] && NC=dataset.num_classes=1943; [[ $A == CCO ]] && NC=dataset.num_classes=320
-EXP=structgnn_onehot_pdbch_${a}_s$S
+EXP=structgnn_onehot_pdbch_s${S}_$a
 python -m profuse.train model=structgnn dataset=pdb dataset.source=$PDBCH dataset.aspect=$A $NC \
   seed=$S trainer.max_epochs=100 trainer.accelerator=auto dataset.batch_size=32 \
   exp_name=$EXP output_dir=predictions/pdbch/structgnn_onehot \
   dataset.label_map_path=models/pdbch/$A/$EXP/label_map_$A.json hydra.run.dir=models/pdbch/$A/$EXP
 # ESM: residue memmap data/embeddings/pdb_esm1b/memmap (Section 2), read in 8 dataloader workers
-EXP=structgnn_esm_pdbch_${a}_s$S
+EXP=structgnn_esm_pdbch_s${S}_$a
 python -m profuse.train model=structgnn_esm dataset=pdb dataset.source=$PDBCH dataset.aspect=$A $NC \
   seed=$S trainer.max_epochs=100 trainer.accelerator=auto dataset.batch_size=32 \
   +dataset.featurize_in_dataloader=true dataset.num_workers=8 \
@@ -914,7 +914,8 @@ whose producing command was not recorded. These settings reproduce them closely,
 and 422 extra rows of 31,473; BLASTp CCO 5 missing and 434 extra rows of 37,147 (F_max,w .552 vs .551).
 
 **Foldseek on PDBch** (`outputs/deepfri_pdbch_seeds/run_foldseek.sh`), scoring scheme `tm_score` or
-`bitscore_identity`:
+`bitscore_identity`; `bash experiments/scripts/foldseek/run_foldseek_pdbch.sh $SCHEME` runs it for every aspect
+([pdbch.md](pdbch.md), Section 3):
 
 ```bash
 SCHEME=bitscore_identity; EXP=foldseek_${SCHEME}_pdbch_$a; RUN=models/pdbch/$A/$EXP

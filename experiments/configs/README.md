@@ -51,7 +51,7 @@ hierarchy constraint are library groups in `profuse/conf/`.
 | AttnPoolMLP (ESM) | `model=attn_pool_mlp_esm1b` | Sections 3.3, 3.4 |
 | CrossAttnFusion (ESM, anc2vec / SBERT / Index) | `model=cross_attn_fusion_esm1b_{anc2vec,sbert,index}` with `fusion/cross_attn_fusion.yaml` | Sections 3.5, 3.6 |
 | LatentFusion (anc2vec / SBERT / Index) | `model=latent_fusion_esm1b_{anc2vec,sbert,index}` with `fusion/latent_fusion_esm1b.yaml` and `prediction_head/classwise_refine.yaml` | Section 3.7 |
-| StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` (10 Å contact map) | Section 3.9 |
+| StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` (10 Å contact map) | Section 3.9; [pdbch.md](../pdbch.md) |
 | +WS; +LD and seed ensemble + LD | `ensemble_members=homology_ws` with `ensemble_combiner=deepgoplus`; `ensemble_members=homology_ld` or `seed_ensemble` with `ensemble_combiner=sprofgo` | Sections 7, 8 |
 
 Datasets: `dataset=profuse-cafa5` (every profuse-cafa5 release, with `dataset.source` pointing at it),

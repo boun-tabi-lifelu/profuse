@@ -18,8 +18,9 @@ add model details, experiments around the paper's results, and the scripts and c
   - Section 6: alignment baselines and Foldseek. Section 7: homology combinations (+WS, +LD). Section 8: seed
     ensembles and the CAFA 5 stacking. Section 9: official CAFA 5 scoring of the NK/LK targets.
   - Section 10 and the last section: what was validated, and what could not be reproduced or found.
-- [structgnn_pdbch/README.md](structgnn_pdbch/README.md): StructGNN and Foldseek on PDBch, the PDBch part of the
-  paper guide, with its `train.sh` and `run_foldseek.sh`.
+- [pdbch.md](pdbch.md): StructGNN and Foldseek on PDBch: the PDBch part of the paper guide (ESM-1b residue store, the
+  30 StructGNN runs and the Foldseek runs with their scripts, scoring), and the Foldseek baseline beyond the paper's
+  runs (transfer rules, Hugging Face Hub artifacts, inference on new structures).
 
 ## Models
 
@@ -28,8 +29,6 @@ add model details, experiments around the paper's results, and the scripts and c
   diffusion with SPROF-GO's own settings.
 - [cross_attn_fusion_esm1b.md](cross_attn_fusion_esm1b.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b
   residues: the decoder, its components and tests, differences from PFresGO, compute, and the memmap runner script.
-- [foldseek_pdbch.md](foldseek_pdbch.md): the Foldseek structural baseline on PDBch: transfer rules, Hugging Face Hub
-  artifacts and inference on new structures.
 
 ## Experiments around the paper
 

@@ -8,7 +8,7 @@
 # branch experiments/deepfri-pdbch-structural-novelty, except that the head is
 # referenced by its name on this branch (prediction_head/deepfri.yaml, identical
 # to prediction_head/structgnn.yaml there). Command:
-# experiments/paper_reproduction.md, Section 3.9.
+# experiments/paper_reproduction.md, Section 3.9; guide: experiments/pdbch.md.
 defaults:
   - /pooling@pooling: mean
   - /prediction_head@heads: deepfri
