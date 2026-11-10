@@ -4,16 +4,18 @@
 Default behavior is dry-run. Use --apply to upload rewritten files.
 
 Typical usage:
-    python3 experiments/scripts/run/rewrite_hf_checkpoints_without_optimizer_states.py
+    python3 experiments/scripts/rewrite_hf_checkpoints_without_optimizer_states.py --author <hf-org>
 
-    python3 experiments/scripts/run/rewrite_hf_checkpoints_without_optimizer_states.py \
+    python3 experiments/scripts/rewrite_hf_checkpoints_without_optimizer_states.py \
         --apply \
-        --author lifelu \
+        --author <hf-org> \
         --prefix deepgoplus
 
-    python3 experiments/scripts/run/rewrite_hf_checkpoints_without_optimizer_states.py \
+    python3 experiments/scripts/rewrite_hf_checkpoints_without_optimizer_states.py \
         --apply \
-        --repo-id lifelu/deepgoplus-esm1b-cafa3-mfo-s50-02032026
+        --repo-id <hf-org>/<model-repo>
+
+--author defaults to $HF_HUB_REPO_PREFIX (the organisation profuse pushes models to).
 
 Requirements:
 - Run inside an environment that can fully load the checkpoint objects
@@ -48,7 +50,11 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Find Hugging Face model repos and remove optimizer_states from checkpoint files."
     )
-    parser.add_argument("--author", default="lifelu", help="HF user/org name (default: lifelu).")
+    parser.add_argument(
+        "--author",
+        default=os.environ.get("HF_HUB_REPO_PREFIX"),
+        help="HF user/org whose repos are listed (default: $HF_HUB_REPO_PREFIX). Not needed with --repo-id.",
+    )
     parser.add_argument(
         "--prefix",
         default="deepgoplus",
@@ -279,6 +285,8 @@ def confirm_apply(repo_ids: list[str], changed_results: list[RewriteResult]) -> 
 
 def main() -> int:
     args = parse_args()
+    if not args.repo_id and not args.author:
+        raise SystemExit("Pass --author (or set HF_HUB_REPO_PREFIX) or --repo-id.")
     token = resolve_token(args.token)
     api = get_api(token)
 

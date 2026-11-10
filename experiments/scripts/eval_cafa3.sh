@@ -2,31 +2,35 @@
 # eval_cafa3.sh
 #
 # Evaluate *all* CAFA3 prediction CSVs under:
-#   /cta/share/users/profuse/predictions/cafa3/**/predictions_*.csv
+#   $PROFUSE_DIR/predictions/cafa3/**/predictions_*.csv
 #
 # For each file, runs:
 #   profuse benchmark run cafa3 <pred_csv> --n-cpu ... --go-obo ... --term-filters ... --save-dir ...
 #
 # Save-dir convention:
-#   /cta/share/users/profuse/results/cafa3/<same-subdir-as-under-predictions>/[mfo|bpo|cco]/
+#   $PROFUSE_DIR/results/cafa3/<same-subdir-as-under-predictions>/[mfo|bpo|cco]/
 #
 # Example:
 #   predictions/cafa3/deepgoplus_diamond_ensemble_s50/predictions_MFO_foo.csv
 #   -> results/cafa3/deepgoplus_diamond_ensemble_s50/mfo/
+#
+# Environment: PROFUSE_DIR (default: the repository root), PROFUSE_DATA_DIR
+# (default: $PROFUSE_DIR/data), GO_OBO, NCPU, TERM_FILTERS, RESULT_SUBDIR,
+# DRY_RUN=1, OVERWRITE=1.
 
 set -euo pipefail
 
 ########################
 # Config (defaults)
 ########################
-PROFUSE_DIR="${PROFUSE_DIR:-/cta/share/users/profuse}"
+PROFUSE_DIR="${PROFUSE_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 NCPU="${NCPU:-8}"
 
 # IMPORTANT: use straight quotes (") not smart quotes
 TERM_FILTERS="${TERM_FILTERS:-ic:0-5;ic:5-10;ic:10-max;depth:0-3;depth:4-7;depth:8-max}"
 
-# If PROFUSE_DATA_DIR not set, default to a common location under profuse dir
-: "${PROFUSE_DATA_DIR:=$PROFUSE_DIR/profuse_data}"
+# If PROFUSE_DATA_DIR is not set, use the data directory of the repository
+: "${PROFUSE_DATA_DIR:=$PROFUSE_DIR/data}"
 
 GO_OBO="${GO_OBO:-$PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo}"
 

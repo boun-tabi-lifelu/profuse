@@ -25,10 +25,10 @@ run_step "Step 2/6: DeepGOPlus support-threshold=50" \
   "${SCRIPT_DIR}/run_deepgoplus_s50.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 3/6: MMseqs2 baseline" \
-  "${SCRIPTS_ROOT}/mmseqs2/lifelu-server/cafa3/run_mmseqs2_baseline.sh" "${EXTRA_ARGS[@]}"
+  "${SCRIPTS_ROOT}/mmseqs2/cafa3/run_mmseqs2_baseline.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 4/6: Diamond baseline" \
-  "${SCRIPTS_ROOT}/diamond/lifelu/cafa3/run_diamond_baseline.sh" "${EXTRA_ARGS[@]}"
+  "${SCRIPTS_ROOT}/diamond/cafa3/run_diamond_baseline.sh" "${EXTRA_ARGS[@]}"
 
 run_step "Step 5/6: DeepGOPlus + MMseqs2 ensemble" \
   "${SCRIPT_DIR}/run_ensemble_mmseqs2.sh" "${EXTRA_ARGS[@]}"

@@ -6,8 +6,8 @@ This utility prints:
 - flattened tensor leaves sorted by size
 
 Example:
-    python3 experiments/scripts/run/summarize_torch_checkpoint.py \
-        /cta/users/guludogan/profuse/tmp/best_model.ckpt
+    python3 experiments/scripts/summarize_torch_checkpoint.py \
+        models/<dataset>/<ASPECT>/<exp_name>/checkpoints/best_model.ckpt
 """
 
 import argparse

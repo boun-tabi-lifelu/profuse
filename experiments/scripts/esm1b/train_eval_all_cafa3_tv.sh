@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/cta/users/guludogan/profuse"
+# Train MeanPoolMLP (ESM-1b residue means) on the four CAFA3 repartitions, predict
+# the test proteins and score them (experiments/paper/README.md, Sections 3.8, 4, 5).
+#
+#   [SEED=1] bash experiments/scripts/esm1b/train_eval_all_cafa3_tv.sh
+#
+# Select the GPU with CUDA_VISIBLE_DEVICES. ROOT (default: the repository root)
+# and PYTHON_BIN (default: python) can be set in the environment.
+
+ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+PYTHON_BIN="${PYTHON_BIN:-python}"
 cd "$ROOT"
 
 export PYTHONUNBUFFERED=1
-GPU="${GPU:-2}"
 EPOCHS="${EPOCHS:-50}"
 CAFA3_EMBED_DIR="${CAFA3_EMBED_DIR:-$ROOT/data/embeddings/cafa3-esm1b-all-residuemean}"
 SEED="${SEED:-}"   # empty: no seed= (seed null, the paper's "seed 0" run); N: seed=N
@@ -78,7 +86,7 @@ for BENCHMARK_DIR in "${BENCHMARK_DIRS[@]}"; do
     echo
     echo "--- Train: $BENCHMARK_ID / $ASPECT ---"
 
-    CUDA_VISIBLE_DEVICES="$GPU" python -m profuse.train \
+    "$PYTHON_BIN" -m profuse.train \
       model=esm_precomputed_preset \
       dataset=cafa3 \
       dataset.source="$BENCHMARK_DIR" \
@@ -103,7 +111,7 @@ for BENCHMARK_DIR in "${BENCHMARK_DIRS[@]}"; do
 
     echo "--- Inference: $BENCHMARK_ID / $ASPECT / $SPLIT ---"
 
-    CUDA_VISIBLE_DEVICES="$GPU" python -m profuse.inference \
+    "$PYTHON_BIN" -m profuse.inference \
     inference.model_dir="$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN" \
     inference.model_filename=checkpoints/best_model.ckpt \
     inference.source=dataset \

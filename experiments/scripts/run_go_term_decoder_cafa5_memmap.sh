@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="${ROOT:-/cta/users/guludogan/profuse}"
-PYTHON_BIN="${PYTHON_BIN:-/cta/users/guludogan/miniconda3/envs/profuse/bin/python}"
-GPU="${GPU:-1}"
+ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+PYTHON_BIN="${PYTHON_BIN:-python}"
 
 BENCHMARK_DIR="${BENCHMARK_DIR:-$ROOT/data/benchmarks/profuse-cafa5-l-min10}"
 BENCHMARK_ID="${BENCHMARK_ID:-$(basename "$BENCHMARK_DIR")}"
@@ -21,6 +20,8 @@ NUM_WORKERS="${NUM_WORKERS:-2}"
 INFER_BATCH_SIZE="${INFER_BATCH_SIZE:-4}"
 INFER_NUM_WORKERS="${INFER_NUM_WORKERS:-4}"
 BENCHMARK_CPUS="${BENCHMARK_CPUS:-8}"
+DEVICE="${DEVICE:-cuda}"            # inference.device
+MAP_LOCATION="${MAP_LOCATION:-auto}" # auto: the first visible GPU, else cpu
 OBJECTIVE="${OBJECTIVE:-bce}"
 TRAINER_ACCELERATOR="${TRAINER_ACCELERATOR:-auto}"
 
@@ -42,7 +43,7 @@ run_step() {
   esac
 }
 
-[[ -x "$PYTHON_BIN" ]] || die "Python not executable: $PYTHON_BIN"
+command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "Python not found: $PYTHON_BIN"
 [[ -d "$BENCHMARK_DIR" ]] || die "Missing benchmark dir: $BENCHMARK_DIR"
 [[ -f "$GO_OBO" ]] || die "Missing GO OBO: $GO_OBO"
 [[ -d "$MEMMAP_STORE" ]] || die "Missing residue memmap store: $MEMMAP_STORE"
@@ -79,7 +80,7 @@ for ASPECT in "${ASPECTS[@]}"; do
 
   if run_step train; then
     echo "--- Train ---"
-    CUDA_VISIBLE_DEVICES="$GPU" "$PYTHON_BIN" -m profuse.train \
+    "$PYTHON_BIN" -m profuse.train \
       model=protein_go_term_decoder_anc2vec \
       dataset=profuse-cafa5 \
       dataset.source="$BENCHMARK_DIR" \
@@ -119,7 +120,7 @@ for ASPECT in "${ASPECTS[@]}"; do
     echo "--- Inference: $SPLIT ---"
     mkdir -p "$PRED_DIR"
 
-    CUDA_VISIBLE_DEVICES="$GPU" "$PYTHON_BIN" -m profuse.inference \
+    "$PYTHON_BIN" -m profuse.inference \
       inference.model_source=local \
       inference.model_dir="$MODEL_DIR" \
       inference.model_filename=checkpoints/best_model.ckpt \
@@ -148,8 +149,8 @@ for ASPECT in "${ASPECTS[@]}"; do
       +inference.dataset.input_featuriser.cfg.precomputed_cfg.cache_dir="$MEMMAP_STORE" \
       +inference.dataset.input_featuriser.cfg.precomputed_cfg.base_name=embeddings \
       +inference.dataset.input_featuriser.cfg.precomputed_cfg.build_if_missing=false \
-      inference.device=cuda \
-      inference.map_location=cuda:0 \
+      inference.device="$DEVICE" \
+      inference.map_location="$MAP_LOCATION" \
       inference.batch_size="$INFER_BATCH_SIZE" \
       inference.num_workers="$INFER_NUM_WORKERS" \
       inference.output_csv="$PRED_CSV"
