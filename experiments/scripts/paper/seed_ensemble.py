@@ -4,9 +4,9 @@
 The paper's seed-ensemble convention: concatenate the seed files, sum the score
 of each (protein_id, go_term_id) pair and divide by the number of files, so a
 pair missing from a seed file counts as 0. Also used for the cross-model means
-of the CAFA 5 stacking (one file per model; see experiments/paper/README.md).
+of the CAFA 5 stacking (one file per model; see experiments/paper_reproduction.md, Section 8).
 
-usage: python experiments/paper/seed_mean.py --out ENSEMBLE.csv SEED1.csv SEED2.csv ...
+usage: python experiments/scripts/paper/seed_ensemble.py --out ENSEMBLE.csv SEED1.csv SEED2.csv ...
 Inputs and output are profuse prediction CSVs (protein_id, go_term_id, score).
 """
 import argparse

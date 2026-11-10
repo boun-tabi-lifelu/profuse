@@ -8,7 +8,7 @@ dropped by the encoder. Same ids, order and format as the original (manifest.jso
 the format of profuse-cafa5-esm1b-all-residuemean. A sample is re-embedded one sequence per batch as a check.
 
 usage (profuse env, GPU, from the repository root; code at or after 1c023ca):
-    python experiments/paper/build_cafa3_residuemean_store.py data/embeddings/cafa3-esm1b-all-residuemean
+    python experiments/scripts/paper/build_cafa3_residuemean_store.py data/embeddings/cafa3-esm1b-all-residuemean
 Defaults are the paths of the paper's build; see --help. Copied from outputs/store_check/build_cafa3_residuemean_store.py
 (run with the fd86240 checkout); only the hard-coded paths became arguments.
 """

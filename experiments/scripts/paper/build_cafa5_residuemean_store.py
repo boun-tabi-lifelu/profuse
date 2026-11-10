@@ -9,7 +9,7 @@ memmap are embedded with live ESM-1b one sequence per batch (no padding; [:, 1:-
 Same format as the original (manifest.json + 4096-row .pt shards + index.json); no parquet.
 
 usage (profuse env, GPU for the live ESM-1b fallback, from the repository root):
-    python experiments/paper/build_residuemean_store.py data/embeddings/profuse-cafa5-esm1b-all-residuemean
+    python experiments/scripts/paper/build_cafa5_residuemean_store.py data/embeddings/profuse-cafa5-esm1b-all-residuemean
 Defaults are the paths of the paper's build; see --help. Copied from
 experiments/s13_new_methods/latentfusion/build_residuemean_store.py (branch experiments/s13-new-methods), which
 built the store on 2026-10-21 from the profuse-pfresgo worktree; only the hard-coded paths became arguments.

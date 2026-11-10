@@ -27,8 +27,8 @@ was written for the separate seq_30 runs of the paper (subset_jobs.py); no file 
 (score.py `views` on branch experiments/deepfri-pdbch-structural-novelty, a52cf97) rebuilds it byte for byte.
 
 usage:
-  python experiments/paper/build_pdbch_scoring.py inputs  [--pdbch DIR] [--go-obo OBO] [--out DIR]
-  python experiments/paper/build_pdbch_scoring.py novelty [--pdbch DIR] [--out DIR] [--work DIR] [--foldseek EXE]
+  python experiments/scripts/paper/build_pdbch_scoring.py inputs  [--pdbch DIR] [--go-obo OBO] [--out DIR]
+  python experiments/scripts/paper/build_pdbch_scoring.py novelty [--pdbch DIR] [--out DIR] [--work DIR] [--foldseek EXE]
 """
 import argparse
 import csv

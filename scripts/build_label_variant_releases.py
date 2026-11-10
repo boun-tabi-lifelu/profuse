@@ -10,7 +10,7 @@ Train/val files are the same under both protocols. Run from the repo root:
     python scripts/build_label_variant_releases.py --protocol unrestricted
     python scripts/build_label_variant_releases.py --protocol cut
 
-Inputs (defaults are repository-relative; see experiments/paper/releases.md):
+Inputs (defaults are repository-relative; see experiments/paper_reproduction.md, Section 2.1):
     --benchmarks        data/benchmarks: cafa3/, cafa5/, profuse-cafa5/, profuse-cafa3-l-min{10,50}[_*_tv]/, ...
     --earlier-releases  data/releases/staging: the earlier CAFA3 min10/min50 releases (train files, test FASTA/ids)
     --cafa5-min10-export  <work>/profuse-cafa5-l-min10_export: the split files exported from the min10 dataset.h5

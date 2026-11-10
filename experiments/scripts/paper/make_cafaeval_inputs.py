@@ -8,10 +8,10 @@ protein<TAB>GO term<TAB>score, keeping scores >= 0.001 (the lowest threshold caf
 benchmark's models (--label-map, a go_terms_to_ids.json per aspect), as the paper's min10 baseline files are.
 
 usage:
-  python experiments/paper/make_cafa_inputs.py --out cafa_inputs/<entry>.tsv \
+  python experiments/scripts/paper/make_cafaeval_inputs.py --out cafa_inputs/<entry>.tsv \
       --pred BPO=<BPO.csv> --pred CCO=<CCO.csv> --pred MFO=<MFO.csv> \
       [--label-map BPO=<go_terms_to_ids.json> --label-map CCO=... --label-map MFO=...]
-Put one file per entry in a directory and pass that directory to cafaeval (experiments/paper/README.md).
+Put one file per entry in a directory and pass that directory to cafaeval (experiments/paper_reproduction.md, Section 9).
 """
 import argparse
 import json

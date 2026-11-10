@@ -7,7 +7,7 @@ local_dir} set to --store, and <out>/<model-filename>, a symlink to the original
 inference.model_dir. Same patch as experiments/scripts/run/run_esm1b_mlp_cafa3_cafa5_drift.sh and
 outputs/esm_mlp_clean/run_clean.py (C3 -> C5 transfer of the paper's Table 1).
 
-usage: python experiments/paper/retarget_store.py --model-dir RUN/checkpoints --store STORE_DIR --out OUT_DIR
+usage: python experiments/scripts/paper/retarget_store.py --model-dir RUN/checkpoints --store STORE_DIR --out OUT_DIR
 """
 import argparse
 from pathlib import Path
