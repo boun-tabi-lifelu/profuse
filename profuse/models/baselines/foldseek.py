@@ -709,6 +709,13 @@ class FoldseekBaseline(AlignmentBasedBaseline):
         default: float = 0.0,
     ) -> Dict[str, float]:
         similarity_field = self._resolve_similarity_field(metric)
+        if similarity_field is None and metric in _SIMILARITY_FIELDS:
+            # Without the field in outfmt the per-query fallback finds no value for this
+            # TM-score variant on any hit, so every protein would silently get `default`.
+            raise ValueError(
+                f"Foldseek outfmt '{self.outfmt}' has no field for similarity metric '{metric}'. "
+                f"Add '{_SIMILARITY_FIELDS[metric]}' to the outfmt string."
+            )
         if similarity_field is None or self.query_input_dir is None:
             return super().max_similarity_to_train(
                 test_data,

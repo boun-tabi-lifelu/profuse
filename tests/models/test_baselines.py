@@ -194,6 +194,21 @@ class TestFoldseekBaseline:
                              outfmt="query,target,evalue,bits,pident,alntmscore")
 
     @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
+    def test_max_similarity_to_train_raises_for_tm_metric_missing_from_outfmt(self, _mock_check, temp_work_dir):
+        from profuse.data.dataset import ProteinRecord
+
+        # Instance metric is pident, so the constructor accepts an outfmt without qtmscore.
+        baseline = FoldseekBaseline(work_dir=str(temp_work_dir), similarity_metric="pident",
+                                    outfmt="query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore")
+        baseline.query_input_dir = str(temp_work_dir)
+        baseline.train_records = {"TR1": ProteinRecord(uid="TR1", sequence="AAA")}
+        test_dataset = ProteinDataset()
+        test_dataset.records["Q1"] = ProteinRecord(uid="Q1", sequence="SEQ")
+
+        with pytest.raises(ValueError, match="qtmscore"):
+            baseline.max_similarity_to_train(test_dataset, metric="qtm_score")
+
+    @patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek")
     def test_is_gpu_runtime_error_ignores_command_gpu_flag_text(self, _mock_check, temp_work_dir):
         baseline = FoldseekBaseline(work_dir=str(temp_work_dir), use_gpu=True)
 
