@@ -282,7 +282,7 @@ class TestStructureDataset:
             "profuse.data.modules.structure_dataset.protein_to_pyg",
             return_value=Data(),
         ) as mock_protein_to_pyg:
-            output_path = dataset._build_graph(structure, "P1", labels=None)
+            output_path = dataset._build_graph(structure, "P1")
 
         assert output_path == processed_dir / "1abc.pt"
         assert mock_protein_to_pyg.call_args.kwargs["max_sequence_length"] == 2048
@@ -310,6 +310,37 @@ class TestStructureDataset:
         graph = dataset[0]
 
         assert graph.graph_y.tolist() == [0.0, 1.0, 1.0]
+
+    def test_structure_dataset_getitem_unlabeled_record_drops_cached_graph_y(self, tmp_path: Path):
+        """An unlabeled record must not inherit the graph_y left in the cache by another run."""
+        processed_dir = tmp_path / "processed"
+        processed_dir.mkdir()
+        structure = StructureInfo(source="pdb", structure_id="1ABC", chain="A", file_key="1ABC-A_0")
+        stale = Data(coords=torch.zeros(3, 37, 3), graph_y=torch.tensor([1.0, 0.0, 0.0, 1.0]))
+        torch.save(stale, processed_dir / "1ABC-A_0.pt")
+        record = ProteinRecord(uid="1abc_A", structures={"1ABC": structure}, labels=None,
+                               metadata={"split": "test"})
+        dataset = StructureDataset([record], processed_dir=processed_dir, build_if_missing=False)
+
+        graph = dataset[0]
+
+        assert not hasattr(graph, "graph_y")
+
+    def test_build_graph_does_not_cache_labels(self, tmp_path: Path):
+        """The graph cache is shared across aspects, so _build_graph must not write labels into it."""
+        raw_dir = tmp_path / "raw"
+        processed_dir = tmp_path / "processed"
+        raw_dir.mkdir()
+        raw_path = raw_dir / "1abc.pdb"
+        raw_path.write_text("HEADER\n")
+        structure = StructureInfo(source="pdb", structure_id="1ABC", chain="A", path=str(raw_path))
+        dataset = StructureDataset([], raw_dir=raw_dir, processed_dir=processed_dir)
+
+        with patch("profuse.data.modules.structure_dataset.protein_to_pyg", return_value=Data()):
+            output_path = dataset._build_graph(structure, "P1")
+
+        cached = torch.load(output_path, weights_only=False)
+        assert not hasattr(cached, "graph_y")
 
     def test_structure_dataset_getitem_missing_files(self, sample_protein_dataset):
         """Test StructureDataset __getitem__ method with missing structure files."""

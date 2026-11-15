@@ -206,7 +206,7 @@ class StructureDataset(Dataset):
             )
         return p
 
-    def _build_graph(self, si: "StructureInfo", uid: str, labels: Optional[List[int]]) -> Optional[Path]:
+    def _build_graph(self, si: "StructureInfo", uid: str) -> Optional[Path]:
         # print(f"Attempting to build graph for {si.structure_id} (chain={si.chain})...")
         # print(f"build_if_missing={self.build_if_missing}, raw_dir={self.raw_dir}, processed_dir={self.processed_dir}")
         if not self.build_if_missing:
@@ -251,10 +251,9 @@ class StructureDataset(Dataset):
         except Exception as e:
             logger.warning(f"[SKIP] Unexpected build error for {si.structure_id} ({raw}): {e}")
             return None
-        
-        if labels is not None:
-            g.graph_y = torch.as_tensor(labels, dtype=torch.float32)
 
+        # The cache is keyed by structure only and shared across aspects/label spaces, so it
+        # stores no labels; __getitem__ attaches the record's labels on load.
         cache_name = self._get_cache_name(si)
         out = self.processed_dir / f"{cache_name}.pt"
         g.id = cache_name 
@@ -312,7 +311,7 @@ class StructureDataset(Dataset):
                 gpath = cand
 
         if gpath is None:
-            gpath = self._build_graph(s_id, r.uid, r.labels)
+            gpath = self._build_graph(s_id, r.uid)
 
         if gpath is None or not gpath.exists():
 
@@ -325,11 +324,14 @@ class StructureDataset(Dataset):
 
         g: Data = torch.load(gpath, weights_only=False, map_location="cpu")
         g.id = r.uid
+        # Labels always come from the record. Graphs cached before the cache became label-free
+        # may still carry the graph_y of whichever aspect/label space built them (e.g. MFO
+        # graphs reused for BPO/CCO), so drop it first.
+        if hasattr(g, "graph_y"):
+            del g.graph_y
         # make labels optional
         if r.labels is not None:
-            assert r.labels is not None and sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
-            # Always take labels from the record: a cached graph's graph_y holds the labels of
-            # whichever aspect/label space built it (e.g. MFO graphs reused for BPO/CCO).
+            assert sum(r.labels) >= 0, f"Invalid labels for uid={r.uid} (structure_id={s_id}): {r.labels}"
             g.graph_y = torch.as_tensor(r.labels, dtype=torch.float32)
         return self._batch_format(g)
 
