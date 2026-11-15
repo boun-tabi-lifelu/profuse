@@ -94,6 +94,9 @@ Download a benchmark:
 profuse download-dataset --benchmark cafa5
 ```
 
+`--benchmark cafa6` also fetches the CAFA6 May 2026 final-evaluation ground truth; see
+[experiments/cafa6_evaluation.md](experiments/cafa6_evaluation.md) for the layout and how scores compare with the official ones.
+
 Create a dataset with CLI:
 
 ```bash

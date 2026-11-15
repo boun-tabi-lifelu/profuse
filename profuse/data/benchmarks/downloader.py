@@ -38,9 +38,20 @@ class BenchmarkDownloader(BaseDownloader):
         
         # Download and extract
         extracted_dir = self._download_and_extract(dataset_name, config)
-        
+        self._fetch_companion_files(dataset_name)
+
         logger.info(f"Successfully downloaded {dataset_name}: {extracted_dir}")
         return extracted_dir
+
+    def _fetch_companion_files(self, dataset_name: str) -> None:
+        """Fetch files published outside the benchmark zip (idempotent, checksum-verified)."""
+        if dataset_name == "cafa6":
+            from profuse.data.benchmarks.cafa6_eval import download_cafa6_evaluation, write_cafa6_test_terms
+
+            # Zips are flattened into output_dir, so the CAFA6 root is output_dir itself.
+            # Like CAFA3/CAFA5, the ground truth ends up in Test/test_terms.tsv.
+            download_cafa6_evaluation(self.output_dir)
+            write_cafa6_test_terms(self.output_dir)
     
     def _download_and_extract(self, dataset_name: str, config: BenchmarkSpec) -> Path:
         """Download and extract dataset."""

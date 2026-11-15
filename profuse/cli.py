@@ -2725,8 +2725,11 @@ def _resolve_benchmark_resources(
     # IA: explicit path > bundled IA.txt or IA_computed.txt > compute from train
     ia_path: Optional[Path] = Path(ia_file) if ia_file else None
     if ia_path is None:
-        # Check for both IA.txt and IA_computed.txt
-        bundled_ia = benchmark_root / "IA.txt"
+        # Check for bundled IA.txt / IA.tsv (CAFA6) and cached IA_computed.txt
+        bundled_ia = next(
+            (p for p in (benchmark_root / "IA.txt", benchmark_root / "IA.tsv") if p.exists()),
+            benchmark_root / "IA.txt",
+        )
         computed_ia = benchmark_root / "IA_computed.txt"
         
         if bundled_ia.exists():
