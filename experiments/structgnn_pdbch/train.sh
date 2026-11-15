@@ -24,7 +24,11 @@ RUN=$ROOT/models/pdbch/$A/$EXP
   output_dir=$ROOT/predictions/pdbch/$TAG dataset.label_map_path=$RUN/label_map_$A.json hydra.run.dir=$RUN \
   "${EXTRA[@]}" > "$OUT/logs/$EXP.out" 2>&1
 rc=$?
+# Missing residue embeddings do not fail training: the store returns empty tensors and
+# InjectNodeFeatures fills those nodes with zeros. Fail the run so it is not mistaken for an
+# ESM-1b result (e.g. when the memmap index was not re-keyed to uids, every id is missing).
 if grep -q 'ids missing from index' "$OUT/logs/$EXP.out"; then
-  echo "WARNING $EXP: residue embeddings missing for some ids (zero features); see README (ESM-1b memmap)" >&2
+  echo "ERROR $EXP: residue embeddings missing for some ids (trained on zero features); see README (ESM-1b memmap)" >&2
+  [ "$rc" -eq 0 ] && rc=3
 fi
 exit $rc
