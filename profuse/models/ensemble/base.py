@@ -17,7 +17,8 @@ The system has four layers, each with a single responsibility:
    ``WeightResolver`` → ``AlphaWeightResolver``, ``PrimaryFallbackWeightResolver``.
 
 4. **Combiners** perform the aggregation (*how they are merged*).
-   ``EnsembleCombiner`` → ``WeightedSumCombiner``, ``MetaLearnerCombiner``.
+   ``EnsembleCombiner`` → ``WeightedSumCombiner``, ``MetaLearnerCombiner``,
+   ``LabelDiffusionCombiner`` (transductive: combines all proteins of a loader at once).
 
 Scenario Quick-Reference
 ========================
@@ -29,6 +30,8 @@ Scenario Quick-Reference
 |                 | (normalize=False)   |                      "cnn": 1 − α})      |                       |
 | Homology-first  | WeightedSumCombiner | PrimaryFallbackWeightResolver("diamond") | primary_fallback.yaml |
 | Stacking        | MetaLearnerCombiner | —                                        | meta_rf.yaml          |
+| SPROF-GO (+LD)  | LabelDiffusion-     | — (prior: weighted mean of the members)  | sprofgo.yaml          |
+|                 | Combiner            |                                          |                       |
 +-----------------+---------------------+------------------------------------------+-----------------------+
 
 A score a member did not produce is 0 and counts as such, so DeepGOPlus's
@@ -67,14 +70,22 @@ logger = logging.getLogger(__name__)
 UnknownLabelPolicy = Literal["drop", "warn", "error"]
 
 
-def _accepts_label_ids(fn) -> bool:
-    """True if ``fn`` takes a ``label_ids`` keyword (resolvers/combiners written
-    before it was added keep their three-argument signature)."""
+# Optional keywords that also go to a ``**kwargs`` catch-all. Keywords added later
+# (protein_ids, sequences) go only to callables that name them: a combiner whose ``**kwargs``
+# forwards to a parent combiner must not receive keywords the parent rejects.
+_VAR_KEYWORD_OK = frozenset({"label_ids"})
+
+
+def _accepted_kwargs(fn, **candidates: Any) -> Dict[str, Any]:
+    """The ``candidates`` that ``fn`` accepts. Resolvers/combiners written before a keyword
+    was added keep their original signature."""
     try:
-        params = inspect.signature(fn).parameters.values()
+        params = list(inspect.signature(fn).parameters.values())
     except (TypeError, ValueError):
-        return False
-    return any(p.name == "label_ids" or p.kind is p.VAR_KEYWORD for p in params)
+        return {}
+    names = {p.name for p in params}
+    var_keyword = any(p.kind is p.VAR_KEYWORD for p in params)
+    return {k: v for k, v in candidates.items() if k in names or (var_keyword and k in _VAR_KEYWORD_OK)}
 
 """
 Label space policies
@@ -186,9 +197,16 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
       - "drop": silently ignore triples whose go_term_id is not in label_map
       - "warn": drop, but log a warning (once, or with a counter)
       - "error": raise a ValueError if any unknown label is encountered
+
+    dtype: floating dtype of the score tensors (default float32). float64 keeps scores
+      read from float64 prediction files exact.
     """
 
-    def __init__(self, unknown_label_policy: UnknownLabelPolicy = "drop"):
+    def __init__(
+        self,
+        unknown_label_policy: UnknownLabelPolicy = "drop",
+        dtype: Union[str, torch.dtype] = torch.float32,
+    ):
         if unknown_label_policy not in {"drop", "warn", "error"}:
             raise ValueError(
                 "unknown_label_policy must be one of 'drop', 'warn', or 'error'."
@@ -197,6 +215,10 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
         self.idx_to_go: List[str] = []
         self.unknown_label_policy = unknown_label_policy
         self._warned = False
+        resolved = getattr(torch, dtype, None) if isinstance(dtype, str) else dtype
+        if not isinstance(resolved, torch.dtype) or not resolved.is_floating_point:
+            raise ValueError(f"dtype must be a floating torch dtype (e.g. 'float32', 'float64'); got {dtype!r}.")
+        self.dtype = resolved
 
     @property
     def num_labels(self) -> int:
@@ -230,13 +252,14 @@ class _BaseLabelSpaceCore(LabelSpacePolicy):
             cols.append(l)
             vals.append(float(t.score))
 
-        scores = torch.zeros(B * L, dtype=torch.float32)
+        dtype = getattr(self, "dtype", torch.float32)  # label spaces pickled before dtype existed
+        scores = torch.zeros(B * L, dtype=dtype)
         if rows:
             # Duplicate (protein, label) triples keep the max score; include_self=False
             # so a lone negative score (e.g. a logit) is not clipped to the zero fill.
             flat = torch.tensor(rows, dtype=torch.long) * L + torch.tensor(cols, dtype=torch.long)
             scores.scatter_reduce_(
-                0, flat, torch.tensor(vals, dtype=torch.float32), reduce="amax", include_self=False
+                0, flat, torch.tensor(vals, dtype=dtype), reduce="amax", include_self=False
             )
         return scores.view(B, L).to(device)
 
@@ -304,8 +327,9 @@ class GlobalFixedLabelSpace(_BaseLabelSpaceCore):
         self,
         label_map: Union[str, Path, Dict[str, int]],
         unknown_label_policy: UnknownLabelPolicy = "warn",
+        dtype: Union[str, torch.dtype] = torch.float32,
     ):
-        super().__init__(unknown_label_policy=unknown_label_policy)
+        super().__init__(unknown_label_policy=unknown_label_policy, dtype=dtype)
         self.label_map = self._load_label_map(label_map)
         self.idx_to_go = [""] * len(self.label_map)
         for go_id, idx in self.label_map.items():
@@ -818,6 +842,12 @@ class PrimaryFallbackWeightResolver(WeightResolver):
 
 
 class EnsembleCombiner(abc.ABC, nn.Module):
+    #: A transductive combiner's result for a protein depends on the other proteins combined
+    #: with it (e.g. label diffusion over their homology graph). ``EnsembleModel.predict_loader``
+    #: then combines all proteins of the loader at once instead of batch by batch, which
+    #: needs a ``GlobalFixedLabelSpace``.
+    transductive: bool = False
+
     @abc.abstractmethod
     def forward(
         self,
@@ -851,7 +881,7 @@ class WeightedSumCombiner(EnsembleCombiner):
 
     def _weights(self, member_scores, member_weights, member_names, label_ids) -> torch.Tensor:
         if self.weight_resolver is not None and member_names:
-            extra = {"label_ids": label_ids} if _accepts_label_ids(self.weight_resolver.resolve) else {}
+            extra = _accepted_kwargs(self.weight_resolver.resolve, label_ids=label_ids)
             return self.weight_resolver.resolve(member_names, member_weights, member_scores, **extra)
         return torch.tensor(member_weights, dtype=torch.float32, device=member_scores[0].device)
 
@@ -996,6 +1026,118 @@ class MetaLearnerCombiner(EnsembleCombiner):
         return self._coerce_estimator_output(raw, device=cat.device, num_labels=member_scores[0].shape[1])
 
 
+class LabelDiffusionCombiner(EnsembleCombiner):
+    """
+    SPROF-GO combination (Yuan et al., Brief. Bioinform. 2023): homology label diffusion
+    (S2F, Torres et al. 2021) with the members' scores as the prior.
+
+    The prior is ``prior_combiner`` applied to the member scores (default: the weighted
+    mean, i.e. a single member's own scores). The prior is then diffused over a homology
+    graph of the proteins and the reference proteins they hit,
+    ``F = (I + lamda * L)^-1 [Y_seeds; prior]`` (``LabelDiffusionBaseline.diffuse_scores``),
+    in the ensemble's label space; seed labels outside it are dropped. SPROF-GO diffuses
+    in the model's label space, so this combiner needs a ``GlobalFixedLabelSpace`` over
+    the member's label map (``EnsembleModel`` rejects any other label space).
+
+    ``diffusion`` is a ``LabelDiffusionBaseline`` (or its config) whose aligner's ``work_dir``
+    holds the reference (``train_records.pkl`` and the aligner's database, e.g. from
+    ``profuse.baseline mode=train_eval baseline=label_diffusion`` on train + val proteins); the
+    aligner runs both the seed and the graph search. Its ``prior_predictions`` is not used.
+
+    The combiner is transductive: proteins diffused together are nodes of one graph and pass
+    scores to one another. ``EnsembleModel.predict_loader`` therefore collects the member
+    scores of every protein in the loader, whatever its batch size, and this combiner
+    diffuses them in chunks of ``batch_size`` proteins (default 5,000, the cap of SPROF-GO's
+    predict.py and of ``LabelDiffusionBaseline``'s batched evaluation; ``None``: all at
+    once). ``EnsembleModel.forward``/``predict`` diffuse the given batch only.
+
+    Sequence aligners need the proteins' sequences: proteins without one keep their prior
+    (with a warning), and proteins none of which has a sequence raise. Foldseek reads the
+    structures from its ``query_input_dir`` by protein id instead. Scores are float64.
+    """
+
+    transductive = True
+
+    def __init__(
+        self,
+        diffusion: Any,
+        prior_combiner: Optional[EnsembleCombiner] = None,
+        num_threads: int = 0,
+        batch_size: Optional[int] = 5000,
+    ):
+        super().__init__()
+        if isinstance(diffusion, (DictConfig, dict)):
+            diffusion = instantiate(diffusion)
+        if not hasattr(diffusion, "diffuse_scores"):
+            raise TypeError(f"diffusion must provide diffuse_scores(); got {type(diffusion).__name__}.")
+        if batch_size is not None and int(batch_size) < 1:
+            raise ValueError(f"batch_size must be a positive integer or None; got {batch_size!r}.")
+        self.diffusion = diffusion
+        self.prior_combiner = prior_combiner if prior_combiner is not None else WeightedSumCombiner(
+            normalize_weights=True
+        )
+        self.num_threads = int(num_threads)
+        self.batch_size = None if batch_size is None else int(batch_size)
+
+    def _diffusable(self, protein_ids: Sequence[str], sequences: Optional[Sequence[Optional[str]]]) -> List[int]:
+        """Indices of the proteins the aligner can search."""
+        if not getattr(self.diffusion, "needs_query_sequences", True):
+            return list(range(len(protein_ids)))
+        keep = [i for i, seq in enumerate(sequences or []) if seq]
+        if not keep:
+            raise ValueError(
+                f"LabelDiffusionCombiner: none of the {len(protein_ids)} proteins has a sequence, so "
+                "nothing can be diffused and +LD would equal the prior. Use batches with sequences "
+                "(e.g. a sequence dataset or inference.source=fasta)."
+            )
+        if len(keep) < len(protein_ids):
+            logger.warning(
+                "LabelDiffusionCombiner: %d of %d proteins have no sequence and keep their prior.",
+                len(protein_ids) - len(keep), len(protein_ids),
+            )
+        return keep
+
+    def forward(
+        self,
+        member_scores,
+        member_weights,
+        *,
+        member_names=None,
+        label_ids=None,
+        protein_ids=None,
+        sequences=None,
+    ):
+        if label_ids is None or protein_ids is None:
+            raise ValueError("LabelDiffusionCombiner needs label_ids and protein_ids (use it inside EnsembleModel).")
+        extra = _accepted_kwargs(self.prior_combiner.forward, label_ids=label_ids)
+        prior = self.prior_combiner(member_scores, member_weights, member_names=member_names, **extra)
+        n = len(protein_ids)
+        if (sequences is not None and len(sequences) != n) or prior.shape != (n, len(label_ids)):
+            raise ValueError(
+                f"LabelDiffusionCombiner: {n} proteins, "
+                f"{'no' if sequences is None else len(sequences)} sequences, "
+                f"{len(label_ids)} labels, prior {tuple(prior.shape)}."
+            )
+        # float64 as in LabelDiffusionBaseline, so tiny diffused scores survive.
+        out = prior.detach().to(torch.float64).clone()
+        if n == 0 or len(label_ids) == 0:
+            return out  # nothing to diffuse: skip the searches
+        keep = self._diffusable(protein_ids, sequences)
+        label2id = {str(go): j for j, go in enumerate(label_ids)}
+        initial = out.cpu().numpy().copy()
+        step = self.batch_size or len(keep)
+        for start in range(0, len(keep), step):
+            idx = keep[start:start + step]
+            items = [
+                (str(protein_ids[i]), ProteinRecord(uid=str(protein_ids[i]),
+                                                    sequence=sequences[i] if sequences is not None else None))
+                for i in idx
+            ]
+            diffused = self.diffusion.diffuse_scores(items, initial[idx], label2id, num_threads=self.num_threads)
+            out[idx] = torch.as_tensor(diffused, dtype=torch.float64, device=out.device)
+        return out
+
+
 # ════════════════════════════════════════════════════════════════
 # Ensemble model
 # ════════════════════════════════════════════════════════════════
@@ -1026,6 +1168,7 @@ class EnsembleModel(nn.Module):
         self.members = nn.ModuleList(members)
         self.combiner = combiner
         self.apply_sigmoid = apply_sigmoid
+        self._check_label_space()
 
         # Log per-member feature_key expectations for debugging
         for m in self.members:
@@ -1046,6 +1189,19 @@ class EnsembleModel(nn.Module):
         except StopIteration:
             return torch.device("cpu")
 
+    @property
+    def transductive(self) -> bool:
+        return bool(getattr(self.combiner, "transductive", False))
+
+    def _check_label_space(self) -> None:
+        if self.transductive and not isinstance(self.label_space, GlobalFixedLabelSpace):
+            # A batch-local space holds only the terms the members scored in the batch: other
+            # terms (e.g. a seed's annotations) are dropped and the columns change per batch.
+            raise ValueError(
+                f"{type(self.combiner).__name__} is transductive and needs a GlobalFixedLabelSpace "
+                f"(e.g. over the member's label map); got {type(self.label_space).__name__}."
+            )
+
     # ── core pipeline ──────────────────────────────────────────
 
     def _collect_member_scores(self, protein_input, go_input) -> List[torch.Tensor]:
@@ -1064,34 +1220,52 @@ class EnsembleModel(nn.Module):
             for triples in per_member
         ]
 
-    def forward(self, protein_input, go_input=None):
-        scores = self._collect_member_scores(protein_input, go_input)
-        names = [m.name for m in self.members]
-        extra = (
-            {"label_ids": list(self.label_space.idx_to_go)}
-            if _accepts_label_ids(self.combiner.forward) else {}
+    def _combine(self, scores: List[torch.Tensor], protein_ids: List[str], sequences) -> torch.Tensor:
+        # Combiners that need the proteins (e.g. LabelDiffusionCombiner, which builds a
+        # homology graph over them) name protein_ids / sequences in their signature.
+        extra = _accepted_kwargs(
+            self.combiner.forward,
+            label_ids=list(self.label_space.idx_to_go),
+            protein_ids=protein_ids,
+            sequences=sequences,
         )
+        names = [m.name for m in self.members]
         combined = self.combiner(scores, self.member_weights, member_names=names, **extra)
         if self.apply_sigmoid:
             combined = torch.sigmoid(combined)
         return combined
 
+    def _to_triples(self, combined, protein_ids, *, min_score=None, topk=None) -> List[MemberPrediction]:
+        if min_score is None:
+            min_score = torch.finfo(combined.dtype).tiny
+        return self.label_space.tensor_to_triples(combined, protein_ids, min_score=min_score, topk=topk)
+
+    def forward(self, protein_input, go_input=None):
+        scores = self._collect_member_scores(protein_input, go_input)
+        return self._combine(
+            scores, list(protein_input.protein_ids), getattr(protein_input, "sequences", None)
+        )
+
     def predict(self, protein_input, go_input=None, min_score: Optional[float] = None, topk=None):
         """
         Combined scores as triples. With ``min_score=None`` every positive score is
         kept; a 0 is a label no member scored for that protein (label-space padding),
-        which is never a prediction.
+        which is never a prediction. A transductive combiner sees this batch only; use
+        ``predict_loader`` to combine all proteins at once.
         """
         combined = self.forward(protein_input, go_input)
-        if min_score is None:
-            min_score = torch.finfo(combined.dtype).tiny
-        return self.label_space.tensor_to_triples(
-            combined, list(protein_input.protein_ids), min_score=min_score, topk=topk,
-        )
+        return self._to_triples(combined, list(protein_input.protein_ids), min_score=min_score, topk=topk)
 
     def predict_loader(self, dataloader, *, go_input=None, device=None, min_score: Optional[float] = None):
+        """
+        Combined predictions for every batch of ``dataloader``. A transductive combiner
+        (e.g. ``LabelDiffusionCombiner``) combines all proteins of the loader at once, so
+        its result does not depend on the loader's batch size.
+        """
         device = device or self._device()
         self.eval().to(device)
+        if self.transductive:
+            return self._predict_all_at_once(dataloader, go_input=go_input, device=device, min_score=min_score)
         all_triples: List[MemberPrediction] = []
         with torch.no_grad():
             for batch in tqdm(dataloader, desc="Ensemble prediction"):
@@ -1099,6 +1273,29 @@ class EnsembleModel(nn.Module):
                     batch = batch.to(device)
                 all_triples.extend(self.predict(batch, go_input=go_input, min_score=min_score))
         return all_triples
+
+    def _predict_all_at_once(self, dataloader, *, go_input, device, min_score) -> List[MemberPrediction]:
+        """Collect member scores, ids and sequences over all batches, then combine once."""
+        self._check_label_space()
+        buckets: List[List[torch.Tensor]] = [[] for _ in self.members]
+        protein_ids: List[str] = []
+        sequences: List[Optional[str]] = []
+        with torch.no_grad():
+            for batch in tqdm(dataloader, desc="Ensemble member scores"):
+                if hasattr(batch, "to"):
+                    batch = batch.to(device)
+                for bucket, scores in zip(buckets, self._collect_member_scores(batch, go_input)):
+                    bucket.append(scores.cpu())
+                ids = list(batch.protein_ids)
+                seqs = getattr(batch, "sequences", None)
+                if seqs is not None and len(seqs) != len(ids):
+                    raise ValueError(f"Batch has {len(ids)} protein ids but {len(seqs)} sequences.")
+                protein_ids.extend(ids)
+                sequences.extend(seqs if seqs is not None else [None] * len(ids))
+            if not protein_ids:
+                return []
+            combined = self._combine([torch.cat(b, dim=0) for b in buckets], protein_ids, sequences)
+        return self._to_triples(combined, protein_ids, min_score=min_score)
 
     def collect_scores_(self, dataloader, *, go_input=None, device=None):
         """Collect per-member ``[N, L]`` score tensors and labels across all batches."""
