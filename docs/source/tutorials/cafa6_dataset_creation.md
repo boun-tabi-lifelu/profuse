@@ -8,8 +8,8 @@ profuse provides two CAFA6 benchmarks, both in the standard split layout written
 - **`profuse-cafa6`**: a temporal benchmark built with the CAFA5 pipeline on the CAFA6 timeline (GOA
   226 → 229 → 232), with NK/LK validation and test sets.
 
-Neither needs CAFA6-specific code: the official files are converted once by a data-preparation script,
-and `profuse-cafa6` is configuration for the existing dataset and split creation.
+The official files are converted by a data-preparation script; `profuse-cafa6` is built by the general
+dataset and split creation from configuration files.
 
 ## CAFA6 timeline and data sources
 

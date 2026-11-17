@@ -27,12 +27,13 @@ released datasets ──► embeddings ──► train ──► predict ──�
 
 Conventions:
 
-- Commands run from the repository root. The Hydra entry points are Python modules (`python -m profuse.train`,
-  `profuse.inference`, `profuse.baseline`, `profuse.ensemble`, `profuse.embed_protein`); `profuse evaluate` is the
-  click CLI (`python -m profuse.cli evaluate` is the same command).
+- Commands run from the repository root. `profuse train`, `profuse inference`, `profuse baseline`, `profuse ensemble`
+  and `profuse embed` run the Hydra entry points `profuse.train`, `profuse.inference`, `profuse.baseline`,
+  `profuse.ensemble` and `profuse.embed_protein` (as `python -m <module>`) and take Hydra overrides; `profuse
+  evaluate` and the other commands take options.
 - One command is one aspect (`BPO`, `CCO` or `MFO`) and one seed. The paper reports the mean ± standard deviation of
   the per-seed scores over five seeds.
-- Select the GPU with `CUDA_VISIBLE_DEVICES`. Append `--cfg job` to any `python -m profuse.*` command to print the
+- Select the GPU with `CUDA_VISIBLE_DEVICES`. Append `--cfg job` to a Hydra command (`profuse train`, ...) to print the
   composed config instead of running it.
 
 Contents:
@@ -49,8 +50,8 @@ Contents:
 
 ## Environment
 
-One conda environment built from `env.yml` with profuse installed in editable mode (`pip install -e .`): Python
-3.10.13, PyTorch 2.7.1+cu126. External tools: DIAMOND 2.1.11 and Foldseek (version string `10.941cd33`) in the same
+One conda environment with Python 3.10.13, PyTorch 2.7.1+cu126 and profuse installed in editable mode
+(`pip install -e ".[hf,training]"`). External tools: DIAMOND 2.1.11 and Foldseek (version string `10.941cd33`) in the same
 environment, MMseqs2 (commit `76da68ad7577378410c075049e18666fcc94f8d1`), BLAST+ 2.17.0. The official CAFA 5 scoring
 uses a separate environment ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)).
 
@@ -144,7 +145,7 @@ shards, a memmap built from them, and the memmap trimmed to each sequence's leng
 
 ```bash
 # 1) residue shards -> data/embeddings/profuse-cafa5-esm1b-residue-all (manifest.json, shard_*.pt)
-python -m profuse.embed_protein --config-name embed_residue dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 \
+profuse embed --config-name embed_residue dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 \
   dataset.format=null dataset.download_if_missing=false encoder=esm1b pooling=none +embed_residue=profuse_cafa5_esm1b
 # 2) shards -> memmap (embeddings.npy + embeddings_index.json)
 python -c "from profuse.features.residue_store import ResidueMemmapStore as S; \
@@ -164,11 +165,11 @@ The trimmed memmap is large (about 142,900 proteins, 1,280 values per residue). 
 
 ```bash
 # profuse-cafa5 -> data/embeddings/profuse-cafa5-esm1b-all-residuemean
-python -m profuse.embed_protein dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null \
+profuse embed dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null \
   dataset.download_if_missing=false encoder=esm1b pooling=mean \
   embedding.output_dir=data/embeddings/profuse-cafa5-esm1b-all-residuemean
 # CAFA3 -> data/embeddings/cafa3-esm1b-all-residuemean
-python -m profuse.embed_protein dataset=cafa3 dataset.source=$REL/profuse-cafa3-L-min10 dataset.format=null \
+profuse embed dataset=cafa3 dataset.source=$REL/profuse-cafa3-L-min10 dataset.format=null \
   dataset.download_if_missing=false encoder=esm1b pooling=mean \
   embedding.output_dir=data/embeddings/cafa3-esm1b-all-residuemean
 ```
@@ -236,11 +237,11 @@ Batch 16, at most 10 epochs, linear head over the 8,192-d CNN features (512 filt
 
 ```bash
 # One-hot
-python -m profuse.train model=deepgoplus $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
+profuse train model=deepgoplus $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
   dataset.batch_size=16 dataset.num_workers=4 dataset.shuffle_train=true \
   seed=$S exp_name=proteincnn_onehot_min10_${a}_seed$S
 # ESM: ESM-1b residues read in the dataloader workers
-python -m profuse.train model=deepgoplus_w_esm1b +dataset.featurize_in_dataloader=true \
+profuse train model=deepgoplus_w_esm1b +dataset.featurize_in_dataloader=true \
   model.featuriser.cfg.precomputed_cfg.cache_dir=$RES $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
   dataset.batch_size=16 dataset.num_workers=4 dataset.shuffle_train=true \
   seed=$S exp_name=proteincnn_esm_min10_${a}_seed$S
@@ -254,7 +255,7 @@ The validation loss of these runs is lowest at epoch 3-5 and rises afterwards, s
 Head `$HID` / `$DROP` per aspect, batch 128, at most 50 epochs.
 
 ```bash
-python -m profuse.train model=esm_precomputed_preset $MIN10 dataset.dataset_name=null \
+profuse train model=esm_precomputed_preset $MIN10 dataset.dataset_name=null \
   dataset.batch_size=128 dataset.num_workers=4 model.aspect=$A \
   model.featuriser.precomputed_cfg.manifest_path=$MEAN/manifest.json \
   model.featuriser.precomputed_cfg.cache_dir=$MEAN model.featuriser.precomputed_cfg.local_dir=$MEAN \
@@ -270,7 +271,7 @@ The MeanPoolMLP head and optimiser on attention-pooled residues: BCE, AdamW lr 1
 most 50 epochs, patience 10; head `$HID` / `$DROP` per aspect.
 
 ```bash
-python -m profuse.train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
+profuse train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
   dataset.num_workers=4 +dataset.featurize_in_dataloader=true dataset.shuffle_train=true \
   model.featuriser.cfg.precomputed_cfg.cache_dir=$RES model.heads.hidden_dims=$HID model.heads.dropout=$DROP \
   optimizer.optimizer._target_=torch.optim.AdamW optimizer.optimizer.lr=1e-3 optimizer.optimizer.weight_decay=0.0 \
@@ -288,7 +289,7 @@ Head [2048], dropout 0.1 (config defaults); Adam lr 2e-4, betas (0.9, 0.99), wei
 epochs, patience 4.
 
 ```bash
-python -m profuse.train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
+profuse train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
   dataset.batch_size=16 dataset.num_workers=4 +dataset.featurize_in_dataloader=true dataset.shuffle_train=true \
   optimizer.optimizer._target_=torch.optim.Adam optimizer.optimizer.lr=2e-4 optimizer.optimizer.weight_decay=1e-5 \
   '+optimizer.optimizer.betas=[0.9,0.99]' trainer.max_epochs=20 callbacks.early_stopping.patience=4 \
@@ -306,7 +307,7 @@ Decoder layers `$L` (1 for BPO, 2 for CCO and MFO), bf16 mixed precision, AdamW 
 most 50 epochs, patience 10.
 
 ```bash
-python -m profuse.train model=cross_attn_fusion_esm1b_anc2vec model.fusion.num_layers=$L objective=bce $MIN10 \
+profuse train model=cross_attn_fusion_esm1b_anc2vec model.fusion.num_layers=$L objective=bce $MIN10 \
   dataset.dataset_name=profuse-cafa5-l-min10 dataset.num_workers=2 +dataset.featurize_in_dataloader=true \
   dataset.shuffle_train=true +trainer.precision=bf16-mixed model.featuriser.cfg.precomputed_cfg.cache_dir=$RES \
   optimizer.optimizer._target_=torch.optim.AdamW optimizer.optimizer.lr=1e-3 optimizer.optimizer.weight_decay=0.0 \
@@ -322,7 +323,7 @@ Adam lr 1e-4, betas (0.95, 0.95), weight decay 0, batch 16, at most 20 epochs, p
 
 ```bash
 G=anc2vec                                      # anc2vec | sbert | index
-python -m profuse.train model=cross_attn_fusion_esm1b_$G model.fusion.num_layers=$L objective=bce $MIN10 \
+profuse train model=cross_attn_fusion_esm1b_$G model.fusion.num_layers=$L objective=bce $MIN10 \
   dataset.dataset_name=profuse-cafa5-l-min10 dataset.batch_size=16 dataset.num_workers=4 \
   +dataset.featurize_in_dataloader=true dataset.shuffle_train=true \
   optimizer.optimizer._target_=torch.optim.Adam optimizer.optimizer.lr=1e-4 optimizer.optimizer.weight_decay=0.0 \
@@ -344,7 +345,7 @@ per term. BCE, AdamW lr 1e-3, weight decay 0, batch 128, at most 50 epochs, pati
 
 ```bash
 G=anc2vec                                      # anc2vec | sbert | index
-python -m profuse.train model=latent_fusion_esm1b_$G objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
+profuse train model=latent_fusion_esm1b_$G objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
   dataset.batch_size=128 dataset.num_workers=4 trainer.max_epochs=50 trainer.accelerator=auto \
   +trainer.gradient_clip_val=0.1 +trainer.gradient_clip_algorithm=norm \
   seed=$S exp_name=latentfusion_${G}_${a}_seed$S
@@ -360,7 +361,7 @@ STORE3="model.featuriser.precomputed_cfg.manifest_path=$MEAN3/manifest.json \
   model.featuriser.precomputed_cfg.cache_dir=$MEAN3 model.featuriser.precomputed_cfg.local_dir=$MEAN3"
 OBO3=$REL/profuse-cafa3-L-min10/go.obo         # GO 2016-01-16, the same file in every CAFA3 release
 # CAFA3 min10, original split (no validation split: the data module holds out a random 10%)
-python -m profuse.train model=esm_precomputed_preset dataset=cafa3 dataset.source=$TV/profuse-cafa3-L-min10 \
+profuse train model=esm_precomputed_preset dataset=cafa3 dataset.source=$TV/profuse-cafa3-L-min10 \
   dataset.format=null dataset.dataset_name=null dataset.download_if_missing=false dataset.go_obo_path=$OBO3 \
   dataset.aspect=$A dataset.batch_size=128 dataset.num_workers=4 model.aspect=$A $STORE3 \
   'model.head.hidden_dims=[512,512]' model.head.dropout=0.1 trainer.max_epochs=50 trainer.accelerator=auto test=false \
@@ -369,7 +370,7 @@ python -m profuse.train model=esm_precomputed_preset dataset=cafa3 dataset.sourc
 # repartitions: SPLIT = profuse-cafa3-L-min10_random_tv | profuse-cafa3-L-min10_seqsim_s30_tv (head [512,512])
 #               or profuse-cafa3-L-min50_random_tv | profuse-cafa3-L-min50_seqsim_s30_tv (head [512])
 SPLIT=profuse-cafa3-L-min10_random_tv; HID3='[512,512]'
-python -m profuse.train model=esm_precomputed_preset dataset=cafa3 dataset.source=$TV/$SPLIT dataset.format=null \
+profuse train model=esm_precomputed_preset dataset=cafa3 dataset.source=$TV/$SPLIT dataset.format=null \
   dataset.dataset_name=$SPLIT dataset.download_if_missing=false dataset.go_obo_path=$OBO3 \
   dataset.aspect=$A model.aspect=$A $STORE3 model.head.hidden_dims=$HID3 model.head.dropout=0.1 \
   trainer.max_epochs=50 test=false seed=$S exp_name=meanpoolmlp_${SPLIT}_${a}_seed$S
@@ -395,7 +396,7 @@ RUN3=models/profuse-cafa3-l-min10/$A/meanpoolmlp_cafa3_min10_${a}_seed$S       #
 EXP=meanpoolmlp_cafa3_min10_to_cafa5_${a}_seed$S
 X=outputs/c3_to_c5/$A/$EXP                                                      # patched config and checkpoint link
 python experiments/scripts/paper/retarget_store.py --model-dir $RUN3/checkpoints --store $MEAN --out $X
-python -m profuse.inference inference.model_source=local inference.model_dir=$X \
+profuse inference inference.model_source=local inference.model_dir=$X \
   inference.model_filename=best_model.ckpt inference.source=dataset inference.split=test \
   inference.enforce_label_space_match=false inference.output_csv=$PWD/predictions/$EXP/predictions_$A.csv \
   +inference.dataset.source=$REL/profuse-cafa5 +inference.dataset.format=null +inference.dataset.dataset_name=null \
@@ -420,13 +421,13 @@ experiments/scripts/structgnn/run_structgnn_<onehot|esm>_pdbch.sh --skip-benchma
 PDBCH=data/benchmarks/pdbch
 NC=""; [[ $A == BPO ]] && NC=dataset.num_classes=1943; [[ $A == CCO ]] && NC=dataset.num_classes=320
 EXP=structgnn_onehot_pdbch_s${S}_$a
-python -m profuse.train model=structgnn dataset=pdb dataset.source=$PDBCH dataset.aspect=$A $NC \
+profuse train model=structgnn dataset=pdb dataset.source=$PDBCH dataset.aspect=$A $NC \
   seed=$S trainer.max_epochs=100 trainer.accelerator=auto dataset.batch_size=32 \
   exp_name=$EXP output_dir=predictions/pdbch/structgnn_onehot \
   dataset.label_map_path=models/pdbch/$A/$EXP/label_map_$A.json hydra.run.dir=models/pdbch/$A/$EXP
 # ESM: residue memmap data/embeddings/pdb_esm1b/memmap (Embeddings), read in 8 dataloader workers
 EXP=structgnn_esm_pdbch_s${S}_$a
-python -m profuse.train model=structgnn_esm dataset=pdb dataset.source=$PDBCH dataset.aspect=$A $NC \
+profuse train model=structgnn_esm dataset=pdb dataset.source=$PDBCH dataset.aspect=$A $NC \
   seed=$S trainer.max_epochs=100 trainer.accelerator=auto dataset.batch_size=32 \
   +dataset.featurize_in_dataloader=true dataset.num_workers=8 \
   exp_name=$EXP output_dir=predictions/pdbch/structgnn_esm \
@@ -442,7 +443,7 @@ Batch 128, at most 20 epochs, defaults otherwise; validation is a random 10% of 
 Seeds 0, 1, 2.
 
 ```bash
-python -m profuse.train model=deepgoplus dataset=cafa3 dataset.source=$TV/profuse-cafa3-L-min50 \
+profuse train model=deepgoplus dataset=cafa3 dataset.source=$TV/profuse-cafa3-L-min50 \
   dataset.format=split_proteins dataset.dataset_name=profuse-cafa3-l-min50 dataset.download_if_missing=false \
   dataset.go_obo_path=$REL/profuse-cafa3-L-min50/go.obo dataset.aspect=$A dataset.num_classes=null \
   trainer.max_epochs=20 dataset.batch_size=128 test=false \
@@ -459,7 +460,7 @@ all models are predicted from `$REL/profuse-cafa5`:
 ```bash
 EXP=proteincnn_esm_min10_${a}_seed$S           # a training run
 RUN=models/profuse-cafa5-l-min10/$A/$EXP
-python -m profuse.inference inference.model_source=local inference.model_dir=$RUN/checkpoints \
+profuse inference inference.model_source=local inference.model_dir=$RUN/checkpoints \
   inference.model_filename=best_model.ckpt inference.source=dataset inference.split=test \
   inference.enforce_label_space_match=false inference.output_csv=$PWD/predictions/$EXP/predictions_$A.csv \
   +inference.dataset.source=$REL/profuse-cafa5 +inference.dataset.format=null +inference.dataset.dataset_name=null \
@@ -580,7 +581,7 @@ case $BASE in
   mmseqs2) SET="baseline.k=300 baseline.e_value=0.001 baseline.sensitivity=sensitive" ;;   # -s 5.7
 esac
 W=baselines/$BASE/$A
-python -m profuse.baseline mode=train_eval baseline=$BASE $SET dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 \
+profuse baseline mode=train_eval baseline=$BASE $SET dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 \
   dataset.format=null dataset.dataset_name=profuse-cafa5 dataset.download_if_missing=false dataset.go_obo_path=$OBO \
   dataset.aspect=$A exp_name=${BASE}_profuse_cafa5_$A baseline.work_dir=$W output_dir=$W/test_pred
 ```
@@ -605,7 +606,7 @@ EOF
 
 ```bash
 SCHEME=bitscore_identity; EXP=foldseek_${SCHEME}_pdbch_$a; RUN=models/pdbch/$A/$EXP
-python -m profuse.baseline mode=train_eval baseline=foldseek dataset=pdb dataset.source=data/benchmarks/pdbch \
+profuse baseline mode=train_eval baseline=foldseek dataset=pdb dataset.source=data/benchmarks/pdbch \
   dataset.aspect=$A exp_name=$EXP baseline.scoring_scheme=$SCHEME baseline.k=300 baseline.e_value=1e-3 \
   baseline.foldseek_sensitivity=9.5 baseline.structure_suffix=.pdb baseline.similarity_metric=pident \
   baseline.work_dir=$RUN dataset.label_map_path=$RUN/label_map_$A.json hydra.run.dir=$RUN \
@@ -615,7 +616,7 @@ python -m profuse.baseline mode=train_eval baseline=foldseek dataset=pdb dataset
 ## Homology combinations (+WS, +LD)
 
 Each seed's test predictions are combined with homology and scored separately. Both combinations are ensembles of
-prediction files (`python -m profuse.ensemble`) and both use the DIAMOND baseline of [Alignment baselines](#alignment-baselines): its predictions are
+prediction files (`profuse ensemble`) and both use the DIAMOND baseline of [Alignment baselines](#alignment-baselines): its predictions are
 the +WS member, and its `work_dir` (database and training records) is the +LD reference. See also
 `docs/source/tutorials/homology_combinations.md`.
 
@@ -634,7 +635,7 @@ DATA="dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=nul
 MFO 0.55 (`ensemble_members/homology_ws.yaml`), in the label space of the model:
 
 ```bash
-python -m profuse.ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
+profuse ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
   ensemble_members.members.0.filepath=$DMD/test_pred/predictions_${A}_diamond.csv \
   ensemble_members.members.1.filepath=$PRIOR \
   +ensemble_combiner.label_space._target_=profuse.models.ensemble.base.GlobalFixedLabelSpace \
@@ -653,7 +654,7 @@ sets the batch, and with the default of 16 the scores differ.
 LD="ensemble_combiner=sprofgo ensemble_combiner.reference_dir=$DMD ensemble_combiner.label_map=$LMAP \
   ensemble_combiner.combiner.diffusion.aligner.k=300 ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive \
   dataset.batch_size=10000"
-python -m profuse.ensemble ensemble_members=homology_ld ensemble_members.members.0.filepath=$PRIOR $LD $DATA \
+profuse ensemble ensemble_members=homology_ld ensemble_members.members.0.filepath=$PRIOR $LD $DATA \
   exp_name=ld_$EXP output_dir=combined/ld/$EXP
 ```
 
@@ -662,7 +663,7 @@ python -m profuse.ensemble ensemble_members=homology_ld ensemble_members.members
 ```bash
 printf 'protein_id,go_term_id,score\n' > empty_prior.csv
 LMAP=predictions/proteincnn_esm_min10_${a}_seed1/predictions_$A.go_terms_to_ids.json
-python -m profuse.ensemble ensemble_members=homology_ld ensemble_members.members.0.filepath=empty_prior.csv \
+profuse ensemble ensemble_members=homology_ld ensemble_members.members.0.filepath=empty_prior.csv \
   ensemble_combiner=sprofgo ensemble_combiner.reference_dir=$DMD ensemble_combiner.label_map=$LMAP \
   ensemble_combiner.combiner.diffusion.aligner.k=300 ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive \
   dataset.batch_size=10000 $DATA exp_name=ld_zero_prior output_dir=combined/ld_zero_prior
@@ -673,7 +674,7 @@ proteins of the aspect and builds its reference in `baseline.work_dir` (for zero
 `baseline.prior_label_map=$LMAP`):
 
 ```bash
-python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
+profuse baseline mode=train_eval baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
   baseline.sensitivity=sensitive baseline.include_val_in_reference=false baseline.identity_cutoff=0.1 \
   baseline.diffusion_lambda=1.0 baseline.prior_predictions=$PRIOR \
   dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
@@ -701,7 +702,7 @@ python experiments/scripts/paper/seed_ensemble.py --out predictions/${EXP%_seed*
 ```bash
 SEEDS=""; for i in 0 1 2 3 4; do
   SEEDS="$SEEDS ensemble_members.members.$i.filepath=predictions/${EXP%_seed*}_seed$((i+1))/predictions_$A.csv"; done
-python -m profuse.ensemble ensemble_members=seed_ensemble $SEEDS $LD $DATA \
+profuse ensemble ensemble_members=seed_ensemble $SEEDS $LD $DATA \
   exp_name=ld_e5_${EXP%_seed*} output_dir=combined/ld_e5/${EXP%_seed*}
 ```
 
@@ -720,11 +721,11 @@ ENTRY=proteincnn_esm_min10_seed$S              # a model seed (or seed ensemble)
 TARGETS=cafa5_nklk/queries_$A.fasta            # NK and LK targets with ground truth in the aspect
 PRIOR_T=predictions/cafa5_nklk/$ENTRY/predictions_$A.csv   # its predictions of the targets
 DIAMOND_T=predictions/cafa5_nklk/diamond_s10/predictions_${A}_diamond_s10.csv
-python -m profuse.baseline mode=inference baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
+profuse baseline mode=inference baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
   baseline.sensitivity=sensitive baseline.identity_cutoff=0.1 baseline.diffusion_lambda=1.0 \
   baseline.prior_predictions=$PRIOR_T dataset.fasta_path=$TARGETS dataset.dataset_name=profuse-cafa5 \
   dataset.aspect=$A exp_name=ld_nklk baseline.work_dir=combined/ld_reference/$A output_dir=combined/ld_nklk/$ENTRY
-python -m profuse.ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
+profuse ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
   ensemble_members.members.0.filepath=$DIAMOND_T ensemble_members.members.1.filepath=$PRIOR_T \
   dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
   dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A trainer.accelerator=cpu \
@@ -791,7 +792,7 @@ then restricted to the min10 label space (entries `<baseline>_s10`):
 
 ```bash
 W=baselines/$BASE/$A                           # work_dir of the alignment baseline run; $BASE and $SET as there
-python -m profuse.baseline mode=inference baseline=$BASE $SET dataset.fasta_path=$NKLK/queries_$A.fasta \
+profuse baseline mode=inference baseline=$BASE $SET dataset.fasta_path=$NKLK/queries_$A.fasta \
   dataset.dataset_name=profuse-cafa5 dataset.aspect=$A exp_name=${BASE}_profuse_cafa5_$A baseline.work_dir=$W \
   output_dir=predictions/cafa5_nklk/${BASE}_base
 python - predictions/cafa5_nklk/${BASE}_base/predictions_${A}_$BASE.csv $LMAP10 \

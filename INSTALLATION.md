@@ -2,21 +2,19 @@
 
 ## Overview
 
-profuse can be installed in different ways depending on your needs:
+profuse can be installed in three ways:
 
-1. **Conda environment** - the environment of the experiment guides
-2. **pip** - with the PyTorch build of your choice
-3. **Development** - editable install for contributing
-4. **Docker** - CPU and GPU images with the alignment tools preinstalled
+1. **pip**: in a Python 3.10 environment (conda or venv), with the PyTorch build of your choice
+2. **Development**: editable install
+3. **Docker**: CPU and GPU images with the alignment tools preinstalled
 
-## Conda Environment
+## Python Environment
 
 ```bash
 git clone https://github.com/boun-tabi-lifelu/profuse
 cd profuse
-conda env create -f env.yml -n profuse
+conda create -n profuse python=3.10
 conda activate profuse
-pip install -e ".[hf,training]"
 ```
 
 The experiments in `experiments/` were run with Python 3.10 and PyTorch 2.7.
@@ -55,8 +53,6 @@ pip install ".[hf,training]"
 
 ## Development Installation
 
-For contributing to the project:
-
 ```bash
 pip install -e ".[hf,training,dev]"
 ```
@@ -88,64 +84,37 @@ docker run --rm -it --gpus all profuse:gpu profuse --help
 
 ## Troubleshooting
 
-### PyTorch Installation Issues
+### PyTorch and CUDA
 
-If you encounter issues with PyTorch installation:
+Check the CUDA version of the driver with `nvidia-smi` and install the matching PyTorch build:
 
-1. **Check your CUDA version**:
-   ```bash
-   nvidia-smi
-   ```
+- CUDA 11.8: `pip install torch --index-url https://download.pytorch.org/whl/cu118`
+- CUDA 12.1: `pip install torch --index-url https://download.pytorch.org/whl/cu121`
+- CPU only: `pip install torch --index-url https://download.pytorch.org/whl/cpu`
 
-2. **Install the matching PyTorch build**:
-   - For CUDA 11.8: `pip install torch --index-url https://download.pytorch.org/whl/cu118`
-   - For CUDA 12.1: `pip install torch --index-url https://download.pytorch.org/whl/cu121`
-   - For CPU only: `pip install torch --index-url https://download.pytorch.org/whl/cpu`
+### Docker
 
-### Docker Issues
-
-If Docker containers fail to build:
-
-1. **Check Docker version**: Ensure you have Docker 20.10+ and Docker Compose 2.0+
-2. **Clear Docker cache**: `docker system prune -a`
-3. **Check available memory**: Ensure you have at least 4GB RAM available
-
-### Permission Issues
-
-If you encounter permission errors:
-
-```bash
-# Use user installation
-pip install --user .
-
-# Or use a virtual environment
-python -m venv profuse-env
-source profuse-env/bin/activate  # On Windows: profuse-env\Scripts\activate
-pip install .
-```
+Building the images needs Docker 20.10+ (Docker Compose 2.0+ for `docker compose`) and at least 4GB of free RAM.
 
 ## System Requirements
 
 - Python 3.10+
 - 8GB RAM (more for residue-level embedding stores)
 - NVIDIA GPU with CUDA support for GPU training and embedding
-- Disk space for datasets and embedding stores: the ESM-1b residue store of `profuse-cafa5` alone is about 350 GB
 
 ## Verification
 
-After installation, verify that everything works:
-
 ```bash
-# Test basic functionality
+# CLI
 profuse --help
 
-# Test with Python
+# Python package
 python -c "import profuse; print('profuse installed successfully')"
 
-# Test PyTorch
+# PyTorch
 python -c "import torch; print(f'PyTorch version: {torch.__version__}')"
 
-# Test CUDA (if using GPU)
+# CUDA (GPU only)
 python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
 ```
 
@@ -157,5 +126,3 @@ python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
 | CUDA Support | Manual setup | No | Yes |
 | Alignment tools | Install separately | Included | Included |
 | Isolation | Virtual env | Container | Container |
-| Setup Complexity | Medium | Low | Low |
-| Performance | Native | Slight overhead | Native GPU |

@@ -1,39 +1,14 @@
-# Generating CAFA5 Dataset with profuse
+# Generating the CAFA5 Dataset with profuse
 
-This tutorial demonstrates how to recreate the CAFA5 benchmark dataset using profuse's integrated pipeline. Instead of downloading the pre-existing CAFA5 dataset, you'll learn to generate your own CAFA5-compliant temporal benchmark with the same methodology - creating datasets from three different time points and generating comprehensive temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the CAFA5 evaluation framework.
+This tutorial builds a CAFA5-style temporal benchmark with the profuse pipeline: one dataset per UniProt-GOA release at three time points (t₀, t₁, t₂) and a three-way temporal split. Models are trained on the annotations at t₀, validated on the proteins that gain annotations between t₀ and t₁, and tested on the proteins that gain annotations between t₁ and t₂. The GOA releases, evidence codes and filtering criteria can be changed. The pre-built CAFA5 dataset is available with `profuse download-dataset --benchmark cafa5`.
 
-## Overview
+In CAFA5, participants receive a training set and a held-out protein set for blind inference; the ground truth is released after the challenge. The temporal benchmarks built here have test sets with ground truth, so they can be evaluated during model development, alongside the official CAFA evaluation.
 
-The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the gold standard for evaluating protein function prediction methods. Rather than using the pre-built CAFA5 dataset (available via `profuse download-dataset --benchmark cafa5`), this tutorial shows you how to create your own CAFA5-style benchmark from scratch using profuse's three-way temporal splitting pipeline.
+The benchmark can be built step by step with the CLI or in one run with the Hydra pipeline.
 
-**Important Distinction**: In the CAFA5 setup, participants are provided with a training set and a held-out protein set intended for blind inference, for which ground-truth annotations are released only after the challenge concludes. This design is well-suited for fair community-wide assessment, but it naturally limits iterative benchmarking during model development. profuse complements this framework by constructing temporal benchmarks with fully annotated test sets, allowing continuous evaluation and systematic model refinement alongside rather than in place of the official CAFA evaluation.
+## CLI
 
-**What is CAFA5 methodology?**
-- Train models on historical protein annotations (time point t0)
-- Validate on intermediate annotations (time point t1)  
-- Test on proteins that gained new annotations later (time point t2)
-- Evaluate temporal generalization performance across multiple time points
-
-**Why create your own instead of using the existing CAFA5?**
-- **Custom time periods**: Choose your own temporal gaps and evaluation windows
-- **Updated annotations**: Use more recent GOA releases beyond the official CAFA5 timeline
-- **Flexible filtering**: Apply different evidence codes or taxonomic filters
-- **Reproducible workflow**: Generate datasets with full provenance tracking
-- **Extended evaluation**: Create benchmarks with additional time points for longitudinal studies
-- **Ground-truth test sets**: Key distinction - In the CAFA5 framework, participants receive a training set and a held-out protein set intended for blind inference, with ground-truth annotations released only after the challenge concludes. profuse complements CAFA by constructing complete test sets with available ground truth, enabling continuous benchmarking and iterative model refinement without waiting for official challenge outcomes.
-
-This profuse-only approach gives you complete control while maintaining the proven CAFA5 evaluation methodology.
-
-## Complete Pipeline Workflow
-
-profuse provides two methods for generating the CAFA5 benchmark:
-
-1. **CLI Method**: Step-by-step commands for manual control
-2. **Hydra Pipeline**: Automated end-to-end pipeline (recommended)
-
-### Method 1: CLI Approach (Step-by-Step)
-
-#### Step 1: Set Environment
+### Step 1: Set the data directory
 
 ```bash
 # Set data directory
@@ -41,9 +16,9 @@ export PROFUSE_DATA_DIR=~/profuse/profuse_data
 mkdir -p "$PROFUSE_DATA_DIR"
 ```
 
-#### Step 2: Create Three-Way Temporal Datasets
+### Step 2: Create the datasets
 
-Create datasets for all three time points using identical filtering criteria:
+Create one dataset per time point with the same filtering criteria:
 
 ```bash
 # Time Point 0 (Training reference - GOA 2022-11-17)
@@ -77,25 +52,25 @@ profuse create-dataset \
   --max-workers 8
 ```
 
-**Evidence Code Explanation:**
-- **Experimental**: `EXP,IDA,IPI,IMP,IGI,IEP` - Direct experimental evidence following CAFA standards
-- **High-Throughput**: `HTP,HDA,HMP,HGI,HEP` - Large-scale experimental data
-- **Author Statement**: `TAS` - Traceable author statement
-- **Curator Statement**: `IC` - Inferred by curator
-- **CAFA5 Compliance**: This evidence code combination matches official CAFA5 benchmark criteria. CAFA 5 counts all 13 codes, both for the annotations known before the challenge and for the new ground truth. The temporal split in Step 3 uses the same 13 codes by default.
+Evidence codes:
+- Experimental: `EXP,IDA,IPI,IMP,IGI,IEP`
+- High-throughput: `HTP,HDA,HMP,HGI,HEP`
+- Traceable author statement: `TAS`
+- Inferred by curator: `IC`
 
-**CAFA5 Timeline Rationale:**
-- `2022-11-17` (GOA 212): Historical annotations for model training
-- `2023-07-12` (GOA 216): Intermediate annotations for validation and hyperparameter tuning
-- `2023-12-04` (GOA 218): Latest annotations for final evaluation
-- These intervals provide meaningful temporal separation while ensuring sufficient annotation growth
+These are the 13 codes CAFA 5 counts, both for the annotations known before the challenge and for the new ground truth. The temporal split in Step 3 uses the same 13 codes by default.
 
-**Important Parameters:**
-- `--go-version 2023-01-01`: GO ontology version for consistent term mapping across all time points. Using the same GO version ensures temporal consistency in aspect classification.
-- `--filter-cafa5`: Filters the dataset to only include proteins present in the official CAFA5 training and test supersets. This ensures compatibility with CAFA5 evaluation protocols.
-- `--max-workers 8`: Parallel workers for efficient data processing and sequence retrieval.
+Time points:
+- `2022-11-17` (GOA 212): t₀, training annotations
+- `2023-07-12` (GOA 216): t₁, validation and hyperparameter tuning
+- `2023-12-04` (GOA 218): t₂, final evaluation
 
-#### Step 3: Create Three-Way Temporal Split
+Parameters:
+- `--go-version 2023-01-01`: GO ontology version used for term mapping and aspect classification at all time points.
+- `--filter-cafa5`: keeps only the proteins in the official CAFA5 training set and test superset.
+- `--max-workers 8`: parallel workers for data processing and sequence retrieval.
+
+### Step 3: Create the three-way temporal split
 
 ```bash
 profuse create-split temporal \
@@ -105,11 +80,9 @@ profuse create-split temporal \
   --exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP"
 ```
 
-`--exp-codes` lists the evidence codes that count as experimental when the split decides NK/LK and builds the validation and test annotations (see [Understanding the Three-Way Temporal Split](#understanding-the-three-way-temporal-split)). The value above is the default, the CAFA 5 rule, written out for clarity. The profuse-cafa5 releases before November 2026 used 8 codes, without the high-throughput ones. To reproduce their NK/LK assignment, pass `--exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC"`.
+`--exp-codes` lists the evidence codes that count as experimental when the split decides NK/LK and builds the validation and test annotations (see [The Three-Way Temporal Split](#the-three-way-temporal-split)). The value above is the default, the CAFA 5 rule. `--exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC"` leaves out the high-throughput codes.
 
-### Method 2: Hydra Pipeline (Automated - Recommended)
-
-For streamlined dataset generation, use the Hydra-based pipeline that handles everything automatically:
+## Hydra pipeline
 
 ```bash
 # Set environment
@@ -120,15 +93,16 @@ mkdir -p "$PROFUSE_DATA_DIR"
 python -m profuse.data_pipeline pipeline=cafa5
 ```
 
-**What this does:**
-1. Creates `cafa5_t0_filtered` dataset (GOA 2022-11-17, filtered to CAFA5 proteins)
-2. Creates `cafa5_t1_filtered` dataset (GOA 2023-07-12, filtered to CAFA5 proteins)
-3. Creates `cafa5_t2_filtered` dataset (GOA 2023-12-04, filtered to CAFA5 proteins)
-4. Generates three-way temporal split with NK/LK test sets
-5. Saves output as `profuse-cafa5` in benchmarks directory
-6. Applies consistent GO version (2023-01-01) across all time points for temporal consistency
+The pipeline:
+1. creates the `cafa5_t0_filtered` dataset (GOA 2022-11-17, filtered to CAFA5 proteins);
+2. creates the `cafa5_t1_filtered` dataset (GOA 2023-07-12, filtered to CAFA5 proteins);
+3. creates the `cafa5_t2_filtered` dataset (GOA 2023-12-04, filtered to CAFA5 proteins);
+4. creates the three-way temporal split with NK/LK test sets;
+5. saves the split as `profuse-cafa5` in the benchmarks directory.
 
-**Override default parameters:**
+All time points use GO 2023-01-01.
+
+Overrides:
 
 ```bash
 # Custom evidence codes
@@ -148,21 +122,9 @@ python -m profuse.data_pipeline pipeline=cafa5 \
   run_split_creation=false
 ```
 
-**Pipeline configuration** (`experiments/configs/pipeline/cafa5.yaml`, with the split settings, including `split.exp_codes`, in `experiments/configs/split_creation/cafa5_split.yaml`):
-- Automatically downloads GOA data if not present
-- Uses consistent filtering across all three time points
-- Creates standardized three-way temporal splits
-- Generates metadata and statistics
-- Enables quality control checks
+The pipeline configuration is `experiments/configs/pipeline/cafa5.yaml`; the split settings, including `split.exp_codes`, are in `experiments/configs/split_creation/cafa5_split.yaml`. The pipeline downloads GOA releases that are not present, applies the same filtering at the three time points, runs the configured quality-control checks, and writes metadata and statistics.
 
-**Advantages of Hydra Pipeline:**
-- **Reproducible**: Configuration-driven approach
-- **Efficient**: Automated workflow reduces errors
-- **Flexible**: Easy parameter customization via config files
-- **Documented**: Configuration files serve as documentation
-- **Validated**: Built-in quality control checks
-
-## Understanding the Three-Way Temporal Split
+## The Three-Way Temporal Split
 
 The three-way temporal split follows the CAFA 5 no-knowledge / limited-knowledge protocol, applied twice: t₀ → t₁ gives the validation set and t₁ → t₂ gives the test set. Proteins are assigned per GO aspect (MFO, BPO, CCO).
 
@@ -189,9 +151,7 @@ A protein can be in both the validation and the test set, for example NK in BPO 
 
 `<split>.txt` records the assignment per protein: `three_way_temporal_is_nk`, `three_way_temporal_is_lk`, `three_way_temporal_interval`, and the per-aspect flags `three_way_temporal_nk_aspects_<ASPECT>` / `three_way_temporal_lk_aspects_<ASPECT>`.
 
-## Expected Output Structure
-
-After completing the three-way temporal pipeline, your directory structure will look like:
+## Output Structure
 
 ```
 data/
@@ -230,55 +190,3 @@ data/
 ```
 
 The Hydra pipeline writes the split to `benchmarks/<split.output_name>/` (`benchmarks/profuse-cafa5/`) instead of `temporal_split/`.
-
-## The Power of profuse: Beyond CAFA5
-
-**Important Note**: This tutorial uses CAFA5 as an example to demonstrate profuse's three-way temporal splitting capabilities, but you're not limited to recreating existing benchmarks. profuse provides a complete, flexible pipeline that empowers you to create **any temporal evaluation framework you can imagine** for protein function prediction research.
-
-### What profuse's Three-Way Splitting Offers You
-
-The profuse three-way temporal pipeline represents the **most sophisticated temporal evaluation methodology** available in the protein function prediction field:
-
-**Advanced Temporal Modeling**
-- Multi-point temporal progression (t₀ → t₁ → t₂)
-- Realistic annotation evolution simulation
-- Temporal dependency modeling
-- Longitudinal performance tracking
-
-**CAFA-Compliant Evaluation**
-- NK/LK protein categorization per GO aspect
-- Aspect-specific performance metrics
-- Hierarchical GO term handling
-- Official CAFA evaluation protocols
-
-### Learning Transferable Skills
-
-By mastering this CAFA5 three-way temporal tutorial, you're learning the most advanced profuse workflow that applies to **any complex evaluation scenario**:
-
-1. **Multi-dataset coordination**: Managing multiple related datasets with temporal dependencies
-2. **Advanced splitting strategies**: Understanding sophisticated evaluation methodologies
-3. **Quality control workflows**: Ensuring temporal consistency and evaluation validity
-4. **Performance analysis**: Interpreting results across multiple dimensions and categories
-
-These skills transfer directly to other advanced profuse applications and represent the cutting edge of protein function prediction evaluation methodology.
-
-### Common Issues and Solutions
-
-1. **Insufficient annotation growth**: If test sets are too small, adjust time intervals or evidence codes
-2. **Memory constraints**: Use `--max-workers` parameter to control resource usage
-3. **Temporal leakage**: Verify split metadata to ensure proper temporal separation
-4. **Inconsistent evidence codes**: Ensure identical filtering across all time points
-5. **Storage requirements**: Large temporal datasets require substantial disk space
-
-## Next Steps
-
-After creating your CAFA5-compliant temporal benchmark:
-
-1. **Model Training**: Train models on the t₀ training set with proper temporal controls
-2. **Hyperparameter Optimization**: Use t₁ validation set for unbiased model selection  
-3. **Final Evaluation**: Test on t₂ test sets across all knowledge categories
-4. **Comparative Analysis**: Compare against official CAFA5 results and other temporal benchmarks
-5. **Publication**: Share results with comprehensive temporal performance analysis
-6. **Extended Studies**: Create additional time points for longitudinal analysis
-
-This three-way temporal benchmark pipeline enables the most sophisticated evaluation of protein function prediction models across time, providing deep insights into model generalization, temporal robustness, and real-world performance characteristics that match the gold standard CAFA evaluation framework.

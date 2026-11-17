@@ -1,6 +1,6 @@
 # Quick Start
 
-This page gives a minimal, runnable path through profuse.
+The steps below go from installation to evaluation.
 
 ## 1. Install
 
@@ -46,7 +46,7 @@ python -m profuse.data_pipeline pipeline=cafa5
 ### Neural model
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -56,7 +56,7 @@ python -m profuse.train \
 Optional: export and push trained model to HF Hub:
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -71,7 +71,7 @@ python -m profuse.train \
 ### Optional: Create precomputed embeddings
 
 ```bash
-python -m profuse.embed_protein \
+profuse embed \
   dataset=profuse-cafa5 \
   encoder=esm1b \
   pooling=mean \
@@ -90,7 +90,7 @@ profuse train-baseline mmseqs2 \
 Optional: run baseline inference from HF-hosted artifacts:
 
 ```bash
-python -m profuse.baseline \
+profuse baseline \
   mode=inference \
   baseline=mmseqs2 \
   baseline.load_from_hub=true \
@@ -112,7 +112,7 @@ Path-based evaluation:
 profuse evaluate data/benchmarks/cafa5/dataset.json predictions/my_predictions.csv --save-dir results/eval
 ```
 
-## 6. Useful next commands
+## 6. Other commands
 
 ```bash
 # Benchmarks
@@ -126,15 +126,14 @@ profuse create-split sequence_similarity --dataset exp_seq_only --thresholds 0.4
 profuse create-dataset --name exp_seq_only --uniprot-version 2024_04 --go-version 2024-11-03 --evidence-codes EXP,IDA
 ```
 
-`sequence_similarity` uses MMseqs by default and produces a `test.csv` manifest when
-test subsets are written. The manifest keeps the legacy cumulative novelty columns
-(`seq_30`, `seq_40`, ...) and, for MMseqs sequence splits, also adds disjoint
+`sequence_similarity` uses MMseqs by default and writes a `test.csv` manifest when
+test subsets are written. The manifest has cumulative novelty columns
+(`seq_30`, `seq_40`, ...) and, for MMseqs sequence splits, disjoint
 difficulty buckets (`seq_hard`, `seq_medium`, `seq_easy`). For existing split
-datasets, use `--dataset-similarity-partition train` or `train,val` to decide
-which reference partitions define those test subsets. For newly generated
-sequence or structural splits, use `--test-subset-reference train` or
-`train,val` to score the test subsets against the generated reference set you
-want.
+datasets, `--dataset-similarity-partition train` or `train,val` sets the
+reference partitions of those test subsets. For newly generated
+sequence or structural splits, `--test-subset-reference train` or
+`train,val` sets the generated reference set.
 
 ## Next
 

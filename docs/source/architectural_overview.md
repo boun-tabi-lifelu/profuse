@@ -1,18 +1,19 @@
 # Architectural Overview
 
-profuse is built on a modular, extensible architecture that separates concerns across three main modules: **Data Management**, **Model Architecture**, and **Evaluation Framework**. This design promotes reproducibility, enables easy experimentation, and supports both research and production use cases.
+profuse has three main modules: data (`profuse/data/`), models (`profuse/models/`) and evaluation
+(`profuse/evaluation/`). Hydra configs and a command-line interface drive them.
 
 ## System Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────┐
-│                                profuse Framework                                 │
+│                                     profuse                                      │
 ├──────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                  │
 │  ┌────────────────┐  ┌────────────────┐  ┌────────────────────────────────────┐  │
 │  │   Data Module  │  │  Models Module │  │         Evaluation Module          │  │
 │  │                │  │                │  │                                    │  │
-│  │ • Downloaders  │─▶│ • Encoders     │─▶│ • Evaluator (CAFA-compliant)       │  │
+│  │ • Downloaders  │─▶│ • Encoders     │─▶│ • Evaluator (CAFA-style)           │  │
 │  │ • Datasets     │  │ • Pooling      │  │ • Metrics Calculator               │  │
 │  │ • Splitting    │  │ • Fusion       │  │ • GO Ontology Handler              │  │
 │  │ • Benchmarks*  │  │ • Pred. Heads  │  │ • Validation & Schemas             │  │
@@ -37,54 +38,40 @@ profuse is built on a modular, extensible architecture that separates concerns a
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Core Design Principles
-
-**Modularity**: Each component has a well-defined interface and can be swapped independently
-
-**Extensibility**: New encoders, pooling methods, and evaluation metrics can be added without modifying core code
-
-**Reproducibility**: Configuration-driven approach ensures experiments can be exactly replicated
-
-**Scalability**: Supports both single-protein inference and large-scale batch processing
-
-**Standards Compliance**: Implements CAFA evaluation protocols and GO ontology standards
-
 ## Data Module Architecture
 
-The data module (`profuse/data/`) handles the complete data pipeline from raw sources to model-ready datasets.
+The data module (`profuse/data/`) takes data from the raw sources to the datasets that models read.
 
-### Data Sources & Integration
+### Data Sources
 
 ```python
 # Supported data sources
 data_sources = {
     "UniProt": "Protein sequences and functional annotations",
     "PDB": "Experimental protein structures", 
-    "AlphaFold DB": "AI-predicted protein structures",
+    "AlphaFold DB": "Predicted protein structures",
     "Gene Ontology": "Hierarchical functional classifications",
     "CAFA": "Benchmark evaluation datasets",
-    "Benchmarks": "Registered datasets with standardized evaluation protocols"
+    "Benchmarks": "Registered datasets with standardized evaluation protocols",
     "Custom": "User-provided datasets"
 }
 ```
 
 ### Dataset Management (ProteinDatasetManager)
 
-The `ProteinDatasetManager` orchestrates the complete data lifecycle:
+The `ProteinDatasetManager` handles:
 
-- **Download**: Automated retrieval from multiple sources
+- **Download**: retrieval from multiple sources
 - **Loading**: Format-specific parsers (CAFA5, PDBch, JSON)
 - **Filtering**: GO evidence codes, quality metrics, completeness
 - **Validation**: Data integrity and format compliance
-- **Caching**: Efficient storage and retrieval of processed datasets
+- **Caching**: storage and retrieval of processed datasets
 
 ### Dataset Splitting Strategies
 
-profuse implements multiple splitting strategies to ensure fair evaluation:
-
 ```python
 splitting_strategies = {
-    "random": "Standard random partitioning",
+    "random": "Random partitioning",
     "temporal": "Time-based splits using release dates",
     "species": "Organism-based splits for cross-species evaluation", 
     "sequence_similarity": "MMseqs sequence-similarity splits by default (CD-HIT also supported)",
@@ -94,7 +81,7 @@ splitting_strategies = {
 
 ### Data Schema
 
-The framework uses standardized data schemas for interoperability:
+The record types are dataclasses in `profuse/data/dataset.py`:
 
 ```python
 @dataclass
@@ -139,10 +126,10 @@ class ProteinDataset:
 
 ## Models Module Architecture
 
-The models module (`profuse/models/`) provides a flexible, component-based architecture for protein function prediction. It serves two main purposes:
+The models module (`profuse/models/`) contains:
 
-1. **Framework for Custom Models**: Extensible components for researchers to build their own methods
-2. **Reference Implementations**: Pre-implemented baseline models for benchmarking comparisons
+1. **Components** from which models are assembled: encoders, pooling, fusion and prediction heads
+2. **Reference implementations**: baseline models for benchmark comparisons
 
 ### Core Model Components
 
@@ -178,7 +165,7 @@ The models module (`profuse/models/`) provides a flexible, component-based archi
 
 ### BaseModel Architecture
 
-The `BaseModel` class orchestrates the complete forward pass:
+The forward pass of `BaseModel`:
 
 ```python
 class BaseModel(nn.Module):
@@ -219,7 +206,7 @@ class BaseModel(nn.Module):
 
 ### Encoder Architecture
 
-**Protein Encoders** transform raw protein data into numerical representations:
+**Protein Encoders** map protein inputs to embeddings:
 
 ```python
 class BaseProteinEncoder(nn.Module):
@@ -304,7 +291,7 @@ Pooling modules aggregate residue-level representations to protein-level:
 
 ```python
 pooling_methods = {
-    "MeanPooling": "Simple mean aggregation",
+    "MeanPooling": "Mean aggregation",
     "MaxPooling": "Maximum value aggregation", 
     "SumPooling": "Sum aggregation",
     "AttentionPooling": "Learned attention weights",
@@ -342,7 +329,7 @@ class FunctionPredictionHead(BasePredictionHead):
 
 ### Alignment-Based Baselines
 
-profuse includes implementations of traditional alignment-based methods that serve as reference baselines for benchmarking novel approaches. These are located in `profuse/models/baselines/`.
+Alignment-based reference methods are in `profuse/models/baselines/`.
 
 ```python
 # Alignment-based baseline implementations
@@ -436,23 +423,23 @@ benchmark_registry = {
 }
 ```
 
-**Key Features:**
-- **Registry System**: Predefined benchmark specifications
-- **Specialized Downloaders**: Automated acquisition from official sources  
-- **Format Parsers**: Handle benchmark-specific data formats (CAFA5, PDBch, JSON)
-- **CLI Integration**: `profuse benchmark list/show/run` commands
-- **Bundled Ontologies**: Include GO ontology and IA files for reproducible evaluation
+**Components:**
+- **Registry**: benchmark specifications
+- **Downloaders**: download of registered benchmarks
+- **Format Parsers**: benchmark-specific data formats (CAFA5, PDBch, JSON)
+- **CLI**: `profuse benchmark list/show/run` commands
+- **Bundled Ontologies**: GO ontology and IA files used in evaluation
 
 **Benchmarking Workflow**:
 1. **Train baseline** on benchmark training set using `python profuse/baseline.py`
 2. **Generate predictions** for test set
 3. **Collect predictions** for multiple GO aspects using `profuse collect-predictions`
 4. **Evaluate** using `profuse benchmark run` with bundled GO ontology and IA files
-5. **Compare** performance across different methods using standardized metrics
+5. **Compare** methods on the same metrics
 
 ## Command-Line Interface (CLI)
 
-profuse provides a comprehensive CLI (`profuse/cli.py`) for all major operations:
+Commands of the CLI (`profuse/cli.py`):
 
 ```bash
 # Main CLI commands
@@ -460,7 +447,7 @@ profuse_commands = {
     "download-dataset": "Download UniProt, GO, GOA, PDB, benchmarks",
     "create-dataset": "Build custom protein datasets with filtering",
     "create-split": "Create train/val/test splits with various strategies",
-    "train-baseline": "Train alignment-based baseline models (legacy)",
+    "train-baseline": "Train alignment-based baseline models",
     "evaluate": "Evaluate predictions against ground truth",
     "benchmark": "Work with registered benchmark datasets",
     "collect-predictions": "Combine multi-aspect predictions"
@@ -474,18 +461,11 @@ benchmark_subcommands = {
 }
 ```
 
-**CLI Design Principles:**
-- **Intuitive**: Simple, verb-noun command structure
-- **Composable**: Commands work together in pipelines
-- **Documented**: Built-in help for all commands and options
-- **Validated**: Parameter validation before execution
-- **Reproducible**: Explicit versioning and configuration
-
-For detailed usage, see the [Quick Start Guide](quickstart.md).
+Every command takes `--help`. For usage, see the [Quick Start Guide](quickstart.md).
 
 ## Configuration System
 
-profuse uses Hydra for hierarchical configuration management:
+Models are composed from Hydra configs, for example:
 
 ```yaml
 # model/esm_classifier.yaml
@@ -512,11 +492,9 @@ fusion: null
 
 ## Evaluation Module Architecture
 
-The evaluation module (`profuse/evaluation/`) provides comprehensive assessment capabilities aligned with community standards, focusing purely on metrics calculation, validation, and reporting.
+The evaluation module (`profuse/evaluation/`) computes metrics, validates inputs and writes reports.
 
-### Metrics Framework
-
-profuse implements a comprehensive suite of evaluation metrics commonly used in protein function prediction:
+### Metrics
 
 ```python
 evaluation_metrics = {
@@ -530,8 +508,6 @@ evaluation_metrics = {
     "Specificity": "True negatives / (True negatives + False positives)"
 }
 ```
-
-
 
 ## Extension Points
 
@@ -567,17 +543,3 @@ def load_custom_format(path: Path) -> ProteinDataset:
 # Register with loader registry
 register_loader("custom_format", load_custom_format)
 ```
-
-## Performance Considerations
-
-**Memory Management**: Efficient handling of large protein datasets and embeddings
-
-**Batch Processing**: Optimized batch sizes for different model components
-
-**Caching**: Smart caching of embeddings and processed datasets
-
-**GPU Utilization**: Efficient tensor operations and memory usage
-
-**Parallel Processing**: Multi-worker data loading and distributed training support
-
-This architecture enables profuse to serve as a comprehensive platform for protein function prediction research while maintaining the flexibility needed for novel method development and evaluation.

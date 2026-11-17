@@ -19,7 +19,7 @@ resolvers and combiners.
 
 You need, for each GO aspect:
 
-1. **Model predictions**, one CSV per seed, e.g. from `python -m profuse.inference` (see
+1. **Model predictions**, one CSV per seed, e.g. from `profuse inference` (see
    [Neural Model Training](neural_model_training.md)). Each file sits next to its label map,
    `<prediction>.go_terms_to_ids.json`, which +LD uses as its label space.
 2. **A DIAMOND baseline** trained on the reference proteins, and its predictions for the same queries (+WS only).
@@ -27,12 +27,12 @@ You need, for each GO aspect:
 
    ```bash
    # database from the training split (bit score x identity scoring is the default)
-   python -m profuse.baseline mode=train_eval baseline=diamond \
+   profuse baseline mode=train_eval baseline=diamond \
        baseline.k=300 baseline.e_value=0.001 baseline.sensitivity=sensitive \
        dataset=profuse-cafa5 dataset.aspect=MFO \
        baseline.work_dir=refs/diamond/MFO output_dir=refs/diamond/MFO/test_pred
    # predictions for your queries from that database
-   python -m profuse.baseline mode=inference baseline=diamond \
+   profuse baseline mode=inference baseline=diamond \
        baseline.k=300 baseline.e_value=0.001 baseline.sensitivity=sensitive \
        dataset.fasta_path=queries_MFO.fasta dataset.aspect=MFO \
        baseline.work_dir=refs/diamond/MFO output_dir=predictions/diamond
@@ -189,12 +189,12 @@ run(model, "queries_MFO.fasta", "predictions/model_e5_ld/predictions_MFO.csv")
 
 The diffusion is linear in the prior (`F = K_seeds Y_seeds + K_queries prior` for a fixed graph). So this equals the
 mean of the five single-seed +LD predictions (up to floating-point rounding), provided they were diffused with the
-same queries, the same `batch_size` and the same label map. You can therefore also average existing single-seed +LD files with the 5-seed ensemble recipe. All
-seeds of one model share its label map.
+same queries, the same `batch_size` and the same label map. You can therefore also average existing single-seed +LD
+files with the 5-seed ensemble recipe. All seeds of one model share its label map.
 
 ## Hydra configuration
 
-The same ensembles run from `python -m profuse.ensemble`. Put the members in a config under
+The same ensembles run from `profuse ensemble`. Put the members in a config under
 `experiments/configs/ensemble_members/` (on the Hydra search path) and select a combiner:
 
 ```yaml
@@ -212,14 +212,14 @@ members:
 
 ```bash
 # + WS (DeepGOPlus weights; ensemble_combiner=weighted_sum gives the plain mean for seed ensembles)
-python -m profuse.ensemble ensemble_members=model_seed1_ws ensemble_combiner=deepgoplus \
+profuse ensemble ensemble_members=model_seed1_ws ensemble_combiner=deepgoplus \
     dataset=profuse-cafa5 dataset.aspect=MFO \
     inference.source=fasta inference.fasta_path=queries_MFO.fasta \
     exp_name=model_seed1_ws output_dir=predictions/model_seed1_ws
 
 # + LD (SPROF-GO combiner with the DIAMOND baseline's search; all queries are collected and
 # diffused in chunks of ensemble_combiner.combiner.batch_size, 5000)
-python -m profuse.ensemble ensemble_members=model_seed1 ensemble_combiner=sprofgo \
+profuse ensemble ensemble_members=model_seed1 ensemble_combiner=sprofgo \
     ensemble_combiner.reference_dir=refs/diamond/MFO \
     ensemble_combiner.label_map=predictions/model_seed1/predictions_MFO.go_terms_to_ids.json \
     ensemble_combiner.combiner.diffusion.aligner.k=300 ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive \

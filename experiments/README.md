@@ -22,7 +22,8 @@ Every experiment is the same five steps: **data → embeddings → train → pre
 seed at a time. The example trains MeanPoolMLP (an MLP on mean-pooled ESM-1b embeddings, the cheapest model of the
 paper) on profuse-cafa5 for MFO.
 
-**0. Setup.** Install profuse (`env.yml`, then `pip install -e .`) and run everything from the repository root.
+**0. Setup.** Install profuse in a Python 3.10 environment (`pip install -e ".[hf,training]"`) and run everything from the
+repository root.
 
 ```bash
 export WANDB_MODE=disabled
@@ -47,7 +48,7 @@ mkdir -p $TV/$r && ln -sf $(realpath $REL/$r)/{train,val}* $(realpath $REL/$r)/*
 
 ```bash
 MEAN=data/embeddings/profuse-cafa5-esm1b-all-residuemean
-python -m profuse.embed_protein dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null \
+profuse embed dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null \
   dataset.download_if_missing=false encoder=esm1b pooling=mean embedding.output_dir=$MEAN
 ```
 
@@ -57,7 +58,7 @@ python -m profuse.embed_protein dataset=profuse-cafa5 dataset.source=$REL/profus
 OBO=$REL/profuse-cafa5/go-basic.obo
 EXP=meanpoolmlp_min10_${a}_seed$S
 RUN=models/profuse-cafa5-l-min10/$A/$EXP
-python -m profuse.train model=esm_precomputed_preset \
+profuse train model=esm_precomputed_preset \
   dataset=profuse-cafa5 dataset.source=$TV/profuse-cafa5-L-min10 dataset.format=null dataset.dataset_name=null \
   dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A model.aspect=$A test=false \
   model.featuriser.precomputed_cfg.manifest_path=$MEAN/manifest.json \
@@ -73,7 +74,7 @@ rebuilds the model (`checkpoints/config.yaml`) and the label map (`go_terms_to_i
 **4. Predict** the test split of the release. The model predicts in its own label space.
 
 ```bash
-python -m profuse.inference inference.model_source=local inference.model_dir=$RUN/checkpoints \
+profuse inference inference.model_source=local inference.model_dir=$RUN/checkpoints \
   inference.model_filename=best_model.ckpt inference.source=dataset inference.split=test \
   inference.enforce_label_space_match=false inference.output_csv=$PWD/predictions/$EXP/predictions_$A.csv \
   +inference.dataset.source=$REL/profuse-cafa5 +inference.dataset.format=null +inference.dataset.dataset_name=null \
@@ -132,8 +133,8 @@ Start from the example above, or from the paper's command for the closest model
 
 Before you trust a number:
 
-- **Print the config.** Append `--cfg job` to a `python -m profuse.*` command to see the composed config without
-  running it. The config of a finished run is `checkpoints/config.yaml`.
+- **Print the config.** Append `--cfg job` to a `profuse train|inference|baseline|ensemble|embed` command to see the composed config
+  without running it. The config of a finished run is `checkpoints/config.yaml`.
 - **Same test set, ontology and IA** for every model you compare: the release's `test_annotations.tsv`,
   `go-basic.obo` and `IA.txt`. The weighted metrics change with the IA file.
 - **Label space from the training data.** Train from a train/validation view (step 1), or the label space also
@@ -165,9 +166,10 @@ Before you trust a number:
 
 ## Conventions
 
-- Commands run from the repository root. The Hydra entry points are Python modules (`python -m profuse.train`,
-  `profuse.inference`, `profuse.baseline`, `profuse.ensemble`, `profuse.embed_protein`); `profuse` is the click CLI
-  (`python -m profuse.cli`).
+- Commands run from the repository root. `profuse train`, `profuse inference`, `profuse baseline`, `profuse ensemble`
+  and `profuse embed` run the Hydra entry points `profuse.train`, `profuse.inference`, `profuse.baseline`,
+  `profuse.ensemble` and `profuse.embed_protein` (as `python -m <module>`) and take Hydra overrides; `profuse
+  evaluate` and the other commands take options.
 - Select GPUs with `CUDA_VISIBLE_DEVICES`. Set `WANDB_MODE=disabled` (or `offline`) to run without a W&B account.
 - Aspects are `BPO`, `CCO` and `MFO`; run names carry the aspect in lower case and the seed
   (`<model>_<aspect>_seed<N>`).

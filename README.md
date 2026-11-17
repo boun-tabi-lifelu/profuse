@@ -67,26 +67,21 @@ If unset, profuse uses `./data` (or config defaults from `profuse/conf/env/defau
 - `profuse create-split`: split creation (CLI)
 - `python -m profuse.create_split`: Hydra-based split creation
 - `python -m profuse.data_pipeline`: end-to-end dataset+split pipeline
-- `python -m profuse.embed_protein`: embedding generation (protein or residue level)
+- `profuse embed`: embedding generation (protein or residue level)
 
 ### Models and Training
-- Neural training entrypoint: `python -m profuse.train`
-- Baseline training entrypoint: `python -m profuse.baseline` or `profuse train-baseline`
-- Ensemble entrypoint: `python -m profuse.ensemble`
-
-Model/config modules:
-- Library defaults: `profuse/conf/`
-- Experiment presets: `experiments/configs/`
-- Script wrappers: `experiments/scripts/`
+- Neural training entrypoint: `profuse train`
+- Baseline training entrypoint: `profuse baseline` or `profuse train-baseline`
+- Ensemble entrypoint: `profuse ensemble`
 
 ### Evaluation
-- Flexible evaluation: `profuse evaluate`
-- Benchmark-aware evaluation: `profuse benchmark run`
+- Evaluation against ground-truth files: `profuse evaluate`
+- Evaluation on a registered benchmark: `profuse benchmark run`
 - Benchmark discovery/stats: `profuse benchmark list`, `profuse benchmark show`
 
-## How To Use profuse
+## Usage
 
-## 1. Create or download datasets
+### 1. Create or download datasets
 
 Download a benchmark:
 
@@ -117,7 +112,7 @@ Run the end-to-end pipeline (dataset creation + split):
 python -m profuse.data_pipeline pipeline=cafa5
 ```
 
-## 2. Create splits
+### 2. Create splits
 
 CLI split creation:
 
@@ -127,18 +122,17 @@ profuse create-split temporal --dataset cafa5_t0 --dataset-2 cafa5_t1 --dataset-
 ```
 
 Notes:
-- `sequence_similarity` uses MMseqs by default. CD-HIT is still available via `--sequence-backend cdhit`.
-- Similarity-based splits write legacy cumulative novelty subsets such as `lt_30`, `lt_40`, ... and a `test.csv` manifest.
+- `sequence_similarity` uses MMseqs by default; `--sequence-backend cdhit` selects CD-HIT.
+- Similarity-based splits write cumulative novelty subsets (`lt_30`, `lt_40`, ...) and a `test.csv` manifest.
 - MMseqs sequence splits also write disjoint difficulty buckets: `seq_hard`, `seq_medium`, `seq_easy`.
 - Structural similarity splits also write disjoint difficulty buckets: `struct_hard`, `struct_medium`, `struct_easy`.
-- For subset-only runs on existing splits, choose the reference scope with `--dataset-similarity-partition train` or `--dataset-similarity-partition train,val`.
-- For newly generated sequence/structural splits, keep the default `--test-subset-reference train` or use `--test-subset-reference train,val` to score test subsets against both generated train and val.
-For structural similarity splits, `--num-workers` controls parallel similarity
-search/filtering. Foldseek GPU search is enabled automatically when a CUDA
-device is visible; use `CUDA_VISIBLE_DEVICES=0` for one GPU or
-`CUDA_VISIBLE_DEVICES=0,1` for multiple GPUs. On GPU, start with
-`--num-workers 4` or `8`; on CPU-only runs, higher worker counts are often
-more effective.
+- For subset-only runs on existing splits, `--dataset-similarity-partition train` or `train,val` sets the reference partitions.
+- For newly generated sequence/structural splits, test subsets are scored against the generated train set
+  (`--test-subset-reference train`, the default) or against train and val (`--test-subset-reference train,val`).
+- For structural similarity splits, `--num-workers` sets the number of parallel similarity search/filtering workers.
+  Foldseek searches on GPU when a CUDA device is visible (`CUDA_VISIBLE_DEVICES=0` for one GPU,
+  `CUDA_VISIBLE_DEVICES=0,1` for several). On GPU, start with `--num-workers 4` or `8`; CPU-only runs often benefit from
+  more workers.
 
 Hydra split creation:
 
@@ -147,32 +141,31 @@ python -m profuse.create_split split_creation=cafa5_split
 python -m profuse.create_split split_creation=blastknn_split
 ```
 
-## 2.5 Create embeddings (optional)
+### 2.5 Create embeddings (optional)
 
 Protein-level embeddings:
 
 ```bash
-python -m profuse.embed_protein \
+profuse embed \
   dataset=profuse-cafa5 \
   encoder=esm1b \
   pooling=mean \
   +embed_protein=profuse_cafa5_esm1b
 ```
 
-Protein embeddings are the dense pooled case:
+Protein embeddings (one pooled vector per protein):
 - archive/shareable artifacts: `shard_*.pt`, `manifest.json`, `index.json`
 - optional protein-only interchange artifact: `embeddings.parquet`
-- simplest training path: `backend=in_memory` with `local_dir=$PROT_EMBED_DIR`
-- lower-RAM training path: `backend=memmap` with `local_dir=$PROT_EMBED_DIR`
+- training from RAM: `backend=in_memory` with `local_dir=$PROT_EMBED_DIR`
+- lower-RAM training: `backend=memmap` with `local_dir=$PROT_EMBED_DIR`
   and `cache_dir=$PROT_EMBED_DIR/cache`
 
-For protein embeddings, the archival directory is the source of truth. A
-memmap cache is derived runtime state and can be deleted/rebuilt.
+The archival directory is the source of truth; the memmap cache is derived from it and can be deleted and rebuilt.
 
 Residue-level embeddings:
 
 ```bash
-python -m profuse.embed_protein \
+profuse embed \
   --config-name embed_residue \
   dataset=profuse-cafa5 \
   encoder=esm1b \
@@ -180,22 +173,22 @@ python -m profuse.embed_protein \
   +embed_residue=profuse_cafa5_esm1b
 ```
 
-Residue embeddings now default to a low-RAM generation profile:
+Residue embedding generation defaults to a low-RAM profile:
 - `dataset.loader_profile=auto` resolves to `low_ram`
 - `embedding.shard_size=64` keeps shard buffers smaller during export
 - residue outputs are archival shards only; parquet export is not supported
 
-For training, keep the saved shards as the source of truth and point residue models at:
+For training, point residue models at the saved shards:
 - `manifest_path=$RES_EMBED_DIR/manifest.json`
 - `cache_dir=$RES_EMBED_DIR/cache`
 
-The training cache is intended for local consumption and can be deleted/rebuilt.
-The shard files plus `manifest.json`/`index.json` are the shareable artifacts.
+The shard files plus `manifest.json`/`index.json` are the shareable artifacts; the training cache is local and can be
+deleted and rebuilt.
 
 Hugging Face Hub upload during embedding generation:
 
 ```bash
-python -m profuse.embed_protein \
+profuse embed \
   dataset=profuse-cafa5 \
   encoder=esm1b \
   pooling=mean \
@@ -205,34 +198,33 @@ python -m profuse.embed_protein \
   embedding.hf_token=${HF_TOKEN}
 ```
 
-## 3. Train models (multiple approaches)
+### 3. Train models
 
-### A) Hydra model presets
+#### A) Hydra model presets
 
 ```bash
-python -m profuse.train model=deepgoplus dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_cafa3_mfo
-python -m profuse.train model=protein_go_fusion_transformer dataset=cafa3 dataset.aspect=BPO exp_name=protein_go_fusion_tf_cafa3_bpo
+profuse train model=deepgoplus dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_cafa3_mfo
+profuse train model=protein_go_fusion_transformer dataset=cafa3 dataset.aspect=BPO exp_name=protein_go_fusion_tf_cafa3_bpo
 ```
 
-For models that consume residue-level precomputed embeddings such as
-`deepgoplus_w_esm1b` and `structgnn_esm`, `dataset.loader_profile=auto` now
+For models that read residue-level precomputed embeddings, such as
+`deepgoplus_w_esm1b` and `structgnn_esm`, `dataset.loader_profile=auto`
 resolves to a low-RAM loader setup (`num_workers=0`, no persistent workers, no
-prefetch). Use `dataset.loader_profile=standard` only if you intentionally want
-more throughput and have enough host RAM.
+prefetch). `dataset.loader_profile=standard` gives more throughput at the cost of host RAM.
 
 For protein-precomputed models such as `esm_precomputed_preset` or
 `protein_go_fusion_precomputed`, use:
-- `backend=in_memory` when the pooled embedding table fits comfortably in RAM
-- `backend=memmap` when RAM is the bottleneck and you want a rebuildable local cache
+- `backend=in_memory` when the pooled embedding table fits in RAM
+- `backend=memmap` otherwise (a rebuildable local cache)
 
-### B) Preset config models (`*_preset.yaml`)
+#### B) Preset config models (`*_preset.yaml`)
 
 ```bash
-python -m profuse.train model=deepgoplus_preset dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_preset
-python -m profuse.train model=esm_mlp_preset dataset=profuse-cafa5 dataset.aspect=CCO exp_name=esm_mlp_preset
+profuse train model=deepgoplus_preset dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_preset
+profuse train model=esm_mlp_preset dataset=profuse-cafa5 dataset.aspect=CCO exp_name=esm_mlp_preset
 ```
 
-### C) Python builder APIs (`build_*` / build-preset style)
+#### C) Python builder APIs (`build_*` / build-preset style)
 
 ```python
 from profuse.models.sequential.deepgoplus import DeepGOPlusPresetConfig, build_deepgoplus
@@ -247,14 +239,14 @@ Other builder-style preset APIs include:
 - `build_embedding_mlp`
 - `build_deepfri`
 
-### C.1) Save trained models locally and/or push to HF Hub
+#### C.1) Save trained models locally and/or push to HF Hub
 
-`train.yaml` now supports explicit save/push controls under `save_model`.
+Save and push are controlled by `save_model` in `train.yaml`.
 
 Save locally only:
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -267,7 +259,7 @@ python -m profuse.train \
 Save and push to HF Hub:
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -280,7 +272,7 @@ python -m profuse.train \
   save_model.token=${HF_TOKEN}
 ```
 
-### D) Baselines
+#### D) Baselines
 
 CLI baseline (single command):
 
@@ -291,7 +283,7 @@ profuse train-baseline mmseqs2 --dataset data/benchmarks/cafa5 --output predicti
 Hydra baseline:
 
 ```bash
-python -m profuse.baseline \
+profuse baseline \
   mode=train_eval \
   baseline.baseline_type=diamond \
   dataset.dataset_name=cafa3 \
@@ -302,7 +294,7 @@ python -m profuse.baseline \
 Push baseline artifacts to HF Hub:
 
 ```bash
-python -m profuse.baseline \
+profuse baseline \
   mode=train_eval \
   baseline=mmseqs2 \
   dataset.dataset_name=cafa5 \
@@ -316,7 +308,7 @@ python -m profuse.baseline \
 Load baseline artifacts from HF Hub for inference:
 
 ```bash
-python -m profuse.baseline \
+profuse baseline \
   mode=inference \
   baseline=mmseqs2 \
   baseline.load_from_hub=true \
@@ -328,7 +320,7 @@ python -m profuse.baseline \
 Load a neural model from HF Hub at inference time:
 
 ```bash
-python -m profuse.inference \
+profuse inference \
   inference.model_source=hf \
   inference.hf_repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
   inference.source=fasta \
@@ -336,7 +328,7 @@ python -m profuse.inference \
   inference.output_csv=predictions_hf.csv
 ```
 
-## 4. Evaluate and benchmark
+### 4. Evaluate and benchmark
 
 Evaluate against local ground truth:
 
@@ -344,7 +336,7 @@ Evaluate against local ground truth:
 profuse evaluate data/benchmarks/cafa5/dataset.json predictions/predictions.csv --save-dir results/eval
 ```
 
-Benchmark-aware evaluation (auto benchmark resources):
+Evaluate on a registered benchmark (downloaded if missing; its bundled `go-basic.obo` and `IA.txt` are used by default):
 
 ```bash
 profuse benchmark run cafa5 predictions/predictions.csv --split test --save-dir results/cafa5
@@ -357,10 +349,10 @@ profuse benchmark list
 profuse benchmark show cafa5
 ```
 
-## 5. Ensemble predictions
+### 5. Ensemble predictions
 
 ```bash
-python -m profuse.ensemble \
+profuse ensemble \
   ensemble_members=cafa3_deepgoplus_diamond_mfo \
   dataset=cafa3 \
   dataset.aspect=MFO \

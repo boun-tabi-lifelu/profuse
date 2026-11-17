@@ -13,7 +13,7 @@ conda activate profuse-env
 
 ## Install profuse
 
-### From source (recommended)
+### From source
 
 ```bash
 git clone https://github.com/boun-tabi-lifelu/profuse
@@ -38,7 +38,7 @@ pip install -e ".[dev]"       # test/dev extras
 
 ## External tools (workflow-dependent)
 
-Install the tools you plan to use:
+Each workflow needs only its own tools:
 - `cd-hit` (sequence-similarity splits)
 - `foldseek` (structural-similarity splits)
 - `blastp`, `diamond`, `mmseqs` (baseline models)
@@ -51,7 +51,7 @@ conda install -c bioconda -c conda-forge cd-hit foldseek blast diamond mmseqs2
 
 ## Environment variables
 
-Optional but recommended:
+Optional:
 
 ```bash
 export PROFUSE_DATA_DIR=/absolute/path/to/data

@@ -6,13 +6,13 @@ results, and the commands that use them, are in [experiments/paper_reproduction.
 
 ## How Hydra finds them
 
-The Hydra entry points `python -m profuse.train`, `profuse.inference`, `profuse.baseline`, `profuse.ensemble`,
-`profuse.embed_protein`, `profuse.data_pipeline` and `profuse.create_dataset` register a search-path plugin
+The Hydra entry points (`profuse train`, `profuse inference`, `profuse baseline`, `profuse ensemble`, `profuse embed`,
+and `python -m profuse.data_pipeline` and `python -m profuse.create_dataset`) register a search-path plugin
 (`profuse/utils/hydra_plugins.py`) that appends `experiments/configs/` to Hydra's search path, after `profuse/conf/`.
 Set `PROFUSE_EXPERIMENTS_CONFIG_PATH` to use another directory. A config in a group is then selected by its name:
 
 ```bash
-python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
+profuse ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 ```
 
 `--config-dir experiments/configs` does the same for one command.
@@ -21,8 +21,8 @@ python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 
 ```
 experiments/configs/
-├── dataset/              # benchmark datasets: cafa3, cafa3_s50, cafa5, cafa6, profuse-cafa5, profuse-cafa6,
-│                         #   pdb (PDBch), pdb_af, blast_knn; example.yaml is the template for a custom dataset
+├── dataset/              # example.yaml, the template for a custom dataset (the benchmark datasets ship with the
+│                         #   library in profuse/conf/dataset/)
 ├── dataset_creation/     # blastknn, cafa5, cafa6
 ├── embed_protein/        # profuse_cafa5_esm1b (protein-level ESM-1b store)
 ├── embed_residue/        # profuse_cafa5_esm1b (ESM-1b residue shards)
@@ -53,15 +53,16 @@ hierarchy constraint are library groups in `profuse/conf/`.
 | StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` (10 Å contact map) | [StructGNN](../paper_reproduction.md#structgnn-one-hot-esm-on-pdbch); [pdbch.md](../pdbch.md) |
 | +WS; +LD and seed ensemble + LD | `ensemble_members=homology_ws` with `ensemble_combiner=deepgoplus`; `ensemble_members=homology_ld` or `seed_ensemble` with `ensemble_combiner=sprofgo` | [homology combinations](../paper_reproduction.md#homology-combinations-ws-ld), [seed ensembles](../paper_reproduction.md#seed-ensembles-and-the-cafa-5-stacking) |
 
-Datasets: `dataset=profuse-cafa5` (every profuse-cafa5 release, with `dataset.source` pointing at it or at its
-train/validation view), `dataset=cafa3` (the profuse-cafa3 releases) and `dataset=pdb` (PDBch).
+Datasets (library configs in `profuse/conf/dataset/`): `dataset=profuse-cafa5` (every profuse-cafa5 release, with
+`dataset.source` pointing at it or at its train/validation view), `dataset=cafa3` (the profuse-cafa3 releases) and
+`dataset=pdb` (PDBch).
 
 The other model configs are not the paper's models. In particular: `model=esm_mlp_preset` runs ESM-2-8M live, not
 ESM-1b (MeanPoolMLP is `esm_precomputed_preset`), and the `protein_go_fusion_*` configs are not the LatentFusion
 architecture ([paper guide](../paper_reproduction.md#latentfusion-anc2vec-sbert-index)).
 
 To add your own model, copy the closest config to `model/<my_model>.yaml` and select it with `model=<my_model>`;
-`python -m profuse.train model=<my_model> --cfg job` prints what Hydra composes.
+`profuse train model=<my_model> --cfg job` prints what Hydra composes.
 
 ## Prediction heads
 
@@ -122,8 +123,8 @@ uses [512, 512] on min10 and [512] on min50, dropout 0.1. AttnPoolMLP with the S
 
 | Location | Purpose | Examples |
 |---|---|---|
-| `profuse/conf/` | Reusable library defaults | `dataset/default.yaml`, `prediction_head/common_mlp.yaml` |
-| `experiments/configs/` | Experiment-specific configs | `dataset/cafa3.yaml`, `split_creation/cafa5_split.yaml` |
+| `profuse/conf/` | Reusable library defaults and the benchmark datasets | `dataset/cafa3.yaml`, `prediction_head/common_mlp.yaml` |
+| `experiments/configs/` | Experiment-specific configs | `model/esm_precomputed_preset.yaml`, `split_creation/cafa5_split.yaml` |
 
 ## Library default templates
 

@@ -1,6 +1,6 @@
 # Split Creation Tutorial
 
-This tutorial explains split creation with:
+Splits can be created in four ways:
 - `profuse create-split` (CLI)
 - `python -m profuse.create_split` (Hydra)
 - `python -m profuse.data_pipeline` (end-to-end benchmark pipelines)
@@ -28,22 +28,22 @@ Hydra split creation uses the same builder as the CLI and supports:
 
 ## Output files
 
-Under split output directory, profuse writes files such as:
+In the split output directory, profuse writes:
 - `train.txt`, `val.txt`, `test.txt`
 - `train_annotations.tsv` / `val_annotations.tsv` / `test_annotations.tsv` (format-dependent)
 - `*_sequences.fasta` (if enabled)
 - `test.csv` when test subsets are produced
 - `test_<subset>.txt` and matching annotation / FASTA files for each named test subset
 
-For similarity-based splits, `test.csv` is the easiest way to consume subset membership:
-- legacy cumulative novelty columns remain available:
+For similarity-based splits, `test.csv` records subset membership:
+- cumulative novelty columns:
   - sequence: `seq_30`, `seq_40`, `seq_50`, ...
   - structure: `struct_30`, `struct_50`, ...
-- disjoint difficulty buckets are also written:
+- disjoint difficulty buckets:
   - MMseqs sequence splits: `seq_hard`, `seq_medium`, `seq_easy`
   - structural similarity splits: `struct_hard`, `struct_medium`, `struct_easy`
   - combined similarity splits: `easy`, `remote`, `intermediate`, `hard`
-- The reference scope used to score those subsets is configurable:
+- the reference set used to score these subsets:
   - subset-only runs on existing splits: `--dataset-similarity-partition train` or `train,val`
   - newly generated sequence/structural splits: `--test-subset-reference train` or `train,val`
 
@@ -59,15 +59,15 @@ profuse create-split sequence_similarity \
 
 Notes:
 - MMseqs is the default backend for `sequence_similarity`.
-- CD-HIT is still supported with `--sequence-backend cdhit`.
-- The traditional `lt_*` / `seq_*` cumulative novelty subsets are still written for compatibility.
-- MMseqs sequence splits additionally emit disjoint difficulty subsets:
+- CD-HIT is used with `--sequence-backend cdhit`.
+- The cumulative `lt_*` / `seq_*` novelty subsets are also written.
+- MMseqs sequence splits also write disjoint difficulty subsets:
   - `seq_hard`: similarity `< 0.30`
   - `seq_medium`: `0.30 <= similarity < 0.70`
   - `seq_easy`: `>= 0.70`
 - By default, test subset membership is scored against the generated `train` split.
-  Use `--test-subset-reference train,val` if you want novelty measured against
-  the full non-test reference set.
+  `--test-subset-reference train,val` measures novelty against the full non-test
+  reference set.
 
 Subset-only example against an existing benchmark split:
 
@@ -86,7 +86,7 @@ profuse create-split structural_similarity \
   --thresholds 0.6,0.8,0.95
 ```
 
-Structural similarity splits keep the cumulative `lt_*` subsets and also emit:
+Structural similarity splits write the cumulative `lt_*` subsets and:
 - `struct_hard`
 - `struct_medium`
 - `struct_easy`
@@ -96,9 +96,8 @@ maximum similarity to the selected non-test reference set. As with sequence
 splits, `--test-subset-reference train,val` switches generated structural test
 subsets from train-only scoring to train+val scoring.
 
-
 For the subset-only structural path used to score an existing `test` partition
-against `train`, increase CLI parallelism with `--num-workers`:
+against `train`, `--num-workers` sets the CLI parallelism:
 
 ```bash
 profuse create-split structural_similarity \
@@ -118,10 +117,9 @@ CUDA_VISIBLE_DEVICES=0 profuse create-split structural_similarity ...
 CUDA_VISIBLE_DEVICES=0,1 profuse create-split structural_similarity ...
 ```
 
-Practical tuning guidance:
-- On GPU, start with `--num-workers 4` or `8`.
-- Avoid very large worker counts on GPU, because this path launches multiple Foldseek searches and can saturate the same device.
-- On CPU-only runs, increasing `--num-workers` further is often more beneficial.
+Worker counts:
+- On GPU, start with `--num-workers 4` or `8`. This path launches several Foldseek searches on the same device, so large worker counts can saturate it.
+- On CPU-only runs, larger `--num-workers` values can be used.
 
 ### Temporal split (2-way)
 
@@ -227,14 +225,14 @@ python -m profuse.create_split \
 
 ## 3) End-to-end pipeline approach
 
-If your split should follow a standard benchmark protocol, run the pipeline:
+To create the datasets and the split of a benchmark in one run:
 
 ```bash
 python -m profuse.data_pipeline pipeline=cafa5
 python -m profuse.data_pipeline pipeline=blastknn
 ```
 
-This composes dataset creation and split creation from matching pipeline presets.
+Each pipeline composes a dataset-creation preset and a split-creation preset.
 
 ## 4) Python API approach
 
@@ -255,10 +253,3 @@ split.split_and_save(
     sequences=True,
 )
 ```
-
-## Practical guidance
-
-1. Use temporal splits for publication-grade benchmark reporting.
-2. Use sequence/structure similarity splits to stress-test generalization and consume
-   `test.csv` for explicit difficulty views.
-3. Keep split configs versioned in `experiments/configs/split_creation/` for reproducibility.

@@ -1,7 +1,7 @@
 Models Module
 =============
 
-The models module provides a comprehensive framework for protein function prediction, including alignment-based baselines and advanced neural architectures.
+The models module contains the alignment-based baselines and the components of the neural models.
 
 Overview
 --------
@@ -9,30 +9,28 @@ Overview
 profuse supports two categories of models:
 
 1. **Alignment-Based Baselines**: BLAST, DIAMOND, MMseqs2, and Naive frequency-based methods
-2. **Neural Models**: Modular architectures with featurizers, encoders, fusion layers, and prediction heads
+2. **Neural Models**: featurizers, encoders, fusion layers and prediction heads
 
 Baseline Models
 ---------------
 
-profuse provides built-in alignment-based baseline methods for protein function prediction.
-
 Available baselines:
 
-- **BLAST**: Gold standard seed-and-extend with Smith-Waterman gapped alignment
+- **BLAST**: Seed-and-extend with Smith-Waterman gapped alignment
 - **DIAMOND**: Double-indexed search with reduced amino acid alphabet
 - **MMseqs2**: Cascaded ungapped alignment with iterative profile searches
 - **Naive**: Frequency-based baseline using most common GO terms
 
-These can be trained using the CLI command::
+They are trained with the CLI command::
 
     profuse train-baseline [blast|diamond|mmseqs2|naive] --dataset <path> --output <path>
 
-For detailed usage, see :doc:`../quickstart`.
+For usage, see :doc:`../quickstart`.
 
 Neural Model Architecture
 -------------------------
 
-profuse's neural models follow a modular design with the following components.
+The neural models are assembled from the following components.
 
 Featurizers
 ^^^^^^^^^^^
@@ -60,7 +58,7 @@ Handle input protein representations including sequences, structures, and precom
 Encoders
 ^^^^^^^^
 
-Process protein representations with various neural architectures.
+Neural encoders of protein representations.
 
 .. automodule:: profuse.models.encoders
    :members:
@@ -82,7 +80,7 @@ Combine multimodal information from different protein representations.
 Pooling Modules
 ^^^^^^^^^^^^^^^
 
-Various pooling mechanisms for sequence and graph representations.
+Pooling for sequence and graph representations.
 
 .. automodule:: profuse.models.pooling
    :members:
@@ -93,7 +91,7 @@ Various pooling mechanisms for sequence and graph representations.
 Prediction Heads
 ^^^^^^^^^^^^^^^^
 
-Multi-label classification heads with various loss functions.
+Multi-label classification heads.
 
 .. automodule:: profuse.models.prediction_heads
    :members:
@@ -104,7 +102,7 @@ Multi-label classification heads with various loss functions.
 Loss Functions
 ^^^^^^^^^^^^^^
 
-Custom loss functions for protein function prediction.
+Loss functions for protein function prediction.
 
 .. automodule:: profuse.models.losses
    :members:
@@ -115,7 +113,7 @@ Custom loss functions for protein function prediction.
 Ensemble Models
 ^^^^^^^^^^^^^^^
 
-Combine predictions from multiple sources with flexible weighting strategies.
+Combine predictions from multiple sources with weighting strategies.
 
 .. automodule:: profuse.models.ensemble
    :members:

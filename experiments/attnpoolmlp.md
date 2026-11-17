@@ -103,7 +103,7 @@ section):
 
 ```bash
 EXP=attnpoolmlp_sprofgo_mcloss_${a}_seed$S
-python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.prior_predictions=predictions/$EXP/predictions_$A.csv \
+profuse baseline mode=train_eval baseline=label_diffusion baseline.prior_predictions=predictions/$EXP/predictions_$A.csv \
   dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
   dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A \
   exp_name=ld_sprofgo_$EXP baseline.work_dir=combined/ld_sprofgo_reference/$A output_dir=combined/ld_sprofgo/$EXP

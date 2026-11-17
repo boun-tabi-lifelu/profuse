@@ -1,24 +1,22 @@
 # Training Neural Models
 
-This tutorial documents neural training workflows in profuse with four complementary approaches:
+Neural models are trained with `profuse train`. A model can be specified in four ways:
 - Hydra component/model configs
 - Preset model configs (`*_preset.yaml`)
-- Builder-based preset APIs (`build_*`, sometimes called build-preset style)
+- Builder functions (`build_*`)
 - Direct Python orchestration
 
 ## Training entrypoint
 
-Primary entrypoint:
-
 ```bash
-python -m profuse.train ...
+profuse train ...
 ```
 
 Training config root: `profuse/conf/train.yaml`
 
-## Model component architecture
+## Model components
 
-Most models are built from reusable components:
+Most models are built from these components:
 - Protein encoder
 - Optional GO encoder
 - Optional fusion module
@@ -27,34 +25,29 @@ Most models are built from reusable components:
 - Optional featuriser / task transform
 
 Config sources:
-- Base library defaults: `profuse/conf/`
+- Library defaults: `profuse/conf/`
 - Experiment presets: `experiments/configs/`
 
-## Construction Path Guidance
+## Model construction
 
-The recommended canonical constructor path is `BaseModel.create(...)` (or
-`instantiate_model(...)` internally), because it centralizes model resolution,
-config normalization, and registry integration.
+The canonical constructor is `BaseModel.create(...)` (which calls `instantiate_model(...)`). It resolves the model, normalizes the config and looks up the model registry.
 
 Supported entrypoints:
-- `BaseModel.create(...)` with class/config references (recommended)
-- Direct model class construction (valid for explicit Python orchestration)
-- Preset builders like `build_protein_cnn(...)` and `build_embedding_mlp(...)`
+- `BaseModel.create(...)` with class or config references
+- Direct model class construction
+- Preset builders such as `build_protein_cnn(...)` and `build_embedding_mlp(...)`
 
-Edge cases to keep in mind:
-- Keep encoder and featuriser feature keys aligned for precomputed embeddings.
-- Prefer config-based loading for checkpoints when applying config overrides.
-- Preset builders are convenience wrappers; convert to full configs for complex
-  override scenarios and reproducible experiment tracking.
+Notes:
+- For precomputed embeddings, the encoder and featuriser feature keys must match.
+- When applying config overrides to a checkpoint, load it from its config.
+- Preset builders wrap the full configs; use the full configs for complex overrides and for experiment tracking.
 
-## 1) Hydra model config approach
-
-This is the standard workflow for reproducible experiments.
+## 1) Hydra model configs
 
 ### DeepGOPlus (sequence CNN)
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -64,7 +57,7 @@ python -m profuse.train \
 ### ProteinGOFusion (cross-modal protein + GO)
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=protein_go_fusion_transformer \
   dataset=cafa3 \
   dataset.aspect=BPO \
@@ -74,7 +67,7 @@ python -m profuse.train \
 ### StructGNN (DeepFRI-style structure GNN)
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=structgnn \
   dataset=pdb \
   dataset.aspect=MFO \
@@ -84,7 +77,7 @@ python -m profuse.train \
 ### Common overrides
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=CCO \
@@ -96,19 +89,16 @@ python -m profuse.train \
 
 ### Residue-precomputed models
 
-For models that consume saved residue embeddings, profuse now defaults
-`dataset.loader_profile=auto` to a low-RAM loader configuration:
+For models that consume saved residue embeddings, `dataset.loader_profile=auto` resolves to a low-RAM loader configuration:
 - `num_workers=0`
 - `persistent_workers=false`
 - `prefetch_factor=null`
 - `pin_memory=false`
 
-For high-throughput shuffled training, prefer the `pt_files` residue backend on
-in a separate `cache_dir`. Example:
-fast storage and use multiple DataLoader workers. Example:
+For high-throughput shuffled training, use the `pt_files` residue backend on fast storage, in a separate `cache_dir`, with multiple DataLoader workers:
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus_w_esm1b \
   dataset=profuse-cafa5 \
   dataset.aspect=MFO \
@@ -122,20 +112,11 @@ python -m profuse.train \
   exp_name=deepgoplus_w_esm1b_mfo
 ```
 
-Use `hdf5` for compact single-file conversion/inspection, `lmdb` for a single
-key-value deployment artifact, `memmap` for a simple local contiguous cache, and
-prebatched caches when fixed batch composition is acceptable and input loading
-still dominates training.
-If you want higher dataloader throughput and can afford the RAM with any residue
-backend, switch back to:
+`dataset.loader_profile=standard` applies to any residue backend when host RAM allows more loader concurrency. The other residue backends (`hdf5`, `lmdb`, `memmap`, prebatched caches) are described in [Embedding Creation](embedding_creation.md).
 
-```bash
-dataset.loader_profile=standard
-```
+## 2) Preset configs (`*_preset.yaml`)
 
-## 2) Preset config approach (`*_preset.yaml`)
-
-Preset configs simplify model selection with fewer moving parts.
+Preset configs expose a reduced set of model parameters.
 
 Available examples in `experiments/configs/model/`:
 - `deepgoplus_preset.yaml`
@@ -143,10 +124,8 @@ Available examples in `experiments/configs/model/`:
 - `esm_precomputed_preset.yaml`
 - `interlabelgo_preset.yaml`
 
-### Example
-
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus_preset \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -155,9 +134,9 @@ python -m profuse.train \
 
 These preset configs map to builder-style APIs internally.
 
-## 3) Builder-based preset approach (`build_*`)
+## 3) Builder functions (`build_*`)
 
-profuse exposes Python builders for preset-like model construction:
+Python builders for preset-style model construction:
 - `build_protein_cnn`
 - `build_esm_mlp`
 - `build_protein_layer_fusion`
@@ -194,9 +173,9 @@ preset = ESMMLPPresetConfig(
 model = build_esm_mlp(preset)
 ```
 
-## 4) Direct Python orchestration approach
+## 4) Direct Python orchestration
 
-Use this when you want full control over config composition in code.
+Configs can also be composed in Python:
 
 ```python
 from omegaconf import OmegaConf
@@ -206,7 +185,7 @@ from profuse.models.lightning_module import BaseLightningModule
 
 cfg = OmegaConf.load("profuse/conf/train.yaml")
 cfg.model = OmegaConf.load("experiments/configs/model/deepgoplus.yaml")
-cfg.dataset = OmegaConf.load("experiments/configs/dataset/cafa3.yaml")
+cfg.dataset = OmegaConf.load("profuse/conf/dataset/cafa3.yaml")
 cfg.dataset.aspect = "MFO"
 cfg.exp_name = "deepgoplus_python_api"
 
@@ -223,7 +202,7 @@ trainer = Trainer(**cfg.trainer)
 trainer.fit(module, loader)
 ```
 
-## Component-level customization example
+## Component-level model config
 
 Create `experiments/configs/model/my_model.yaml`:
 
@@ -252,15 +231,15 @@ task_transform: null
 Train it:
 
 ```bash
-python -m profuse.train model=my_model dataset=cafa3 dataset.aspect=MFO exp_name=my_model_run
+profuse train model=my_model dataset=cafa3 dataset.aspect=MFO exp_name=my_model_run
 ```
 
-## Save model locally / HF Hub and load for inference
+## Saving models locally or to the HF Hub, and inference
 
 ### Save locally only
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -273,7 +252,7 @@ python -m profuse.train \
 ### Push to HF Hub
 
 ```bash
-python -m profuse.train \
+profuse train \
   model=deepgoplus \
   dataset=cafa3 \
   dataset.aspect=MFO \
@@ -286,10 +265,10 @@ python -m profuse.train \
   save_model.token=${HF_TOKEN}
 ```
 
-### Run inference from HF Hub model
+### Run inference from an HF Hub model
 
 ```bash
-python -m profuse.inference \
+profuse inference \
   inference.model_source=hf \
   inference.hf_repo_id=your-org/profuse-deepgoplus-cafa3-mfo \
   inference.source=fasta \
@@ -297,20 +276,20 @@ python -m profuse.inference \
   inference.output_csv=predictions_hf.csv
 ```
 
-`inference.hf_repo_id` accepts the usual Hugging Face repo id form, for example `organization-name/model-name`.
+`inference.hf_repo_id` takes a Hugging Face repo id, for example `organization-name/model-name`.
 
-The HF loader now supports two artifact layouts:
+The HF loader accepts two artifact layouts:
 
-- Preferred Hub layout: `config.json` + `pytorch_model.safetensors`
-- Compatible BaseModel layout: `config.yaml` + `model.pt`
+- Hub layout: `config.json` + `pytorch_model.safetensors`
+- BaseModel layout: `config.yaml` + `model.pt`
 
-The preferred layout is what `save_pretrained()` / `push_to_hub()` produce. It should be used for new shared models because it preserves the Hub-oriented config payload, including `model_key` for registry-based reconstruction.
+`save_pretrained()` / `push_to_hub()` write the Hub layout, which stores the Hub config payload, including `model_key` for registry-based reconstruction; use it for shared models.
 
-For dataset-based inference with `model_source=hf`, set `inference.dataset=...` explicitly because there is no local training `config.yaml` fallback.
+For dataset-based inference with `model_source=hf`, set `inference.dataset=...` explicitly, since there is no local training `config.yaml` to fall back on.
 
-## Evaluate/benchmark trained models
+## Evaluating trained models
 
-After training (`cfg.test=true` by default in `train.yaml`), predictions are saved under run outputs.
+With `cfg.test=true` (the default in `train.yaml`), predictions are saved under the run outputs after training.
 
 Evaluate on a registered benchmark:
 
@@ -318,15 +297,10 @@ Evaluate on a registered benchmark:
 profuse benchmark run cafa3 predictions/cafa3/deepgoplus_s50/predictions_MFO_deepgoplus_s50.csv --save-dir results/cafa3/deepgoplus_s50/mfo
 ```
 
-Evaluate with custom ground truth path:
+Evaluate with a custom ground-truth path:
 
 ```bash
 profuse evaluate data/benchmarks/cafa3/dataset.json predictions/my_predictions.csv --save-dir results/custom_eval
 ```
 
-## Summary
-
-- Use Hydra configs for standard training and reproducibility.
-- Use preset configs for quick model iteration.
-- Use `build_*` preset builders for Python-native model construction.
-- Use direct Python orchestration when integrating profuse into custom pipelines.
+See [Evaluation](evaluation.md) for the evaluation options.

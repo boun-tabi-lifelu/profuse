@@ -1,35 +1,26 @@
 # Adding a New Model to profuse
 
-This comprehensive tutorial demonstrates how to add a custom deep learning model to profuse's modular architecture. You'll learn the complete workflow from defining model components to integrating with the training pipeline and deploying to Hugging Face Hub.
+This tutorial covers three ways of adding a model: composing existing components through configuration, writing a custom model class, and registering the model so that it can be saved to and loaded from the Hugging Face Hub.
 
-## Overview
+## Model components
 
-profuse's architecture is built on **composable components** that can be mixed and matched to create powerful protein function prediction models. This design philosophy allows you to:
-
-- **Reuse existing components**: Leverage pre-built encoders, pooling layers, and prediction heads
-- **Add custom components**: Implement novel architectures while maintaining compatibility
-- **Configure through YAML**: Define models declaratively without code changes
-- **Share on Hub**: Deploy models to Hugging Face Hub with one command
-
-### Model Architecture Components
-
-Every profuse model consists of five core components:
+A profuse model is composed of the following components:
 
 ```
 Input → Encoder → Pooling → Fusion → Prediction Head → Output
 ```
 
-1. **Encoder**: Transforms protein inputs (sequence/structure) into embeddings
-2. **Pooling**: Aggregates residue-level embeddings to protein-level (optional)
-3. **Fusion**: Combines multiple modalities or feature sources (optional)
-4. **Prediction Head**: Maps embeddings to GO term predictions
-5. **Loss Function**: Objective function for training (separate from model)
+1. **Encoder**: transforms protein inputs (sequence/structure) into embeddings
+2. **Pooling**: aggregates residue-level embeddings to protein level (optional)
+3. **Fusion**: combines multiple modalities or feature sources (optional)
+4. **Prediction Head**: maps embeddings to GO term predictions
+5. **Loss Function**: training objective (configured separately from the model)
 
-## Quick Start: Using Existing Components
+## Composing existing components
 
-Before building custom models, you can create powerful architectures by combining existing components through configuration files.
+Existing components can be combined through configuration files without new code.
 
-### Example 1: Simple ESM-MLP Model
+### Example 1: ESM-MLP
 
 Create a configuration file `conf/model/my_esm_model.yaml`:
 
@@ -37,11 +28,11 @@ Create a configuration file `conf/model/my_esm_model.yaml`:
 _target_: profuse.models.sequential.esm_mlp.build_esm_mlp
 cfg:
   _target_: profuse.models.sequential.esm_mlp.ESMMLPPresetConfig
-  esm_model: "ESM-2-150M"        # Larger ESM model
+  esm_model: "ESM-2-150M"
   layers: null                    # Use last layer
   layer_merge: concat
   pooling: mean                   # Mean pooling over residues
-  head_hidden: [1024, 512, 256]  # Deeper MLP head
+  head_hidden: [1024, 512, 256]   # MLP head hidden sizes
   head_dropout: 0.2
   finetune: false                 # Freeze ESM weights
   num_classes: ${dataset.num_classes}
@@ -50,12 +41,10 @@ cfg:
 
 Train with:
 ```bash
-python -m profuse.train model=my_esm_model dataset=blast_knn
+profuse train model=my_esm_model dataset=blast_knn
 ```
 
-### Example 2: Multi-Layer ESM with Concatenation
-
-Use multiple ESM layers for richer representations:
+### Example 2: Multi-layer ESM with concatenation
 
 ```yaml
 _target_: profuse.models.sequential.esm_mlp.build_esm_mlp
@@ -65,18 +54,18 @@ cfg:
   layers: [30, 31, 32, 33]       # Use last 4 layers
   layer_merge: concat             # Concatenate layer outputs
   pooling: mean
-  head_hidden: [2048, 1024, 512]  # Wider head for concatenated features
+  head_hidden: [2048, 1024, 512]  # Head for concatenated features
   head_dropout: 0.15
   finetune: false
   num_classes: ${dataset.num_classes}
   aspect: ${dataset.aspect}
 ```
 
-## Building Custom Models
+## Writing a custom model
 
-Now let's build a completely custom model from scratch. We'll create a **Bidirectional LSTM model** for protein function prediction.
+The example below implements a bidirectional LSTM model. `forward` takes a `BatchProteinInput` and returns a `BatchAnnotationOutput`, the input and output types used by the training pipeline.
 
-### Step 1: Define the Model Architecture
+### Step 1: Define the model
 
 Create `profuse/models/sequential/lstm_model.py`:
 
@@ -136,7 +125,7 @@ class LSTMModelConfig:
 
 @dataclass
 class LSTMModelPresetConfig:
-    """Beginner-friendly preset configuration."""
+    """Flat preset configuration used by build_lstm_model."""
     hidden_dim: int = 512
     num_layers: int = 2
     lstm_dropout: float = 0.3
@@ -385,7 +374,7 @@ class LSTMModel(HubBaseModel):
         }
 ```
 
-### Step 2: Create Configuration File
+### Step 2: Create the configuration file
 
 Create `profuse/conf/model/lstm_preset.yaml`:
 
@@ -405,27 +394,25 @@ cfg:
   id2label: null
 ```
 
-### Step 3: Train Your Model
+### Step 3: Train the model
 
 ```bash
 # Train on CAFA5 MFO
-python -m profuse.train model=lstm_preset dataset=cafa5 dataset.aspect=MFO
+profuse train model=lstm_preset dataset=cafa5 dataset.aspect=MFO
 
 # Train on BlastKNN
-python -m profuse.train model=lstm_preset dataset=blast_knn dataset.aspect=BPO
+profuse train model=lstm_preset dataset=blast_knn dataset.aspect=BPO
 
 # Custom training parameters
-python -m profuse.train model=lstm_preset dataset=cafa5 \
+profuse train model=lstm_preset dataset=cafa5 \
   model.cfg.hidden_dim=1024 \
   model.cfg.num_layers=3 \
   trainer.max_epochs=50
 ```
 
-## Advanced: Multi-Modal Models
+## Multi-modal models
 
-profuse excels at combining multiple modalities (sequence + structure, sequence + GO embeddings, etc.). Here's how to build a multi-modal model.
-
-### Example: Sequence + Structure Fusion
+The following sketch combines a sequence encoder and a structure encoder through a fusion module.
 
 Create `profuse/models/multimodal/seq_struct_model.py`:
 
@@ -505,21 +492,17 @@ head_config:
 aspect: ${dataset.aspect}
 ```
 
-## Model Registration and Hub Integration
+## Model registration and Hub integration
 
-### Unified Model Creation
+### Unified model creation
 
-Prefer `BaseModel.create(...)` when code needs to accept multiple model specifications through one interface.
-
-It supports:
+`BaseModel.create(...)` accepts several model specifications through one interface:
 
 - Hydra-style config objects
 - Registered model keys such as `"deepgoplus"` or `"embedding_mlp"`
 - Explicit model classes
 - Hub config payloads containing `model_key`
 - Full component-level `BaseModel` configs
-
-Examples:
 
 ```python
 from profuse.models.base_model import BaseModel
@@ -541,19 +524,19 @@ model = BaseModel.create(
 model = BaseModel.create(config=cfg)
 ```
 
-Using this entrypoint keeps direct class construction, config-driven construction, and deserialization on the same code path.
+Direct class construction, config-driven construction and deserialization all go through this entrypoint.
 
-### Hub Compatibility
+### Hub compatibility
 
-To make your model compatible with Hugging Face Hub:
+A model can be saved to and loaded from the Hugging Face Hub when it:
 
-1. **Inherit from `HubBaseModel`**: Provides `save_pretrained()` and `from_pretrained()` methods
-2. **Use `@register_model` decorator**: Registers model in profuse's model registry
-3. **Implement required methods**:
-   - `to_config_dict()`: Serialize model configuration
-   - `from_config_dict()`: Deserialize model from configuration
+1. **Inherits from `HubBaseModel`**, which provides `save_pretrained()` and `from_pretrained()`
+2. **Uses the `@register_model` decorator**, which adds it to the profuse model registry
+3. **Implements**:
+   - `to_config_dict()`: serialize the model configuration
+   - `from_config_dict()`: build the model from that configuration
 
-### Example: Complete Hub-Ready Model
+`LSTMModel` above implements both methods. A minimal skeleton:
 
 ```python
 from profuse.models.hub import register_model, HubBaseModel
@@ -588,9 +571,7 @@ class MyCustomModel(HubBaseModel):
         return cls(**cfg)
 ```
 
-### Saving to Hugging Face Hub
-
-After training, save your model:
+### Saving and loading
 
 ```python
 # In your training script
@@ -609,9 +590,9 @@ Artifact formats:
 - `save_pretrained()` writes `config.json` and `pytorch_model.safetensors`
 - `BaseModel.save(...)` writes `config.yaml` and `model.pt`
 
-Both layouts can now be reconstructed through the unified loader, including `from_pretrained(...)` and `python -m profuse.inference inference.model_source=hf ...`. For new Hub uploads, prefer `save_pretrained()` because it stores the Hub-native config payload and `model_key`.
+Both layouts are loaded by the unified loader, including `from_pretrained(...)` and `profuse inference inference.model_source=hf ...`. `save_pretrained()` also stores the Hub config payload and `model_key`, so it is the layout to use for Hub uploads.
 
-Load from Hub:
+Load from the Hub:
 
 ```python
 from profuse.models.hub import MODEL_REGISTRY
@@ -625,9 +606,9 @@ model = MODEL_REGISTRY["my_custom_model"].from_pretrained(
 predictions = model.predict(protein_input)
 ```
 
-## Testing Your Model
+## Testing the model
 
-### Unit Tests
+### Unit tests
 
 Create `tests/models/test_lstm_model.py`:
 
@@ -681,218 +662,38 @@ Run tests:
 pytest tests/models/test_lstm_model.py -v
 ```
 
-### Integration Testing
+### Integration test
 
-Test with actual training:
+Train on a few batches:
 
 ```bash
 # Quick training test (3 batches)
-python -m profuse.train model=lstm_preset dataset=blast_knn \
+profuse train model=lstm_preset dataset=blast_knn \
   trainer.limit_train_batches=3 \
   trainer.limit_val_batches=3 \
   trainer.max_epochs=2
+
+# Run 1 batch of train/val/test
+profuse train model=my_model dataset=blast_knn \
+  trainer.fast_dev_run=true
 ```
 
-## Best Practices
+## Reference implementations
 
-### 1. Configuration Design
-
-**Good: Layered Configuration**
-```python
-@dataclass
-class ModelConfig:
-    encoder: EncoderConfig
-    head: HeadConfig
-    
-@dataclass  
-class ModelPresetConfig:
-    # User-friendly parameters
-    hidden_dim: int = 512
-```
-
-**Bad: Flat Configuration**
-```python
-@dataclass
-class ModelConfig:
-    encoder_hidden: int
-    encoder_layers: int
-    head_hidden: List[int]
-    # ... all parameters mixed
-```
-
-### 2. Component Reuse
-
-**Good: Reuse Existing Components**
-```python
-from profuse.models.encoders.sequence.esm import ESMProteinEncoder
-from profuse.models.prediction_heads.classifier import FunctionPredictionHead
-
-class MyModel(HubBaseModel):
-    def __init__(self):
-        self.encoder = ESMProteinEncoder(...)
-        self.head = FunctionPredictionHead(...)
-```
-
-**Bad: Reimplementing Everything**
-```python
-class MyModel(HubBaseModel):
-    def __init__(self):
-        # Custom ESM implementation (unnecessary)
-        self.encoder = MyCustomESM(...)
-```
-
-### 3. Input/Output Schemas
-
-**Good: Use profuse Schemas**
-```python
-def forward(self, protein_input: BatchProteinInput) -> BatchAnnotationOutput:
-    embeddings = self.encoder(protein_input)
-    return self.head(embeddings)
-```
-
-**Bad: Custom Schemas**
-```python
-def forward(self, sequences: List[str], ids: List[str]) -> torch.Tensor:
-    # Custom format incompatible with pipeline
-    pass
-```
-
-### 4. Error Handling
-
-```python
-def forward(self, protein_input: BatchProteinInput):
-    # Validate inputs
-    if not protein_input.sequences:
-        raise ValueError("Empty sequences in BatchProteinInput")
-    
-    # Check feature availability
-    if "structure" in protein_input.features:
-        struct_emb = self.struct_encoder(protein_input)
-    else:
-        raise ValueError("Structure features required but not provided")
-    
-    # ... rest of forward pass
-```
-
-## Common Patterns
-
-### Pattern 1: Encoder-Pooler-Head
-
-Most common architecture for sequential models:
-
-```python
-class EncoderPoolerHead(HubBaseModel):
-    def __init__(self, encoder, pooler, head):
-        self.encoder = encoder  # Residue-level encoding
-        self.pooler = pooler    # Protein-level aggregation
-        self.head = head        # Prediction
-    
-    def forward(self, x):
-        residue_emb = self.encoder(x)      # (B, L, D)
-        protein_emb = self.pooler(residue_emb)  # (B, D)
-        logits = self.head(protein_emb)    # (B, num_classes)
-        return logits
-```
-
-### Pattern 2: Multi-Encoder Fusion
-
-Combining multiple encoders:
-
-```python
-class MultiEncoderModel(HubBaseModel):
-    def __init__(self, encoders, fusion, head):
-        self.encoders = nn.ModuleList(encoders)
-        self.fusion = fusion
-        self.head = head
-    
-    def forward(self, x):
-        embeddings = [enc(x) for enc in self.encoders]
-        fused = self.fusion(*embeddings)
-        return self.head(fused)
-```
-
-## Debugging Tips
-
-### 1. Check Model Output Shapes
-
-```python
-# Add shape assertions
-output = self.encoder(x)
-assert output.shape == (batch_size, seq_len, hidden_dim), \
-    f"Expected (B, L, D), got {output.shape}"
-```
-
-### 2. Visualize Model Architecture
-
-```python
-from torchinfo import summary
-
-model = LSTMModel.from_config(config)
-summary(model, input_size=(4, 100, 23))  # (batch, seq_len, features)
-```
-
-### 3. Test with Small Data
-
-```bash
-# Test with limited batches
-python -m profuse.train model=my_model dataset=blast_knn \
-  trainer.fast_dev_run=true  # Run 1 batch of train/val/test
-```
-
-### 4. Enable Detailed Logging
-
-```python
-import logging
-logging.basicConfig(level=logging.DEBUG)
-
-# Or in config
-logger:
-  level: DEBUG
-```
-
-## Example Gallery
-
-For more complex architectures and tested implementations, refer to the models in the profuse codebase:
-
-### Example 1: CNN-Based Model (ProteinCNN, the DeepGOPlus CNN)
-
-See the full implementation in [`profuse/models/sequential/protein_cnn.py`](../../../profuse/models/sequential/protein_cnn.py) which demonstrates:
-- Multi-kernel 1D CNN encoder for protein sequences
-- Configurable prediction heads with dropout
-- Integration with the feature extraction pipeline
-- Proper use of `@register_model` decorator
-
-### Example 2: Transformer-Based Model (ESM-MLP)
-
-See [`profuse/models/sequential/esm_mlp.py`](../../../profuse/models/sequential/esm_mlp.py) for:
-- Using pre-trained ESM embeddings
-- Layer selection and merging strategies
-- Fine-tuning vs. frozen encoders
-- Pooling strategies for residue-level features
-
-### Example 3: Protein-GO Fusion Model (ProteinGOFusion)
-
-See [`profuse/models/sequential/protein_go_fusion.py`](../../../profuse/models/sequential/protein_go_fusion.py) for:
-- A protein branch and a GO-term branch, each with its own featuriser and encoder
-- Fusion modules that score proteins against GO-term embeddings (LatentFusion, CrossAttnFusion)
-- GO-term representations: learnt index embeddings, anc2vec and SBERT
-
-For creating your own custom model, you can start with the LSTM example provided earlier in this tutorial and adapt it to your needs.
+- [`profuse/models/sequential/protein_cnn.py`](../../../profuse/models/sequential/protein_cnn.py) (ProteinCNN, the DeepGOPlus CNN): multi-kernel 1D CNN encoder for protein sequences, configurable prediction head with dropout, featuriser integration, `@register_model`.
+- [`profuse/models/sequential/esm_mlp.py`](../../../profuse/models/sequential/esm_mlp.py) (ESM-MLP): pre-trained ESM embeddings, layer selection and merging, fine-tuned or frozen encoders, pooling of residue-level features.
+- [`profuse/models/sequential/protein_go_fusion.py`](../../../profuse/models/sequential/protein_go_fusion.py) (ProteinGOFusion): a protein branch and a GO-term branch, each with its own featuriser and encoder; fusion modules that score proteins against GO-term embeddings (LatentFusion, CrossAttnFusion); GO-term representations from learnt index embeddings, anc2vec and SBERT.
 
 ## Troubleshooting
 
-### Issue: "Model not found in registry"
-
-**Solution**: Ensure you've registered your model:
+**"Model not found in registry"**: the model class is missing the decorator:
 ```python
-@register_model("my_model")  # Don't forget this!
+@register_model("my_model")
 class MyModel(HubBaseModel):
     pass
 ```
 
-### Issue: "Shape mismatch in prediction head"
-
-**Solution**: Check encoder output dimension matches head input:
+**"Shape mismatch in prediction head"**: the encoder output dimension must equal the head input dimension:
 ```python
 # Encoder output
 encoder_output_dim = encoder.output_dim
@@ -901,61 +702,27 @@ encoder_output_dim = encoder.output_dim
 head = FunctionPredictionHead(input_dim=encoder_output_dim, ...)
 ```
 
-### Issue: "Config not found"
-
-**Solution**: Verify YAML file location and Hydra search path:
+**"Config not found"**: check the YAML location and the Hydra search path:
 ```bash
 # Config should be in profuse/conf/model/
 ls profuse/conf/model/my_model.yaml
 
 # Test config loading
-python -m profuse.train model=my_model --cfg job
+profuse train model=my_model --cfg job
 ```
 
-### Issue: "Out of memory during training"
-
-**Solutions**:
+**Out of memory during training**: reduce the batch size or use mixed precision:
 ```yaml
-# Reduce batch size
 dataset:
-  batch_size: 16  # Lower value
+  batch_size: 16
 
-# Enable gradient checkpointing
-model:
-  encoder:
-    gradient_checkpointing: true
-
-# Use mixed precision
 trainer:
   precision: 16
 ```
 
-## Next Steps
-
-After building your custom model:
-
-1. **Evaluate performance**: Use `profuse evaluate` to benchmark on test sets
-2. **Hyperparameter tuning**: Create sweep configurations with Hydra
-3. **Share on Hub**: Push successful models to `huggingface.co/profuse-models`
-4. **Document your work**: Add model cards and usage examples
-5. **Contribute back**: Submit PRs to add reusable components to profuse
-
-### Additional Resources
+## Further reading
 
 - [Model Architecture Overview](../architectural_overview.md)
-- [Training Guide](../quickstart.md)
+- [Quick Start](../quickstart.md)
 - [Evaluation Metrics](../modules/evaluation.rst)
-- [Hugging Face Hub Guide](https://huggingface.co/docs/hub/models)
-
-## Summary
-
-You've learned how to:
-
-Combine existing components through configuration  
-Build custom encoders and models from scratch  
-Create multi-modal fusion architectures  
-Register models for Hub deployment  
-Write comprehensive tests  
-Follow best practices and design patterns  
-
-profuse's modular architecture makes it easy to experiment with novel architectures while maintaining compatibility with the training pipeline, evaluation framework, and model hub ecosystem.
+- [Hugging Face Hub documentation](https://huggingface.co/docs/hub/models)

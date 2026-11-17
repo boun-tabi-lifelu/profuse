@@ -1,10 +1,10 @@
-# Plotting Tutorial
+# Plotting
 
-This tutorial covers how profuse generates evaluation plots, how view-based plots work, and how to inspect model performance across similarity bins or GO term slices such as depth, IC, and frequency.
+This page describes the evaluation plots, view-based plots, and plots of performance across similarity bins or GO term slices (depth, IC, frequency).
 
-## What plotting supports
+## Plots written by `--plot`
 
-When you pass `--plot` to `profuse evaluate` or `profuse benchmark run`, profuse now produces:
+With `--plot`, `profuse evaluate` and `profuse benchmark run` produce:
 
 - Per-view plots for each saved evaluation directory.
 - Precision-recall curves per ontology, with iso-F lines and the F_max point marked.
@@ -69,13 +69,13 @@ results/
       view_term_depth_fmax.pdf
 ```
 
-Each figure is saved as both `.png` and `.pdf`. profuse no longer emits a single bundled `report.pdf`.
+Each figure is saved as both `.png` and `.pdf`.
 
 ## Comparing models, seeds and test sets: `profuse plot-pr-curves`
 
-The plots above show one evaluation directory at a time. To compare several models on the same axes, average
-repeated runs (seeds), or lay out several test sets side by side, use `profuse plot-pr-curves` on evaluation outputs you
-already have. It reads each run's `metrics_full.csv` and rescores nothing.
+The plots above show one evaluation directory at a time. `profuse plot-pr-curves` draws several models on the same axes,
+averages repeated runs (seeds), and lays out several test sets side by side, from existing evaluation outputs. It reads
+each run's `metrics_full.csv` and rescores nothing.
 
 - Each curve has one point per decision threshold. The default variant is IA-weighted (`pr_w`/`rc_w`, the quantities
   behind F_max,w and AUPR_w); `--variant unweighted` and `--variant micro` are also available. The weighted columns
@@ -88,8 +88,7 @@ already have. It reads each run's `metrics_full.csv` and rescores nothing.
   variant these are the proteins with at least one positive-IA ground-truth term, which can be fewer than the
   unweighted count. `n` is left out, with a warning, when the models of a panel (or the runs of a model) differ.
 - A `<stem>_summary.csv` written next to the figure gives, per model, ontology and test set: the number of runs and
-  evaluated proteins, the mean and SD of the per-run F_max and AUPR, and the max-F point of the plotted curve. Use it
-  to check the figure against your tables.
+  evaluated proteins, the mean and SD of the per-run F_max and AUPR, and the max-F point of the plotted curve.
 - The summary also gives the coverage at F_max: the fraction of the evaluated proteins with at least one prediction
   at that threshold. `fmax_coverage_mean` and `fmax_coverage_sd` use each run's own F_max threshold, and
   `curve_fmax_coverage` the max-F point of the plotted curve. Precision is averaged over the covered proteins only,
@@ -97,7 +96,7 @@ already have. It reads each run's `metrics_full.csv` and rescores nothing.
   precision computed on a subset of the test set.
 - Figures use seaborn's default theme (`darkgrid`) in its `paper` context.
 
-Quick comparison on one test set (patterns may use `{ontology}` and shell globs; one match per run):
+Comparison on one test set (patterns may use `{ontology}` and shell globs; one match per run):
 
 ```bash
 profuse plot-pr-curves \
@@ -153,7 +152,7 @@ Quote patterns that contain `{ontology}`: inside `[...]`, YAML would otherwise r
 
 ## CLI example: similarity-bin plots
 
-Use a test subset manifest to define view bins such as `seq_40` and `seq_50`.
+A test subset manifest defines view bins such as `seq_40` and `seq_50`.
 
 ```bash
 profuse benchmark run cafa3-s50 predictions.tsv \
@@ -171,7 +170,7 @@ This produces:
 
 ## CLI example: GO depth plots
 
-Use term filters to create GO depth slices and generate both per-slice and cross-slice plots.
+Term filters define GO depth slices; both per-slice and cross-slice plots are generated.
 
 ```bash
 profuse benchmark run cafa5 predictions.tsv \
@@ -185,7 +184,7 @@ This produces:
 - Slice-local plots under directories such as `results/cafa5_depth/plots/All_terms_depth_0_3/`
 - Cross-slice summaries under `results/cafa5_depth/plots/views/view_term_depth_fmax.*`
 
-You can do the same with:
+IC and frequency slices work the same way:
 
 ```bash
 --term-filters "ic:0-5;ic:5-max"
@@ -194,7 +193,7 @@ You can do the same with:
 
 ## Combined example: similarity plus GO depth
 
-You can combine subset views and term-slice views in one evaluation.
+Subset views and term-slice views can be combined in one evaluation.
 
 ```bash
 profuse evaluate \
@@ -216,11 +215,9 @@ This creates:
 - Subset-specific term-slice plots for `subset_seq_50_terms_depth_*`
 - Cross-view summaries under `results/cafa3_combo/plots/views/`
 
-## Notebook-style walkthrough
+## Python API
 
-The current docs build uses MyST Markdown, not an executable notebook runtime, so the cells below are notebook-friendly copy/paste blocks rather than live notebook cells.
-
-### Cell 1: imports
+### Imports
 
 ```python
 from pathlib import Path
@@ -232,7 +229,7 @@ from profuse.evaluation.plotting import (
 )
 ```
 
-### Cell 2: generate all plots from an existing results directory
+### Generate all plots from an existing results directory
 
 ```python
 results_dir = Path("results/cafa3_similarity")
@@ -240,7 +237,7 @@ saved = generate_all_plots(results_dir)
 sorted(saved)[:10]
 ```
 
-### Cell 3: regenerate only precision-recall curves
+### Regenerate only precision-recall curves
 
 ```python
 plot_pr_curves(
@@ -250,9 +247,9 @@ plot_pr_curves(
 )
 ```
 
-If you pass a single ontology, the explicit `output_path` is used directly and both `.png` and `.pdf` variants are written.
+With a single ontology, the explicit `output_path` is used directly and both `.png` and `.pdf` variants are written.
 
-### Cell 3b: compare models and seeds on one figure
+### Compare models and seeds on one figure
 
 ```python
 from profuse.evaluation.pr_curves import plot_pr_curve_grid
@@ -266,7 +263,7 @@ fig, summary = plot_pr_curve_grid(
 summary[["model", "ontology", "n_runs", "fmax_mean", "fmax_sd"]]
 ```
 
-### Cell 4: compare performance across similarity views
+### Compare performance across similarity views
 
 ```python
 plot_view_metric_comparison(
@@ -277,7 +274,7 @@ plot_view_metric_comparison(
 )
 ```
 
-### Cell 5: compare performance across GO depth slices
+### Compare performance across GO depth slices
 
 ```python
 depth_results = Path("results/cafa5_depth")
@@ -290,7 +287,7 @@ plot_view_metric_comparison(
 )
 ```
 
-### Cell 6: compare AUPR across GO depth slices
+### Compare AUPR across GO depth slices
 
 ```python
 plot_view_metric_comparison(
@@ -301,16 +298,11 @@ plot_view_metric_comparison(
 )
 ```
 
-## Choosing the right view
+## Views
 
-- Use subset views when you want to compare performance across sequence-similarity regimes or other protein-level partitions.
-- Use `depth` slices when you want to know whether a model is stronger on shallow versus specific GO terms.
-- Use `ic` slices when you want to compare common versus information-rich annotations.
-- Use `frequency` slices when you want support-based slices that are easy to interpret against dataset coverage.
+- Subset views compare performance across sequence-similarity regimes or other protein-level partitions (`view_subset_fmax.*`).
+- `depth` slices compare shallow and specific GO terms (`view_term_depth_fmax.*`).
+- `ic` slices compare common and information-rich annotations (`view_term_ic_fmax.*`).
+- `frequency` slices group terms by training support.
 
-## Practical recommendations
-
-1. Keep the same benchmark, OBO, IA source, and threshold settings when comparing view plots.
-2. Use `view_subset_fmax.*` to diagnose performance across similarity bins.
-3. Use `view_term_depth_fmax.*` or `view_term_ic_fmax.*` to diagnose performance across GO term difficulty.
-4. Inspect per-view precision-recall curves alongside the cross-view summary plots.
+View plots are comparable only when the benchmark, OBO, IA source and threshold settings are the same.

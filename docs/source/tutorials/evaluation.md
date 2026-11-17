@@ -1,15 +1,15 @@
-# Evaluation and Benchmarking Tutorial
+# Evaluation and Benchmarking
 
-This tutorial covers:
+This page covers:
 - `profuse evaluate` for path-based evaluation
-- `profuse benchmark` for registered benchmark workflows
-- Comparing different model components (baseline, neural, ensemble)
+- `profuse benchmark` for registered benchmarks
+- Comparing baseline, neural and ensemble predictions on the same benchmark
 
-## Two evaluation entrypoints
+## Evaluation entrypoints
 
-## 1) `profuse evaluate`
+### 1) `profuse evaluate`
 
-Use when you want explicit control over:
+Takes explicit inputs for:
 - ground-truth source
 - ontology file
 - IA file
@@ -24,11 +24,11 @@ profuse evaluate \
   --save-dir results/evaluate_run
 ```
 
-You can pass a single prediction file or a directory of prediction files.
+The predictions argument can be a single prediction file or a directory of prediction files.
 
-## 2) `profuse benchmark run`
+### 2) `profuse benchmark run`
 
-Use for registered benchmarks with standard resources.
+Evaluates on a registered benchmark with its standard resources.
 
 ```bash
 profuse benchmark run cafa5 predictions/my_model.csv --split test --save-dir results/cafa5_run
@@ -62,13 +62,13 @@ profuse benchmark show cafa5 --propagate
 - `--n-cpu`: parallelism
 - `--exclude-generic`: remove generic terms
 - `--exclude-terms`: explicit GO-term exclusion list
-- `--filter-by-predictions`: memory-saving evaluation mode
+- `--filter-by-predictions`: restrict the ground truth to proteins present in the predictions (reduces memory; may bias metrics)
 - `--term-filters`: stratified evaluation by `ic`, `depth`, or `frequency`
 - `--plot`: generate plots
 
-## Term-slice benchmarking
+## Term-slice evaluation
 
-Run stratified metrics by term properties:
+Compute metrics stratified by term properties:
 
 ```bash
 profuse benchmark run cafa5 predictions/my_model.csv \
@@ -83,15 +83,15 @@ Other examples:
 --term-filters "frequency:0-100;frequency:100-max"
 ```
 
-## Benchmarking components: baseline vs neural vs ensemble
+## Comparing baseline, neural and ensemble predictions
 
-Use a common benchmark split and compare outputs side-by-side.
+Evaluate all prediction files on the same benchmark split, with the same ontology and IA file.
 
 ### Step 1: Generate prediction files
 
-- Baseline: `profuse train-baseline ...` or `python -m profuse.baseline ...`
-- Neural: `python -m profuse.train ...`
-- Ensemble: `python -m profuse.ensemble ...`
+- Baseline: `profuse train-baseline ...` or `profuse baseline ...`
+- Neural: `profuse train ...`
+- Ensemble: `profuse ensemble ...`
 
 ### Step 2: Evaluate each prediction file on the same benchmark
 
@@ -103,11 +103,11 @@ profuse benchmark run cafa3 predictions/cafa3/ensemble/predictions_MFO_ensemble.
 
 ### Step 3: Compare metrics
 
-Inspect saved `metrics_best.csv` files under each results folder for direct comparison of Fmax, Smin, AUPR, and other metrics.
+Each results folder contains `metrics_best.csv` with Fmax, Smin, AUPR and the other metrics.
 
 ## Multi-aspect submission assembly
 
-When you have separate MFO/BPO/CCO prediction files:
+To combine separate MFO/BPO/CCO prediction files into one file:
 
 ```bash
 profuse collect-predictions \
@@ -118,20 +118,6 @@ profuse collect-predictions \
   --output-dir predictions/cafa5/mmseqs2
 ```
 
-## Practical recommendations
+## Plots
 
-1. Use `profuse benchmark run` for reproducible benchmark reporting.
-2. Use `profuse evaluate` for custom datasets or non-registered workflows.
-3. Keep ontology and IA choices fixed across model comparisons.
-4. Use term filters to diagnose where each component helps most.
-
-## Plotting follow-up
-
-For a dedicated walkthrough of:
-
-- per-view precision-recall curves
-- similarity-bin comparisons
-- GO depth / IC / frequency comparison plots
-- notebook-style plotting snippets
-
-see [Plotting Tutorial](plotting.md).
+Per-view precision-recall curves, similarity-bin comparisons, GO depth / IC / frequency comparison plots and Python plotting snippets are covered in [Plotting](plotting.md).

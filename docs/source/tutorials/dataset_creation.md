@@ -1,6 +1,6 @@
 # Dataset Creation Tutorial
 
-This tutorial covers dataset creation with all supported approaches:
+Datasets can be created in four ways:
 - `profuse create-dataset` (CLI)
 - `python -m profuse.create_dataset` (Hydra)
 - `python -m profuse.data_pipeline` (dataset + split pipeline)
@@ -54,7 +54,7 @@ profuse create-dataset \
   --max-workers 16
 ```
 
-### Useful options
+### Other options
 
 - `--go-strategy remove|replace|keep`: obsolete GO-term handling
 - `--disable-propagation`: disable GO propagation (enabled by default)
@@ -111,7 +111,7 @@ Pipeline configs live in `experiments/configs/pipeline/` and compose:
 
 ## 4) Python API approach
 
-Use `DatasetCreator` directly when embedding profuse in your own code.
+`DatasetCreator` can be called directly from Python:
 
 ```python
 from omegaconf import OmegaConf
@@ -146,10 +146,3 @@ creator = DatasetCreator(cfg)
 datasets = creator.create_datasets()
 print(f"Created {len(datasets)} datasets")
 ```
-
-## Recommended practice
-
-1. Start with CLI for quick validation.
-2. Move to Hydra presets for reproducible experiments.
-3. Use pipeline presets for benchmark-style dataset+split generation.
-4. Use Python API for custom orchestration in larger projects.

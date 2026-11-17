@@ -1,6 +1,6 @@
 # Ensemble Tests
 
-This directory contains comprehensive tests for the ensemble functionality.
+Tests of the ensemble module (`profuse.models.ensemble`).
 
 ## Test Files
 
