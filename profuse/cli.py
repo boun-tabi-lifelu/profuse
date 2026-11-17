@@ -1926,6 +1926,57 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
     )
 
 
+@cli.command("plot-pr-curves")
+@click.option("--spec", "spec_path", type=click.Path(exists=True, dir_okay=False),
+              help="YAML figure spec (models, runs per test-set column, styles); see profuse.evaluation.pr_curves.")
+@click.option("--run", "runs", multiple=True, metavar="LABEL=PATTERN[,PATTERN...]",
+              help="A model and its results (repeatable). PATTERN is a results directory or metrics_full.csv and may "
+                   "use {ontology} and globs, e.g. 'MLP=scores/mlp/seed*/{ontology}/All'. Several matches = runs "
+                   "(seeds), drawn as their per-threshold mean.")
+@click.option("--ontology", "ontologies", multiple=True, help="Ontologies to plot (repeatable; default BPO CCO MFO).")
+@click.option("--variant", type=click.Choice(["weighted", "unweighted", "micro"]), default=None,
+              help="Curve type: IA-weighted (default), unweighted or micro-averaged precision and recall.")
+@click.option("--title", default=None, help="Figure title.")
+@click.option("--output", "-o", required=True, type=click.Path(dir_okay=False),
+              help="Output figure path; .png and .pdf siblings are written, plus <stem>_summary.csv.")
+def plot_pr_curves_command(spec_path, runs, ontologies, variant, title, output):
+    """Plot precision-recall curves from saved evaluation results (metrics_full.csv).
+
+    Curves are drawn per ontology (and per test-set column with --spec); repeated runs of a model (seeds) are
+    averaged per threshold, while the summary CSV reports the mean and SD of the per-run F_max and AUPR.
+    """
+    from profuse.evaluation.plotting import _figure_output_paths
+    from profuse.evaluation.pr_curves import load_pr_spec, plot_pr_curve_grid
+
+    if bool(spec_path) == bool(runs):
+        raise click.UsageError("Give either --spec or one or more --run options.")
+    models = {}
+    for item in runs:
+        label, sep, patterns = item.partition("=")
+        if not sep or not label.strip() or not patterns.strip():
+            raise click.BadParameter(f"expected LABEL=PATTERN, got {item!r}", param_hint="--run")
+        # a label given more than once collects the patterns of all its --run options
+        models.setdefault(label.strip(), []).extend(p.strip() for p in patterns.split(",") if p.strip())
+    try:
+        kwargs = load_pr_spec(spec_path) if spec_path else dict(models=models, root=Path.cwd())
+        if ontologies:
+            kwargs["ontologies"] = [o for o in ontologies]  # `list` is shadowed by the `list` command here
+        if variant:
+            kwargs["variant"] = variant
+        if title:
+            kwargs["title"] = title
+        fig, summary = plot_pr_curve_grid(output_path=output, **kwargs)
+    except (ValueError, FileNotFoundError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    import matplotlib.pyplot as plt
+
+    plt.close(fig)
+    paths = _figure_output_paths(output)
+    summary_path = paths["png"].with_name(paths["png"].stem + "_summary.csv")
+    summary.to_csv(summary_path, index=False)
+    click.echo(f"Wrote {paths['png']}, {paths['pdf']} and {summary_path}")
+
+
 @cli.group()
 def benchmark():
     """Benchmark and evaluate models on registered datasets.
