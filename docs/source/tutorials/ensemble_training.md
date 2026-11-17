@@ -88,24 +88,26 @@ combiner:
 ```bash
 export PROFUSE_DATA_DIR=~/profuse/profuse_data/
 
-python profuse/ensemble.py \
+profuse ensemble \
+    ensemble_members=cafa3_deepgoplus_diamond_mfo \
     dataset=cafa3 \
     dataset.aspect=MFO \
-    ensemble_config=cafa3_deepgoplus_diamond_mfo \
-    output_path=predictions/cafa3/ensemble_diamond/predictions_MFO_ensemble.csv
+    exp_name=ensemble_diamond \
+    output_dir=predictions/cafa3/ensemble_diamond
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/ensemble_diamond/predictions_MFO_ensemble.csv \
+    predictions/cafa3/ensemble_diamond/predictions_MFO_ensemble_diamond.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     --save-dir results/cafa3/ensemble_diamond/mfo/
 ```
 
 - `dataset=cafa3 dataset.aspect=MFO`: the dataset to predict; it must match the dataset the members were trained on.
-- `ensemble_config=cafa3_deepgoplus_diamond_mfo`: the member config
+- `ensemble_members=cafa3_deepgoplus_diamond_mfo`: the member config
   `experiments/configs/ensemble_members/cafa3_deepgoplus_diamond_mfo.yaml`. The combiner is the default
   `weighted_sum`.
-- `output_path`: the file for the combined predictions.
+- `exp_name`, `output_dir`: the combined predictions are written to `<output_dir>/predictions_<aspect>_<exp_name>.csv`
+  (`..._1.csv`, `..._2.csv`, ... if the file exists).
 
 The member config combines a DeepGOPlus checkpoint with stored DIAMOND predictions (from
 [Training Alignment-Based Baselines](baseline_training.md)):
@@ -140,15 +142,16 @@ A neural model trained with `support_threshold=50` predicts only GO terms with a
 (633 terms for CAFA3 MFO, against 6393 in the full label map). Pass the same threshold to the dataset:
 
 ```bash
-python profuse/ensemble.py \
+profuse ensemble \
+    ensemble_members=cafa3_deepgoplus_diamond_s50_mfo \
     dataset=cafa3 \
     +dataset.support_threshold=50 \
     dataset.aspect=MFO \
-    ensemble_config=cafa3_deepgoplus_s50_diamond_mfo \
-    output_path=predictions/cafa3/ensemble_diamond_s50/predictions_MFO_ensemble_s50.csv
+    exp_name=ensemble_diamond_s50 \
+    output_dir=predictions/cafa3/ensemble_diamond_s50
 
 profuse benchmark run cafa3 \
-    predictions/cafa3/ensemble_diamond_s50/predictions_MFO_ensemble_s50.csv \
+    predictions/cafa3/ensemble_diamond_s50/predictions_MFO_ensemble_diamond_s50.csv \
     --n-cpu 8 \
     --go-obo $PROFUSE_DATA_DIR/benchmarks/cafa3/go.obo \
     --save-dir results/cafa3/ensemble_diamond_s50/mfo/
@@ -195,6 +198,7 @@ members:
   - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
     name: deepgoplus_s50
     weight: 0.40
+    id2label: null            # required key; null uses the model's own label map
     model:
       _target_: profuse.models.base_model.BaseModel.load_from_dir
       load_dir: models/cafa3/MFO/deepgoplus_s50/checkpoints
@@ -204,6 +208,7 @@ members:
   - _target_: profuse.models.ensemble.base.NeuralEnsembleMember
     name: esm_classifier_s50
     weight: 0.35
+    id2label: null
     model:
       _target_: profuse.models.base_model.BaseModel.load_from_dir
       load_dir: models/cafa3/MFO/esm_classifier_s50/checkpoints

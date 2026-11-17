@@ -48,4 +48,4 @@ Reusable defaults belong in `profuse/conf`; benchmark- or experiment-specific pr
 - **CLI**: direct execution and debugging.
 - **Hydra config composition**: reproducible runs and sweeps.
 - **Preset configs** (`*_preset.yaml`): model selection with a reduced set of parameters.
-- **Builder APIs** (`build_deepgoplus`, `build_esm_mlp`, etc.): model construction in Python code.
+- **Builder APIs** (`build_protein_cnn`, `build_embedding_mlp`, etc.): model construction in Python code.

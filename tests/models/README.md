@@ -35,36 +35,12 @@ Tests of the profuse model components.
 
 ## Running Tests
 
-### Using the Test Runner
-
-```bash
-# Run all model tests
-python tests/run_model_tests.py
-
-# Run specific test types
-python tests/run_model_tests.py --test-type esm
-python tests/run_model_tests.py --test-type encoders
-python tests/run_model_tests.py --test-type pooling
-python tests/run_model_tests.py --test-type prediction-heads
-
-# Run with verbose output
-python tests/run_model_tests.py --verbose
-
-# Run with coverage report
-python tests/run_model_tests.py --coverage
-
-# Run specific test files
-python tests/run_model_tests.py --test-files tests/test_esm_encoder.py
-```
-
-### Using pytest directly
-
 ```bash
 # Run all tests
 pytest tests/
 
 # Run specific test file
-pytest tests/test_esm_encoder.py
+pytest tests/models/test_esm_encoder.py
 
 # Run with verbose output
 pytest -v tests/

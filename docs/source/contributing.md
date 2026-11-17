@@ -83,11 +83,11 @@ open _build/html/index.html
 pytest tests/data/test_downloaders.py -v
 
 # Debug failing tests
-pytest tests/data/test_downloaders.py::TestGOADownloader::test_parse_goa -v -s
+pytest tests/data/test_downloaders.py::TestGOADownloaderAdditionalMethods::test_parse_goa -v -s
 ```
 
 ## Questions
 
-- **Documentation**: Check the [docs](https://profuse.readthedocs.io/)
+- **Documentation**: Check the [docs](https://boun-tabi-lifelu.github.io/profuse/)
 - **Issues**: Search [existing issues](https://github.com/boun-tabi-lifelu/profuse/issues)
 - **Discussions**: Use [GitHub Discussions](https://github.com/boun-tabi-lifelu/profuse/discussions)

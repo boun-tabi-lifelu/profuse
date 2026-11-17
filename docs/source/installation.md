@@ -2,7 +2,7 @@
 
 ## Python environment
 
-profuse supports Python 3.8+.
+profuse requires Python 3.10+.
 
 Example with conda:
 

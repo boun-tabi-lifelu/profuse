@@ -95,6 +95,7 @@ class StructureInfo:
     method: Optional[str] = None
     length: Optional[int] = None
     path: Optional[str] = None
+    file_key: Optional[str] = None
     metadata: Dict[str, Union[str, float]] = field(default_factory=dict)
 
 @dataclass
@@ -216,10 +217,10 @@ class BaseProteinEncoder(nn.Module):
 
 # Available encoders:
 encoders = {
-    "ESMProteinEncoder": "ESM-2 language model (8M, 35M, 150M, 650M, 3B)",
+    "ESMProteinEncoder": "ESM-1b, ESM-1v and ESM-2 (8M to 15B) protein language models",
     "InterPLMEncoder": "InterPLM protein language model", 
-    "StructureEncoder": "3D structure-based encoding",
-    "MultiModalEncoder": "Combined sequence + structure"
+    "GNNEncoder": "Graph neural network over protein structure graphs (profuse/models/encoders/structure/)",
+    "MultiModalEncoder": "Base class for encoders that combine several modalities"
 }
 ```
 
@@ -242,7 +243,7 @@ class BaseGOEncoder(nn.Module):
     def forward(self, go_input: BatchGOInput) -> BatchGOEmbeddingOutput:
         pass
 
-# Available GO encoders (profuse/models/encoders/go/)
+# Available GO encoders (profuse/models/encoders/go/; PrecomputedGOEncoder in profuse/models/encoders/base.py)
 go_encoders = {
     "SimpleGOEncoder":       "Learnable embedding lookup (nn.Embedding)",
     "TransformerGOEncoder":  "Embedding + TransformerEncoder — GO terms attend to each other",
@@ -294,8 +295,7 @@ pooling_methods = {
     "MeanPooling": "Mean aggregation",
     "MaxPooling": "Maximum value aggregation", 
     "SumPooling": "Sum aggregation",
-    "AttentionPooling": "Learned attention weights",
-    "CustomPooling": "User-defined strategies"
+    "MultiHeadAttentionPooling": "Residue MLP and multi-head softmax attention weights (profuse/models/pooling/attention.py)",
 }
 ```
 
@@ -307,9 +307,9 @@ Fusion modules combine information from different modalities:
 fusion_types = {
     "early": "Pre-pooling feature fusion",
     "late": "Post-pooling feature fusion", 
-    "crossmodal": "Cross-attention between protein and GO",
-    "AdaAF": "Adaptive feature fusion",
-    "custom": "User-defined fusion strategies"
+    "crossmodal": "Fusion of protein and GO representations (e.g. LatentFusion, CrossAttnFusion)",
+    "AdaAFFusion": "Adaptive augmentation fusion (adaAF) of same-shape embeddings",
+    "custom": "User-defined fusion strategies (BaseFusion subclasses)"
 }
 ```
 
@@ -338,7 +338,8 @@ baseline_methods = {
     "DiamondBaseline": "DIAMOND-based k-NN function transfer",
     "MMSeqs2Baseline": "MMseqs2-based k-NN function transfer",
     "NaiveBaseline": "Frequency-based most common term prediction",
-    "FoldseekBaseline": "Structure-based alignment with Foldseek"
+    "FoldseekBaseline": "Structure-based alignment with Foldseek",
+    "LabelDiffusionBaseline": "Label diffusion over the hit graph of any of the aligners above"
 }
 ```
 
@@ -348,21 +349,20 @@ baseline_methods = {
 class AlignmentBasedBaseline(Baseline):
     """Base class for alignment-based methods."""
     
-    def train(self, dataset: ProteinDataset):
-        # Build database from training sequences
-        self._build_database(dataset)
+    def train(self, train_dataset: ProteinDataset) -> None:
+        # Keep the training records and build the search database
+        self.train_records = train_dataset.records
+        self._build_database(train_dataset)
         
-    def predict(self, query_sequences: List[str]) -> List[Prediction]:
-        # 1. Run alignment search
-        hits = self._run_alignment(query_sequences)
+    def predict_with_scores(self, protein_id: str, record: ProteinRecord) -> List[Tuple[str, float]]:
+        # 1. Search the query sequence against the training database
+        hits = self._convert_hits(self._run_alignment_search(record.sequence, protein_id))
         
-        # 2. Score and transfer GO terms from hits
-        predictions = self._transfer_annotations(hits)
-        
-        return predictions
+        # 2. Score the GO terms of the hits with the configured scoring scheme
+        return [(ts.term, ts.score) for ts in self._score(hits)]
 ```
 
-**Scoring Schemes**:
+**Scoring Schemes** (`profuse/models/baselines/scoring.py`), for example:
 ```python
 scoring_schemes = {
     "best_hit": "Transfer from top alignment hit",
@@ -373,11 +373,11 @@ scoring_schemes = {
 
 **Training Script**:
 
-Baselines are trained using `profuse/baseline.py` with Hydra configuration:
+`profuse baseline` (`python -m profuse.baseline`) trains and runs a baseline from the Hydra configuration `profuse/conf/baseline.yaml`:
 
 ```bash
 # Train and evaluate mode
-python profuse/baseline.py \
+profuse baseline \
     dataset.dataset_name=cafa5 \
     dataset.aspect=MFO \
     mode=train_eval \
@@ -387,7 +387,7 @@ python profuse/baseline.py \
     output_dir=predictions/mmseqs2/cafa5
 
 # Inference mode on external FASTA
-python profuse/baseline.py \
+profuse baseline \
     dataset.dataset_name=cafa5 \
     dataset.aspect=MFO \
     mode=inference \
@@ -402,25 +402,25 @@ python profuse/baseline.py \
 Benchmarks are registered datasets with standardized evaluation protocols, managed within the data module:
 
 ```python
-# Located in profuse/data/benchmarks/
-benchmark_registry = {
-    "cafa5": {
-        "description": "Critical Assessment of Functional Annotation 5",
-        "url": "...",
-        "format": "cafa5",
-        "bundled_files": ["go-basic.obo", "IA.txt"]  # For consistent evaluation
-    },
-    "blast_knn": {
-        "description": "BlastKNN benchmark dataset", 
-        "url": "...",
-        "format": "standard"
-    },
-    "profuse-cafa5": {
-        "description": "profuse curated CAFA5 dataset",
-        "url": "...",
-        "format": "json"
-    }
-}
+# profuse/data/benchmarks/registry.py; the built-in entries are registered in builtin.py
+@dataclass(frozen=True)
+class BenchmarkSpec:
+    name: str                            # e.g. "cafa5", "blast_knn", "profuse-cafa5"
+    url: str
+    extracted_dir: str
+    expected_size: Optional[int] = None  # bytes
+    description: str = ""
+    format: Optional[str] = None         # e.g. "cafa5", "blast_knn", "pdbch", "split_proteins"
+    loader_fn: Optional[Callable] = None
+
+benchmark_registry.register(BenchmarkSpec(
+    name="cafa5",
+    url="...",
+    extracted_dir="cafa-5-protein-function-prediction",
+    description="CAFA5 benchmark dataset",
+    format="cafa5",
+    loader_fn=load_cafa5,
+))
 ```
 
 **Components:**
@@ -431,7 +431,7 @@ benchmark_registry = {
 - **Bundled Ontologies**: GO ontology and IA files used in evaluation
 
 **Benchmarking Workflow**:
-1. **Train baseline** on benchmark training set using `python profuse/baseline.py`
+1. **Train baseline** on benchmark training set using `profuse baseline`
 2. **Generate predictions** for test set
 3. **Collect predictions** for multiple GO aspects using `profuse collect-predictions`
 4. **Evaluate** using `profuse benchmark run` with bundled GO ontology and IA files
@@ -447,10 +447,18 @@ profuse_commands = {
     "download-dataset": "Download UniProt, GO, GOA, PDB, benchmarks",
     "create-dataset": "Build custom protein datasets with filtering",
     "create-split": "Create train/val/test splits with various strategies",
-    "train-baseline": "Train alignment-based baseline models",
+    "train": "Train a neural model (Hydra overrides, as python -m profuse.train)",
+    "inference": "Predict with a trained model (Hydra overrides, as python -m profuse.inference)",
+    "ensemble": "Combine prediction files (Hydra overrides, as python -m profuse.ensemble)",
+    "embed": "Compute embeddings (Hydra overrides, as python -m profuse.embed_protein)",
+    "baseline": "Run an alignment or naive baseline (Hydra overrides, as python -m profuse.baseline)",
+    "train-baseline": "Train and evaluate baseline models",
     "evaluate": "Evaluate predictions against ground truth",
+    "plot-pr-curves": "Plot precision-recall curves from saved evaluation results",
     "benchmark": "Work with registered benchmark datasets",
-    "collect-predictions": "Combine multi-aspect predictions"
+    "collect-predictions": "Combine multi-aspect predictions",
+    "embeddings": "Manage precomputed embedding artifacts (push, push-parquet)",
+    "models": "Manage trained model artifacts (push)"
 }
 
 # Benchmark subcommands
@@ -461,14 +469,13 @@ benchmark_subcommands = {
 }
 ```
 
-Every command takes `--help`. For usage, see the [Quick Start Guide](quickstart.md).
+The Hydra commands (`train`, `inference`, `ensemble`, `embed`, `baseline`) pass their arguments unchanged to the module, so they take Hydra overrides, `--cfg job` and `-m`; `--help` prints the Hydra help. Every other command takes `--help`. For usage, see the [Quick Start Guide](quickstart.md).
 
 ## Configuration System
 
-Models are composed from Hydra configs, for example:
+Models are composed from Hydra configs, for example `profuse/conf/model/default_model.yaml` with its pooling and head defaults (`pooling/mean.yaml`, `prediction_head/default.yaml`) filled in:
 
 ```yaml
-# model/esm_classifier.yaml
 _target_: profuse.models.base_model.BaseModel
 
 protein_encoder:
@@ -480,11 +487,12 @@ pooling:
   _target_: profuse.models.pooling.base.MeanPooling
 
 heads:
-  - _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
-    input_dim: 320
-    output_dim: ${dataset.num_classes}
-    hidden_dims: [100, 100]
-    dropout: 0.1
+  _target_: profuse.models.prediction_heads.classifier.FunctionPredictionHead
+  input_dim: 320
+  output_dim: ${dataset.num_classes}
+  hidden_dims: [256, 128]
+  dropout: 0.1
+  activation: relu
 
 go_encoder: null
 fusion: null
@@ -504,10 +512,11 @@ evaluation_metrics = {
     "Smin": "Semantic distance-based evaluation using GO hierarchy",
     "Coverage": "Fraction of proteins with at least one prediction",
     "Precision": "True positives / (True positives + False positives)",
-    "Recall": "True positives / (True positives + False negatives)",
-    "Specificity": "True negatives / (True negatives + False positives)"
+    "Recall": "True positives / (True positives + False negatives)"
 }
 ```
+
+`MetricsCalculator` (`profuse/evaluation/metrics_calculator.py`) computes them; `Evaluator` (`profuse/evaluation/evaluator.py`) runs the evaluation.
 
 ## Extension Points
 
@@ -524,22 +533,15 @@ class CustomProteinEncoder(BaseProteinEncoder):
         return BatchResidueEmbeddingOutput(...)
 ```
 
-### Adding Custom Metrics
-
-```python
-class CustomMetric(BaseMetric):
-    def calculate(self, predictions, targets, **kwargs):
-        # Custom metric implementation
-        return metric_value
-```
-
 ### Adding Data Loaders
 
 ```python
-def load_custom_format(path: Path) -> ProteinDataset:
+from profuse.data.io.loader_registry import register_loader
+
+@register_loader("custom_format")
+def load_custom_format(path: str) -> ProteinDataset:
     # Custom data loading logic
     return ProteinDataset(...)
-
-# Register with loader registry
-register_loader("custom_format", load_custom_format)
 ```
+
+`ProteinDatasetManager(format="custom_format", ...)` then loads datasets with this function.

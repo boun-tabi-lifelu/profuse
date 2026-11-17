@@ -25,7 +25,8 @@ Code:
 
 - `profuse/baseline.py`: entry point; builds the database and predicts (`mode=train_eval`), or predicts with an
   existing database (`mode=inference`).
-- `BaselineDataModule` (`profuse/data/modules/`): loads the benchmark splits, protein sequences and GO annotations.
+- `ProteinDatasetManager` (`profuse/data/dataset_manager.py`): loads the benchmark splits, protein sequences and GO
+  annotations.
 - `profuse/models/baselines/`: `blast.py`, `diamond.py` and `mmseqs2.py` wrap the tools; `factory.py` builds a
   baseline from its config; `scoring.py` defines the scoring schemes.
 

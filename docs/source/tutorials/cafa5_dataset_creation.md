@@ -23,7 +23,7 @@ Create one dataset per time point with the same filtering criteria:
 ```bash
 # Time Point 0 (Training reference - GOA 2022-11-17)
 profuse create-dataset \
-  --name cafa5_t0_filtered \
+  --name cafa5_t0 \
   --goa-version 2022-11-17 \
   --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
@@ -33,7 +33,7 @@ profuse create-dataset \
 
 # Time Point 1 (Validation reference - GOA 2023-07-12)
 profuse create-dataset \
-  --name cafa5_t1_filtered \
+  --name cafa5_t1 \
   --goa-version 2023-07-12 \
   --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
@@ -43,7 +43,7 @@ profuse create-dataset \
 
 # Time Point 2 (Test reference - GOA 2023-12-04)
 profuse create-dataset \
-  --name cafa5_t2_filtered \
+  --name cafa5_t2 \
   --goa-version 2023-12-04 \
   --evidence-codes "EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC" \
   --seq-sources current-swissprot,cafa5 \
@@ -74,13 +74,13 @@ Parameters:
 
 ```bash
 profuse create-split temporal \
-  --dataset cafa5_t0_filtered \
-  --dataset-2 cafa5_t1_filtered \
-  --dataset-3 cafa5_t2_filtered \
+  --dataset cafa5_t0 \
+  --dataset-2 cafa5_t1 \
+  --dataset-3 cafa5_t2 \
   --exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP"
 ```
 
-`--exp-codes` lists the evidence codes that count as experimental when the split decides NK/LK and builds the validation and test annotations (see [The Three-Way Temporal Split](#the-three-way-temporal-split)). The value above is the default, the CAFA 5 rule. `--exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC"` leaves out the high-throughput codes.
+`--exp-codes` lists the evidence codes that count as experimental when the split decides NK/LK and builds the validation and test annotations (see The Three-Way Temporal Split below). The value above is the default, the CAFA 5 rule. `--exp-codes "EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC"` leaves out the high-throughput codes.
 
 ## Hydra pipeline
 
@@ -94,35 +94,44 @@ python -m profuse.data_pipeline pipeline=cafa5
 ```
 
 The pipeline:
-1. creates the `cafa5_t0_filtered` dataset (GOA 2022-11-17, filtered to CAFA5 proteins);
-2. creates the `cafa5_t1_filtered` dataset (GOA 2023-07-12, filtered to CAFA5 proteins);
-3. creates the `cafa5_t2_filtered` dataset (GOA 2023-12-04, filtered to CAFA5 proteins);
+1. creates the `cafa5_t0` dataset (GOA 2022-11-17);
+2. creates the `cafa5_t1` dataset (GOA 2023-07-12);
+3. creates the `cafa5_t2` dataset (GOA 2023-12-04);
 4. creates the three-way temporal split with NK/LK test sets;
 5. saves the split as `profuse-cafa5` in the benchmarks directory.
 
-All time points use GO 2023-01-01.
+The dataset settings (`experiments/configs/dataset_creation/cafa5.yaml`) use the GOA releases, evidence codes, sequence sources and worker count of the CLI steps, but set no GO release and no CAFA5 protein filter: without a GO release the annotations are not propagated or checked against the ontology, and the proteins are not restricted to the CAFA5 training set and test superset. The equivalent of `--go-version 2023-01-01 --filter-cafa5` is:
+
+```bash
+python -m profuse.data_pipeline pipeline=cafa5 \
+  "+pipeline.dataset_creation.sources.go.versions=[2023-01-01]" \
+  +pipeline.dataset_creation.datasets.0.filter_cafa5=true \
+  +pipeline.dataset_creation.datasets.1.filter_cafa5=true \
+  +pipeline.dataset_creation.datasets.2.filter_cafa5=true
+```
 
 Overrides:
 
 ```bash
 # Custom evidence codes
 python -m profuse.data_pipeline pipeline=cafa5 \
-  dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]"
+  pipeline.dataset_creation.filtering.evidence_codes="[EXP,IDA,IPI]"
 
-# Custom output directory
-python -m profuse.data_pipeline pipeline=cafa5 \
-  output.data_dir=/path/to/custom/dir
+# Custom data directory (datasets and split)
+PROFUSE_DATA_DIR=/path/to/custom/dir python -m profuse.data_pipeline pipeline=cafa5
 
 # Skip dataset creation (use existing datasets)
 python -m profuse.data_pipeline pipeline=cafa5 \
-  run_dataset_creation=false
+  pipeline.run_dataset_creation=false
 
 # Only create datasets, skip splitting
 python -m profuse.data_pipeline pipeline=cafa5 \
-  run_split_creation=false
+  pipeline.run_split_creation=false
 ```
 
-The pipeline configuration is `experiments/configs/pipeline/cafa5.yaml`; the split settings, including `split.exp_codes`, are in `experiments/configs/split_creation/cafa5_split.yaml`. The pipeline downloads GOA releases that are not present, applies the same filtering at the three time points, runs the configured quality-control checks, and writes metadata and statistics.
+When dataset creation is skipped, the split reads the datasets listed in `pipeline.split_creation.datasets.paths` (default: `data/benchmarks/cafa5_t<i>/dataset.json`, relative to the working directory); override it when the datasets are elsewhere.
+
+The pipeline configuration is `experiments/configs/pipeline/cafa5.yaml`; the split settings, including `split.exp_codes`, are in `experiments/configs/split_creation/cafa5_split.yaml`. The pipeline downloads GOA releases that are not present, applies the same filtering at the three time points, and writes metadata and statistics.
 
 ## The Three-Way Temporal Split
 
@@ -159,11 +168,12 @@ data/
 │   ├── goa/
 │   │   ├── release_2022-11-17/
 │   │   ├── release_2023-07-12/
+│   │   └── release_2023-12-04/
 │   └── go/
 │       └── 2023-01-01/
 │           └── go-basic.obo
 ├── benchmarks/
-│   ├── cafa5_t0_filtered/
+│   ├── cafa5_t0/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   ├── statistics.txt
@@ -177,13 +187,14 @@ data/
 │   │       ├── test.txt              # Test protein IDs with NK/LK flags
 │   │       ├── test_annotations.tsv  # Test ground truth: new experimental terms (CAFA5 format)
 │   │       ├── test_sequences.fasta  # Test sequences
+│   │       ├── test.csv              # NK/LK subset membership of the test proteins
 │   │       ├── test_NK*              # NK test subset (.txt, _annotations.tsv, _sequences.fasta)
 │   │       └── test_LK*              # LK test subset (.txt, _annotations.tsv, _sequences.fasta)
-│   ├── cafa5_t1_filtered/
+│   ├── cafa5_t1/
 │   │   ├── dataset.json
 │   │   ├── metadata.json
 │   │   └── statistics.txt
-│   └── cafa5_t2_filtered/
+│   └── cafa5_t2/
 │       ├── dataset.json
 │       ├── metadata.json
 │       └── statistics.txt

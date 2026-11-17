@@ -8,9 +8,7 @@ Neural models are trained with `profuse train`. A model can be specified in four
 
 ## Training entrypoint
 
-```bash
-profuse train ...
-```
+`profuse train model=<model> dataset=<dataset> [overrides]` takes Hydra overrides and is equivalent to `python -m profuse.train`.
 
 Training config root: `profuse/conf/train.yaml`
 
@@ -118,21 +116,18 @@ profuse train \
 
 Preset configs expose a reduced set of model parameters.
 
-Available examples in `experiments/configs/model/`:
-- `deepgoplus_preset.yaml`
-- `esm_mlp_preset.yaml`
-- `esm_precomputed_preset.yaml`
-- `interlabelgo_preset.yaml`
+`experiments/configs/model/esm_precomputed_preset.yaml` is an MLP on precomputed protein embeddings (MeanPoolMLP in
+the paper). [experiments/README.md](../../../experiments/README.md) builds its embedding store and trains it:
 
 ```bash
-profuse train \
-  model=deepgoplus_preset \
-  dataset=cafa3 \
-  dataset.aspect=MFO \
-  exp_name=deepgoplus_preset_mfo
+profuse train model=esm_precomputed_preset \
+  dataset=profuse-cafa5 dataset.aspect=MFO model.aspect=MFO \
+  model.featuriser.precomputed_cfg.manifest_path=$MEAN/manifest.json \
+  model.featuriser.precomputed_cfg.cache_dir=$MEAN model.featuriser.precomputed_cfg.local_dir=$MEAN \
+  exp_name=meanpoolmlp_mfo
 ```
 
-These preset configs map to builder-style APIs internally.
+`$MEAN` is the directory of the protein embedding store.
 
 ## 3) Builder functions (`build_*`)
 
@@ -175,21 +170,32 @@ model = build_esm_mlp(preset)
 
 ## 4) Direct Python orchestration
 
-Configs can also be composed in Python:
+Configs can also be composed in Python with Hydra's compose API, which applies the defaults list of `train.yaml`:
 
 ```python
+from pathlib import Path
+
+from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 from pytorch_lightning import Trainer
+
+import profuse
 from profuse.data.modules.datamodule import ProteinDataModule
 from profuse.models.lightning_module import BaseLightningModule
+from profuse.utils.hydra_plugins import register_experiments_searchpath
 
-cfg = OmegaConf.load("profuse/conf/train.yaml")
-cfg.model = OmegaConf.load("experiments/configs/model/deepgoplus.yaml")
-cfg.dataset = OmegaConf.load("profuse/conf/dataset/cafa3.yaml")
-cfg.dataset.aspect = "MFO"
-cfg.exp_name = "deepgoplus_python_api"
+register_experiments_searchpath()  # adds experiments/configs (e.g. model=deepgoplus) to the search path
+config_dir = str(Path(profuse.__file__).parent / "conf")
+with initialize_config_dir(config_dir=config_dir, version_base="1.1"):
+    cfg = compose(
+        config_name="train",
+        overrides=["model=deepgoplus", "dataset=cafa3", "dataset.aspect=MFO",
+                   "exp_name=deepgoplus_python_api",
+                   # logger and callback configs use ${hydra:run.dir}, which only `profuse train` sets
+                   "~logger", "~callbacks"],
+    )
 
-loader = ProteinDataModule(**cfg.dataset)
+loader = ProteinDataModule(**OmegaConf.to_container(cfg.dataset, resolve=True))
 loader.setup()
 
 if cfg.dataset.num_classes is None:

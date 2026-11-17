@@ -80,8 +80,8 @@ python -m profuse.create_dataset dataset_creation=cafa6
 ```bash
 python -m profuse.create_dataset \
   dataset_creation=cafa5 \
-  processing.max_workers=16 \
-  output.format=parquet \
+  dataset_creation.processing.max_workers=16 \
+  dataset_creation.output.format=parquet \
   'dataset_creation.filtering.evidence_codes=[EXP,IDA,IPI]'
 ```
 

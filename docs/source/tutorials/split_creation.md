@@ -210,9 +210,13 @@ python -m profuse.create_split split_creation=cafa6_split
 python -m profuse.create_split \
   'split_creation.datasets.paths=[data/benchmarks/exp_seq_only/dataset.json]' \
   split_creation.split.type=species \
-  split_creation.split.species=human \
-  split_creation.split.test_species=mouse
+  +split_creation.split.species=human \
+  +split_creation.split.test_species=mouse \
+  split_creation.split.annotation_format=cafa5 \
+  split_creation.split.output_name=exp_seq_only_species
 ```
+
+`species` and `test_species` are not keys of the default split config and are added with `+`. Without a preset, `split.output_name` (the output directory under `<data_dir>/benchmarks/`) and `split.annotation_format` must be set.
 
 ### Override paths and output
 
@@ -236,20 +240,49 @@ Each pipeline composes a dataset-creation preset and a split-creation preset.
 
 ## 4) Python API approach
 
-Direct class-level usage from `profuse.data.split`:
+The split strategies in `profuse.data.split` (`RandomSplit`, `SpeciesSplit`, `SequenceSimilaritySplit`, `StructuralSimilaritySplit`, `SimilarityStratifiedSplit`, `TemporalSplit`, `ThreeWayTemporalSplit`, `TemporalSimilarityStratifiedSplit`) hold the split parameters. `run_split_from_paths` loads the datasets, applies a strategy and writes the output files; the CLI and Hydra entry points call it.
 
 ```python
-from profuse.data.split import TemporalSplit
+from profuse.data.split import RunnerConfig, TemporalSplit, run_split_from_paths
 
-split = TemporalSplit(
-    dataset_path="data/benchmarks/blast_knn_t0/dataset.json",
-    dataset_path_2="data/benchmarks/blast_knn_t1/dataset.json",
-    output_path="data/benchmarks/profuse-blastknn",
+result = run_split_from_paths(
+    TemporalSplit(val_ratio=0.1, seed=42),
+    RunnerConfig(
+        dataset="data/benchmarks/blast_knn_t0/dataset.json",
+        dataset_t1="data/benchmarks/blast_knn_t1/dataset.json",
+        output_path="data/benchmarks/profuse-blastknn",
+        protein_ids=True,
+        annotations=True,
+        annotation_format="cafa5",
+        sequences=True,
+    ),
 )
-split.split_and_save(
-    protein_ids=True,
-    annotations=True,
-    annotation_format="cafa5",
-    sequences=True,
+print(len(result.train.records), len(result.val.records), len(result.test.records))
+print({name: len(subset.records) for name, subset in result.test_subsets.items()})  # NK, LK
+```
+
+`RunnerConfig.dataset_t2` adds the third release for `ThreeWayTemporalSplit`. A strategy also splits datasets held in memory; `SplitArtifactWriter.save` writes the result:
+
+```python
+from pathlib import Path
+
+from profuse.data.dataset import ProteinDataset
+from profuse.data.split import SplitArtifactWriter, SplitContext, SplitSaveOptions, TemporalSplit
+
+t0, t1 = ProteinDataset(), ProteinDataset()
+t0.load("data/benchmarks/blast_knn_t0/dataset.json", format="json")
+t1.load("data/benchmarks/blast_knn_t1/dataset.json", format="json")
+
+result = TemporalSplit(val_ratio=0.1, seed=42).split(t0, SplitContext(dataset_t1=t1))
+SplitArtifactWriter.save(
+    result,
+    SplitSaveOptions(
+        output_path=Path("data/benchmarks/profuse-blastknn"),
+        annotations=True,
+        annotation_format="cafa5",
+        sequences=True,
+    ),
 )
 ```
+
+`SplitCreator` in `profuse/create_split.py` builds the strategy and `RunnerConfig` from a Hydra `split_creation` config.

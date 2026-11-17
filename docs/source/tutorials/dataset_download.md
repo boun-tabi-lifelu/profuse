@@ -102,7 +102,8 @@ PDB or AlphaFold structures for the proteins of an existing dataset:
 
 ```bash
 profuse download-dataset \
-  --dataset-file data/benchmarks/datasets/dataset.json
+  --dataset-file data/benchmarks/datasets/dataset.json \
+  --download-structures --structure-source afdb
 ```
 
 ### UniProt Data with Structure Filtering
@@ -152,22 +153,26 @@ profuse create-dataset --name exp_goa --goa-version 2023-12-04 --evidence-codes 
 - `--output-dir`: (optional, default: `data/raw` or `$PROFUSE_DATA_DIR/raw`)
   Directory to store downloaded data.
 
-- `--structure-format`: (optional, default: `pdb`)
-  Format to use when downloading PDB structures. Options: `pdb`, `mmcif`, `cif`, `bcif`.
+- `--structure-format`: (optional, default: `cif`)
+  Format of the downloaded structure files. Options: `pdb`, `mmcif`, `cif`, `bcif`; Foldseek reads `cif` and `mmcif`.
 
 - `--max-workers`: (optional, default: `8`)
   Number of parallel workers for downloading structures.
 
-- `--afdb-version`: (optional, default: `4`)
+- `--afdb-version`: (optional, default: `6`)
   Version of AlphaFold DB to use.
 
 - `--structure-source`: (optional)
-  If set, keep only structures from the chosen source when filtering datasets. Options: `pdb`, `afdb`. Omit for mixed sources or sequence-only mode. Requires the `--sifts` flag when used with UniProt downloads.
+  Structure source, `pdb` or `afdb`. Required with `--download-structures`; with UniProt downloads it keeps only
+  proteins with structures from that source and requires `--sifts`.
+
+- `--download-structures`: (flag)
+  Downloads structures for the proteins in `--dataset-file`.
 
 - `--structure-strategy`: (optional, default: `best_pdb`)
   Strategy for selecting structures when multiple are available. Only `best_pdb` is supported; it selects the best-quality PDB structure.
 
-If `--dataset-file` is provided, structures are downloaded for the proteins in the dataset.
+With `--dataset-file` and `--download-structures`, structures are downloaded for the proteins in the dataset.
 
 ## Downloads in Hydra Pipelines
 
@@ -210,10 +215,10 @@ profuse download-dataset --benchmark cafa5
 
 # Step 3: Run pipeline (uses cached data)
 python -m profuse.data_pipeline pipeline=cafa5 \
-  dataset_creation.processing.max_workers=16
+  pipeline.dataset_creation.processing.max_workers=16
 
 # Step 4: Train model
-profuse train model=esm_mlp_preset dataset=profuse-cafa5
+profuse train model=deepgoplus dataset=profuse-cafa5
 ```
 
 ### Cache

@@ -18,13 +18,13 @@ set -a; source .env; set +a
 ### 2. Basic Usage
 ```bash
 # Compose a configuration: model and dataset configs come from profuse/conf/ and experiments/configs/
-profuse train dataset=cafa5 model=esm_mlp_preset
+profuse train dataset=cafa5 model=deepgoplus
 
 # Override specific parameters
-profuse train dataset=cafa5 model=esm_mlp_preset trainer.max_epochs=50
+profuse train dataset=cafa5 model=deepgoplus trainer.max_epochs=50
 
 # Print the composed configuration without running
-profuse train dataset=cafa5 model=esm_mlp_preset --cfg job
+profuse train dataset=cafa5 model=deepgoplus --cfg job
 ```
 
 ## Configuration Architecture
@@ -82,28 +82,28 @@ download_if_missing: True
 ### Basic Training
 ```bash
 # Custom batch size and epochs
-profuse train dataset=cafa5 model=esm_mlp_preset dataset.batch_size=32 trainer.max_epochs=100
+profuse train dataset=cafa5 model=deepgoplus dataset.batch_size=32 trainer.max_epochs=100
 
 # Multi-GPU training
-profuse train dataset=cafa5 model=esm_mlp_preset trainer.accelerator=gpu trainer.devices=2
+profuse train dataset=cafa5 model=deepgoplus trainer.accelerator=gpu trainer.devices=2
 ```
 
 ### Environment Overrides
 ```bash
 # Temporary data directory override
-PROFUSE_DATA_DIR=/tmp/data profuse train dataset=cafa5 model=esm_mlp_preset
+PROFUSE_DATA_DIR=/tmp/data profuse train dataset=cafa5 model=deepgoplus
 
 # Custom root, output directory and W&B project
 PROFUSE_ROOT=/production/profuse \
 PROFUSE_OUTPUT_DIR=/production/logs \
 WANDB_PROJECT=production-run \
-profuse train dataset=cafa5 model=esm_mlp_preset
+profuse train dataset=cafa5 model=deepgoplus
 ```
 
 ### Configuration Composition
 ```bash
 # Override specific config groups
-profuse train dataset=cafa5 model=esm_mlp_preset optimizer=adamw scheduler=cosine
+profuse train dataset=cafa5 model=deepgoplus optimizer=adamw scheduler=cosine
 ```
 
 For another set of paths, add `profuse/conf/env/<name>.yaml` with the keys of `default.yaml` and select it with
@@ -138,10 +138,10 @@ A relative path in an environment variable resolves against the working director
 
 ```bash
 # Resolves against the working directory
-PROFUSE_DATA_DIR="./data" profuse train dataset=cafa5 model=esm_mlp_preset
+PROFUSE_DATA_DIR="./data" profuse train dataset=cafa5 model=deepgoplus
 
 # Independent of the working directory
-PROFUSE_DATA_DIR="/absolute/path/to/data" profuse train dataset=cafa5 model=esm_mlp_preset
+PROFUSE_DATA_DIR="/absolute/path/to/data" profuse train dataset=cafa5 model=deepgoplus
 ```
 
 ### Unset Environment Variables

@@ -23,12 +23,6 @@ cd profuse
 pip install -e .
 ```
 
-From PyPI:
-
-```bash
-pip install profuse
-```
-
 Optional extras:
 
 ```bash
@@ -219,25 +213,21 @@ For protein-precomputed models such as `esm_precomputed_preset` or
 
 #### B) Preset config models (`*_preset.yaml`)
 
-```bash
-profuse train model=deepgoplus_preset dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_preset
-profuse train model=esm_mlp_preset dataset=profuse-cafa5 dataset.aspect=CCO exp_name=esm_mlp_preset
-```
+`esm_precomputed_preset` is an MLP on precomputed protein embeddings (MeanPoolMLP in the paper);
+[experiments/README.md](experiments/README.md) builds its embedding store and trains it.
 
 #### C) Python builder APIs (`build_*` / build-preset style)
 
 ```python
-from profuse.models.sequential.deepgoplus import DeepGOPlusPresetConfig, build_deepgoplus
+from profuse.models.sequential.protein_cnn import ProteinCNNPresetConfig, build_protein_cnn
 
-cfg = DeepGOPlusPresetConfig(num_classes=7224, aspect="MFO")
-model = build_deepgoplus(cfg)
+cfg = ProteinCNNPresetConfig(num_classes=7224, aspect="MFO")
+model = build_protein_cnn(cfg)
 ```
 
-Other builder-style preset APIs include:
-- `build_esm_mlp`
-- `build_interlabelgo`
-- `build_embedding_mlp`
-- `build_deepfri`
+Other builders: `build_esm_mlp` (`profuse.models.sequential.esm_mlp`), `build_embedding_mlp`
+(`profuse.models.sequential.emb_mlp`), `build_protein_layer_fusion` (`profuse.models.sequential.protein_layer_fusion`)
+and `build_protein_structure_gnn` (`profuse.models.structural.protein_structure_gnn`).
 
 #### C.1) Save trained models locally and/or push to HF Hub
 
