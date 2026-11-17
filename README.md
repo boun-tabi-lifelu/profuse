@@ -94,9 +94,6 @@ Download a benchmark:
 profuse download-dataset --benchmark cafa5
 ```
 
-`--benchmark cafa6` gives the official CAFA6 training set and May 2026 ground truth in the standard split layout; see
-[the CAFA6 tutorial](docs/source/tutorials/cafa6_dataset_creation.md) for the sources, layout and scoring.
-
 Create a dataset with CLI:
 
 ```bash
