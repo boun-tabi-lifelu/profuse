@@ -19,8 +19,6 @@ repository root with the environment of the paper guide's Section 1 (`WANDB_MODE
 | Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide, Section 5](paper_reproduction.md#5-evaluation)) |
 
 `profuse download-dataset --benchmark pdbch` downloads the DeepFRI release into `data/benchmarks/pdbch`.
-[structgnn_pdbch/](structgnn_pdbch/README.md) has the same runs on one page, with a per-run training script and a
-ready-made test-subset manifest (`data/test_manifest.csv` with `seq_30` and `struct_tm50`).
 
 ## 1. ESM-1b residue embeddings (StructGNN (ESM) only)
 
@@ -38,8 +36,8 @@ python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as
   m=json.load(open(p)); m['index']={u(k.rsplit('_',1)[0]): v for k, v in m['index'].items()}; json.dump(m, open(p, 'w'))"
 ```
 
-Without the re-keyed index the loader finds no embedding for any chain and trains on zero features; the
-training script does not check this, so look for `ids missing from index` in the training log.
+Without the re-keyed index the loader finds no embedding for any chain and trains on zero features. Training
+itself does not fail; `run_structgnn_esm_pdbch.sh` checks its log for `ids missing from index` and fails the run.
 
 ## 2. StructGNN training
 
@@ -69,7 +67,8 @@ done; done; done
   `predictions/pdbch/structgnn_<kind>/predictions_<A>_structgnn_<kind>_pdbch_s<seed>_<a>.csv`.
 - The loader builds each chain's graph on first use and caches it in `$PDBCH_DIR/graphs/`. Concurrent runs on an empty
   cache would write the same files: run one job per aspect alone before starting the others.
-- The reported runs used three runs per GPU (48 GB); StructGNN (ESM) reads the residue memmap in 8 dataloader workers
+- Several runs share a GPU: the reported runs used three per GPU (48 GB). torch uses every core by default, so set
+  `OMP_NUM_THREADS` (e.g. 8) per run. StructGNN (ESM) reads the residue memmap in 8 dataloader workers
   (about 6 it/s instead of 0.35-0.7 it/s) and read a local copy of the memmap (`ESM_STORE` can point to one).
 
 ## 3. Foldseek baseline
@@ -152,10 +151,37 @@ Inference writes `<output_dir>/predictions_<ASPECT>_foldseek.csv`, with an incre
 
 ## 4. Scoring
 
-Every prediction file above is scored with the PDBch commands of the paper guide,
-[Section 5 (PDBch)](paper_reproduction.md#5-evaluation): `experiments/scripts/paper/build_pdbch_scoring.py` builds the
-ground truth, IA and subset manifests, then the full test set is scored with the `seq_30` view, and the 667-chain
-TM-score < 0.5 view as a separate run on its subset ground truth. For a StructGNN run of Section 2, `$PRED` is
+Scoring uses GO 2019-11-01, IA from the PDBch training annotations, no root terms, and counts every test chain. The
+views are All, `seq_30` (1,717 test chains below 30% sequence identity to training) and `struct_tm50` (667 test
+chains whose best Foldseek TM-score to any training chain, normalised by the test chain, is below 0.5; 421 of them
+have no hit at all). [data/pdbch_test_manifest.csv](data/pdbch_test_manifest.csv) holds both subsets, one row per
+test chain.
+
+```bash
+PDBCH=data/benchmarks/pdbch
+GO19=data/raw/go/2019-11-01/go-basic.obo      # https://release.geneontology.org/2019-11-01/ontology/go-basic.obo
+P=pdbch_scoring
+python experiments/scripts/paper/build_pdbch_scoring.py inputs --pdbch $PDBCH --go-obo $GO19 --out $P   # ground truth and IA
+profuse evaluate $P/test_annotations.tsv $PRED --go-obo $GO19 --ia-file $P/IA_pdbch_train.txt \
+  --test-subset-manifest experiments/data/pdbch_test_manifest.csv --test-subset seq_30 --test-subset struct_tm50 \
+  --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/pdbch/$EXP/$A
+```
+
+For a StructGNN run of Section 2, `$PRED` is
 `predictions/pdbch/structgnn_<kind>/predictions_${A}_structgnn_<kind>_pdbch_s${S}_$a.csv`; for Foldseek,
 `predictions/pdbch/foldseek_<scheme>/predictions_${A}_foldseek.csv`. The tables report the mean and standard deviation
-over the five seeds of each StructGNN configuration.
+over the five seeds of each StructGNN configuration. The paper guide,
+[Section 5 (PDBch)](paper_reproduction.md#5-evaluation), has the scoring inputs in detail and the variant that scores
+a subset as a separate run, which is worth it for BPO (1.5-2 h per view on one core).
+
+**Rebuilding the structural-novelty subset.** `struct_tm50` comes from a Foldseek search of the test structures
+against the training structures with the baseline's settings:
+
+```bash
+profuse create-split structural_similarity --dataset $PDBCH --dataset-partition test \
+  --dataset-similarity-partition train --structures-dir $PDBCH/pdb --thresholds 0.5 --foldseek-k 300 \
+  --output data/benchmarks/pdbch_structural_novelty
+```
+
+`python experiments/scripts/paper/build_pdbch_scoring.py novelty --pdbch $PDBCH --out $P` runs the same search and
+also writes the subset ground truth for separate runs.

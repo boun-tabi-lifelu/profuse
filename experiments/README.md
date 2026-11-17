@@ -9,9 +9,9 @@ experiments/
 ├── attnpoolmlp.md             model notes: AttnPoolMLP (SPROF-GO's model)
 ├── crossattnfusion.md         model notes: CrossAttnFusion (PFresGO's GO decoder)
 ├── pdbch.md                   StructGNN and Foldseek on PDBch
-├── structgnn_pdbch/           the PDBch runs in short: training script and test-subset manifest
 ├── cafa3_split_sensitivity.md CAFA3 train/validation repartitions
 ├── cafa6_evaluation.md        CAFA6 final evaluation (May 2026 ground truth)
+├── data/                      small data files of the guides (PDBch test-subset manifest)
 ├── configs/                   Hydra configs: models, datasets, heads, ensembles (configs/README.md)
 └── scripts/                   runners and helpers (scripts/README.md)
 ```
@@ -151,9 +151,8 @@ Before you trust a number:
 - [crossattnfusion.md](crossattnfusion.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b residues: how the
   decoder fuses protein and GO terms, its components, differences from PFresGO, compute.
 - [pdbch.md](pdbch.md): StructGNN and Foldseek on PDBch: residue embeddings, the 30 StructGNN runs, the Foldseek
-  baseline (also on new structures and from the Hugging Face Hub), scoring.
-- [structgnn_pdbch/README.md](structgnn_pdbch/README.md): the PDBch StructGNN and Foldseek runs on one page, with
-  a per-run training script and the test-subset manifest (`seq_30`, `struct_tm50`).
+  baseline (also on new structures and from the Hugging Face Hub), scoring with the low-homology and
+  structural-novelty subsets.
 - [cafa3_split_sensitivity.md](cafa3_split_sensitivity.md): MeanPoolMLP on the CAFA3 random and 30%-identity
   train/validation repartitions, with a runner that trains, predicts and scores them.
 - [cafa6_evaluation.md](cafa6_evaluation.md): the CAFA6 final evaluation: the `cafa6` benchmark with the May 2026

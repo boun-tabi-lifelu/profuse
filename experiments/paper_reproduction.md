@@ -566,6 +566,10 @@ profuse evaluate $P/test_annotations_struct_tm50.tsv $PRED --go-obo $GO19 --ia-f
 A separate run on a subset's ground truth gives the same numbers as the subset view of the full run. For BPO, where
 one view takes 1.5-2 h on one core, score `seq_30` the same way on `$P/test_annotations_seq_30.tsv`.
 
+The manifest with both subset columns is also in the repository, `experiments/data/pdbch_test_manifest.csv`: with
+it the `novelty` step can be skipped, and `--test-subset seq_30 --test-subset struct_tm50` gives all three views in
+one run ([pdbch.md](pdbch.md), Section 4).
+
 ## 6. Alignment baselines
 
 BLASTp, DIAMOND and MMseqs2 search the test proteins against the training proteins of the aspect in
