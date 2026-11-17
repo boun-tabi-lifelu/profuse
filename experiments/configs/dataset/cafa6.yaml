@@ -1,5 +1,5 @@
 source: ${env.paths.benchmarks_dir}/cafa6
-format: cafa6
+format: split_proteins
 aspect: MFO
 dataset_name: cafa6
 download_if_missing: True

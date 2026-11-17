@@ -37,7 +37,11 @@ def _resolve_pipeline_cfg(cfg: DictConfig) -> DictConfig:
     """
     if "pipeline" not in cfg:
         return cfg
-    return OmegaConf.merge(cfg.pipeline, {"output": cfg.get("output")})
+    # The pipeline node is a struct without an `output` key; resolve it against the root config
+    # (for `${env...}`) into a plain config before adding the top-level output settings.
+    resolved = OmegaConf.create(OmegaConf.to_container(cfg.pipeline, resolve=True))
+    resolved.output = OmegaConf.to_container(cfg.output, resolve=True) if "output" in cfg else None
+    return resolved
 
 
 def _resolve_split_cfg(cfg: DictConfig) -> DictConfig:

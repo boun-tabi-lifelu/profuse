@@ -411,7 +411,8 @@ def create_dataset_from_request(
     benchmark_go_obo_path: Optional[Path] = None
     pdb_go_mapping: Optional[Dict[str, List[Tuple[str, str]]]] = None
 
-    if request.uniprot_version or request.protein_ids_file:
+    # With a GOA version, protein_ids_file filters the GOA annotations (below) instead.
+    if request.uniprot_version or (request.protein_ids_file and not request.goa_version):
         logger.info("Downloading and processing UniProt data")
         uniprot_dir = root_path / "raw" / "uniprot" / f"release_{request.uniprot_version}"
         uniprot_downloader = data_downloaders.UniProtDownloader(uniprot_dir)
@@ -442,14 +443,32 @@ def create_dataset_from_request(
         goa_csv_path = goa_downloader.download(version=request.goa_version)
         logger.info("Downloaded GOA data to %s", goa_csv_path)
 
+        # A full GOA release has hundreds of millions of lines: stream out the lines with the requested
+        # evidence codes first, then parse only those (the exact filter below still applies).
+        goa_parse_path = None
+        if evidence_codes_list:
+            goa_parse_path = goa_downloader._filter_by_evidence_codes_bash_streaming(
+                goa_csv_path, evidence_codes_list, request.goa_version
+            )
         goa_dataset: ProteinDataset = goa_downloader.parse_goa(
             goa_version=request.goa_version,
+            path=goa_parse_path,
         )
         goa_dataset = _apply_dataset_evidence_filter(
             goa_dataset,
             evidence_codes=evidence_codes_list,
             source_name="GOA",
         )
+        if request.protein_ids_file:
+            ids_from_file = set(_read_ids_file(request.protein_ids_file))
+            before = len(goa_dataset.records)
+            goa_dataset.filter_by_protein_ids(ids_from_file, inplace=True)
+            logger.info(
+                "Kept %d/%d GOA proteins listed in %s",
+                len(goa_dataset.records),
+                before,
+                request.protein_ids_file,
+            )
 
         if "current-swissprot" in seq_sources_list:
             logger.info("Processing current-swissprot sequence source")
@@ -512,6 +531,29 @@ def create_dataset_from_request(
                     len(dataset.records),
                     sum(len(r.go_annotations) for r in dataset.records.values()),
                 )
+
+        # A sequence source that is a FASTA file path supplies sequences for the proteins it lists. FASTA
+        # sources run after the named ones and only add proteins not covered yet.
+        for source in request.seq_sources:
+            source_path = Path(str(source).strip()).expanduser()
+            if source_path.suffix.lower() not in {".fasta", ".fa", ".faa"}:
+                continue
+            if not source_path.exists():
+                raise FileNotFoundError(f"Sequence source FASTA not found: {source_path}")
+            from profuse.data.io.cafa import load_cafa_fasta
+
+            fasta_sequences = {
+                uid: record.sequence
+                for uid, record in load_cafa_fasta(source_path).records.items()
+                if record.sequence
+            }
+            added = 0
+            for uid, record in goa_dataset.records.items():
+                if uid in fasta_sequences and uid not in dataset.records:
+                    record.sequence = fasta_sequences[uid]
+                    dataset.add_record(record)
+                    added += 1
+            logger.info("Added %d GOA proteins with sequences from %s", added, source_path)
 
         if len(dataset.records) > 0:
             missing_proteins = None
