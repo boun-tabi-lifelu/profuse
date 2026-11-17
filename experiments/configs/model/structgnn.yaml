@@ -1,3 +1,7 @@
+# StructGNN (One-hot) as trained for the paper's PDBch rows: a DeepFRI-style
+# three-layer GAT on the 10 A C-alpha contact map (edges eps_10.0), one-hot
+# residue features, mean pooling and an MLP head. Command:
+# experiments/paper_reproduction.md, StructGNN; guide: experiments/pdbch.md.
 defaults:
   - /pooling@pooling: mean
   - /prediction_head@heads: structgnn

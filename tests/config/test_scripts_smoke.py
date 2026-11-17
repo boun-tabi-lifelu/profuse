@@ -1,4 +1,4 @@
-"""Smoke tests for split runner shell scripts (dry-run mode)."""
+"""Smoke tests for the experiment runner shell scripts (dry-run mode)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,10 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
     [
         [
             "bash",
-            "experiments/scripts/deepgoplus/lifelu/cafa3/run_deepgoplus_s50.sh",
+            "experiments/scripts/proteincnn/run_proteincnn_onehot.sh",
+            "cafa3",
+            "deepgoplus_s50",
+            "50",
             "--split-type",
             "sequence_similarity",
             "--split-thresholds",
@@ -26,17 +29,52 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
         ],
         [
             "bash",
-            "experiments/scripts/structgnn/lifelu/pdbch/run_structgnn.sh",
+            "experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh",
+            "--dry-run",
+        ],
+        [
+            "env",
+            "ASPECTS=BPO",
+            "bash",
+            "experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh",
+            "--skip-benchmark",
+            "--dry-run",
+        ],
+        [
+            "env",
+            "DRY_RUN=1",
+            "bash",
+            "experiments/scripts/foldseek/run_foldseek_pdbch.sh",
+            "tm_score",
+        ],
+        [
+            "bash",
+            "experiments/scripts/deepgoplus/run_deepgoplus_cafa3_pipeline.sh",
+            "--dry-run",
+        ],
+        [
+            "env",
+            "DRY_RUN=1",
+            "SEED=1",
+            "ASPECTS=MFO",
+            "bash",
+            "experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh",
+        ],
+        [
+            "bash",
+            "experiments/scripts/deepgoplus/run_deepgoplus_cafa3.sh",
+            "diamond",
+            "50",
             "--dry-run",
         ],
         [
             "bash",
-            "experiments/scripts/deepgoplus/lifelu/cafa3/run_ensemble_diamond_s50.sh",
+            "experiments/scripts/diamond/run_diamond_cafa3.sh",
             "--dry-run",
         ],
         [
             "bash",
-            "experiments/scripts/deepgoplus/run_deepgoplus.sh",
+            "experiments/scripts/proteincnn/run_proteincnn_onehot.sh",
             "cafa3",
             "deepgoplus_vanilla",
             "--dry-run",

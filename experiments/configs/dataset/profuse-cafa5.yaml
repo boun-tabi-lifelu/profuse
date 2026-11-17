@@ -14,6 +14,6 @@ pin_memory: null
 persistent_workers: null
 prefetch_factor: null
 shuffle_train: True
-go_obo_path: ${env.paths.benchmarks_dir}/cafa5/Train/go-basic.obo
+go_obo_path: ${dataset.source}/go-basic.obo  # the GO release bundled with the benchmark
 support_threshold: null
 label_map_path: null # ${dataset.source}/label_map_${dataset.aspect}.json

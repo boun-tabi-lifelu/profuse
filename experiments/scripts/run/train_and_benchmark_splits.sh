@@ -36,6 +36,7 @@ OUTPUT_ROOT="predictions"
 RESULTS_ROOT="results"
 SUPPORT_THRESHOLD=""
 DRY_RUN=0
+SKIP_BENCHMARK=0
 
 SPLIT_TYPE=""
 SPLIT_DATASET=""
@@ -48,8 +49,6 @@ SPLIT_THRESHOLDS=""
 SPLIT_TEST_RATIO=0.1
 SPLIT_VAL_RATIO=0.1
 SPLIT_SEED=42
-SPLIT_SEQ_THR=50.0
-SPLIT_STRUCT_THR=0.5
 SPLIT_NUM_WORKERS=8
 SPLIT_QUERY_SUFFIX=".cif"
 
@@ -90,15 +89,16 @@ Optional:
   --split-test-ratio <float>            Default: 0.1
   --split-val-ratio <float>             Default: 0.1
   --split-seed <int>                    Default: 42
-  --split-seq-thr <float>               Temporal stratified seq threshold
-  --split-struct-thr <float>            Temporal stratified struct threshold
   --split-num-workers <int>             Default: 8
   --split-query-suffix <suffix>         Default: .cif
   --train-override <k=v>                Repeatable
   --train-override-mfo <k=v>            Repeatable
   --train-override-bpo <k=v>            Repeatable
   --train-override-cco <k=v>            Repeatable
+  --skip-benchmark                      Train only; no profuse benchmark run
   --dry-run
+
+Environment: ASPECTS (default "MFO BPO CCO") selects the aspects.
 
 Example:
   $(basename "$0") \
@@ -141,14 +141,13 @@ while [[ $# -gt 0 ]]; do
     --split-test-ratio) SPLIT_TEST_RATIO="$2"; shift 2 ;;
     --split-val-ratio) SPLIT_VAL_RATIO="$2"; shift 2 ;;
     --split-seed) SPLIT_SEED="$2"; shift 2 ;;
-    --split-seq-thr) SPLIT_SEQ_THR="$2"; shift 2 ;;
-    --split-struct-thr) SPLIT_STRUCT_THR="$2"; shift 2 ;;
     --split-num-workers) SPLIT_NUM_WORKERS="$2"; shift 2 ;;
     --split-query-suffix) SPLIT_QUERY_SUFFIX="$2"; shift 2 ;;
     --train-override) TRAIN_OVERRIDES+=("$2"); shift 2 ;;
     --train-override-mfo) TRAIN_OVERRIDES_MFO+=("$2"); shift 2 ;;
     --train-override-bpo) TRAIN_OVERRIDES_BPO+=("$2"); shift 2 ;;
     --train-override-cco) TRAIN_OVERRIDES_CCO+=("$2"); shift 2 ;;
+    --skip-benchmark) SKIP_BENCHMARK=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown argument: $1" ;;
@@ -177,12 +176,12 @@ if [[ -z "$GO_OBO" ]]; then
     cafa3|*cafa3*) GO_OBO="${PROFUSE_DATA_DIR}/benchmarks/cafa3/go.obo" ;;
     cafa3_s50|*cafa3_s50*) GO_OBO="${PROFUSE_DATA_DIR}/benchmarks/cafa3/go.obo" ;;
     cafa5|profuse-cafa5|*cafa5*) GO_OBO="${PROFUSE_DATA_DIR}/benchmarks/cafa5/go-basic.obo" ;;
-    pdbch|pdb|*PDBch*|*pdbch*) GO_OBO="${PROFUSE_DATA_DIR}/raw/go/2020-06-01/go-basic.obo" ;;
+    pdbch|pdb|*PDBch*|*pdbch*) GO_OBO="${PROFUSE_DATA_DIR}/raw/go/2019-11-01/go-basic.obo" ;;
     *) die "--go-obo is required for benchmark task '${BENCHMARK_TASK}'" ;;
   esac
 fi
 
-if [[ "$DRY_RUN" != "1" && ! -f "$GO_OBO" ]]; then
+if [[ "$DRY_RUN" != "1" && "$SKIP_BENCHMARK" != "1" && ! -f "$GO_OBO" ]]; then
   die "GO OBO file does not exist: $GO_OBO"
 fi
 
@@ -229,8 +228,6 @@ for aspect in "${ASPECTS[@]}"; do
       "split_runtime.test_ratio=${SPLIT_TEST_RATIO}"
       "split_runtime.val_ratio=${SPLIT_VAL_RATIO}"
       "split_runtime.seed=${SPLIT_SEED}"
-      "split_runtime.seq_thr=${SPLIT_SEQ_THR}"
-      "split_runtime.struct_thr=${SPLIT_STRUCT_THR}"
       "split_runtime.num_workers=${SPLIT_NUM_WORKERS}"
       "split_runtime.query_suffix=${SPLIT_QUERY_SUFFIX}"
     )
@@ -277,6 +274,10 @@ for aspect in "${ASPECTS[@]}"; do
 
   if [[ "$DRY_RUN" != "1" && ! -f "$pred_file" ]]; then
     die "Expected prediction file not found after training: $pred_file"
+  fi
+
+  if [[ "$SKIP_BENCHMARK" == "1" ]]; then
+    continue
   fi
 
   bench_cmd=(

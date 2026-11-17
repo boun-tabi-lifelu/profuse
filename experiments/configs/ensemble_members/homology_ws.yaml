@@ -1,0 +1,17 @@
+# The paper's +WS homology combination on stored prediction files: the
+# DeepGOPlus weighted sum alpha * DIAMOND + (1 - alpha) * model, with the
+# published alphas (BPO 0.59, CCO 0.46, MFO 0.55; a score missing from one
+# member counts as 0). Use with ensemble_combiner=deepgoplus, which needs the
+# members to be named diamond and cnn. Set both prediction files (CSV:
+# protein_id, go_term_id, score), e.g.
+#   ensemble_members.members.0.filepath=<DIAMOND predictions_<ASPECT>.csv>
+#   ensemble_members.members.1.filepath=<model predictions_<ASPECT>.csv>
+# The model member can be one seed or a seed ensemble. Command:
+# experiments/paper_reproduction.md, Homology combinations.
+members:
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: diamond
+    filepath: ???
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: cnn
+    filepath: ???

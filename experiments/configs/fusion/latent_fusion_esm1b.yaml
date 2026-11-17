@@ -1,0 +1,21 @@
+# LatentFusion as trained for the paper's LatentFusion rows (protein-level ESM-1b
+# x GO-term embedding). Both inputs go through LayerNorm and an MLP (hidden
+# [1024]) into a 512-d latent space; a term's logit is the cosine of the two
+# latent vectors times a learnable scale (initial value 3.0) plus a learnable
+# per-term bias. label_dim is the GO-embedding size (anc2vec / learnt index 256,
+# SBERT 768); the model configs latent_fusion_esm1b_{anc2vec,sbert,index} set it.
+_target_: profuse.models.fusion.latent_fusion.LatentFusion
+protein_dim: 1280
+label_dim: 256
+latent_dim: 512
+hidden_dims: [1024]
+dropout: 0.1
+activation: relu
+pre_norm: ln
+scoring: cosine
+use_logit_scale: true
+logit_scale_init: 3.0
+learn_term_bias: true
+term_bias_num_terms: ${dataset.num_classes}
+term_bias_init: 0.0
+norm_reg_weight: 0.0

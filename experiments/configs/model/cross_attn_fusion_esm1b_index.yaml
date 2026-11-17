@@ -1,6 +1,6 @@
 # CrossAttnFusion on ESM-1b residues with learnt GO term index embeddings: one trainable 256-d vector per
 # label (SimpleGOEncoder over OneHotGOFeaturizer indices), so the decoder queries carry no ontology
-# information. Everything else as cross_attn_fusion_esm1b_anc2vec. See experiments/cross_attn_fusion_esm1b.md.
+# information. Everything else as cross_attn_fusion_esm1b_anc2vec. See experiments/crossattnfusion.md.
 defaults:
   - /pooling@pooling: none
   - /fusion@fusion: cross_attn_fusion

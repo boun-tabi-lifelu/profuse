@@ -11,7 +11,8 @@
 #   ./embed.sh cafa3 data/embeddings/cafa3-esm1b-all
 #
 # Optional env:
-#   PROFUSE_DIR=/cta/share/users/profuse
+#   PROFUSE_DIR=<repository root>      # default: the repository that holds this script
+#   PYTHON_BIN=python
 #   DEVICE=cuda|cpu
 #   BATCH_SIZE=32
 #   NUM_WORKERS=32
@@ -24,7 +25,8 @@
 
 set -euo pipefail
 
-PROFUSE_DIR="${PROFUSE_DIR:-/cta/users/guludogan/profuse}"
+PROFUSE_DIR="${PROFUSE_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+PYTHON_BIN="${PYTHON_BIN:-python}"
 DEVICE="${DEVICE:-cuda}"
 BATCH_SIZE="${BATCH_SIZE:-64}"
 NUM_WORKERS="${NUM_WORKERS:-32}"
@@ -39,7 +41,7 @@ OUTPUT_DIR="${2:-}"
 
 if [[ -z "$DATASET_NAME" || -z "$OUTPUT_DIR" ]]; then
   echo "Usage: $0 <dataset-name> <output-dir>"
-  echo "  dataset-name: profuse-cafa3 | profuse-cafa5"
+  echo "  dataset-name: a dataset config, e.g. cafa3 | profuse-cafa5"
   echo "  output-dir  : e.g., data/embeddings/profuse-cafa5-esm1b-all"
   exit 1
 fi
@@ -58,7 +60,7 @@ SPL_JSON+="]"
 cd "$PROFUSE_DIR"
 
 CMD=(
-  python profuse/embed_protein.py
+  "$PYTHON_BIN" profuse/embed_protein.py
   dataset="$DATASET_NAME"
   +dataset.dataset_name="$DATASET_NAME"
   encoder="$ENCODER"
@@ -89,7 +91,8 @@ echo "[embed_dataset.sh] output_dir     = $OUTPUT_DIR"
 echo
 
 if [[ "$DRY_RUN" == "1" ]]; then
-  printf "DRY_RUN: %q " "${CMD[@]}"
+  printf "DRY_RUN:"
+  printf " %q" "${CMD[@]}"
   echo
   exit 0
 fi

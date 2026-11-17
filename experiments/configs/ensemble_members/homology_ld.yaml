@@ -1,0 +1,15 @@
+# The paper's +LD homology combination on one stored prediction file: SPROF-GO
+# label diffusion with the model's scores as the prior. Use with
+# ensemble_combiner=sprofgo and the paper's search (DIAMOND, sensitive, k=300,
+# e-value 1e-3, training proteins as reference):
+#   ensemble_members.members.0.filepath=<model predictions_<ASPECT>.csv>
+#   ensemble_combiner.reference_dir=<work_dir of the training-only DIAMOND reference>
+#   ensemble_combiner.label_map=<the predictions' .go_terms_to_ids.json>
+#   ensemble_combiner.combiner.diffusion.aligner.k=300
+#   ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive
+# For a 5-seed ensemble + LD use ensemble_members=seed_ensemble (the prior is
+# the mean of the seeds). Command: experiments/paper_reproduction.md, Homology combinations.
+members:
+  - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
+    name: model
+    filepath: ???
