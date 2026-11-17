@@ -103,7 +103,7 @@ Implementation notes:
 - **Decoder width:** our anc2vec embeddings are 256-d, so d_model is 256 (PFresGO: 128). PFresGO's design of feeding
   the GO embeddings in unprojected is kept. Setting `fusion.d_model=128` adds a learned linear projection of the GO
   embeddings instead.
-- **Label set:** the benchmark vocabulary (`profuse-cafa5-L-min10`: MFO 2,482, BPO 11,069, CCO 1,482 terms). PFresGO
+- **Label set:** the benchmark vocabulary (`profuse-cafa5-L-min10`: MFO 2,482, BPO 11,070, CCO 1,482 terms). PFresGO
   was trained on DeepFRI's PDB set (MF 489, BP 1,943, CC 320). Because of the `C x C` layer, BPO has 122M output
   parameters (PFresGO BP: 3.8M). `fusion.label_mixing=false` removes that layer.
 - **Batches:** the last partial batch is kept. PFresGO drops remainders because it tiles the label embeddings to a
@@ -117,7 +117,7 @@ step.
 | Aspect | Terms | Layers | Peak memory | Time per step |
 |---|---|---|---|---|
 | MFO | 2,482 | 2 | 3.5 GiB | 0.11 s |
-| BPO | 11,069 | 1 | 9.1 GiB | 0.19 s |
+| BPO | 11,070 | 1 | 9.1 GiB | 0.19 s |
 | CCO | 1,482 | 2 | 2.3 GiB | 0.08 s |
 
 Real runs are limited by reads from the residue memmap; the AttnPoolMLP guide

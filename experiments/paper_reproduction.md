@@ -98,7 +98,7 @@ consequences shape the commands below:
 
 1. **Train from a train/validation view.** The data loader builds a model's label space from all the splits it
    finds, so models are trained from a view of the release without the test files. The label space is then that of
-   the training data (profuse-cafa5 min10: BPO 11,069, CCO 1,482 and MFO 2,482 terms).
+   the training data.
 2. **Predict and score on the release itself.** Predictions are made for the test split of `$REL/profuse-cafa5`
    (or `$REL/profuse-cafa3-L-min10`) and scored against its `test_annotations.tsv`; each model predicts in its own
    label space.
