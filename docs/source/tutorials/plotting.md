@@ -78,14 +78,19 @@ repeated runs (seeds), or lay out several test sets side by side, use `profuse p
 already have. It reads each run's `metrics_full.csv` and rescores nothing.
 
 - Each curve has one point per decision threshold. The default variant is IA-weighted (`pr_w`/`rc_w`, the quantities
-  behind F_max,w and AUPR_w); `--variant unweighted` and `--variant micro` are also available.
+  behind F_max,w and AUPR_w); `--variant unweighted` and `--variant micro` are also available. The weighted columns
+  exist only when the evaluation used an IA file, so choose `--variant unweighted` for runs evaluated without one.
 - When a pattern matches several runs, their curve is the per-threshold mean of precision and recall, over the
   thresholds at which every run still covers at least one protein. Predictions are never averaged; each run is scored
   separately.
 - The marker on a curve is the maximum-F point of the plotted curve.
+- Each panel title gives the ontology and `n`, the number of proteins the curves are scored on. For the weighted
+  variant these are the proteins with at least one positive-IA ground-truth term, which can be fewer than the
+  unweighted count. `n` is left out, with a warning, when the models of a panel (or the runs of a model) differ.
 - A `<stem>_summary.csv` written next to the figure gives, per model, ontology and test set: the number of runs and
   evaluated proteins, the mean and SD of the per-run F_max and AUPR, and the max-F point of the plotted curve. Use it
   to check the figure against your tables.
+- Figures use seaborn's default theme (`darkgrid`) in its `paper` context.
 
 Quick comparison on one test set (patterns may use `{ontology}` and shell globs; one match per run):
 
@@ -96,6 +101,8 @@ profuse plot-pr-curves \
   --run "CNN=scores/cnn/seed*/{ontology}/All" \
   -o figures/pr_curves.pdf
 ```
+
+Patterns are resolved against the current directory. Repeating a label adds its patterns to the same model.
 
 For several test sets, fixed colours, or a grouped legend, write a YAML spec. Its columns become panel columns and
 its ontologies become panel rows:
@@ -110,7 +117,7 @@ legend_columns:                      # optional; quote labels that contain comma
   - ["MLP", "CNN"]
 models:
   - label: BLASTp
-    style: {color: "#0b0b0b", linestyle: [4, 2], marker: D}
+    style: {color: black, linestyle: "--", marker: D}   # optional: color, linestyle, marker, linewidth
     runs:
       profuse-cafa5 test: ["scores/blastp/{ontology}/All"]
       CAFA 5 NK: ["nk/blastp/{ontology}"]
@@ -129,8 +136,15 @@ profuse plot-pr-curves --spec figures/pr_curves.yaml -o figures/pr_curves.pdf
 ```
 
 Quote patterns that contain `{ontology}`: inside `[...]`, YAML would otherwise read `{` as the start of a mapping.
-Models without an explicit style take colours from a fixed eight-colour order with distinct dash patterns and
-markers; colours are never cycled, so more than eight unstyled models raise an error.
+
+- Give the runs of every model the same way: a `{column: patterns}` mapping as above, or a plain list of patterns
+  when there is a single test set. A model may leave out a column it was not evaluated on, but every column it names
+  must be in `columns`.
+- Models without an explicit style take the colours of seaborn's default palette in order, with dash patterns and
+  markers that repeat in a fixed order. With more than ten such models, evenly spaced hues are used instead.
+- `axes_style` (for example `whitegrid` or `ticks`) and `context` (for example `talk`) choose another seaborn style
+  or context; `panel_width` sets the panel size in inches and `title` a figure title.
+- Unknown keys, a model without `label` or `runs`, and a repeated label are reported as errors.
 
 ## CLI example: similarity-bin plots
 

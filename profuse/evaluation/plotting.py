@@ -629,13 +629,13 @@ def plot_pr_curves(
         figsize: Figure size (width, height)
         variant: ``"unweighted"`` (pr/rc), ``"weighted"`` (IA-weighted pr_w/rc_w) or ``"micro"``
     """
-    from profuse.evaluation.pr_curves import VARIANTS, default_styles, draw_pr_panel, mean_pr_curve
+    from profuse.evaluation.pr_curves import default_styles, draw_pr_panel, get_variant, legend_handles, mean_pr_curve
 
     results_dir = Path(results_dir)
     metrics_files = _find_metrics_files(results_dir, "metrics_full.csv")
     if not metrics_files:
         raise ValueError(f"No metrics_full.csv files found in {results_dir}")
-    v = VARIANTS[variant]
+    v = get_variant(variant)
     names = sorted(metrics_files)
     styles = default_styles(names)
     suffix = "" if variant == "unweighted" else f"_{variant}"
@@ -652,15 +652,14 @@ def plot_pr_curves(
 
         fig, ax = plt.subplots(figsize=figsize)
         draw_pr_panel(ax, curves, styles)
-        ax.set_xlabel(v.recall_label, fontsize=11)
-        ax.set_ylabel(v.precision_label, fontsize=11)
+        ax.set_xlabel(v.recall_label)
+        ax.set_ylabel(v.precision_label)
         n = {c.n_proteins for c in curves}
         n_txt = f" (n={n.pop()})" if len(n) == 1 and None not in n else ""
-        ax.set_title(f"{ont} precision-recall curves{n_txt}", fontsize=12)
+        ax.set_title(f"{ont} precision-recall curves{n_txt}")
         labels = [f"{c.label} ({v.fmax_label} {c.run_fmax.max():.3f})" for c in curves]
-        handles = [plt.Line2D([], [], color=styles[c.label]["color"], ls=styles[c.label]["linestyle"], lw=1.6,
-                              marker=styles[c.label]["marker"], ms=5, mec="white", mew=0.6) for c in curves]
-        ax.legend(handles, labels, loc="center left", bbox_to_anchor=(1.02, 0.5), framealpha=0.9, fontsize=9)
+        ax.legend(legend_handles([c.label for c in curves], styles), labels, loc="center left",
+                  bbox_to_anchor=(1.02, 0.5), framealpha=0.9)
         plt.tight_layout()
         if output_path:
             requested_output = Path(output_path)
