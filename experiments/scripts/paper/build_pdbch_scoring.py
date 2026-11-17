@@ -18,14 +18,6 @@ Two steps, run in this order (profuse environment, repository root):
            (WORK/hits_k300.m8), adds struct_tm50 to test_manifest.csv and writes test_annotations_struct_tm50.tsv
            and WORK/test_novelty_k300.csv.
 
-Ported from the paper's scripts in outputs/deepfri_pdbch_seeds (main checkout, not in the repository):
-prep_scoring.py (inputs), struct_novelty/run_k300.sh and make_novelty_subset.py (novelty; the structure links were
-staged by an inline command recorded in the session log, repeated here). Only the hard-coded paths became arguments,
-and the old struct_40 manifest column (best Foldseek hit sequence identity < 40%, read from
-data/benchmarks/pdbch_struct_subsets/test.csv; not a view of the paper) is not written. test_annotations_seq_30.tsv
-was written for the separate seq_30 runs of the paper (subset_jobs.py); no file records its builder, and the rule here
-(score.py `views` on branch experiments/deepfri-pdbch-structural-novelty, a52cf97) rebuilds it byte for byte.
-
 usage:
   python experiments/scripts/paper/build_pdbch_scoring.py inputs  [--pdbch DIR] [--go-obo OBO] [--out DIR]
   python experiments/scripts/paper/build_pdbch_scoring.py novelty [--pdbch DIR] [--out DIR] [--work DIR] [--foldseek EXE]
@@ -155,7 +147,7 @@ def novelty(args) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["inputs", "novelty"])
-    ap.add_argument("--pdbch", type=Path, default=Path("data/benchmarks_dep/PDBch"),
+    ap.add_argument("--pdbch", type=Path, default=Path("data/benchmarks/pdbch"),
                     help="PDBch directory (nrPDB-GO_annot.tsv, nrPDB-GO_{train,test}.txt, nrPDB-GO_test.csv, pdb/)")
     ap.add_argument("--go-obo", type=Path, default=Path("data/raw/go/2019-11-01/go-basic.obo"),
                     help="GO release for the IA (https://release.geneontology.org/2019-11-01/ontology/go-basic.obo)")

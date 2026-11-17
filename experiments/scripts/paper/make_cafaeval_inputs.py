@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write one CAFA-evaluator input file (an "entry") from per-aspect profuse prediction CSVs.
 
-The format of the paper's official CAFA 5 scoring (outputs/cafa5_nklk/make_cafa_inputs.py): the BPO, CCO and MFO
+The format of the paper's official CAFA 5 scoring: the BPO, CCO and MFO
 predictions of one entry concatenated into a single tab-separated file without header,
 protein<TAB>GO term<TAB>score, keeping scores >= 0.001 (the lowest threshold cafaeval evaluates with
 -th_step 0.001, so the cut changes no metric). Alignment baselines were first restricted to the label space of the

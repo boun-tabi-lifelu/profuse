@@ -1,13 +1,10 @@
 # LatentFusion (SBERT): the paper's LatentFusion with precomputed SBERT GO-term
 # description embeddings (768-d, data/embeddings/profuse-cafa5-sbert-go, built by
 # scripts/build_sbert_embeddings.py).
-# Protein input: protein-level ESM-1b, the per-protein mean of the trimmed
-# residue memmap (data/embeddings/profuse-cafa5-esm1b-all-residuemean, built by
-# experiments/scripts/paper/build_cafa5_residuemean_store.py). Head: classwise
-# refine (C -> [512] -> C, dropout 0.1). Reproduces the model section of the
-# reported runs' configs (experiments/s13_new_methods/latentfusion/configs/
-# go_protein_go_fusion_sbert_bce_<aspect>.yaml, branch
-# experiments/s13-new-methods) with the residue-mean store paths the runs used.
+# Protein input: protein-level ESM-1b, the mean over each protein's residues
+# (data/embeddings/profuse-cafa5-esm1b-all-residuemean; build it as in
+# experiments/paper_reproduction.md, Section 2.2). Head: classwise refine
+# (C -> [512] -> C, dropout 0.1).
 # Recipe and command: experiments/paper_reproduction.md, Section 3.7.
 defaults:
   - /fusion@fusion: latent_fusion_esm1b

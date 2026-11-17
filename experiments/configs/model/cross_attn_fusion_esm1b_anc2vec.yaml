@@ -5,9 +5,9 @@
 # PFresGO's settings: Adam lr 1e-4, betas (0.95, 0.95), BCE, batch size 32,
 # <= 100 epochs, early stopping on val_loss with patience 5; 2 decoder layers
 # for MF/CC and 1 for BP (model.fusion.num_layers=1).
-# The reported runs used batch size 16, <= 20 epochs and bf16 mixed precision
-# (experiments/paper_reproduction.md, Section 3.6), as does
-# experiments/scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh.
+# The paper's PFresGO-derived recipe uses batch size 16, <= 20 epochs and bf16
+# mixed precision; its primary results use the shared recipe
+# (experiments/paper_reproduction.md, Sections 3.5 and 3.6).
 #
 # Differences from PFresGO: ESM-1b (1280-d) replaces ProtT5 (1024-d); the
 # residue MLP is trained from scratch (no autoencoder pretraining) and there

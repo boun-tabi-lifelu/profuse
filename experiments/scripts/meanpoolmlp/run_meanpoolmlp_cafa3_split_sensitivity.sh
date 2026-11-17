@@ -1,147 +1,126 @@
 #!/usr/bin/env bash
-set -euo pipefail
 
-# Train MeanPoolMLP (ESM-1b residue means) on the four CAFA3 repartitions, predict
-# the test proteins and score them (experiments/paper_reproduction.md, Sections 3.8, 4, 5).
+# MeanPoolMLP (ESM-1b protein means) on the CAFA3 train/validation repartitions:
+# train each aspect, predict the test set and score it, as in
+# experiments/paper_reproduction.md, Sections 3.8, 4 and 5. Guide:
+# experiments/cafa3_split_sensitivity.md.
 #
 #   [SEED=1] bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh
+#   DRY_RUN=1 SEED=1 ASPECTS=MFO bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh
 #
-# Select the GPU with CUDA_VISIBLE_DEVICES. ROOT (default: the repository root)
-# and PYTHON_BIN (default: python) can be set in the environment.
+# Environment (paths relative to the repository root unless absolute):
+#   SEED             seed of the runs; empty (default): no seed= is passed
+#   ASPECTS          default "MFO BPO CCO"
+#   RELEASES         releases to run, default the four repartitions
+#                    profuse-cafa3-L-min{10,50}_{random,seqsim_s30}_tv
+#   RELEASE_ROOT     the unpacked release archives (default data/releases)
+#   TRAIN_VIEWS      train/validation views of the releases, created here when
+#                    missing (default data/train_views)
+#   CAFA3_EMBED_DIR  ESM-1b protein store (default data/embeddings/cafa3-esm1b-all-residuemean)
+#   EPOCHS (50), N_CPU (4, scoring), PYTHON_BIN (python), DRY_RUN=1 (print the commands)
+# Select the GPU with CUDA_VISIBLE_DEVICES.
+#
+# Head: [512, 512] on min10 and [512] on min50, dropout 0.1. Runs are named
+# meanpoolmlp_<release>_<aspect>[_seed<N>] and write
+#   models/<release>/<ASPECT>/<run>/, predictions/<release>/<run>/predictions_<ASPECT>.csv,
+#   results/<release>/<run>/<ASPECT>/{All,subset_seq_30}/metrics_best.csv.
 
-ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
-PYTHON_BIN="${PYTHON_BIN:-python}"
-cd "$ROOT"
+set -euo pipefail
 
-export PYTHONUNBUFFERED=1
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+source "${SCRIPT_DIR}/../lib/common.sh"
+ensure_repo_root
+
+PYTHON_BIN="$(resolve_python_cmd)"
+if command -v profuse >/dev/null 2>&1; then PROFUSE_CMD=(profuse); else PROFUSE_CMD=("${PYTHON_BIN}" -m profuse.cli); fi
+
+SEED="${SEED:-}"
+read -r -a ASPECTS <<< "${ASPECTS:-MFO BPO CCO}"
+read -r -a RELEASES <<< "${RELEASES:-profuse-cafa3-L-min10_random_tv profuse-cafa3-L-min10_seqsim_s30_tv profuse-cafa3-L-min50_random_tv profuse-cafa3-L-min50_seqsim_s30_tv}"
+RELEASE_ROOT="${RELEASE_ROOT:-data/releases}"
+TRAIN_VIEWS="${TRAIN_VIEWS:-data/train_views}"
+CAFA3_EMBED_DIR="${CAFA3_EMBED_DIR:-data/embeddings/cafa3-esm1b-all-residuemean}"
 EPOCHS="${EPOCHS:-50}"
-CAFA3_EMBED_DIR="${CAFA3_EMBED_DIR:-$ROOT/data/embeddings/cafa3-esm1b-all-residuemean}"
-SEED="${SEED:-}"   # empty: no seed= (seed null, the paper's "seed 0" run); N: seed=N
-# Prediction and scoring as in experiments/paper_reproduction.md, Sections 4-5 (CAFA3):
-# predict the unrestricted release of each repartition, score against the
-# unrestricted CAFA3 test set with the seq_30 view.
-RELEASE_ROOT="${RELEASE_ROOT:-$ROOT/data/releases_unrestricted/staging}"
-CAFA3_OBO="${CAFA3_OBO:-$ROOT/data/benchmarks/cafa3/go.obo}"
-CAFA3_IA="${CAFA3_IA:-$ROOT/data/benchmarks/cafa3/IA_computed.txt}"
-SCORE_GT="${SCORE_GT:-$RELEASE_ROOT/profuse-cafa3-L-min10/test_annotations.tsv}"
-SCORE_MANIFEST="${SCORE_MANIFEST:-$ROOT/data/scoring/cafa3_manifest.csv}"
 N_CPU="${N_CPU:-4}"
+export PYTHONUNBUFFERED=1
 
-ASPECTS=("MFO" "BPO" "CCO")
-SPLIT="test"
+for RELEASE in "${RELEASES[@]}"; do
+  REL_DIR="${RELEASE_ROOT}/${RELEASE}"
+  VIEW="${TRAIN_VIEWS}/${RELEASE}"
+  GO_OBO="${REL_DIR}/go.obo"
+  [[ -d "${REL_DIR}" || "${DRY_RUN:-0}" == "1" ]] || die "Missing release: ${REL_DIR}"
 
-
-BENCHMARK_DIRS=(
-  "$ROOT/data/benchmarks/profuse-cafa3-l-min10_random_tv"
-  "$ROOT/data/benchmarks/profuse-cafa3-l-min10_seqsim_s30_tv"
-  "$ROOT/data/benchmarks/profuse-cafa3-l-min50_random_tv"
-  "$ROOT/data/benchmarks/profuse-cafa3-l-min50_seqsim_s30_tv"
-)
-
-pick_head() {
-  local bench_id="$1"
-  case "$bench_id" in
-    *min10*)
-      HEAD_PRESET="common_mlp_deep"
-      HEAD_HIDDEN_DIMS='[512,512]'
-      HEAD_DROPOUT="0.1"
-      ;;
-    *min50*)
-      HEAD_PRESET="common_mlp"
-      HEAD_HIDDEN_DIMS='[512]'
-      HEAD_DROPOUT="0.1"
-      ;;
-    *)
-      echo "Unknown benchmark type for head selection: $bench_id" >&2
-      exit 1
-      ;;
+  case "${RELEASE}" in
+    *min10*) HIDDEN='[512,512]' ;;
+    *min50*) HIDDEN='[512]' ;;
+    *) die "Cannot choose a head for ${RELEASE} (expected min10 or min50 in its name)" ;;
   esac
-}
 
-[[ -f "$SCORE_GT" ]] || { echo "Missing CAFA3 test annotations: $SCORE_GT" >&2; exit 1; }
-[[ -f "$SCORE_MANIFEST" ]] || { echo "Missing $SCORE_MANIFEST (build it as in experiments/paper_reproduction.md, Section 5)" >&2; exit 1; }
-
-for BENCHMARK_DIR in "${BENCHMARK_DIRS[@]}"; do
-  if [[ ! -d "$BENCHMARK_DIR" ]]; then
-    echo "Missing benchmark dir: $BENCHMARK_DIR" >&2
-    exit 1
+  # Train/validation view: the release without its test files, so that the
+  # label space comes from the training data.
+  if [[ ! -d "${VIEW}" && "${DRY_RUN:-0}" != "1" ]]; then
+    mkdir -p "${VIEW}"
+    for f in "${REL_DIR}"/train* "${REL_DIR}"/val* "${REL_DIR}"/*.obo; do
+      ln -sf "$(realpath "${f}")" "${VIEW}/"
+    done
   fi
 
-  BENCHMARK_ID="$(basename "$BENCHMARK_DIR")"
-  GO_OBO="$BENCHMARK_DIR/go.obo"
-  RELEASE_DIR="$RELEASE_ROOT/${BENCHMARK_ID/-l-min/-L-min}"   # e.g. profuse-cafa3-L-min10_random_tv
-
-  [[ -f "$GO_OBO" ]] || { echo "Missing OBO: $GO_OBO" >&2; exit 1; }
-  [[ -d "$RELEASE_DIR" ]] || { echo "Missing unrestricted release: $RELEASE_DIR" >&2; exit 1; }
-
-  pick_head "$BENCHMARK_ID"
-
-  echo
-  echo "=== Benchmark: $BENCHMARK_ID ==="
-  echo "head=$HEAD_PRESET hidden_dims=$HEAD_HIDDEN_DIMS dropout=$HEAD_DROPOUT"
-
   for ASPECT in "${ASPECTS[@]}"; do
-    RUN="esm1b_mlp_preset_${HEAD_PRESET}_${BENCHMARK_ID}_${ASPECT,,}${SEED:+_seed$SEED}"
+    RUN="meanpoolmlp_${RELEASE}_${ASPECT,,}${SEED:+_seed${SEED}}"
+    RUN_DIR="${REPO_ROOT}/models/${RELEASE}/${ASPECT}/${RUN}"
+    PRED="${REPO_ROOT}/predictions/${RELEASE}/${RUN}/predictions_${ASPECT}.csv"
+    log "${RELEASE} / ${ASPECT} / ${RUN} (head ${HIDDEN})"
 
-    echo
-    echo "--- Train: $BENCHMARK_ID / $ASPECT ---"
-
-    "$PYTHON_BIN" -m profuse.train \
+    run_cmd "${PYTHON_BIN}" -m profuse.train \
       model=esm_precomputed_preset \
       dataset=cafa3 \
-      dataset.source="$BENCHMARK_DIR" \
+      dataset.source="${VIEW}" \
       dataset.format=null \
-      dataset.dataset_name="$BENCHMARK_ID" \
+      dataset.dataset_name="${RELEASE}" \
       dataset.download_if_missing=false \
-      dataset.go_obo_path="$GO_OBO" \
-      dataset.aspect="$ASPECT" \
-      model.aspect="$ASPECT" \
-      model.featuriser.precomputed_cfg.manifest_path="$CAFA3_EMBED_DIR/manifest.json" \
-      model.featuriser.precomputed_cfg.cache_dir="$CAFA3_EMBED_DIR" \
-      model.featuriser.precomputed_cfg.local_dir="$CAFA3_EMBED_DIR" \
-      model.head.hidden_dims="$HEAD_HIDDEN_DIMS" \
-      model.head.dropout="$HEAD_DROPOUT" \
-      trainer.max_epochs="$EPOCHS" \
-      ${SEED:+seed="$SEED"} \
-      exp_name="$RUN" \
+      dataset.go_obo_path="${GO_OBO}" \
+      dataset.aspect="${ASPECT}" \
+      model.aspect="${ASPECT}" \
+      model.featuriser.precomputed_cfg.manifest_path="${CAFA3_EMBED_DIR}/manifest.json" \
+      model.featuriser.precomputed_cfg.cache_dir="${CAFA3_EMBED_DIR}" \
+      model.featuriser.precomputed_cfg.local_dir="${CAFA3_EMBED_DIR}" \
+      model.head.hidden_dims="${HIDDEN}" \
+      model.head.dropout=0.1 \
+      trainer.max_epochs="${EPOCHS}" \
+      ${SEED:+seed="${SEED}"} \
+      exp_name="${RUN}" \
+      hydra.run.dir="${RUN_DIR}" \
       test=false
 
-    OUT_CSV="$ROOT/predictions/$BENCHMARK_ID/$RUN/$SPLIT/predictions_${ASPECT}_${RUN}.csv"
-    mkdir -p "$(dirname "$OUT_CSV")"
+    run_cmd "${PYTHON_BIN}" -m profuse.inference \
+      inference.model_source=local \
+      inference.model_dir="${RUN_DIR}/checkpoints" \
+      inference.model_filename=best_model.ckpt \
+      inference.source=dataset \
+      inference.split=test \
+      inference.enforce_label_space_match=false \
+      inference.output_csv="${PRED}" \
+      +inference.dataset.source="${REL_DIR}" \
+      +inference.dataset.format=null \
+      +inference.dataset.dataset_name=null \
+      +inference.dataset.download_if_missing=false \
+      +inference.dataset.go_obo_path="${GO_OBO}" \
+      +inference.dataset.aspect="${ASPECT}" \
+      +inference.dataset.transform_labels=true \
+      +inference.dataset.dataset_type=sequence
 
-    echo "--- Inference: $BENCHMARK_ID / $ASPECT / $SPLIT ---"
-
-    "$PYTHON_BIN" -m profuse.inference \
-    inference.model_dir="$ROOT/models/$BENCHMARK_ID/$ASPECT/$RUN" \
-    inference.model_filename=checkpoints/best_model.ckpt \
-    inference.source=dataset \
-    inference.split="$SPLIT" \
-    inference.enforce_label_space_match=false \
-    inference.output_csv="$OUT_CSV" \
-    +inference.dataset.source="$RELEASE_DIR" \
-    +inference.dataset.format=null \
-    +inference.dataset.dataset_name=null \
-    +inference.dataset.download_if_missing=false \
-    +inference.dataset.go_obo_path="$CAFA3_OBO" \
-    +inference.dataset.aspect="$ASPECT" \
-    +inference.dataset.transform_labels=true \
-    +inference.dataset.dataset_type=sequence
-
-    TEST_SAVE_DIR="$ROOT/results/$BENCHMARK_ID/$RUN/test/${ASPECT,,}"
-
-    echo "--- Evaluate test: $BENCHMARK_ID / $ASPECT ---"
-
-    profuse evaluate \
-      "$SCORE_GT" \
-      "$OUT_CSV" \
-      --go-obo "$CAFA3_OBO" \
-      --ia-file "$CAFA3_IA" \
-      --test-subset-manifest "$SCORE_MANIFEST" \
+    run_cmd "${PROFUSE_CMD[@]}" evaluate \
+      "${REL_DIR}/test_annotations.tsv" \
+      "${PRED}" \
+      --go-obo "${GO_OBO}" \
+      --ia-file "${REL_DIR}/IA.txt" \
+      --test-subset-manifest "${REL_DIR}/test.csv" \
       --test-subset seq_30 \
       --th-step 0.001 \
       --exclude-generic True \
       --allow-orphans False \
-      --n-cpu "$N_CPU" \
-      --save-dir "$TEST_SAVE_DIR"
+      --n-cpu "${N_CPU}" \
+      --save-dir "${REPO_ROOT}/results/${RELEASE}/${RUN}/${ASPECT}"
   done
 done

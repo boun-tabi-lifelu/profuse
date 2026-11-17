@@ -1,13 +1,7 @@
 # StructGNN (One-hot) as trained for the paper's PDBch rows: a DeepFRI-style
 # three-layer GAT on the 10 A C-alpha contact map (edges eps_10.0), one-hot
-# residue features, mean pooling and the deepfri MLP head. This is
-# model=deepfri with the contact-map edges the reported runs used (they ran
-# deepfri.yaml with edge_types [eps_10.0], an uncommitted change recorded in
-# outputs/deepfri_pdbch_seeds/code_state.txt; the committed deepfri.yaml has
-# [knn_10, eps_10.0]). Same file as experiments/configs/model/structgnn.yaml on
-# branch experiments/deepfri-pdbch-structural-novelty, except that the head is
-# referenced by its name on this branch (prediction_head/deepfri.yaml, identical
-# to prediction_head/structgnn.yaml there). Command:
+# residue features, mean pooling and the deepfri MLP head. model=deepfri is the
+# same model on [knn_10, eps_10.0] edges. Command:
 # experiments/paper_reproduction.md, Section 3.9; guide: experiments/pdbch.md.
 defaults:
   - /pooling@pooling: mean

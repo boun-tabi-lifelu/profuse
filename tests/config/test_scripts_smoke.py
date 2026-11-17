@@ -53,6 +53,14 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
             "--dry-run",
         ],
         [
+            "env",
+            "DRY_RUN=1",
+            "SEED=1",
+            "ASPECTS=MFO",
+            "bash",
+            "experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh",
+        ],
+        [
             "bash",
             "experiments/scripts/deepgoplus/run_deepgoplus_cafa3.sh",
             "diamond",

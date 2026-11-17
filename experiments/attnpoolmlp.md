@@ -18,9 +18,9 @@ The commands and settings of the reported runs are in [experiments/paper_reprodu
 
 | Step | Paper guide |
 |---|---|
-| ESM-1b residue store (`data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap`) | Section 2 |
+| ESM-1b residue store (`data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap`) | Section 2.2 |
 | AttnPoolMLP, shared recipe (the ESM1b-MLP head and optimiser): the primary AttnPoolMLP results | Section 3.3 |
-| AttnPoolMLP, SPROF-GO recipe, BCE and MCLoss: the authors'-code comparison, the training-configuration comparison and the hierarchy-constraint variants (+ MCM, + MCLoss) | Section 3.4 |
+| AttnPoolMLP, SPROF-GO recipe, BCE and MCLoss: the comparison with the authors' code, the training-configuration comparison and the hierarchy-constraint variants (+ MCM, + MCLoss) | Section 3.4 |
 | Prediction on the profuse-cafa5 test set, with or without MCM | Section 4 |
 | Scoring | Section 5 |
 | +LD (label diffusion with the model scores as prior) | Section 7 |
@@ -55,8 +55,8 @@ How the pieces fit:
 - Label diffusion is transductive over the queries diffused together, and its prior is the model's scores in the
   model's label space (read from the predictions' `*.go_terms_to_ids.json` sidecar). The defaults of
   `baseline=label_diffusion` and `ensemble_combiner=sprofgo` are SPROF-GO's own: DIAMOND `--very-sensitive` with 25
-  targets, e-value 1e-3, identity cutoff 0.1, λ = 1, training + validation proteins as reference. The paper used
-  these only for the authors'-code check; its +LD searches like the DIAMOND baseline (sensitive, k=300) against the
+  targets, e-value 1e-3, identity cutoff 0.1, λ = 1, training + validation proteins as reference. The paper uses
+  these only for the comparison with the authors' code; its +LD searches like the DIAMOND baseline (sensitive, k=300) against the
   training proteins and diffuses all test proteins of an aspect at once (paper guide, Section 7).
 
 ## Differences from SPROF-GO
@@ -66,7 +66,7 @@ How the pieces fit:
   handles scale.
 - **Output MLP:** ReLU without a LayerNorm. SPROF-GO uses Linear → LeakyReLU → LayerNorm → Dropout → Linear.
   Weights use PyTorch's default init instead of Xavier.
-- **Label set:** the benchmark vocabulary (`profuse-cafa5-l-min10`: terms with ≥ 10 training proteins; MFO 2,482
+- **Label set:** the benchmark vocabulary (`profuse-cafa5-L-min10`: terms with ≥ 10 training proteins; MFO 2,482
   terms). SPROF-GO keeps terms with ≥ 50 samples (MF 790, BP 4,766, CC 667 in its paper).
 - **Training budget (SPROF-GO recipe):** batch 16 and at most 20 epochs instead of SPROF-GO's batch 20 and 30 epochs;
   patience 4, lr 2e-4, betas (0.9, 0.99) and weight decay 1e-5 as in SPROF-GO.
@@ -84,20 +84,15 @@ Both recipes are commands of the paper guide (Sections 3.3 and 3.4). Specific to
   residue memmap. Batches of file-adjacent proteins are correlated: in an exploratory check they shared 1.6× (MFO) to
   2.8× (BPO) more GO terms than random pairs.
 - **Storage.** Read the residue store from a local disk (copy it and pass the copy as
-  `model.featuriser.cfg.precomputed_cfg.cache_dir`); the reported runs read an NVMe copy. From an HDD-backed
-  pool, 15 concurrent runs were I/O-bound at 0.1–2.5 it/s each; from NVMe they ran at 5–9 it/s.
-- **Run names.** The SPROF-GO-recipe runs predate the rename to AttnPoolMLP: they were trained with
-  `model=sprof_go_esm1b` (the same config) and are named `sprof_go_esm1b_rand_<aspect>_seed<N>`. The rename changes no
-  class or `_target_`, so their checkpoints load as before (paper guide, Section 1).
+  `model.featuriser.cfg.precomputed_cfg.cache_dir`). From an HDD-backed pool, 15 concurrent runs were I/O-bound
+  at 0.1–2.5 it/s each; from NVMe they ran at 5–9 it/s.
 - **Loader-side featuriser.** With `+dataset.featurize_in_dataloader=true`, training moves the featuriser into the
   DataLoader and saves its config as `dataset.input_featuriser` in the run's `config.yaml`; inference uses it to
-  rebuild the loader, also when `+inference.dataset.*` points at another dataset. Runs trained before this was saved
-  fail at inference with `PrecomputedProteinEncoder expected features['esm1b'], but got keys=None`; for them, copy
-  the model config's `featuriser` block into `dataset.input_featuriser` in the checkpoint's `config.yaml`.
+  rebuild the loader, also when `+inference.dataset.*` points at another dataset.
 
 ## Label diffusion with SPROF-GO's own settings
 
-For a run of SPROF-GO's full pipeline (the authors'-code check configuration), diffuse the 5-seed mean with the
+For a run of SPROF-GO's full pipeline (the configuration compared with the authors' code), diffuse the 5-seed mean with the
 defaults of `baseline=label_diffusion`. This is the label-diffusion baseline route of the paper guide, Section 7,
 without its `k`, `sensitivity` and `include_val_in_reference` overrides (variables as in the paper guide, Section 3;
 `$MEAN5` is a seed ensemble written by `seed_ensemble.py`, Section 8):
@@ -107,7 +102,7 @@ MEAN5=predictions/attnpoolmlp_sprofgo_bce_${a}_mean/predictions_$A.csv
 LMAP=predictions/attnpoolmlp_sprofgo_bce_${a}_seed1/predictions_$A.go_terms_to_ids.json   # any seed's sidecar
 python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.prior_predictions=$MEAN5 \
   baseline.prior_label_map=$LMAP \
-  dataset=profuse-cafa5 dataset.source=$B/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
+  dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
   dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A \
   exp_name=ld_sprofgo_$a baseline.work_dir=combined/ld_sprofgo_reference/$A \
   output_dir=combined/ld_sprofgo/attnpoolmlp_sprofgo_bce_${a}_mean

@@ -5,14 +5,14 @@
 #   bash experiments/scripts/embed_pdbch_esm1b.sh
 #
 # Environment (paths relative to the repository root unless absolute):
-#   PDBCH_DIR   PDBch benchmark (default: data/benchmarks_dep/PDBch)
+#   PDBCH_DIR   PDBch benchmark (default: data/benchmarks/pdbch)
 #   OUTPUT_DIR  residue shards (default: data/embeddings/pdb_esm1b)
 #   PYTHON_BIN  default: python
 
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-PDBCH_DIR="${PDBCH_DIR:-data/benchmarks_dep/PDBch}"
+PDBCH_DIR="${PDBCH_DIR:-data/benchmarks/pdbch}"
 OUTPUT_DIR="${OUTPUT_DIR:-data/embeddings/pdb_esm1b}"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 

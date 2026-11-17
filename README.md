@@ -373,7 +373,10 @@ python -m profuse.ensemble \
 - `experiments/configs/`: experiment-specific datasets/models/pipelines/splits/ensemble members
 - `experiments/scripts/`: shell wrappers for repeated train+benchmark runs
 
-See [experiments/configs/README.md](experiments/configs/README.md) and [experiments/scripts/README.md](experiments/scripts/README.md).
+See [experiments/README.md](experiments/README.md) for one experiment end to end and how to run your own,
+[experiments/paper_reproduction.md](experiments/paper_reproduction.md) for the commands behind the paper's results, and
+[experiments/configs/README.md](experiments/configs/README.md) and [experiments/scripts/README.md](experiments/scripts/README.md)
+for the configs and scripts.
 
 ## Documentation
 

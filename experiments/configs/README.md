@@ -27,8 +27,7 @@ experiments/configs/
 ├── embed_protein/        # profuse_cafa5_esm1b (protein-level ESM-1b store)
 ├── embed_residue/        # profuse_cafa5_esm1b (ESM-1b residue shards)
 ├── ensemble_members/     # homology_ws, homology_ld, seed_ensemble (paper; prediction files as members);
-│                         #   cafa3_deepgoplus_{diamond,mmseqs2}[_s50]_<aspect> (CAFA3 DeepGOPlus ensembles);
-│                         #   esm_dual, esm_mmseqs (two-member examples on profuse-cafa5 MFO checkpoints)
+│                         #   cafa3_deepgoplus_{diamond,mmseqs2}[_s50]_<aspect> (CAFA3 DeepGOPlus ensembles)
 ├── features/             # precomputed_esm1b
 ├── fusion/               # cross_attn_fusion, latent_fusion_esm1b (paper); other protein-GO fusion presets
 ├── model/                # model presets (paper models below)
@@ -47,18 +46,23 @@ hierarchy constraint are library groups in `profuse/conf/`.
 | Paper name | Config | Paper guide |
 |---|---|---|
 | ProteinCNN (One-hot), (ESM) | `model=deepgoplus`, `model=deepgoplus_w_esm1b` | Sections 3.1, 3.10 |
-| MeanPoolMLP (ESM) | `model=esm_precomputed_preset` (ESM-1b residue means) | Sections 3.2, 3.8 |
+| MeanPoolMLP (ESM) | `model=esm_precomputed_preset` (ESM-1b protein means) | Sections 3.2, 3.8 |
 | AttnPoolMLP (ESM) | `model=attn_pool_mlp_esm1b` | Sections 3.3, 3.4 |
 | CrossAttnFusion (ESM, anc2vec / SBERT / Index) | `model=cross_attn_fusion_esm1b_{anc2vec,sbert,index}` with `fusion/cross_attn_fusion.yaml` | Sections 3.5, 3.6 |
 | LatentFusion (anc2vec / SBERT / Index) | `model=latent_fusion_esm1b_{anc2vec,sbert,index}` with `fusion/latent_fusion_esm1b.yaml` and `prediction_head/classwise_refine.yaml` | Section 3.7 |
 | StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` (10 Å contact map) | Section 3.9; [pdbch.md](../pdbch.md) |
 | +WS; +LD and seed ensemble + LD | `ensemble_members=homology_ws` with `ensemble_combiner=deepgoplus`; `ensemble_members=homology_ld` or `seed_ensemble` with `ensemble_combiner=sprofgo` | Sections 7, 8 |
 
-Datasets: `dataset=profuse-cafa5` (every profuse-cafa5 release, with `dataset.source` pointing at it),
-`dataset=cafa3` (the profuse-cafa3 releases) and `dataset=pdb` (PDBch). `model=esm_mlp_preset` runs ESM-2-8M live,
-not ESM-1b; MeanPoolMLP is `esm_precomputed_preset`. `model=deepfri` / `deepfri_esm` use k-NN edges, not the 10 Å
-contact map of the reported StructGNN runs, and the `protein_go_fusion_*` configs are not the reported LatentFusion
-architecture (paper guide, Section 3.7).
+Datasets: `dataset=profuse-cafa5` (every profuse-cafa5 release, with `dataset.source` pointing at it or at its
+train/validation view), `dataset=cafa3` (the profuse-cafa3 releases) and `dataset=pdb` (PDBch).
+
+The other model configs are not the paper's models. In particular: `model=esm_mlp_preset` runs ESM-2-8M live, not
+ESM-1b (MeanPoolMLP is `esm_precomputed_preset`); `model=deepfri` / `deepfri_esm` use k-NN edges, not the 10 Å
+contact map of StructGNN; and the `protein_go_fusion_*` configs are not the LatentFusion architecture (paper guide,
+Section 3.7).
+
+To add your own model, copy the closest config to `model/<my_model>.yaml` and select it with `model=<my_model>`;
+`python -m profuse.train model=<my_model> --cfg job` prints what Hydra composes.
 
 ## Prediction heads
 
@@ -97,7 +101,6 @@ encoder's `output_dim`. An explicit `input_dim` is kept. The preset builders (`e
 | `classwise_refine` | C -> [512] -> C, dropout 0.1 | `latent_fusion_esm1b_*`, `protein_go_fusion*`, `component_protein_esm1b_go_latent` |
 | `protein_layer_fusion_linear` | 2048 -> C | `protein_layer_fusion` |
 | `interplm_mlp`, `interprot_mlp` | [100, 100], dropout 0.1 | `interplm`, `interprot` |
-| `esm_precomputed_mlp`, `esm_mlp_head`, `protein_cnn_linear`, `protein_structure_gnn_linear` | earlier variants | no model config |
 
 **Heads of the reported runs.** MeanPoolMLP and AttnPoolMLP (shared recipe) on profuse-cafa5 set the hidden layers
 per aspect: BPO [1024, 512] with dropout 0.2 (as `common_mlp_large`), CCO and MFO [512, 512] with dropout 0.1 (as

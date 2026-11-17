@@ -8,28 +8,23 @@
 #   RUN_DIR a run directory of Section 3 (checkpoints/best_model.ckpt, checkpoints/config.yaml, go_terms_to_ids.json)
 # environment (paths relative to the repository root, the working directory):
 #   NKLK    output of build_cafa5_nklk_inputs.py (default cafa5_nklk): dataset/, store/residue-memmap, store/residuemean
-#   OBO     GO release of the models (default data/benchmarks/cafa5/go-basic.obo)
+#   OBO     GO release of the models (default data/releases/profuse-cafa5/go-basic.obo)
 #   PYTHON  interpreter of the profuse environment (default python)
 #
 # The run's saved config names the training feature stores, which do not hold the 1,546 targets outside profuse-cafa5.
 # The script therefore predicts from an inference copy of the run ($NKLK/infer_runs/<ASPECT>_<run>: checkpoint
 # symlinked, label maps copied) whose saved featuriser configs point at the target stores: residue level ->
-# store/residue-memmap, protein level -> store/residuemean (build_if_missing off). Residue runs whose config has no
-# dataset featuriser (the PFresGO-recipe CrossAttnFusion runs, trained before the loader-side featuriser was saved)
-# get it passed explicitly. enforce_label_space_match=false: each model predicts in its own label space (GO-query
-# models need #241, on this branch). Scores < 0.001 are dropped: the evaluators' lowest threshold with -th_step 0.001
-# is 0.001, so this changes no metric.
-#
-# Ported from outputs/cafa5_nklk/predict_one.sh (main checkout, untracked), which ran from the scoring worktree
-# (branch scoring/cafa5-nklk, 903706e) on 2026-11-04 to 11-07; the CrossAttnFusion shared-recipe runs used the same
-# procedure from the main checkout at fd86240 (profuse-oup experiments/v7/ca_mr_predict_nklk.sh). Only the
-# hard-coded paths became environment variables; the GPU is chosen with CUDA_VISIBLE_DEVICES.
+# store/residue-memmap, protein level -> store/residuemean (build_if_missing off). A residue run whose saved config
+# has no dataset featuriser gets one passed explicitly. enforce_label_space_match=false: each model predicts in its
+# own label space. Scores < 0.001 are dropped: the evaluators' lowest threshold with -th_step 0.001 is 0.001, so
+# this changes no metric.
+# Select the GPU with CUDA_VISIBLE_DEVICES.
 set -euo pipefail
 if [[ $# -lt 4 ]]; then sed -n '2,11p' "$0"; exit 2; fi
 FAMILY=$1; MODEL_DIR=$(realpath "$2"); ASPECT=$3; OUT_CSV=$(realpath -m "$4"); shift 4
 D=$(realpath -m "${NKLK:-cafa5_nklk}")
 DS=$D/dataset
-GO_OBO=$(realpath "${OBO:-data/benchmarks/cafa5/go-basic.obo}")
+GO_OBO=$(realpath "${OBO:-data/releases/profuse-cafa5/go-basic.obo}")
 PY=${PYTHON:-python}
 case $FAMILY in residue|sequence|protein) ;; *) echo "unknown FAMILY $FAMILY" >&2; exit 2 ;; esac
 case $ASPECT in BPO|CCO|MFO) ;; *) echo "unknown ASPECT $ASPECT" >&2; exit 2 ;; esac

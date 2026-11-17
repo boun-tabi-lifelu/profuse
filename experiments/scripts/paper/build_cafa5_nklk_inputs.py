@@ -3,13 +3,14 @@
 
 Writes under OUT (default cafa5_nklk):
   dataset/              the inference dataset of the 4,015 NK+LK targets: test_sequences.fasta, test_annotations.tsv
-                        (NK and LK ground truth, eval_terms_{no_knowledge,limited}_2025_03.tsv), and train_* copied
-                        from the profuse-cafa5 inference dataset (the loader wants a training split; not used)
+                        (NK and LK ground truth, eval_terms_{no_knowledge,limited}_2025_03.tsv), and a placeholder
+                        training split (the first 200 profuse-cafa5 training proteins; the loader wants a training
+                        split, it is not used)
   queries_<ASPECT>.fasta  per aspect, the targets with ground truth in the aspect (BPO 2,239, CCO 1,882, MFO 1,179):
                         the queries of the alignment baselines, +WS and +LD
   store/residue-memmap/ ESM-1b residues of the targets in the format of the profuse-cafa5 residue memmap
                         (embeddings.npy, raw float32 rows without an .npy header, + embeddings_index.json)
-  store/residuemean/    per-protein means over those residues, in the format of the residue-mean store
+  store/residuemean/    per-protein means over those residues, in the format of the protein-level store
                         (shard_000.pt, index.json, manifest.json)
 Sequences: the profuse-cafa5 sequence when the target is in profuse-cafa5 (the residue store was built from it),
 otherwise the CAFA 5 FASTA. Residues: rows copied from the trimmed profuse-cafa5 residue memmap; targets missing from
@@ -18,18 +19,12 @@ proteins (12 random, the 2 longest) that live ESM-1b reproduces the stored rows.
 AttnPoolMLP, CrossAttnFusion) read store/residue-memmap; MeanPoolMLP and LatentFusion read store/residuemean
 (experiments/scripts/paper/predict_cafa5_nklk.sh points a model at them).
 
-Ported from outputs/cafa5_nklk/build_inputs.py (main checkout, untracked; it ran on 2026-11-04 from the
-profuse-pfresgo worktree) and the inline command that wrote the per-aspect query FASTAs right after it (recorded in
-the session log, not in a file). Only the hard-coded paths became arguments and the layout of OUT changed
-(data/cafa5-nklk -> dataset, data/queries_<A>.fasta -> queries_<A>.fasta).
-
 usage (profuse environment, repository root; a GPU for the live ESM-1b step):
   python experiments/scripts/paper/build_cafa5_nklk_inputs.py cafa5_nklk --zenodo cafa5_eval_zenodo/full_evaluation
   python experiments/scripts/paper/build_cafa5_nklk_inputs.py cafa5_nklk --zenodo ... --no-embeddings   # dataset + queries
 """
 import argparse
 import json
-import shutil
 import time
 from pathlib import Path
 
@@ -70,8 +65,17 @@ def build_dataset(args) -> tuple:
         for u in ids:
             f.write(f">{u}\n{seqs[u]}\n")
     gt[["EntryID", "term", "aspect"]].drop_duplicates().to_csv(data / "test_annotations.tsv", sep="\t", index=False)
-    for name in ("train_sequences.fasta", "train_annotations.tsv"):
-        shutil.copy(args.infer_dataset / name, data / name)
+    # placeholder training split: the first 200 training proteins of profuse-cafa5
+    train = pd.read_csv(args.profuse_cafa5 / "train_annotations.tsv", sep="\t")
+    keep = set(list(dict.fromkeys(train.EntryID))[:200])
+    train[train.EntryID.isin(keep)].to_csv(data / "train_annotations.tsv", sep="\t", index=False)
+    with (data / "train_sequences.fasta").open("w") as f:
+        write = False
+        for line in (args.profuse_cafa5 / "train_sequences.fasta").open():
+            if line.startswith(">"):
+                write = line[1:].split()[0] in keep
+            if write:
+                f.write(line)
     print(f"{len(ids)} proteins ({sum(u in profuse_seq for u in ids)} with a profuse-cafa5 sequence)", flush=True)
 
     # per-aspect queries: the targets with ground truth in the aspect, read back from the files just written
@@ -160,19 +164,17 @@ def main() -> None:
     ap.add_argument("out", type=Path, nargs="?", default=Path("cafa5_nklk"), help="output directory")
     ap.add_argument("--zenodo", type=Path, default=Path("cafa5_eval_zenodo/full_evaluation"),
                     help="full_evaluation/ of Zenodo 10.5281/zenodo.20186533 (eval_terms_*_2025_03.tsv)")
-    ap.add_argument("--profuse-cafa5", type=Path, default=Path("data/benchmarks/profuse-cafa5"),
-                    help="profuse-cafa5 benchmark ({train,val,test}_sequences.fasta)")
+    ap.add_argument("--profuse-cafa5", type=Path, default=Path("data/releases/profuse-cafa5"),
+                    help="profuse-cafa5 release ({train,val,test}_sequences.fasta, train_annotations.tsv)")
     ap.add_argument("--cafa5", type=Path, default=Path("data/benchmarks/cafa5"),
                     help="CAFA 5 data; every *.fasta below it is read (Train/train_sequences.fasta, "
                          "Test (Targets)/testsuperset.fasta)")
-    ap.add_argument("--infer-dataset", type=Path, default=Path("data/infer/profuse-cafa5-test"),
-                    help="profuse-cafa5 inference dataset (make_infer_dataset.py) whose train_* files are copied")
     ap.add_argument("--memmap", type=Path,
                     default=Path("data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap"),
                     help="trimmed profuse-cafa5 ESM-1b residue memmap")
     ap.add_argument("--mean-manifest", type=Path,
                     default=Path("data/embeddings/profuse-cafa5-esm1b-all-residuemean/manifest.json"),
-                    help="manifest of the profuse-cafa5 residue-mean store, copied into store/residuemean")
+                    help="manifest of the profuse-cafa5 protein-level store, copied into store/residuemean")
     ap.add_argument("--esm-path", default="~/.cache/profuse/esm-1b", help="ESM-1b weights directory")
     ap.add_argument("--device", default="cuda", help="device for live ESM-1b")
     ap.add_argument("--no-embeddings", action="store_true",

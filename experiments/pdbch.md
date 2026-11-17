@@ -10,29 +10,21 @@ with two transfer rules. The settings of the reported runs are in the paper guid
 baseline beyond the paper's runs (Hugging Face Hub artifacts, inference on new structures). All commands run from the
 repository root with the environment of the paper guide's Section 1 (`WANDB_MODE=disabled`).
 
-Sources: `outputs/deepfri_pdbch_seeds/train_job.sh` (training), `run_foldseek.sh` (Foldseek), `code_state.txt` (code
-of the runs: `main` at `fd86240` plus the uncommitted 10 Å-edge configs and the `StructureDataset` label fix, both in
-this repository) and the `.hydra/` overrides of `models/pdbch/<A>/deepfri_{struct,esm1b}_eps10_pdbch_<a>_s<N>` and
-`models/pdbch/<A>/foldseek_{bitscore_identity,tm_score}_pdbch_<a>`.
-
 | | Setting |
 |---|---|
-| Data | `data/benchmarks_dep/PDBch` (DeepFRI nrPDB-GO release with chain structures in `pdb/`), no `go-basic.obo` beside it, so labels are not propagated at load time; label spaces MFO / BPO / CCO = 489 / 1,943 / 320 terms |
+| Data | `data/benchmarks/pdbch` (DeepFRI nrPDB-GO release with chain structures in `pdb/`); labels are used as released, without propagation; label spaces MFO / BPO / CCO = 489 / 1,943 / 320 terms |
 | StructGNN | GAT, 3 layers of 512 (4 heads, concatenated), edges: C-alpha pairs closer than 10 Å (`edge_types: [eps_10.0]`), mean pooling, MLP head with one hidden layer of 512 (dropout 0.3); BCE |
 | Optimisation | AdamW, lr 1e-3 for all aspects, weight decay 0, batch 32, at most 100 epochs, early stopping on the validation loss with patience 10 (best-`val_loss` checkpoint), seeds 1-5 |
 | Foldseek | training chains of the aspect as the database, `k=300`, E-value 1e-3, sensitivity 9.5; transfer weights bit score × identity (`bitscore_identity`) or TM-score (`tm_score`) |
 | Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide, Section 5](paper_reproduction.md#5-evaluation)) |
 
-Names at run time: `model=deepfri` / `deepfri_esm` with the uncommitted 10 Å edges are `structgnn` / `structgnn_esm`
-here; run and prediction directories `deepfri_struct_eps10` / `deepfri_esm1b_eps10` are `structgnn_onehot` /
-`structgnn_esm` below. `profuse download-dataset --benchmark pdbch` downloads the DeepFRI release into
-`data/benchmarks/pdbch`; the paper's runs read the copy without `go-basic.obo` above.
+`profuse download-dataset --benchmark pdbch` downloads the DeepFRI release into `data/benchmarks/pdbch`.
 
 ## 1. ESM-1b residue embeddings (StructGNN (ESM) only)
 
 Residue shards (`data/embeddings/pdb_esm1b`, `manifest.json` and `shard_*.pt`) from
 `experiments/scripts/embed_pdbch_esm1b.sh`, then a memmap over all shards
-(`outputs/deepfri_pdbch_seeds/build_memmap.py`, about 138 GB) whose index is re-keyed from PDBch file keys (`154L-A_1`)
+(about 138 GB) whose index is re-keyed from PDBch file keys (`154L-A_1`)
 to the dataset's record uids (`154l_A`):
 
 ```bash
@@ -44,8 +36,7 @@ python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as
   m=json.load(open(p)); m['index']={u(k.rsplit('_',1)[0]): v for k, v in m['index'].items()}; json.dump(m, open(p, 'w'))"
 ```
 
-The invocation that wrote the shards (2026-02-24) was not recorded; `embed_pdbch_esm1b.sh` is the repository's script
-for them. Without the re-keyed index the loader finds no embedding for any chain and trains on zero features; the
+Without the re-keyed index the loader finds no embedding for any chain and trains on zero features; the
 training script does not check this, so look for `ids missing from index` in the training log.
 
 ## 2. StructGNN training
@@ -57,7 +48,7 @@ guide's Section 3.9 command for every aspect in `ASPECTS` (default `MFO BPO CCO`
 - `experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh`: StructGNN (ESM), reading the memmap of Section 1 from
   `ESM_STORE` (default `data/embeddings/pdb_esm1b/memmap`) in `NUM_WORKERS` dataloader workers (default 8).
 
-Both read PDBch from `PDBCH_DIR` (default `data/benchmarks_dep/PDBch`) and Python from `PYTHON_BIN`; the GPU is chosen
+Both read PDBch from `PDBCH_DIR` (default `data/benchmarks/pdbch`) and Python from `PYTHON_BIN`; the GPU is chosen
 with `CUDA_VISIBLE_DEVICES`. After training, each aspect is scored with `profuse benchmark run pdbch`, which is not the
 paper's scoring; `--skip-benchmark` trains only. `--dry-run` prints the commands; appending `--cfg job` to a printed
 training command prints its composed config, and `--train-override key=value` adds a Hydra override. The 30 reported
@@ -75,9 +66,7 @@ done; done; done
   training (`test=true`), the test predictions
   `predictions/pdbch/structgnn_<kind>/predictions_<A>_structgnn_<kind>_pdbch_s<seed>_<a>.csv`.
 - The loader builds each chain's graph on first use and caches it in `$PDBCH_DIR/graphs/`. Concurrent runs on an empty
-  cache would write the same files, so the reported runs built all graphs of each aspect first
-  (`outputs/deepfri_pdbch_seeds/prebuild_graphs.py`, not in the repository); running one job per aspect alone before
-  starting the others does the same.
+  cache would write the same files: run one job per aspect alone before starting the others.
 - The reported runs used three runs per GPU (48 GB); StructGNN (ESM) reads the residue memmap in 8 dataloader workers
   (about 6 it/s instead of 0.35-0.7 it/s) and read a local copy of the memmap (`ESM_STORE` can point to one).
 
@@ -115,7 +104,7 @@ The commands below use the variables of the paper guide's Section 6 command:
 
 ```bash
 A=MFO; a=mfo
-PDBCH=data/benchmarks_dep/PDBch
+PDBCH=data/benchmarks/pdbch
 SCHEME=bitscore_identity                       # bitscore_identity | tm_score
 EXP=foldseek_${SCHEME}_pdbch_$a; RUN=models/pdbch/$A/$EXP
 FS="baseline.scoring_scheme=$SCHEME baseline.k=300 baseline.e_value=1e-3 baseline.foldseek_sensitivity=9.5 \
@@ -168,19 +157,3 @@ TM-score < 0.5 view as a separate run on its subset ground truth. For a StructGN
 `predictions/pdbch/structgnn_<kind>/predictions_${A}_structgnn_<kind>_pdbch_s${S}_$a.csv`; for Foldseek,
 `predictions/pdbch/foldseek_<scheme>/predictions_${A}_foldseek.csv`. The tables report the mean and standard deviation
 over the five seeds of each StructGNN configuration.
-
-## 5. What was checked
-
-- **Composition.** The training commands that `run_structgnn_{onehot,esm}_pdbch.sh --dry-run` prints and the
-  commands of `run_foldseek_pdbch.sh`, with `--cfg job` appended, compose for both kinds, both schemes and the three
-  aspects; each composed `model`, `optimizer`, `objective`, `trainer`, `callbacks`, `dataset`, `seed`, `scheduler`,
-  `test`, `mode` and `baseline` section equals that of the reported seed-1 run (`.hydra/config.yaml`) apart from
-  paths, run names and the encoder's `source_tag` (a name). The Hub and inference commands of Section 3.2 compose.
-- **ESM-1b index.** The re-keying command applied to the stored file-keyed index
-  (`memmap/embeddings_index.filekey.json`) gives the stored uid-keyed index (36,633 chains; the stored file also has a
-  `note` field).
-- No model was trained and Foldseek was not run here.
-
-Not reproducible or not found: the invocation that wrote the ESM-1b shards; the graph pre-build script
-(`outputs/deepfri_pdbch_seeds/prebuild_graphs.py`). The scripts that built the PDBch scoring inputs are ported as
-`build_pdbch_scoring.py` (paper guide, Section 5).

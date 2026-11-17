@@ -2,11 +2,8 @@
 # x GO-term embedding). Both inputs go through LayerNorm and an MLP (hidden
 # [1024]) into a 512-d latent space; a term's logit is the cosine of the two
 # latent vectors times a learnable scale (initial value 3.0) plus a learnable
-# per-term bias. Source: the run configs of the reported runs,
-# experiments/s13_new_methods/latentfusion/configs/go_protein_go_fusion_*_bce_*.yaml
-# (branch experiments/s13-new-methods). label_dim is the GO-embedding size
-# (anc2vec / learnt index 256, SBERT 768); the model configs
-# latent_fusion_esm1b_{anc2vec,sbert,index} set it.
+# per-term bias. label_dim is the GO-embedding size (anc2vec / learnt index 256,
+# SBERT 768); the model configs latent_fusion_esm1b_{anc2vec,sbert,index} set it.
 _target_: profuse.models.fusion.latent_fusion.LatentFusion
 protein_dim: 1280
 label_dim: 256

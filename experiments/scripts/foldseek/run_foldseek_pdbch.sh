@@ -15,7 +15,7 @@
 #   DRY_RUN=1 bash experiments/scripts/foldseek/run_foldseek_pdbch.sh tm_score                   # print the commands only
 #
 # Aspects: the arguments after the scheme, else ASPECTS, else "MFO BPO CCO".
-# Environment: PDBCH_DIR (default data/benchmarks_dep/PDBch, with the chain
+# Environment: PDBCH_DIR (default data/benchmarks/pdbch, with the chain
 # structures in pdb/); FOLDSEEK (default foldseek on PATH; the paper used
 # Foldseek 10.941cd33); PYTHON_BIN (default python); DRY_RUN=1.
 # Writes models/pdbch/<ASPECT>/foldseek_<scheme>_pdbch_<aspect>/ (database,
@@ -52,7 +52,7 @@ if [[ ${#aspects[@]} -eq 0 ]]; then
 fi
 
 PYTHON_BIN="$(resolve_python_cmd)"
-PDBCH_DIR="${PDBCH_DIR:-data/benchmarks_dep/PDBch}"
+PDBCH_DIR="${PDBCH_DIR:-data/benchmarks/pdbch}"
 FOLDSEEK="${FOLDSEEK:-foldseek}"
 ensure_repo_root
 

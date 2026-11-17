@@ -16,21 +16,15 @@ The commands and settings of the reported runs are in [experiments/paper_reprodu
 
 | Step | Paper guide |
 |---|---|
-| ESM-1b residue store and the anc2vec / SBERT GO-term stores | Section 2 |
+| ESM-1b residue store and the anc2vec / SBERT GO-term stores | Section 2.2 |
 | CrossAttnFusion (anc2vec), shared recipe (AdamW lr 1e-3, batch 128, at most 50 epochs, patience 10, bf16): the primary CrossAttnFusion results | Section 3.5 |
-| CrossAttnFusion (anc2vec, SBERT, Index), PFresGO-derived recipe (Adam lr 1e-4, betas (0.95, 0.95), batch 16, at most 20 epochs, patience 5, bf16): the authors'-code comparison, the training-configuration comparison, the GO-representation comparison and the min50 models | Section 3.6 |
-| Prediction on the full profuse-cafa5 test set (`data/infer/profuse-cafa5-test`) | Section 4 |
+| CrossAttnFusion (anc2vec, SBERT, Index), PFresGO-derived recipe (Adam lr 1e-4, betas (0.95, 0.95), batch 16, at most 20 epochs, patience 5, bf16): the comparison with the authors' code, the training-configuration comparison, the GO-representation comparison and the min50 models | Section 3.6 |
+| Prediction on the profuse-cafa5 test set | Section 4 |
 | Scoring | Section 5 |
 | Predictions of the CAFA 5 NK/LK targets | Section 9 |
 
 Both recipes use 1 decoder layer for BPO and 2 for CCO and MFO (`model.fusion.num_layers`), fully random batch order
-(`dataset.shuffle_train=true`) and `fusion.residue_input_norm` off (the config default). The PFresGO-recipe runs
-predate the rename to CrossAttnFusion: they were trained with `model=pfresgo_esm1b_{anc2vec,sbert,index}`, are named
-`pfresgo_esm1b[_sbert|_index]_<aspect>[_min50]_seed<N>`, and their saved configs name the class
-`profuse.models.fusion.pfresgo.PFresGOFusion` (paper guide, Sections 1 and 10).
-
-Predict on the inference dataset of Section 2, not on the training benchmark's own test split: the loader renames the
-15 proteins that are in both the validation and the test split, so the split-based test set lacks them.
+(`dataset.shuffle_train=true`) and `fusion.residue_input_norm` off (the config default).
 
 ## How the decoder fuses the protein and the GO terms
 
@@ -109,7 +103,7 @@ Implementation notes:
 - **Decoder width:** our anc2vec embeddings are 256-d, so d_model is 256 (PFresGO: 128). PFresGO's design of feeding
   the GO embeddings in unprojected is kept. Setting `fusion.d_model=128` adds a learned linear projection of the GO
   embeddings instead.
-- **Label set:** the benchmark vocabulary (`profuse-cafa5-l-min10`: MFO 2,482, BPO 11,070, CCO 1,482 terms). PFresGO
+- **Label set:** the benchmark vocabulary (`profuse-cafa5-L-min10`: MFO 2,482, BPO 11,069, CCO 1,482 terms). PFresGO
   was trained on DeepFRI's PDB set (MF 489, BP 1,943, CC 320). Because of the `C x C` layer, BPO has 122M output
   parameters (PFresGO BP: 3.8M). `fusion.label_mixing=false` removes that layer.
 - **Batches:** the last partial batch is kept. PFresGO drops remainders because it tiles the label embeddings to a
@@ -123,36 +117,9 @@ step.
 | Aspect | Terms | Layers | Peak memory | Time per step |
 |---|---|---|---|---|
 | MFO | 2,482 | 2 | 3.5 GiB | 0.11 s |
-| BPO | 11,070 | 1 | 9.1 GiB | 0.19 s |
+| BPO | 11,069 | 1 | 9.1 GiB | 0.19 s |
 | CCO | 1,482 | 2 | 2.3 GiB | 0.08 s |
 
 Real runs are limited by reads from the residue memmap; the AttnPoolMLP guide
 ([attnpoolmlp.md](attnpoolmlp.md)) has I/O notes for this store. Both recipes train in bf16 mixed
 precision; in fp32 one run saturated an A6000 (4.7 it/s, against 9.8 it/s in `bf16-mixed`).
-
-## Runner script
-
-[scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh](scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh)
-trains, predicts and benchmarks CrossAttnFusion (anc2vec) for one seed and one or more aspects on the residue memmap, with the optimiser,
-batch size, epochs, patience and precision of the PFresGO-derived recipe (GPU from `CUDA_VISIBLE_DEVICES`):
-
-```bash
-ASPECTS="MFO BPO CCO" SEED=1 bash experiments/scripts/crossattnfusion/run_crossattnfusion_cafa5_memmap.sh
-```
-
-Environment variables: `ACTION` (`train`, `infer`, `evaluate` or `all`), `SPLIT` (`val` or `test`), `NUM_LAYERS`
-(empty: 1 for BPO, 2 otherwise), `EPOCHS`, `PATIENCE`, `BATCH_SIZE`, `LR`, `PRECISION`, `NUM_WORKERS`,
-`BENCHMARK_DIR`, `MEMMAP_STORE`, `RUN_PREFIX`, and `EXTRA_TRAIN_ARGS` for extra Hydra overrides. Runs are named
-`<RUN_PREFIX>_<aspect>_seed<N>` (default prefix `cross_attn_fusion_esm1b_anc2vec`) under
-`models/<benchmark>/<ASPECT>/`; predictions go to `predictions/<benchmark>/<run>/<SPLIT>/` and metrics to
-`results/<benchmark>/<run>/<SPLIT>/<aspect>/`.
-
-It differs from the paper's runs in three ways: training batches follow the memmap's offset order (the offset
-sampler) instead of `dataset.shuffle_train=true`; inference reads the training benchmark's own split; and the evaluate
-step is `profuse benchmark run` on that split, not the scoring of the paper guide's Section 5. For the reported
-numbers, use the commands of Sections 3.5 or 3.6, 4 and 5.
-
-Its inference step passes the loader-side residue featuriser explicitly (`scripts/lib/memmap_inference.sh`). Runs
-trained with `+dataset.featurize_in_dataloader=true` save that featuriser in their `config.yaml`
-(`dataset.input_featuriser`) and inference reuses it, also with `+inference.dataset.*` overrides; only runs trained
-before it was saved, such as the reported PFresGO-recipe runs, need it passed (paper guide, Section 9).

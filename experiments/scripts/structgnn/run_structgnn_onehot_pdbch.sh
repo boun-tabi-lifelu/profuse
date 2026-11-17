@@ -17,7 +17,7 @@
 #   bash experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh --dry-run   # print the commands only
 #
 # Environment: SEED (default 1); ASPECTS (default "MFO BPO CCO"); PDBCH_DIR
-# (default data/benchmarks_dep/PDBch); PYTHON_BIN (default python). Runner
+# (default data/benchmarks/pdbch); PYTHON_BIN (default python). Runner
 # options (--dry-run, --skip-benchmark, --benchmark-cpus N, --train-override
 # k=v, ...) are passed to run/train_and_benchmark_splits.sh. Select the GPU
 # with CUDA_VISIBLE_DEVICES.
@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER="${SCRIPT_DIR}/../run/train_and_benchmark_splits.sh"
 
 SEED="${SEED:-1}"
-PDBCH_DIR="${PDBCH_DIR:-data/benchmarks_dep/PDBch}"
+PDBCH_DIR="${PDBCH_DIR:-data/benchmarks/pdbch}"
 EXP_PREFIX="structgnn_onehot_pdbch_s${SEED}"
 
 exec "${RUNNER}" \

@@ -19,7 +19,7 @@
 #   bash experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh --dry-run   # print the commands only
 #
 # Environment: SEED (default 1); ASPECTS (default "MFO BPO CCO"); PDBCH_DIR
-# (default data/benchmarks_dep/PDBch); ESM_STORE, the uid-keyed ESM-1b residue
+# (default data/benchmarks/pdbch); ESM_STORE, the uid-keyed ESM-1b residue
 # memmap (default data/embeddings/pdb_esm1b/memmap; a local copy reads faster);
 # NUM_WORKERS (default 8); PYTHON_BIN (default python). Runner options
 # (--dry-run, --skip-benchmark, --benchmark-cpus N, --train-override k=v, ...)
@@ -35,7 +35,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER="${SCRIPT_DIR}/../run/train_and_benchmark_splits.sh"
 
 SEED="${SEED:-1}"
-PDBCH_DIR="${PDBCH_DIR:-data/benchmarks_dep/PDBch}"
+PDBCH_DIR="${PDBCH_DIR:-data/benchmarks/pdbch}"
 ESM_STORE="${ESM_STORE:-data/embeddings/pdb_esm1b/memmap}"
 NUM_WORKERS="${NUM_WORKERS:-8}"
 EXP_PREFIX="structgnn_esm_pdbch_s${SEED}"
