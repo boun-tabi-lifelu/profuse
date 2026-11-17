@@ -59,6 +59,42 @@ def cli(ctx):
         ctx.exit()
 
 
+# Hydra entry points exposed as subcommands. Each passes its arguments unchanged to the module, so
+# `profuse train <overrides>` is `python -m profuse.train <overrides>` (also `--cfg job`, `--help`, `-m`).
+_HYDRA_COMMANDS = {
+    "train": ("profuse.train", "Train a neural model (Hydra overrides, as python -m profuse.train)."),
+    "inference": ("profuse.inference", "Predict with a trained model (Hydra overrides, as python -m profuse.inference)."),
+    "ensemble": ("profuse.ensemble", "Combine prediction files (Hydra overrides, as python -m profuse.ensemble)."),
+    "embed": ("profuse.embed_protein", "Compute protein or residue embeddings (Hydra overrides, as python -m profuse.embed_protein)."),
+    "baseline": ("profuse.baseline", "Run an alignment or naive baseline (Hydra overrides, as python -m profuse.baseline)."),
+}
+
+
+def _run_hydra_module(module: str, args: Sequence[str]) -> None:
+    """Run a Hydra entry point as ``python -m <module> <args>`` would."""
+    import runpy
+    import sys
+
+    sys.argv = [module, *args]
+    runpy.run_module(module, run_name="__main__", alter_sys=True)
+
+
+def _add_hydra_command(name: str, module: str, help_text: str) -> None:
+    @cli.command(
+        name,
+        help=help_text,
+        add_help_option=False,  # --help goes to Hydra
+        context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+    )
+    @click.argument("overrides", nargs=-1, type=click.UNPROCESSED)
+    def _command(overrides):
+        _run_hydra_module(module, overrides)
+
+
+for _name, (_module, _help) in _HYDRA_COMMANDS.items():
+    _add_hydra_command(_name, _module, _help)
+
+
 def _ensure_split_backend_available(split_type: str, sequence_backend: str = "mmseqs") -> None:
     if split_type == "sequence_similarity":
         required_tools = ("mmseqs",) if sequence_backend == "mmseqs" else ("cd-hit", "cd-hit-2d")
