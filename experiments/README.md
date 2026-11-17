@@ -6,7 +6,7 @@ How the paper's experiments are run, and how to run your own the same way.
 experiments/
 ├── README.md                  this page: one experiment end to end, how to adapt it, guide index
 ├── paper_reproduction.md      every command behind the paper's results
-├── attnpoolmlp.md             model notes: AttnPoolMLP (SPROF-GO's model)
+├── attnpoolmlp.md             model notes: AttnPoolMLP (SPROF-GO's attention pooling)
 ├── crossattnfusion.md         model notes: CrossAttnFusion (PFresGO's GO decoder)
 ├── pdbch.md                   StructGNN and Foldseek on PDBch
 ├── cafa3_split_sensitivity.md CAFA3 train/validation repartitions
@@ -91,8 +91,9 @@ profuse evaluate $REL/profuse-cafa5/test_annotations.tsv predictions/$EXP/predic
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/$EXP/$A
 ```
 
-`results/$EXP/$A/All/metrics_best.csv` and `.../subset_seq_30/metrics_best.csv` hold the scores. The paper's
-profuse-cafa5 views also include NK and LK ([paper guide](paper_reproduction.md#evaluation)).
+`results/$EXP/$A/All/metrics_best.csv` and `.../subset_seq_30/metrics_best.csv` hold the scores: the two
+profuse-cafa5 views of the paper. Its NK and LK results are on the official CAFA 5 targets
+([paper guide](paper_reproduction.md#official-cafa-5-scoring-cafaeval)).
 
 **6. Repeat over seeds and aspects, report mean ± SD.** Run steps 3-5 for seeds 1-5 and each aspect, then collect
 the per-seed scores. Report the mean and standard deviation of the per-seed scores, not the score of averaged
@@ -146,8 +147,8 @@ Before you trust a number:
 - [paper_reproduction.md](paper_reproduction.md), the paper guide: released datasets and embeddings, the training
   recipe of every model, inference, evaluation on profuse-cafa5, CAFA3 and PDBch, alignment baselines, homology
   combinations +WS and +LD, seed ensembles and the CAFA 5 stacking, official CAFA 5 scoring.
-- [attnpoolmlp.md](attnpoolmlp.md): AttnPoolMLP, SPROF-GO's model on ESM-1b residues: how it maps to SPROF-GO, the
-  hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, training cost.
+- [attnpoolmlp.md](attnpoolmlp.md): AttnPoolMLP, SPROF-GO's attention pooling on ESM-1b residues, and SPROF-GO's
+  full model: how it maps to SPROF-GO, the hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, training cost.
 - [crossattnfusion.md](crossattnfusion.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b residues: how the
   decoder fuses protein and GO terms, its components, differences from PFresGO, compute.
 - [pdbch.md](pdbch.md): StructGNN and Foldseek on PDBch: residue embeddings, the 30 StructGNN runs, the Foldseek

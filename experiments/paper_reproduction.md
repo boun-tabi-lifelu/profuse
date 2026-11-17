@@ -176,9 +176,9 @@ python -m profuse.embed_protein dataset=cafa3 dataset.source=$REL/profuse-cafa3-
 **GO-term embeddings** for CrossAttnFusion and LatentFusion (43,248 terms of the profuse-cafa5 `go-basic.obo`):
 
 ```bash
-# anc2vec, 256-d
+# anc2vec, 256-d (the script's defaults are 200-d, batch 64)
 python scripts/build_anc2vec_embeddings.py --go-obo $REL/profuse-cafa5/go-basic.obo \
-  --output-dir data/embeddings/profuse-cafa5-anc2vec-go
+  --embedding-sz 256 --batch-sz 512 --num-epochs 100 --output-dir data/embeddings/profuse-cafa5-anc2vec-go
 # SBERT, 768-d (pritamdeka/S-BioBert-snli-multinli-stsb)
 python scripts/build_sbert_embeddings.py --go-obo $REL/profuse-cafa5/go-basic.obo \
   --output-dir data/embeddings/profuse-cafa5-sbert-go
@@ -201,7 +201,8 @@ python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as
 
 ## Training
 
-Shared variables. One aspect and one seed per run; the paper trains BPO, CCO and MFO with seeds 1-5.
+Shared variables. One aspect and one seed per run; the paper trains BPO, CCO and MFO with five seeds, 1-5 unless
+noted below.
 
 ```bash
 A=BPO; a=bpo                                   # aspect: BPO | CCO | MFO, and in lower case
@@ -221,10 +222,12 @@ A run writes `models/<dataset_name>/<ASPECT>/<exp_name>/`: the checkpoint `check
 (`profuse/conf/train.yaml`): AdamW, lr 1e-3, weight decay 0, BCE, no LR scheduler, at most 10 epochs, early stopping
 on the validation loss with patience 10, best-`val_loss` checkpoint.
 
-Two recipes recur. The **shared recipe** gives every model the same optimiser and budget (AdamW lr 1e-3, batch 128,
-at most 50 epochs, patience 10); the paper's primary results use it. The **authors' recipes** (SPROF-GO for
-AttnPoolMLP, PFresGO for CrossAttnFusion) follow the original papers and are used for the comparison with the
-authors' code and for the training-configuration comparison.
+Two recipes recur. The **shared recipe** (AdamW lr 1e-3, weight decay 0, batch 128, at most 50 epochs, patience 10)
+trains MeanPoolMLP, AttnPoolMLP, LatentFusion and CrossAttnFusion for the primary results; ProteinCNN and StructGNN
+have their own settings. The **authors' recipes** take the optimiser settings of SPROF-GO (for AttnPoolMLP, with
+SPROF-GO's prediction head) and of PFresGO (for CrossAttnFusion) with batch 16 and at most 20 epochs, a smaller
+budget than the original papers ([attnpoolmlp.md](attnpoolmlp.md), [crossattnfusion.md](crossattnfusion.md)). They
+are used for the comparison with the authors' code and for the training-configuration comparison.
 
 ### ProteinCNN (One-hot and ESM)
 
@@ -293,8 +296,9 @@ python -m profuse.train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.d
 # MCLoss: the same command with objective=mcloss (exp_name e.g. attnpoolmlp_sprofgo_mcloss_${a}_seed$S)
 ```
 
-BCE models are predicted with MCM off and with MCM on (`inference.apply_hierarchy_constraint=false|true`); MCLoss
-models with MCM on (the default).
+The BCE runs (training-configuration comparison) are predicted with MCM off
+(`inference.apply_hierarchy_constraint=false`), the MCLoss runs (comparison with the authors' code) with MCM on, the
+default, as in SPROF-GO.
 
 ### CrossAttnFusion, shared recipe (anc2vec)
 
@@ -468,7 +472,7 @@ python -m profuse.inference inference.model_source=local inference.model_dir=$RU
 - Give `inference.output_csv` as an absolute path; a relative path is written under `inference.model_dir`.
 - The output CSV (`protein_id,go_term_id,score`) gets a `<name>.go_terms_to_ids.json` sidecar with the model's label
   map; +LD reads it ([Homology combinations](#homology-combinations-ws-ld)).
-- AttnPoolMLP, shared recipe and SPROF-GO BCE without MCM: add `inference.apply_hierarchy_constraint=false`.
+- AttnPoolMLP trained with BCE (either recipe): add `inference.apply_hierarchy_constraint=false` (MCM off).
 - CAFA3 models: `+inference.dataset.source=$REL/profuse-cafa3-L-min10` and `+inference.dataset.go_obo_path=$OBO3`.
 - Without a GPU: `inference.device=auto inference.map_location=auto`.
 
@@ -478,28 +482,18 @@ python -m profuse.inference inference.model_source=local inference.model_dir=$RU
 reported score: roots excluded, orphans not allowed, threshold step 0.001, propagation `fill` and CAFA normalisation
 (CLI defaults).
 
-**profuse-cafa5** has four views: All, Low-hom. (`seq_30`), NK and LK. The subset manifest joins the four `NK_*`
-columns of the release's `test.csv`:
-
-```bash
-mkdir -p data/scoring
-python - <<'EOF'
-import pandas as pd
-m = pd.read_csv("data/releases/profuse-cafa5/test.csv")
-m["NK"] = m[["NK_easy", "NK_hard", "NK_intermediate", "NK_remote"]].astype(bool).any(axis=1)
-m["LK"] = m["LK"].astype(bool)
-m[["uid", "seq_30", "NK", "LK"]].to_csv("data/scoring/cafa5_test_manifest.csv", index=False)
-EOF
-```
+**profuse-cafa5** has two views: All and Low-hom. (`seq_30`, from the release's `test.csv`). The paper's NK and LK
+results are on the official CAFA 5 targets ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)); the
+`NK_*` and `LK` columns of `test.csv` mark the profuse-cafa5 test proteins of these kinds.
 
 ```bash
 PRED=predictions/$EXP/predictions_$A.csv
 profuse evaluate $REL/profuse-cafa5/test_annotations.tsv $PRED --go-obo $OBO --ia-file $REL/profuse-cafa5/IA.txt \
-  --test-subset-manifest data/scoring/cafa5_test_manifest.csv --test-subset seq_30 --test-subset NK --test-subset LK \
+  --test-subset-manifest $REL/profuse-cafa5/test.csv --test-subset seq_30 \
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/$EXP/$A
 ```
 
-Metrics are in `results/$EXP/$A/{All,subset_seq_30,subset_NK,subset_LK}/metrics_best.csv`, one row per metric
+Metrics are in `results/$EXP/$A/{All,subset_seq_30}/metrics_best.csv`, one row per metric
 (`best_metric`) at that metric's best threshold: row `f` holds F_max in column `f`, row `f_w` the weighted F_max in
 column `f_w`, rows `s` and `s_w` S_min and its weighted form. The threshold-free `aupr`, `aupr_w` and
 `aupr_term_macro` (AUPR_t) are the same in every row. The tables report the mean and sample standard deviation of
@@ -518,6 +512,7 @@ profuse evaluate $R3/test_annotations.tsv $PRED --go-obo $R3/go.obo --ia-file $R
 training frequency, IA and depth:
 
 ```bash
+mkdir -p data/scoring
 TERM_FILTERS='frequency:0-10;frequency:10-20;frequency:20-50;frequency:50-100;frequency:100-max;ia:0-0;ia:0-1;ia:1-2;ia:2-4;ia:4-max;depth:0-4;depth:4-7;depth:7-10;depth:10-max'
 python - <<'EOF'
 import pandas as pd
@@ -533,7 +528,7 @@ profuse evaluate data/scoring/cafa5_test_min10cut.tsv $PRED --go-obo $OBO --ia-f
 ```
 
 **PDBch**: GO 2019-11-01, IA from the propagated PDBch training annotations, every test chain counted (a chain
-without predictions scores zero). Views: All, `seq_30` (sequence identity < 30% to training, 1,717 chains) and
+without predictions has zero recall). Views: All, `seq_30` (sequence identity < 30% to training, 1,717 chains) and
 `struct_tm50` (best Foldseek TM-score to training < 0.5, 667 chains).
 
 ```bash
@@ -710,15 +705,11 @@ python -m profuse.ensemble ensemble_members=seed_ensemble $SEEDS $LD $DATA \
   exp_name=ld_e5_${EXP%_seed*} output_dir=combined/ld_e5/${EXP%_seed*}
 ```
 
-**CAFA 5 comparison.** The stacked entries are built from per-seed predictions of the CAFA 5 NK/LK targets
-([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)), in this order:
-
-1. `e5_<model>`: the seed ensemble of one model (`seed_ensemble.py`).
-2. `ld5_<model>`: +LD on each seed (below), then the seed ensemble of the five diffused files.
-3. `x_<models>`: cross-model ensembles, the mean of the models' `e5` files (`seed_ensemble.py` over them).
-4. `<ensemble>_ws`: +WS with the ensemble file as the model member.
-5. `x_PMA_ld`: the mean of `ld5` over ProteinCNN (ESM), MeanPoolMLP and AttnPoolMLP; `x_PMA_wsld` and `e5_P_wsld`:
-   the mean of the `_ws` file and the `ld` file.
+**CAFA 5 comparison.** On the CAFA 5 NK/LK targets ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)),
+ProteinCNN (ESM), MeanPoolMLP and AttnPoolMLP are combined with homology per seed (+WS, +LD; mean ± SD over the
+seeds). ProteinCNN (ESM) is also combined as a 5-seed ensemble: `seed_ensemble.py` over its five seeds' target
+predictions, then +WS or +LD with the ensemble file as the model. "LD without model prior" is the +LD command below
+with `empty_prior.csv` as prior and `baseline.prior_label_map=$LMAP`.
 
 On the targets, +LD and +WS read a model's per-aspect predictions and diffuse all targets of the aspect in one batch.
 +LD reuses the reference in `baseline.work_dir` (the DIAMOND baseline's `work_dir` works too); the DIAMOND member of
@@ -791,9 +782,8 @@ label space, keeping scores ≥ 0.001. Arguments after the output path are passe
 | Runs | FAMILY | Extra arguments |
 |---|---|---|
 | ProteinCNN (One-hot) | `sequence` | |
-| ProteinCNN (ESM); CrossAttnFusion (both recipes) | `residue` | |
-| AttnPoolMLP, shared recipe | `residue` | `inference.apply_hierarchy_constraint=false` |
-| AttnPoolMLP, SPROF-GO recipe | `residue` | BCE: with and without `inference.apply_hierarchy_constraint=false`; MCLoss: none |
+| ProteinCNN (ESM); CrossAttnFusion | `residue` | |
+| AttnPoolMLP | `residue` | `inference.apply_hierarchy_constraint=false` |
 | MeanPoolMLP; LatentFusion | `protein` | |
 
 **Alignment baselines on the targets**: the database of the aspect's [alignment baseline](#alignment-baselines) run, queried with the targets,
@@ -835,7 +825,9 @@ cafaeval $Z/go-basic.obo cafa_inputs $Z/eval_terms_limited_2025_03.tsv -ia $Z/IA
   -known $Z/known_t0.tsv -prop fill -th_step 0.001 -no_orphans -threads 4 -out_dir eval_official/limited
 ```
 
-`cafaeval` is `cafaeval-pk/bin/cafaeval`. The tables take F_max and S_min from its `evaluation_all.tsv`.
+`cafaeval` is `cafaeval-pk/bin/cafaeval`. Its `evaluation_all.tsv` has one row per threshold: F_max,w is the
+maximum of `f_w` and S_min,w the minimum of `s_w`. The comparison with the CAFA 5 entries uses the unweighted
+micro-averaged F_max, the maximum of `f_micro`, as the CAFA 5 ranking does.
 
 **AUPR_w with `profuse evaluate`.** The official evaluator reports no AUPR. The `cafa5-official-nklk` release holds
 this ground truth in the profuse layout (without the root terms: 4,011 targets), with the official IA and terms of
