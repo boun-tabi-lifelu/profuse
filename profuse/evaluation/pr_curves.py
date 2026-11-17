@@ -84,7 +84,12 @@ def get_variant(variant: str) -> PRVariant:
 
 @dataclass
 class PRCurve:
-    """A precision-recall curve, possibly the per-threshold mean of several runs."""
+    """A precision-recall curve, possibly the per-threshold mean of several runs.
+
+    ``coverage`` is the fraction of evaluated proteins with a prediction at each threshold (the proteins precision
+    is averaged over), and ``run_fmax_coverage`` each run's coverage at its own F_max threshold; both are empty when
+    the files give no coverage.
+    """
 
     label: str
     tau: np.ndarray
@@ -94,6 +99,8 @@ class PRCurve:
     run_aupr: np.ndarray = field(default_factory=lambda: np.array([]))
     n_proteins: Optional[int] = None
     sources: List[Path] = field(default_factory=list)
+    coverage: np.ndarray = field(default_factory=lambda: np.array([]))
+    run_fmax_coverage: np.ndarray = field(default_factory=lambda: np.array([]))
 
     @property
     def n_runs(self) -> int:
@@ -108,6 +115,10 @@ class PRCurve:
         """(recall, precision, F, tau) at the maximum F of this curve."""
         i = int(np.argmax(self.f))
         return float(self.recall[i]), float(self.precision[i]), float(self.f[i]), float(self.tau[i])
+
+    def fmax_coverage(self) -> float:
+        """Coverage at the maximum F of this curve; NaN when the files give no coverage."""
+        return float(self.coverage[int(np.argmax(self.f))]) if len(self.coverage) else float("nan")
 
 
 def resolve_metrics_file(path: PathLike) -> Path:
@@ -189,9 +200,10 @@ def evaluated_proteins(count: Sequence[float], coverage: Sequence[float]) -> Opt
 
 
 def load_pr_points(path: PathLike, ontology: Optional[str] = None, variant: str = "weighted") -> pd.DataFrame:
-    """Read one run's curve: columns ``tau``, ``recall``, ``precision``, ``f``, plus ``n`` and ``aupr`` when the file
-    has them. ``n`` is the number of proteins the variant is scored on (constant over the rows): for the weighted
-    variant, the proteins with a positive-IA ground-truth term.
+    """Read one run's curve: columns ``tau``, ``recall``, ``precision``, ``f``, plus ``coverage``, ``n`` and ``aupr``
+    when the file has them. ``coverage`` is the fraction of the scored proteins with a prediction at tau, and ``n``
+    the number of proteins the variant is scored on (constant over the rows): for the weighted variant, the proteins
+    with a positive-IA ground-truth term.
 
     Thresholds at which no protein has a prediction (coverage 0) are dropped, as precision is undefined there.
     """
@@ -220,6 +232,8 @@ def load_pr_points(path: PathLike, ontology: Optional[str] = None, variant: str 
     else:
         denom = out.recall + out.precision
         out["f"] = np.where(denom > 0, 2 * out.recall * out.precision / denom.where(denom > 0, 1.0), 0.0)
+    if v.coverage in df.columns:
+        out["coverage"] = df[v.coverage].to_numpy(dtype=float)
     if {v.count, v.coverage} <= set(df.columns):
         n = evaluated_proteins(df[v.count], df[v.coverage])
         if n is not None:
@@ -235,14 +249,16 @@ def mean_pr_curve(paths: Sequence[PathLike], ontology: Optional[str] = None, var
     if not paths:
         raise ValueError(f"No runs given for {label!r}")
     points = [load_pr_points(p, ontology, variant) for p in paths]
+    has_coverage = all("coverage" in pts.columns for pts in points)
+    columns = ["recall", "precision"] + (["coverage"] if has_coverage else [])
     joined = None
     for i, pts in enumerate(points):
-        part = pts.set_index("tau")[["recall", "precision"]].add_suffix(f"_{i}")
+        part = pts.set_index("tau")[columns].add_suffix(f"_{i}")
         joined = part if joined is None else joined.join(part, how="inner")
     if joined is None or joined.empty:
         raise ValueError(f"The runs of {label!r} share no threshold with coverage > 0")
-    recall = joined[[f"recall_{i}" for i in range(len(points))]].mean(axis=1).to_numpy()
-    precision = joined[[f"precision_{i}" for i in range(len(points))]].mean(axis=1).to_numpy()
+    recall, precision, *coverage = (joined[[f"{column}_{i}" for i in range(len(points))]].mean(axis=1).to_numpy()
+                                    for column in columns)
     n_values = sorted({int(pts["n"].iloc[0]) for pts in points if "n" in pts.columns and len(pts)})
     if len(n_values) > 1:
         logger.warning("The runs of %r are scored on different numbers of proteins (%s); its n is left out", label,
@@ -252,7 +268,10 @@ def mean_pr_curve(paths: Sequence[PathLike], ontology: Optional[str] = None, var
                    run_fmax=np.array([pts["f"].max() for pts in points]),
                    run_aupr=np.array([a.iloc[0] for a in aupr if len(a)]),
                    n_proteins=n_values[0] if len(n_values) == 1 else None,
-                   sources=[resolve_metrics_file(p) for p in paths])
+                   sources=[resolve_metrics_file(p) for p in paths],
+                   coverage=coverage[0] if coverage else np.array([]),
+                   run_fmax_coverage=np.array([pts["coverage"].iloc[pts["f"].argmax()] for pts in points]
+                                              if has_coverage else []))
 
 
 def _as_list(value) -> list:
@@ -434,7 +453,8 @@ def plot_pr_curve_grid(
 
     Returns:
         The figure and a summary table with, per model/ontology/column: number of runs and proteins, mean and SD of
-        the per-run F_max (and AUPR when available), and the max-F point of the plotted mean curve.
+        the per-run F_max, of the coverage at each run's F_max threshold and of the AUPR (when available), and the
+        max-F point of the plotted mean curve with its coverage.
 
     Each panel is titled with its ontology and the number of proteins its curves are scored on (when they agree);
     the test-set name heads each column.
@@ -470,12 +490,16 @@ def plot_pr_curve_grid(
             curve = mean_pr_curve(expand_runs(patterns, ont, root), ont, variant, label)
             panels[i, j].append(curve)
             rc, pr, fbest, tau = curve.fmax_point()
+            cov = curve.run_fmax_coverage
             rows.append(dict(model=label, ontology=ont, column=col, variant=variant, n_runs=curve.n_runs,
                              n_proteins=curve.n_proteins, fmax_mean=float(np.mean(curve.run_fmax)),
                              fmax_sd=float(np.std(curve.run_fmax, ddof=1)) if curve.n_runs > 1 else np.nan,
+                             fmax_coverage_mean=float(np.mean(cov)) if len(cov) else np.nan,
+                             fmax_coverage_sd=float(np.std(cov, ddof=1)) if len(cov) > 1 else np.nan,
                              aupr_mean=float(np.mean(curve.run_aupr)) if len(curve.run_aupr) else np.nan,
                              aupr_sd=float(np.std(curve.run_aupr, ddof=1)) if len(curve.run_aupr) > 1 else np.nan,
-                             curve_fmax=fbest, curve_fmax_recall=rc, curve_fmax_precision=pr, curve_fmax_tau=tau))
+                             curve_fmax=fbest, curve_fmax_recall=rc, curve_fmax_precision=pr,
+                             curve_fmax_coverage=curve.fmax_coverage(), curve_fmax_tau=tau))
 
     # seaborn's default theme in the given context; pdf.fonttype 42 keeps the text of the PDF editable
     with sns.axes_style(axes_style), sns.plotting_context(context), plt.rc_context({"pdf.fonttype": 42}):

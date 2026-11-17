@@ -90,6 +90,11 @@ already have. It reads each run's `metrics_full.csv` and rescores nothing.
 - A `<stem>_summary.csv` written next to the figure gives, per model, ontology and test set: the number of runs and
   evaluated proteins, the mean and SD of the per-run F_max and AUPR, and the max-F point of the plotted curve. Use it
   to check the figure against your tables.
+- The summary also gives the coverage at F_max: the fraction of the evaluated proteins with at least one prediction
+  at that threshold. `fmax_coverage_mean` and `fmax_coverage_sd` use each run's own F_max threshold, and
+  `curve_fmax_coverage` the max-F point of the plotted curve. Precision is averaged over the covered proteins only,
+  so a method with low coverage (for example an alignment baseline on proteins without close homologs) has its
+  precision computed on a subset of the test set.
 - Figures use seaborn's default theme (`darkgrid`) in its `paper` context.
 
 Quick comparison on one test set (patterns may use `{ontology}` and shell globs; one match per run):

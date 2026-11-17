@@ -76,8 +76,9 @@ def test_weighted_n_follows_the_evaluator(tmp_path):
                       namespace="MFO", idx_topo=idx_topo)
     gt.propagated_matrix, pred.propagated_matrix = gt.matrix.copy(), pred.matrix.copy()
     MetricsCalculator(tau_step=0.1, n_cpu=1).evaluate(
-        predictions={"MFO": pred}, ground_truth={"MFO": gt}, go_ontology=Mock(get_ontology=Mock(return_value=ontology)),
-        filename="f", save_dir=tmp_path, compute_term_metrics=False)
+        predictions={"MFO": pred}, ground_truth={"MFO": gt},
+        go_ontology=Mock(get_ontology=Mock(return_value=ontology)), filename="f", save_dir=tmp_path,
+        compute_term_metrics=False)
 
     assert set(prc.load_pr_points(tmp_path, "MFO", "unweighted").n) == {3}
     assert set(prc.load_pr_points(tmp_path, "MFO", "weighted").n) == {2}
@@ -132,6 +133,34 @@ def test_mean_curve_averages_on_common_thresholds_and_keeps_run_fmax(tmp_path):
     assert curve.n_runs == 2 and curve.n_proteins == 10
     rc, pr, f, tau = curve.fmax_point()
     assert f == pytest.approx(curve.f.max()) and tau in (0.1, 0.2)
+
+
+def test_coverage_at_fmax_per_run_and_on_the_mean_curve(tmp_path):
+    # run a: F_max 0.72 at tau 0.2, where half the proteins have a prediction; run b: F_max 0.72 at tau 0.1 (all)
+    a = _write_metrics_full(tmp_path / "a" / "BPO" / "metrics_full.csv",
+                            {"BPO": [(0.1, 0.2, 0.9, 1.0), (0.2, 0.9, 0.6, 0.5)]})
+    b = _write_metrics_full(tmp_path / "b" / "BPO" / "metrics_full.csv",
+                            {"BPO": [(0.1, 0.6, 0.9, 1.0), (0.2, 0.9, 0.3, 0.8)]})
+    assert list(prc.load_pr_points(a, "BPO", "unweighted").coverage) == [1.0, 0.5]
+    curve = prc.mean_pr_curve([a, b], "BPO", "unweighted", "M")
+    assert np.allclose(curve.run_fmax, [0.72, 0.72]) and list(curve.run_fmax_coverage) == [0.5, 1.0]
+    assert np.allclose(curve.coverage, [1.0, 0.65])
+    assert curve.fmax_point()[3] == 0.2 and curve.fmax_coverage() == pytest.approx(0.65)  # the mean curve peaks at 0.2
+
+    fig, summary = prc.plot_pr_curve_grid({"M": ["*/{ontology}"]}, ontologies=["BPO"], variant="unweighted",
+                                          root=tmp_path)
+    plotting.plt.close(fig)
+    row = summary.iloc[0]
+    assert row.fmax_coverage_mean == pytest.approx(0.75)
+    assert row.fmax_coverage_sd == pytest.approx(np.std([0.5, 1.0], ddof=1))
+    assert row.curve_fmax_coverage == pytest.approx(0.65)
+
+
+def test_coverage_is_left_out_when_the_file_has_none(tmp_path):
+    pd.DataFrame(dict(ns="BPO", tau=[0.1, 0.2], pr=[0.3, 0.6], rc=[0.8, 0.4])).to_csv(tmp_path / "metrics_full.csv",
+                                                                                     index=False)
+    curve = prc.mean_pr_curve([tmp_path], "BPO", "unweighted", "M")
+    assert len(curve.coverage) == 0 and len(curve.run_fmax_coverage) == 0 and np.isnan(curve.fmax_coverage())
 
 
 def test_resolve_metrics_file_handles_structured_and_named_outputs(tmp_path):
