@@ -53,11 +53,6 @@ class TestBatchProteinInput:
         assert len(b.sequences) == 2
         assert b.labels.shape == (2, 5)
 
-    @pytest.mark.xfail(
-        reason="Source bug: BatchProteinInput.from_list accesses inp.labels, "
-               "but ProteinInput has no 'labels' field.",
-        strict=True,
-    )
     def test_from_list(self):
         inputs = [
             ProteinInput(sequence="AAA", protein_id="p1"),
