@@ -1234,7 +1234,7 @@ def main(cfg: DictConfig):
     logger.info("="*80 + "\n")
     
     # Create datasets
-    creator = DatasetCreator(cfg)
+    creator = DatasetCreator(cfg.dataset_creation)
     datasets = creator.create_datasets()
 
 

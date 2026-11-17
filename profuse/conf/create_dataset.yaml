@@ -3,16 +3,6 @@ defaults:
   - env: default
   - _self_
 
-output:
-  data_dir: ${env.paths.data_dir}
-  save_statistics: true
-  save_metadata: true
-
-processing:
-  max_workers: 8
-  chunk_size: 1000
-  verbose: true
-
 hydra:
   run:
     dir: ${env.paths.output_dir}/data_pipeline/${now:%Y-%m-%d}/${now:%H-%M-%S}

@@ -44,7 +44,7 @@ embedding:
   hf_repo_id: null
   hf_repo_type: dataset
   hf_private: true
-  hf_token: ${oc.env:HF_TOKEN}
+  hf_token: ${oc.env:HF_TOKEN,null}
 
 hydra:
   job:
