@@ -69,7 +69,7 @@ The benchmark datasets are released as archives in the Hugging Face dataset repo
 
 ```bash
 REL=data/releases
-huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL
+huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL --exclude "other_benchmarks/*"
 (cd $REL && sha256sum -c SHA256SUMS && for z in *.zip; do unzip -q -o $z; done)
 ```
 

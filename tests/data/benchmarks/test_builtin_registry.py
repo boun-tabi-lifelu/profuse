@@ -1,4 +1,4 @@
-"""The released profuse benchmarks are registered from the Hugging Face dataset repository."""
+"""The built-in benchmarks are downloaded from the Hugging Face dataset repository."""
 
 import pytest
 
@@ -44,3 +44,29 @@ def test_release_formats() -> None:
     for name in RELEASES:
         if name != "profuse-cafa5":
             assert benchmark_registry.get(name).format == "split_proteins"
+
+
+OTHER_BENCHMARKS = {
+    "cafa5": "cafa-5-protein-function-prediction.zip",
+    "cafa3": "cafa-3-protein-function-prediction.zip",
+    "cafa4": "cafa-4-protein-function-prediction.zip",
+    "cafa6": "cafa-6-protein-function-prediction.zip",
+    "blast_knn": "blast-knn-benchmark.zip",
+    "profuse-blastknn-unpropagated": "profuse-blastknn.zip",
+    "profuse-blastknn": "profuse-blastknn-propagated.zip",
+}
+
+
+@pytest.mark.parametrize("name,archive", sorted(OTHER_BENCHMARKS.items()))
+def test_other_benchmark_is_downloaded_from_the_dataset_repository(name: str, archive: str) -> None:
+    assert benchmark_registry.get(name).url == f"{RELEASE_URL}/other_benchmarks/{archive}"
+
+
+def test_every_benchmark_archive_has_one_home() -> None:
+    # PDBch comes from the DeepFRI Zenodo record; everything else from the dataset repository
+    for name in benchmark_registry.names():
+        url = benchmark_registry.get(name).url
+        if name == "pdbch":
+            assert url.startswith("https://zenodo.org/")
+        else:
+            assert url.startswith(RELEASE_URL + "/"), (name, url)

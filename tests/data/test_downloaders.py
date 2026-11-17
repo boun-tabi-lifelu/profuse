@@ -1497,7 +1497,10 @@ class TestDownloaderEdgeCases:
         
         # Test getting specific dataset info
         cafa5_info = benchmark_registry.get("cafa5")
-        assert cafa5_info.url == "https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-5-protein-function-prediction.zip"
+        assert cafa5_info.url == (
+            "https://huggingface.co/datasets/lifelu/profuse-datasets/resolve/main/"
+            "other_benchmarks/cafa-5-protein-function-prediction.zip"
+        )
         assert cafa5_info.expected_size == 110 * 1024 * 1024
         assert cafa5_info.description == "CAFA5 benchmark dataset"
 

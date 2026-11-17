@@ -35,7 +35,7 @@ the training label space, so models train from a view without the test files; th
 training data alone.
 
 ```bash
-huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL
+huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL --exclude "other_benchmarks/*"
 (cd $REL && sha256sum -c SHA256SUMS && for z in *.zip; do unzip -q -o $z; done)
 r=profuse-cafa5-L-min10
 mkdir -p $TV/$r && ln -sf $(realpath $REL/$r)/{train,val}* $(realpath $REL/$r)/*.obo $TV/$r/

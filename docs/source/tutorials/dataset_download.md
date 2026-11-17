@@ -31,6 +31,8 @@ The benchmarks of the ProFuSE paper are released as archives in the Hugging Face
 [lifelu/profuse-datasets](https://huggingface.co/datasets/lifelu/profuse-datasets): `profuse-cafa5` and its
 label-space variants (`profuse-cafa5-l-min10`, `profuse-cafa5-l-min50`), the train/validation repartitions
 (`..._random_tv`, `..._seqsim_s30_tv`), the `profuse-cafa3-l-min10` / `-l-min50` family, and `cafa5-official-nklk`.
+The other benchmark archives (`cafa3`, `cafa4`, `cafa5`, `cafa6`, `blast_knn`, `profuse-blastknn`) are downloaded from
+the same repository.
 ```bash
 profuse download-dataset \
   --benchmark profuse-cafa5,profuse-cafa5-l-min10

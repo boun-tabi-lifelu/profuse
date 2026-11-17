@@ -5,10 +5,17 @@ from profuse.data.io.pdbch import load_pdbch
 
 
 
+# Benchmark archives are downloaded from the Hugging Face dataset repository
+# lifelu/profuse-datasets: the released profuse benchmarks at its root, and the
+# other benchmark archives (CAFA 3-6, BLAST-KNN) under other_benchmarks/.
+PROFUSE_DATASETS_REPO = "lifelu/profuse-datasets"
+PROFUSE_DATASETS_URL = f"https://huggingface.co/datasets/{PROFUSE_DATASETS_REPO}/resolve/main"
+OTHER_BENCHMARKS_URL = f"{PROFUSE_DATASETS_URL}/other_benchmarks"
+
 # Register built-in benchmarks (can be placed in a module import side-effect)
 benchmark_registry.register(BenchmarkSpec(
     name="cafa5",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-5-protein-function-prediction.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/cafa-5-protein-function-prediction.zip",
     expected_size=110 * 1024 * 1024,
     extracted_dir="cafa-5-protein-function-prediction",
     description="CAFA5 benchmark dataset",
@@ -18,7 +25,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="blast_knn",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/blast-knn-benchmark.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/blast-knn-benchmark.zip",
     expected_size=45 * 1024 * 1024,
     extracted_dir="sequence",
     description="BlastKNN dataset",
@@ -28,7 +35,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="cafa6",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-6-protein-function-prediction.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/cafa-6-protein-function-prediction.zip",
     expected_size=85 * 1024 * 1024,
     extracted_dir="cafa-6-protein-function-prediction",
     description="CAFA6 benchmark dataset",
@@ -48,7 +55,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="cafa3",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-3-protein-function-prediction.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/cafa-3-protein-function-prediction.zip",
     expected_size=85 * 1024 * 1024,
     extracted_dir="cafa-3-protein-function-prediction",
     description="CAFA3 benchmark dataset",
@@ -58,7 +65,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="cafa4",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-4-protein-function-prediction.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/cafa-4-protein-function-prediction.zip",
     expected_size=80 * 1024 * 1024,
     extracted_dir="cafa-4-protein-function-prediction",
     description="CAFA4 benchmark dataset",
@@ -67,23 +74,9 @@ benchmark_registry.register(BenchmarkSpec(
 ))
 
 
-benchmark_registry.register(BenchmarkSpec(
-    name="profuse-cafa3",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-cafa3.zip",
-    expected_size=65 * 1024 * 1024,
-    extracted_dir="profuse-cafa3",
-    description="profuse CAFA3 benchmark",
-    format="split_proteins",
-    loader_fn=None,  
-))
-
-# The released profuse benchmarks: one archive per benchmark in the Hugging Face
-# dataset repository lifelu/profuse-datasets. Each archive unpacks to a directory
-# of its name. All archives of a family (profuse-cafa5, profuse-cafa3) share the
+# The released profuse benchmarks: one archive per benchmark at the root of the
+# dataset repository. Each archive unpacks to a directory of its name. All archives of a family (profuse-cafa5, profuse-cafa3) share the
 # same test set, which is not restricted to the label space of the variant.
-PROFUSE_DATASETS_REPO = "lifelu/profuse-datasets"
-PROFUSE_DATASETS_URL = f"https://huggingface.co/datasets/{PROFUSE_DATASETS_REPO}/resolve/main"
-
 # (name, lower bound of the archive size in MB, format, description)
 _PROFUSE_RELEASES = [
     ("profuse-cafa5", 60, "profuse-cafa5",
@@ -126,7 +119,7 @@ for _name, _size_mb, _format, _description in _PROFUSE_RELEASES:
 
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-blastknn-unpropagated",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-blastknn.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/profuse-blastknn.zip",
     expected_size=52 * 1024 * 1024,
     extracted_dir="profuse-blastknn",
     description="profuse BlastKNN dataset - unpropagated",
@@ -136,7 +129,7 @@ benchmark_registry.register(BenchmarkSpec(
 
 benchmark_registry.register(BenchmarkSpec(
     name="profuse-blastknn",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/profuse-blastknn-propagated.zip",
+    url=f"{OTHER_BENCHMARKS_URL}/profuse-blastknn-propagated.zip",
     expected_size=65 * 1024 * 1024,
     extracted_dir="profuse-blastknn",
     description="profuse BlastKNN dataset - propagated",
