@@ -63,8 +63,19 @@ export WANDB_MODE=disabled HYDRA_FULL_ERROR=1   # or log to W&B offline
 
 ### 2.1 Released datasets
 
-Unpack the released archives into one directory, `data/releases/` below (`REL`). Each archive is a benchmark in the
-profuse layout and comes with a dataset card (`README.md`) and `SHA256SUMS`.
+The benchmark datasets are released as archives in the Hugging Face dataset repository
+[lifelu/profuse-datasets-final](https://huggingface.co/datasets/lifelu/profuse-datasets-final), with a dataset card
+(`README.md`) and `SHA256SUMS`. Download them and unpack each into one directory, `data/releases/` below (`REL`):
+
+```bash
+REL=data/releases
+huggingface-cli download lifelu/profuse-datasets-final --repo-type dataset --local-dir $REL
+(cd $REL && sha256sum -c SHA256SUMS && for z in *.zip; do unzip -q -o $z; done)
+```
+
+Each archive unpacks to a directory of its name, a benchmark in the profuse layout (`$REL/profuse-cafa5/`,
+`$REL/profuse-cafa5-L-min10/`, ...). The paper calls the label-space variants `profuse-cafa5-min10`,
+`profuse-cafa3-min50` and so on; the archives carry an `L-` before the filter.
 
 | Archive | Train | Val | Test | Used for |
 |---|---:|---:|---:|---|
@@ -73,11 +84,12 @@ profuse layout and comes with a dataset card (`README.md`) and `SHA256SUMS`.
 | `profuse-cafa5-L-min50` | 140,732 | 1,560 | 582 | min50 models |
 | `profuse-cafa5-L-min10_random_tv`, `_seqsim_s30_tv` | 126,663 / 126,673 | 14,074 / 14,064 | 582 | train/validation repartitions |
 | `profuse-cafa3-L-min10`, `-L-min50` | 66,840 | – | 3,328 | CAFA3 training and scoring |
-| `profuse-cafa3-L-min{10,50}_random_tv`, `_seqsim_s30_tv` | about 60,150 | about 6,690 | 3,328 | CAFA3 split sensitivity ([cafa3_split_sensitivity.md](cafa3_split_sensitivity.md)) |
+| `profuse-cafa3-L-min{10,50}_random_tv`, `_seqsim_s30_tv` | 60,054 – 60,156 | 6,684 – 6,786 | 3,328 | CAFA3 split sensitivity ([cafa3_split_sensitivity.md](cafa3_split_sensitivity.md)) |
 | `cafa5-official-nklk` (test only) | – | – | 4,011 | official CAFA 5 NK/LK ground truth ([Section 9](#9-official-cafa-5-scoring-cafaeval)) |
 
-Counts are proteins with annotations. `-L-min10` / `-L-min50` keep the GO terms with at least 10 / 50 training
-proteins; `_random_tv` / `_seqsim_s30_tv` split the training proteins 90/10 at random or at 30% sequence identity.
+Counts are proteins with annotations. `-L-min10` / `-L-min50` restrict the label space to GO terms with a minimum
+annotation support of 10 / 50 proteins; `_random_tv` / `_seqsim_s30_tv` split the training proteins 90/10 at random
+or at 30% sequence identity.
 
 A release directory holds:
 
@@ -86,7 +98,8 @@ A release directory holds:
 - `go-basic.obo` / `go.obo` (GO 2023-01-01 for profuse-cafa5, 2016-01-16 for profuse-cafa3) and `IA.txt`, the
   information-accretion weights used for the weighted metrics;
 - `test.csv`, the test-subset manifest: low-homology flags `seq_30` … `seq_95` (sequence identity to the training
-  data) and, for profuse-cafa5, `LK` and `NK_easy` / `NK_intermediate` / `NK_hard` / `NK_remote`.
+  and validation proteins for profuse-cafa5, to the CAFA 3 training set for profuse-cafa3) and, for profuse-cafa5,
+  `LK` and `NK_easy` / `NK_intermediate` / `NK_hard` / `NK_remote`.
 
 profuse-cafa5 is a temporal benchmark in the style of CAFA 5: training is the UniProt-GOA 2022-11-17 snapshot, and
 validation and test hold the annotations that proteins gain in the two following intervals (to 2023-07-12, and to
@@ -818,8 +831,8 @@ cafaeval $Z/go-basic.obo cafa_inputs $Z/eval_terms_limited_2025_03.tsv -ia $Z/IA
 `cafaeval` is `cafaeval-pk/bin/cafaeval`. The tables take F_max and S_min from its `evaluation_all.tsv`.
 
 **AUPR_w with `profuse evaluate`.** The official evaluator reports no AUPR. The `cafa5-official-nklk` release holds
-the same ground truth in the profuse layout, with the official IA and terms of interest, so `profuse evaluate`
-reproduces the official F_max and S_min and adds AUPR_w:
+this ground truth in the profuse layout (without the root terms: 4,011 targets), with the official IA and terms of
+interest, so `profuse evaluate` reproduces the official F_max and S_min and adds AUPR_w:
 
 ```bash
 R=$REL/cafa5-official-nklk

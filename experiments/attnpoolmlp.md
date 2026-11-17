@@ -66,8 +66,8 @@ How the pieces fit:
   handles scale.
 - **Output MLP:** ReLU without a LayerNorm. SPROF-GO uses Linear → LeakyReLU → LayerNorm → Dropout → Linear.
   Weights use PyTorch's default init instead of Xavier.
-- **Label set:** the benchmark vocabulary (`profuse-cafa5-L-min10`: terms with ≥ 10 training proteins; MFO 2,482
-  terms). SPROF-GO keeps terms with ≥ 50 samples (MF 790, BP 4,766, CC 667 in its paper).
+- **Label set:** the benchmark vocabulary (`profuse-cafa5-L-min10`: terms with an annotation support of at least 10
+  proteins; MFO 2,482 terms). SPROF-GO keeps terms with ≥ 50 samples (MF 790, BP 4,766, CC 667 in its paper).
 - **Training budget (SPROF-GO recipe):** batch 16 and at most 20 epochs instead of SPROF-GO's batch 20 and 30 epochs;
   patience 4, lr 2e-4, betas (0.9, 0.99) and weight decay 1e-5 as in SPROF-GO.
 - **Model selection:** early stopping and checkpointing monitor `val_loss`, which is the loss on the constrained
