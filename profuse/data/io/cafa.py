@@ -54,7 +54,8 @@ def _build_dataset_from_cafa(
 
 
 def _resolve_cafa_test_dir(path: Path) -> Path:
-    for candidate in (path / "Test (Targets)", path / "Test(Targets)"):
+    # CAFA3/CAFA5 ship "Test (Targets)/"; the CAFA6 Kaggle release ships "Test/".
+    for candidate in (path / "Test (Targets)", path / "Test(Targets)", path / "Test"):
         if candidate.exists():
             return candidate
     return path / "Test (Targets)"

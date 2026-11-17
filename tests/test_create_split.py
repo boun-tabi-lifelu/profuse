@@ -11,6 +11,7 @@ from profuse.data.split import (
     SimilarityStratifiedSplit,
     SequenceSimilaritySplit,
     SpeciesSplit,
+    StructuralSimilaritySplit,
     TemporalSimilarityStratifiedSplit,
     TEMPORAL_NK_SEQ_REMOTE_MAX,
     TEMPORAL_NK_SEQ_EASY_MIN,
@@ -149,6 +150,30 @@ class TestBuildSplitStrategyAndRunner:
 
         with pytest.raises(ValueError, match="Unsupported sequence similarity backend"):
             build_split_strategy_and_runner(cfg, tmp_path / "sequence_split")
+
+    @pytest.mark.parametrize("metric,expected", [(None, "qtm_score"), ("pident", "pident")])
+    def test_structural_similarity_metric_defaults_to_query_tm_score(self, tmp_path, metric, expected):
+        """The structural split used to default to Foldseek sequence identity (pident)."""
+        structures = tmp_path / "structs"
+        structures.mkdir()
+        (structures / "P1.pdb").write_text("HEADER\n")
+        split_cfg = {"type": "structural_similarity", "thresholds": [0.5]}
+        if metric is not None:
+            split_cfg["foldseek_metric"] = metric
+        cfg = OmegaConf.create(
+            {
+                "split_creation": {
+                    "datasets": {"paths": ["/tmp/structure_dataset.json"], "structures_dir": str(structures)},
+                    "split": split_cfg,
+                }
+            }
+        )
+
+        with patch("profuse.models.baselines.foldseek.check_executable", return_value="foldseek"):
+            strategy, _ = build_split_strategy_and_runner(cfg, tmp_path / "structural_split")
+
+        assert isinstance(strategy, StructuralSimilaritySplit)
+        assert strategy.foldseek.similarity_metric == expected
 
     def test_temporal_similarity_stratified_uses_fixed_tm_score_thresholds(self, tmp_path):
         cfg = OmegaConf.create(

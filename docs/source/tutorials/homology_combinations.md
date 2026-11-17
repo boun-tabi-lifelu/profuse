@@ -58,15 +58,16 @@ from profuse.models.schema.inputs import BatchProteinInput
 def run(model, fasta, out_csv, batch_size=128):
     seqs = ProteinDataset.load_sequences(fasta)          # {protein_id: sequence}
     ids = list(seqs)
-    rows = []
-    for i in range(0, len(ids), batch_size):
-        batch = ids[i:i + batch_size]
-        triples = model.predict(BatchProteinInput(sequences=[seqs[p] for p in batch], protein_ids=batch))
-        rows += [(t.protein_id, t.go_term_id, t.score) for t in triples]
+    batches = [BatchProteinInput(sequences=[seqs[p] for p in ids[i:i + batch_size]],
+                                 protein_ids=ids[i:i + batch_size])
+               for i in range(0, len(ids), batch_size)]
+    triples = model.predict_loader(batches)
+    rows = [(t.protein_id, t.go_term_id, t.score) for t in triples]
     pd.DataFrame(rows, columns=["protein_id", "go_term_id", "score"]).to_csv(out_csv, index=False)
 ```
 
-`model.predict` keeps every positive score. Apply your evaluator's input threshold, if any, when you score the file.
+`model.predict_loader` keeps every positive score. Apply your evaluator's input threshold, if any, when you score
+the file.
 
 ## Single model + WS
 
@@ -79,7 +80,7 @@ ALPHA = {"diamond": {"MFO": 0.55, "BPO": 0.59, "CCO": 0.46},    # DeepGOPlus' pu
 
 aspect = "MFO"
 model = EnsembleModel(
-    [FilePredictionEnsembleMember(name="diamond", filepath="predictions/diamond/predictions_MFO.csv"),
+    [FilePredictionEnsembleMember(name="diamond", filepath="predictions/diamond/predictions_MFO_diamond.csv"),
      FilePredictionEnsembleMember(name="cnn", filepath="predictions/model_seed1/predictions_MFO.csv")],
     combiner=WeightedSumCombiner(normalize_weights=False,
                                  weight_resolver=AlphaWeightResolver(ALPHA, default_aspect=aspect)),
@@ -111,20 +112,28 @@ diffusion = LabelDiffusionBaseline(aligner=aligner, lamda=1.0, identity_cutoff=0
 model = EnsembleModel(
     [FilePredictionEnsembleMember(name="model", filepath=prior)],
     combiner=LabelDiffusionCombiner(diffusion=diffusion, num_threads=8),
-    label_space=GlobalFixedLabelSpace(prior.replace(".csv", ".go_terms_to_ids.json")),
+    label_space=GlobalFixedLabelSpace(prior.replace(".csv", ".go_terms_to_ids.json"), dtype="float64"),
 )
-run(model, "queries_MFO.fasta", "predictions/model_seed1_ld/predictions_MFO.csv", batch_size=10_000)
+run(model, "queries_MFO.fasta", "predictions/model_seed1_ld/predictions_MFO.csv")
 ```
 
-- **Batch size.** The diffusion is transductive: queries in the same batch are also graph nodes and pass scores to
-  one another. Diffuse all queries of an aspect in one batch, as SPROF-GO does (up to 5,000 at once), and use the same
-  batching whenever results must be comparable.
+- **Batching.** The diffusion is transductive: queries diffused together are also graph nodes and pass scores to one
+  another. `predict_loader` (used by `run` and by `profuse.ensemble`) therefore collects all queries, whatever the
+  batch size, and the combiner diffuses them in chunks of `batch_size` queries: 5,000 by default, the cap of
+  SPROF-GO's predictions and of `LabelDiffusionBaseline`; `batch_size=None` diffuses all at once. `model.predict` on a
+  single batch diffuses that batch only.
 - **Search.** The aligner runs the seed search and the graph search with its own settings. With the DIAMOND
   baseline's settings (above), +LD and +WS use the same hits. SPROF-GO's settings are `k=25,
   sensitivity="very-sensitive"` over the training and validation proteins (`ensemble_combiner/sprofgo.yaml`). Any
-  alignment baseline can be the aligner: DIAMOND, MMseqs2, BLAST or Foldseek.
-- **Label space.** Seed annotations outside the model's label space are dropped.
-- A query without hits keeps its prior.
+  alignment baseline can be the aligner: DIAMOND, MMseqs2, BLAST or Foldseek. Foldseek reads the query structures
+  from its `query_input_dir` (`<protein_id><structure_suffix>`); the others need the query sequences.
+- **Label space.** `LabelDiffusionCombiner` needs a `GlobalFixedLabelSpace`, and seed annotations outside it are
+  dropped. `dtype="float64"` keeps the prior's scores exact, as `LabelDiffusionBaseline` reads them; the combiner's
+  output is float64 in any case.
+- A query without hits keeps its prior. With a sequence aligner, a query without a sequence also keeps its prior (with
+  a warning), and an error is raised if no query has one.
+- The reference directory is only read; the temporary graph database goes to the system temp directory, or to
+  `LabelDiffusionBaseline(tmp_dir=...)`.
 - The `diamond` executable must be on `PATH`, or pass its location as `diamond_exe=` to `DiamondBaseline`.
 
 ## 5-seed ensemble
@@ -152,7 +161,7 @@ of the +WS recipe:
 
 ```python
 model = EnsembleModel(
-    [FilePredictionEnsembleMember(name="diamond", filepath="predictions/diamond/predictions_MFO.csv"),
+    [FilePredictionEnsembleMember(name="diamond", filepath="predictions/diamond/predictions_MFO_diamond.csv"),
      FilePredictionEnsembleMember(name="cnn", filepath="predictions/model_e5/predictions_MFO.csv")],
     combiner=WeightedSumCombiner(normalize_weights=False,
                                  weight_resolver=AlphaWeightResolver(ALPHA, default_aspect="MFO")),
@@ -173,14 +182,14 @@ diffuses the 5-seed ensemble in one run:
 model = EnsembleModel(
     [FilePredictionEnsembleMember(name=f"s{s}", filepath=f) for s, f in enumerate(seeds, 1)],
     combiner=LabelDiffusionCombiner(diffusion=diffusion, num_threads=8),   # prior: the mean of the seeds
-    label_space=GlobalFixedLabelSpace(seeds[0].replace(".csv", ".go_terms_to_ids.json")),
+    label_space=GlobalFixedLabelSpace(seeds[0].replace(".csv", ".go_terms_to_ids.json"), dtype="float64"),
 )
-run(model, "queries_MFO.fasta", "predictions/model_e5_ld/predictions_MFO.csv", batch_size=10_000)
+run(model, "queries_MFO.fasta", "predictions/model_e5_ld/predictions_MFO.csv")
 ```
 
 The diffusion is linear in the prior (`F = K_seeds Y_seeds + K_queries prior` for a fixed graph). So this equals the
-mean of the five single-seed +LD predictions, provided they were diffused with the same queries in one batch and the
-same label map. You can therefore also average existing single-seed +LD files with the 5-seed ensemble recipe. All
+mean of the five single-seed +LD predictions (up to floating-point rounding), provided they were diffused with the
+same queries, the same `batch_size` and the same label map. You can therefore also average existing single-seed +LD files with the 5-seed ensemble recipe. All
 seeds of one model share its label map.
 
 ## Hydra configuration
@@ -193,7 +202,7 @@ The same ensembles run from `python -m profuse.ensemble`. Put the members in a c
 members:
   - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
     name: diamond
-    filepath: predictions/diamond/predictions_MFO.csv
+    filepath: predictions/diamond/predictions_MFO_diamond.csv
   - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
     name: cnn
     filepath: predictions/model_seed1/predictions_MFO.csv
@@ -208,13 +217,14 @@ python -m profuse.ensemble ensemble_members=model_seed1_ws ensemble_combiner=dee
     inference.source=fasta inference.fasta_path=queries_MFO.fasta \
     exp_name=model_seed1_ws output_dir=predictions/model_seed1_ws
 
-# + LD (SPROF-GO combiner with the DIAMOND baseline's search; one batch for all queries)
+# + LD (SPROF-GO combiner with the DIAMOND baseline's search; all queries are collected and
+# diffused in chunks of ensemble_combiner.combiner.batch_size, 5000)
 python -m profuse.ensemble ensemble_members=model_seed1 ensemble_combiner=sprofgo \
     ensemble_combiner.reference_dir=refs/diamond/MFO \
     ensemble_combiner.label_map=predictions/model_seed1/predictions_MFO.go_terms_to_ids.json \
     ensemble_combiner.combiner.diffusion.aligner.k=300 ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive \
     dataset=profuse-cafa5 dataset.aspect=MFO \
-    inference.source=fasta inference.fasta_path=queries_MFO.fasta inference.batch_size=10000 \
+    inference.source=fasta inference.fasta_path=queries_MFO.fasta \
     exp_name=model_seed1_ld output_dir=predictions/model_seed1_ld
 ```
 
@@ -229,7 +239,7 @@ trained on.
 | Homology search | DIAMOND baseline: sensitive, `k=300`, E-value 1e-3, training proteins | the same search |
 | Scores | bit score x identity per hit; `alpha` = 0.59 (BPO), 0.46 (CCO), 0.55 (MFO) for DIAMOND | `lamda=1`, seeds above 10% identity, identity-weighted graph |
 | Label space | union of the members' terms | the model's label map |
-| Batching | any | all queries of an aspect in one batch |
+| Batching | any | all queries of an aspect in one graph (fewer than 5,000 per aspect) |
 
 The 5-seed ensembles are the mean of the five seeds' predictions (a missing pair counts as 0). Their +WS and +LD
 combine that mean with homology as above.

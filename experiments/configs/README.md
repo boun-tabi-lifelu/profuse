@@ -21,8 +21,8 @@ python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 
 ```
 experiments/configs/
-├── dataset/              # benchmark datasets: cafa3, cafa3_s50, cafa5, profuse-cafa5, pdb (PDBch), pdb_af,
-│                         #   blast_knn; example.yaml is the template for a custom dataset
+├── dataset/              # benchmark datasets: cafa3, cafa3_s50, cafa5, cafa6, profuse-cafa5, profuse-cafa6,
+│                         #   pdb (PDBch), pdb_af, blast_knn; example.yaml is the template for a custom dataset
 ├── dataset_creation/     # blastknn, cafa5, cafa6
 ├── embed_protein/        # profuse_cafa5_esm1b (protein-level ESM-1b store)
 ├── embed_residue/        # profuse_cafa5_esm1b (ESM-1b residue shards)
@@ -57,9 +57,8 @@ Datasets: `dataset=profuse-cafa5` (every profuse-cafa5 release, with `dataset.so
 train/validation view), `dataset=cafa3` (the profuse-cafa3 releases) and `dataset=pdb` (PDBch).
 
 The other model configs are not the paper's models. In particular: `model=esm_mlp_preset` runs ESM-2-8M live, not
-ESM-1b (MeanPoolMLP is `esm_precomputed_preset`); `model=deepfri` / `deepfri_esm` use k-NN edges, not the 10 Å
-contact map of StructGNN; and the `protein_go_fusion_*` configs are not the LatentFusion architecture (paper guide,
-Section 3.7).
+ESM-1b (MeanPoolMLP is `esm_precomputed_preset`), and the `protein_go_fusion_*` configs are not the LatentFusion
+architecture (paper guide, Section 3.7).
 
 To add your own model, copy the closest config to `model/<my_model>.yaml` and select it with `model=<my_model>`;
 `python -m profuse.train model=<my_model> --cfg job` prints what Hydra composes.
@@ -96,7 +95,7 @@ encoder's `output_dim`. An explicit `input_dim` is kept. The preset builders (`e
 |---|---|---|
 | `deepgoplus` | linear (`hidden_dims: []`), `input_dim: null` | `deepgoplus`, `deepgoplus_w_esm1b`, `deepgoplus_preset` |
 | `protein_cnn_paper` | one hidden layer as wide as the label space, dropout 0 | `protein_cnn`, `protein_cnn_preset` |
-| `deepfri` | 1536 -> [512] -> C, dropout 0.3 | `structgnn`, `structgnn_esm`, `deepfri`, `deepfri_esm` |
+| `structgnn` | 1536 -> [512] -> C, dropout 0.3 | `structgnn`, `structgnn_esm` |
 | `protein_structure_gnn_paper` | 1536 -> [512] -> C, dropout 0.3 | `protein_structure_gnn` |
 | `classwise_refine` | C -> [512] -> C, dropout 0.1 | `latent_fusion_esm1b_*`, `protein_go_fusion*`, `component_protein_esm1b_go_latent` |
 | `protein_layer_fusion_linear` | 2048 -> C | `protein_layer_fusion` |

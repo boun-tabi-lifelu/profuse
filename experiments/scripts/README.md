@@ -18,7 +18,7 @@ scripts/
 ├── diamond/, mmseqs2/    alignment baselines on CAFA3 through the baseline runner
 ├── deepgoplus/           DeepGOPlus on CAFA3: ProteinCNN + alignment baseline
 ├── generate_dataset/     dataset generation steps and their SLURM launcher
-├── embed.sh, embed_pdbch_esm1b.sh
+├── embed.sh, embed_pdbch_esm1b.sh, prepare_cafa6.py
 └── compute_ia.py, extract_ground_truth.py, compare_term_slice_results.py, summarize_torch_checkpoint.py
 ```
 
@@ -144,6 +144,7 @@ and is described in the guide section that uses it.
 |---|---|
 | `embed.sh` | Protein or residue embeddings of a dataset (`python -m profuse.embed_protein`). |
 | `embed_pdbch_esm1b.sh` | ESM-1b residue shards for PDBch (`data/embeddings/pdb_esm1b`), the input of StructGNN (ESM). |
+| `prepare_cafa6.py` | Convert the official CAFA6 data (Kaggle training set, May 2026 ground truth) into the `cafa6` split benchmark ([cafa6_evaluation.md](../cafa6_evaluation.md)). |
 | `compute_ia.py` | IA file from a benchmark's train + val annotations. |
 | `extract_ground_truth.py` | Annotations of one split of a registered benchmark, one `protein GO-term` pair per line. |
 | `compare_term_slice_results.py` | Compare two result directories across All and term-filtered slices. |

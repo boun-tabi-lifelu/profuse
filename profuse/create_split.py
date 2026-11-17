@@ -181,7 +181,10 @@ def build_split_strategy_and_runner(
 
         foldseek = FoldseekBaseline(
             work_dir=str(output_dir / "foldseek_work"),
-            similarity_metric=str(split_cfg.get("foldseek_metric", "pident")),
+            # qtm_score: TM-score normalised by the query (test) chain. "pident" would make the split and its
+            # subsets sequence-identity based (the default before 2026-11).
+            similarity_metric=str(split_cfg.get("foldseek_metric", "qtm_score")),
+            k=int(split_cfg.get("foldseek_k", 1000)),
         )
         strategy = StructuralSimilaritySplit(
             thresholds=processed_thresholds,

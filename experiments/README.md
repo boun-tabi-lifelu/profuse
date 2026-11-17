@@ -9,7 +9,9 @@ experiments/
 ├── attnpoolmlp.md             model notes: AttnPoolMLP (SPROF-GO's model)
 ├── crossattnfusion.md         model notes: CrossAttnFusion (PFresGO's GO decoder)
 ├── pdbch.md                   StructGNN and Foldseek on PDBch
+├── structgnn_pdbch/           the PDBch runs in short: training script and test-subset manifest
 ├── cafa3_split_sensitivity.md CAFA3 train/validation repartitions
+├── cafa6_evaluation.md        CAFA6 final evaluation (May 2026 ground truth)
 ├── configs/                   Hydra configs: models, datasets, heads, ensembles (configs/README.md)
 └── scripts/                   runners and helpers (scripts/README.md)
 ```
@@ -150,8 +152,12 @@ Before you trust a number:
   decoder fuses protein and GO terms, its components, differences from PFresGO, compute.
 - [pdbch.md](pdbch.md): StructGNN and Foldseek on PDBch: residue embeddings, the 30 StructGNN runs, the Foldseek
   baseline (also on new structures and from the Hugging Face Hub), scoring.
+- [structgnn_pdbch/README.md](structgnn_pdbch/README.md): the PDBch StructGNN and Foldseek runs on one page, with
+  a per-run training script and the test-subset manifest (`seq_30`, `struct_tm50`).
 - [cafa3_split_sensitivity.md](cafa3_split_sensitivity.md): MeanPoolMLP on the CAFA3 random and 30%-identity
   train/validation repartitions, with a runner that trains, predicts and scores them.
+- [cafa6_evaluation.md](cafa6_evaluation.md): the CAFA6 final evaluation: the `cafa6` benchmark with the May 2026
+  ground truth, the Kaggle metric and leaderboard, and how to score against it.
 - [scripts/README.md](scripts/README.md): the runners (one folder per model or tool), the helpers of the paper
   guide (`paper/`), embedding and dataset-generation scripts.
 - [configs/README.md](configs/README.md): the experiment Hydra configs, how Hydra finds them, the configs of the

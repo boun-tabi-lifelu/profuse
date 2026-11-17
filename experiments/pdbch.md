@@ -19,6 +19,8 @@ repository root with the environment of the paper guide's Section 1 (`WANDB_MODE
 | Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide, Section 5](paper_reproduction.md#5-evaluation)) |
 
 `profuse download-dataset --benchmark pdbch` downloads the DeepFRI release into `data/benchmarks/pdbch`.
+[structgnn_pdbch/](structgnn_pdbch/README.md) has the same runs on one page, with a per-run training script and a
+ready-made test-subset manifest (`data/test_manifest.csv` with `seq_30` and `struct_tm50`).
 
 ## 1. ESM-1b residue embeddings (StructGNN (ESM) only)
 

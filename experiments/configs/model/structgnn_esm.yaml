@@ -1,12 +1,11 @@
 # StructGNN (ESM) as trained for the paper's PDBch rows: StructGNN with ESM-1b
 # residue embeddings as node features, on the same 10 A C-alpha contact map
-# (eps_10.0). model=deepfri_esm is the same model on [knn_10] edges. The residue
-# memmap is read from data/embeddings/pdb_esm1b/memmap (build it first:
-# experiments/pdbch.md, Section 1). Command: experiments/paper_reproduction.md,
-# Section 3.9.
+# (eps_10.0). The residue memmap is read from data/embeddings/pdb_esm1b/memmap
+# (build it first: experiments/pdbch.md, Section 1). Command:
+# experiments/paper_reproduction.md, Section 3.9.
 defaults:
   - /pooling@pooling: mean
-  - /prediction_head@heads: deepfri
+  - /prediction_head@heads: structgnn
   - _self_
 
 # StructGNN with precomputed residue embeddings (ESM-1b) as node features.

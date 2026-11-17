@@ -50,7 +50,7 @@ OTHER_BENCHMARKS = {
     "cafa5": "cafa-5-protein-function-prediction.zip",
     "cafa3": "cafa-3-protein-function-prediction.zip",
     "cafa4": "cafa-4-protein-function-prediction.zip",
-    "cafa6": "cafa-6-protein-function-prediction.zip",
+    "cafa6": "cafa6.zip",
     "blast_knn": "blast-knn-benchmark.zip",
     "profuse-blastknn-unpropagated": "profuse-blastknn.zip",
     "profuse-blastknn": "profuse-blastknn-propagated.zip",

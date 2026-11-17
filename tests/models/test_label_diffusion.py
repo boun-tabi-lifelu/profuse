@@ -1,6 +1,7 @@
 """Tests for the SPROF-GO / S2F label diffusion baseline."""
 
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -219,3 +220,63 @@ def test_baseline_without_prior_uses_seed_terms(tmp_path, aligner):
     rows = baseline.predict_batch_with_scores([("Q1", SimpleRecord("Q1", SEQ_A))])
     assert {term for _, term, _ in rows} == {"GO:A", "GO:C"}
     assert all(0 < s <= 1 for _, _, s in rows)
+
+
+# --- searches stubbed: no aligner executable needed --- #
+
+def _offline_diffusion(tmp_path, monkeypatch, seen, **kwargs):
+    """DIAMOND-backed diffusion whose graph search and solver record their inputs."""
+    monkeypatch.setattr("profuse.models.baselines.diamond.check_executable", lambda exe: exe)
+    baseline = LabelDiffusionBaseline(
+        aligner=DiamondBaseline(work_dir=str(tmp_path / "ref"), db_basename="database"), **kwargs
+    )
+
+    def all_vs_all(references, queries, work_dir, num_threads=0):
+        seen["work_dir"] = Path(work_dir)
+        return []
+
+    def fake_diffuse(initial, seed_labels, Q, *, lamda):
+        seen["seed_labels"] = seed_labels.toarray()
+        return initial
+
+    monkeypatch.setattr(baseline.aligner, "all_vs_all_search", all_vs_all)
+    monkeypatch.setattr("profuse.models.baselines.label_diffusion.diffuse", fake_diffuse)
+    return baseline
+
+
+def test_seed_labels_are_binary_for_duplicate_annotations(tmp_path, monkeypatch):
+    seen = {}
+    baseline = _offline_diffusion(tmp_path, monkeypatch, seen)
+    # GO:A listed twice (e.g. two evidence codes); GO:Z is outside the label space.
+    baseline.train_records = {"R1": SimpleRecord("R1", SEQ_A, ["GO:A", "GO:A", "GO:B", "GO:Z"])}
+    baseline._diffuse_with_seeds(
+        [("Q1", SimpleRecord("Q1", SEQ_A))], ["R1"], {"GO:A": 0, "GO:B": 1}, np.zeros((1, 2))
+    )
+    assert seen["seed_labels"].tolist() == [[1.0, 1.0]]
+
+
+def test_graph_database_is_built_outside_the_reference_dir(tmp_path, monkeypatch):
+    seen = {}
+    baseline = _offline_diffusion(tmp_path, monkeypatch, seen)
+    baseline.train_records = {"R1": SimpleRecord("R1", SEQ_A, ["GO:A"])}
+    args = ([("Q1", SimpleRecord("Q1", SEQ_A))], ["R1"], {"GO:A": 0}, np.zeros((1, 1)))
+
+    baseline._diffuse_with_seeds(*args)
+    assert (tmp_path / "ref") not in seen["work_dir"].parents   # default: the system temp dir
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    baseline.tmp_dir = str(scratch)
+    baseline._diffuse_with_seeds(*args)
+    assert seen["work_dir"].parent == scratch
+
+
+def test_only_foldseek_diffuses_without_query_sequences(tmp_path, monkeypatch):
+    from profuse.models.baselines.foldseek import FoldseekBaseline
+
+    monkeypatch.setattr("profuse.models.baselines.diamond.check_executable", lambda exe: exe)
+    monkeypatch.setattr("profuse.models.baselines.foldseek.check_executable", lambda exe: exe)
+    diamond = DiamondBaseline(work_dir=str(tmp_path / "d"))
+    foldseek = FoldseekBaseline(work_dir=str(tmp_path / "f"), use_gpu=False)
+    assert LabelDiffusionBaseline(aligner=diamond).needs_query_sequences
+    assert not LabelDiffusionBaseline(aligner=foldseek).needs_query_sequences

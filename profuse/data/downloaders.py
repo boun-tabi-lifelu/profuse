@@ -1277,7 +1277,14 @@ class GOADownloader(BaseDownloader):
             "2024-08-01": 222,
             "2024-10-21": 223,
             "2024-12-21": 224,
-            "2025-03-08": 225
+            "2025-03-08": 225,
+            "2025-05-03": 226,
+            "2025-09-04": 227,
+            "2025-11-10": 228,
+            "2025-12-04": 229,
+            "2026-03-04": 230,
+            "2026-04-10": 231,
+            "2026-04-30": 232,
         }
         
         if version not in version_date_to_number:
@@ -1331,7 +1338,8 @@ class GOADownloader(BaseDownloader):
 
     def _filter_by_evidence_codes_bash_streaming(self, input_path: Path, evidence_codes: List[str], version: str) -> Path:
         """
-        Use bash streaming pipeline for maximum performance.
+        Use bash streaming pipeline for maximum performance. The output keeps the UniProtKB lines
+        with one of the evidence codes; parse it with ``parse_goa(path=...)``.
         Equivalent to: zcat file.gz | grep "^UniProtKB" | grep -P "(\\tEXP\\t)|(\\tIDA\\t)" > output.gaf
         """
         output_path = self.output_dir / f"goa_uniprot_all-{version}_filtered_by_{'_'.join(evidence_codes)}.gaf"
@@ -1350,8 +1358,14 @@ class GOADownloader(BaseDownloader):
         evidence_pattern = "|".join(evidence_codes)
      
         import shlex
-        inner_command = f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({evidence_pattern})\\t' > "{output_path}"'''
-        bash_command = f"bash -lc {shlex.quote(inner_command)}"
+        partial_path = output_path.with_name(output_path.name + ".part")
+        # grep exits 1 when nothing matches; gunzip must succeed (a truncated archive is an error).
+        inner_command = (
+            f'''gunzip -c "{input_path}" | grep "^UniProtKB" | grep -E $'\\t({evidence_pattern})\\t' > "{partial_path}"; '''
+            f'''s=("${{PIPESTATUS[@]}}"); [ "${{s[0]}}" -eq 0 ] && [ "${{s[1]}}" -le 1 ] && [ "${{s[2]}}" -le 1 ] '''
+            f'''&& mv "{partial_path}" "{output_path}"'''
+        )
+        bash_command = f"bash -c {shlex.quote(inner_command)}"
         
         logger.info(f"Running bash streaming filter for evidence codes: {evidence_codes}")
         logger.info(f"Command: {bash_command}")
@@ -1365,7 +1379,6 @@ class GOADownloader(BaseDownloader):
                 check=True,
                 capture_output=True,
                 text=True,
-                timeout=3600
             )
             
             # Count lines in output for logging
@@ -1383,18 +1396,21 @@ class GOADownloader(BaseDownloader):
             logger.error(f"STDERR: {e.stderr}")
             
             # Clean up partial output file
-            if output_path.exists():
-                output_path.unlink()
+            for path in (partial_path, output_path):
+                if path.exists():
+                    path.unlink()
                 
             raise RuntimeError(f"GOA filtering failed: {e.stderr}")    
         
-    def parse_goa(self, goa_version: str, evidence_codes: Optional[List[str]] = None) -> ProteinDataset:
+    def parse_goa(self, goa_version: str, evidence_codes: Optional[List[str]] = None,
+                  path: Optional[Path] = None) -> ProteinDataset:
         """
         Parse GOA GAF file into a ProteinDataset.
 
         Args:
             goa_version: Version of GOA data to use
             evidence_codes: Deprecated and ignored. Filter in create-dataset instead.
+            path: GAF file to parse (e.g. a pre-filtered one); defaults to the raw release file.
         Returns:
             ProteinDataset containing GOA annotations    
         """
@@ -1404,8 +1420,8 @@ class GOADownloader(BaseDownloader):
                 "Use create-dataset for filtered GOA datasets."
             )
 
-        goa_csv_path = self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
-        if not goa_csv_path.exists() and evidence_codes:
+        goa_csv_path = Path(path) if path is not None else self.output_dir / f"goa_uniprot_all-{goa_version}.gaf.gz"
+        if path is None and not goa_csv_path.exists() and evidence_codes:
             legacy_filtered_path = self.output_dir / (
                 f"goa_uniprot_all-{goa_version}_filtered_by_{'_'.join(evidence_codes)}.gaf"
             )

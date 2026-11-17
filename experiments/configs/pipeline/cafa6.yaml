@@ -1,4 +1,4 @@
-# CAFA6 complete pipeline: create datasets → 2-way temporal split
+# CAFA6 complete pipeline: create datasets → 3-way temporal split (profuse-cafa6)
 
 defaults:
   - /dataset_creation: cafa6

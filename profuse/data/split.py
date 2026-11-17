@@ -1495,7 +1495,10 @@ def _foldseek_all_vs_all(
     )
 
     idx = foldseek._field_idx
-    sim_field = "alntmscore" if metric == "tm_score" else "pident"
+    # pident -> pident, tm_score -> alntmscore, qtm_score -> qtmscore
+    sim_field = foldseek._resolve_similarity_field(metric)
+    if sim_field is None:
+        raise ValueError(f"Foldseek outfmt '{foldseek.outfmt}' has no field for similarity_metric='{metric}'.")
     n_fields = len(foldseek._outfmt_fields)
 
     pairs: List[Tuple[str, str, float]] = []
@@ -1766,6 +1769,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         max_similarity_to_reference: Dict[str, float],
         uid_to_difficulty_bucket: Dict[str, str],
         reference_partitions: Optional[Tuple[str, ...]] = None,
+        metric: Optional[str] = None,
     ) -> None:
         for uid, rec in self.test_dataset.records.items():
             smeta = SplitLabelPolicy.get_split_namespace(rec, self.split_type)
@@ -1773,6 +1777,8 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 smeta["reference_partitions"] = list(reference_partitions)
             max_similarity = max_similarity_to_reference.get(uid)
             smeta["struct_max_to_reference"] = max_similarity
+            if metric is not None:
+                smeta["struct_metric"] = metric  # what struct_max_to_* and the thresholds measure
             if reference_partitions == ("train",):
                 smeta["struct_max_to_train"] = max_similarity
             else:
@@ -1796,6 +1802,12 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
         structures_dir = Path(context.structures_dir)
         metric = self.foldseek.similarity_metric
         threshold_scale = 100.0 if metric == "pident" else 1.0
+        if metric == "pident":
+            logger.warning(
+                "[StructuralSimilaritySplit] similarity_metric='pident': clustering and test subsets use the "
+                "sequence identity of the Foldseek alignments (thresholds read as identity fractions), not "
+                "structural similarity. Use 'qtm_score' (query-normalised TM-score) for structural novelty."
+            )
         logger.info(
             "[StructuralSimilaritySplit] Starting thresholds=%s metric=%s "
             "max_threshold=%.2f test_ratio=%.2f val_ratio=%.2f subset_only=%s structures_dir=%s",
@@ -1839,6 +1851,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
                 max_similarity_to_reference=max_similarity_to_reference,
                 uid_to_difficulty_bucket=uid_to_difficulty_bucket,
                 reference_partitions=reference_partitions,
+                metric=metric,
             )
 
             logger.info(
@@ -1962,6 +1975,7 @@ class StructuralSimilaritySplit(BaseSplitStrategy):
             max_similarity_to_reference=max_similarity_to_reference,
             uid_to_difficulty_bucket=uid_to_difficulty_bucket,
             reference_partitions=self.get_test_subset_reference_partitions(),
+            metric=metric,
         )
 
         logger.info(

@@ -773,7 +773,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --seq-sources TEXT
-            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5').
+            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5'),
+            or FASTA file paths whose sequences are used for the proteins they list.
             Only provides annotations from these sources will be retained.
 
         --evidence-codes TEXT
@@ -880,7 +881,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         benchmark=benchmark,
         propagate_go=not disable_propagation,
         sifts=bool(sifts),
-        seq_sources=[src.strip().lower() for src in seq_sources.split(",") if src.strip()] if seq_sources else [],
+        # named sources are case-insensitive; FASTA file paths are kept as given
+        seq_sources=[
+            src.strip() if Path(src.strip()).suffix.lower() in {".fasta", ".fa", ".faa"} else src.strip().lower()
+            for src in seq_sources.split(",") if src.strip()
+        ] if seq_sources else [],
         support_threshold=support_threshold,
         test_targets=test_targets,
         evidence_codes=[code.strip().upper() for code in evidence_codes.split(",") if code.strip()] if evidence_codes else [],
@@ -1009,10 +1014,20 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 )
 @click.option(
     '--foldseek-metric',
-    type=click.Choice(['pident', 'tm_score']),
-    default='pident',
+    type=click.Choice(['qtm_score', 'tm_score', 'pident']),
+    default='qtm_score',
     show_default=True,
-    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
+    help='Similarity metric of structural_similarity splits: qtm_score (TM-score normalised by the query chain), '
+         'tm_score (TM-score normalised by the alignment) or pident (sequence identity of the Foldseek alignment; '
+         'the default before 2026-11, so thresholds were identity fractions). Ignored for '
+         'temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
+)
+@click.option(
+    '--foldseek-k',
+    type=int,
+    default=1000,
+    show_default=True,
+    help='structural_similarity: maximum Foldseek hits per query when scoring test subsets (the Foldseek baseline uses 300).',
 )
 @click.option(
     '--exp-codes',
@@ -1042,7 +1057,8 @@ def create_split(
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     omit_structurally_unknown: bool = False,
-    foldseek_metric: str = 'pident',
+    foldseek_metric: str = 'qtm_score',
+    foldseek_k: int = 1000,
     exp_codes: Optional[str] = None,
 ) -> None:
     """
@@ -1303,6 +1319,7 @@ def create_split(
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,
                 "foldseek_metric": foldseek_metric,
+                "foldseek_k": foldseek_k,
                 "omit_structurally_unknown": omit_structurally_unknown,
                 "protein_ids": True,
                 "annotations": True,
@@ -1912,6 +1929,57 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         len(results),
         output_root,
     )
+
+
+@cli.command("plot-pr-curves")
+@click.option("--spec", "spec_path", type=click.Path(exists=True, dir_okay=False),
+              help="YAML figure spec (models, runs per test-set column, styles); see profuse.evaluation.pr_curves.")
+@click.option("--run", "runs", multiple=True, metavar="LABEL=PATTERN[,PATTERN...]",
+              help="A model and its results (repeatable). PATTERN is a results directory or metrics_full.csv and may "
+                   "use {ontology} and globs, e.g. 'MLP=scores/mlp/seed*/{ontology}/All'. Several matches = runs "
+                   "(seeds), drawn as their per-threshold mean.")
+@click.option("--ontology", "ontologies", multiple=True, help="Ontologies to plot (repeatable; default BPO CCO MFO).")
+@click.option("--variant", type=click.Choice(["weighted", "unweighted", "micro"]), default=None,
+              help="Curve type: IA-weighted (default), unweighted or micro-averaged precision and recall.")
+@click.option("--title", default=None, help="Figure title.")
+@click.option("--output", "-o", required=True, type=click.Path(dir_okay=False),
+              help="Output figure path; .png and .pdf siblings are written, plus <stem>_summary.csv.")
+def plot_pr_curves_command(spec_path, runs, ontologies, variant, title, output):
+    """Plot precision-recall curves from saved evaluation results (metrics_full.csv).
+
+    Curves are drawn per ontology (and per test-set column with --spec); repeated runs of a model (seeds) are
+    averaged per threshold, while the summary CSV reports the mean and SD of the per-run F_max and AUPR.
+    """
+    from profuse.evaluation.plotting import _figure_output_paths
+    from profuse.evaluation.pr_curves import load_pr_spec, plot_pr_curve_grid
+
+    if bool(spec_path) == bool(runs):
+        raise click.UsageError("Give either --spec or one or more --run options.")
+    models = {}
+    for item in runs:
+        label, sep, patterns = item.partition("=")
+        if not sep or not label.strip() or not patterns.strip():
+            raise click.BadParameter(f"expected LABEL=PATTERN, got {item!r}", param_hint="--run")
+        # a label given more than once collects the patterns of all its --run options
+        models.setdefault(label.strip(), []).extend(p.strip() for p in patterns.split(",") if p.strip())
+    try:
+        kwargs = load_pr_spec(spec_path) if spec_path else dict(models=models, root=Path.cwd())
+        if ontologies:
+            kwargs["ontologies"] = [o for o in ontologies]  # `list` is shadowed by the `list` command here
+        if variant:
+            kwargs["variant"] = variant
+        if title:
+            kwargs["title"] = title
+        fig, summary = plot_pr_curve_grid(output_path=output, **kwargs)
+    except (ValueError, FileNotFoundError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    import matplotlib.pyplot as plt
+
+    plt.close(fig)
+    paths = _figure_output_paths(output)
+    summary_path = paths["png"].with_name(paths["png"].stem + "_summary.csv")
+    summary.to_csv(summary_path, index=False)
+    click.echo(f"Wrote {paths['png']}, {paths['pdf']} and {summary_path}")
 
 
 @cli.group()
@@ -2725,8 +2793,11 @@ def _resolve_benchmark_resources(
     # IA: explicit path > bundled IA.txt or IA_computed.txt > compute from train
     ia_path: Optional[Path] = Path(ia_file) if ia_file else None
     if ia_path is None:
-        # Check for both IA.txt and IA_computed.txt
-        bundled_ia = benchmark_root / "IA.txt"
+        # Check for bundled IA.txt / IA.tsv (CAFA6) and cached IA_computed.txt
+        bundled_ia = next(
+            (p for p in (benchmark_root / "IA.txt", benchmark_root / "IA.tsv") if p.exists()),
+            benchmark_root / "IA.txt",
+        )
         computed_ia = benchmark_root / "IA_computed.txt"
         
         if bundled_ia.exists():

@@ -54,7 +54,7 @@ ALIGNERS: Dict[str, type] = {
     "mmseqs2": MMSeqs2Baseline,
     "foldseek": FoldseekBaseline,
 }
-_DIFFUSION_KEYS = ("lamda", "identity_cutoff", "prior_predictions", "prior_label_map", "min_score")
+_DIFFUSION_KEYS = ("lamda", "identity_cutoff", "prior_predictions", "prior_label_map", "min_score", "tmp_dir")
 
 
 # ---------------------------------------------------------------------- #
@@ -156,6 +156,10 @@ class LabelDiffusionBaseline(AlignmentBasedBaseline):
     model's label space (its ``*.go_terms_to_ids.json`` sidecar, or
     ``prior_label_map``), as in SPROF-GO. Without a prior the label space is
     the seeds' GO terms.
+
+    ``tmp_dir`` holds the temporary all-vs-all database of each batch (default:
+    the system temp directory), so the reference ``work_dir`` may be read-only
+    or shared.
     """
 
     def __init__(
@@ -166,6 +170,7 @@ class LabelDiffusionBaseline(AlignmentBasedBaseline):
         prior_predictions: Optional[str] = None,
         prior_label_map: Optional[str] = None,
         min_score: float = 0.0,
+        tmp_dir: Optional[str] = None,
     ):
         if not isinstance(aligner, tuple(ALIGNERS.values())):
             raise TypeError(
@@ -186,11 +191,17 @@ class LabelDiffusionBaseline(AlignmentBasedBaseline):
         self.prior_predictions = prior_predictions
         self.prior_label_map = prior_label_map
         self.min_score = float(min_score)
+        self.tmp_dir = tmp_dir
         self._prior: Optional[Tuple[Dict[str, int], Dict[str, Dict[int, float]]]] = None
 
     @property
     def aligner_name(self) -> str:
         return next(name for name, cls in ALIGNERS.items() if isinstance(self.aligner, cls))
+
+    @property
+    def needs_query_sequences(self) -> bool:
+        """False for Foldseek, which reads query structures from its ``query_input_dir`` by id."""
+        return not isinstance(self.aligner, FoldseekBaseline)
 
     # ------------------------------------------------------------------ #
     # Database, artifacts and config: delegated to the aligner
@@ -331,19 +342,22 @@ class LabelDiffusionBaseline(AlignmentBasedBaseline):
         num_threads: int = 0,
     ) -> np.ndarray:
         """Seed labels, homology graph over seeds + queries (seeds first), diffusion."""
-        rows, cols = [], []
-        for i, s in enumerate(seeds):
-            for t in self.train_records[s].get_go_terms():
-                j = label2id.get(t)
-                if j is not None:
-                    rows.append(i)
-                    cols.append(j)
+        # Binary seed labels: a term listed twice for a seed (e.g. with two evidence codes)
+        # counts once; the sparse constructor would sum duplicates to 2.
+        pairs = sorted({
+            (i, label2id[t])
+            for i, s in enumerate(seeds)
+            for t in self.train_records[s].get_go_terms()
+            if t in label2id
+        })
+        rows = [i for i, _ in pairs]
+        cols = [j for _, j in pairs]
         seed_labels = ssp.csr_matrix(
             (np.ones(len(rows)), (rows, cols)), shape=(len(seeds), len(label2id))
         )
         logger.info("Label diffusion (%s): %d queries, %d seeds, %d labels.",
                     self.aligner_name, len(items), len(seeds), len(label2id))
-        with tempfile.TemporaryDirectory(prefix="label_diffusion_", dir=self.work_dir) as tmp:
+        with tempfile.TemporaryDirectory(prefix="label_diffusion_", dir=self.tmp_dir) as tmp:
             hits = self.aligner.all_vs_all_search(
                 [(s, self.train_records[s]) for s in seeds], items, tmp, num_threads=num_threads
             )

@@ -1,10 +1,11 @@
-# CAFA6 2-way temporal split configuration
+# CAFA6 3-way temporal split configuration (profuse-cafa6)
 
-# Dataset paths 
+# Dataset paths
 datasets:
   paths:
     - "data/benchmarks/cafa6_t0/dataset.json"
     - "data/benchmarks/cafa6_t1/dataset.json"
+    - "data/benchmarks/cafa6_t2/dataset.json"
 
 # Split metadata
 split_name: "cafa6_temporal_split"
@@ -12,15 +13,19 @@ split_name: "cafa6_temporal_split"
 # Split configuration
 split:
   type: temporal
-  strategy: two_way  # two_way or three_way
+  strategy: three_way  # two_way or three_way
   dataset_names:
     - cafa6_t0
     - cafa6_t1
+    - cafa6_t2
   protein_ids: true
   annotations: true
   annotation_format: "cafa5"
   sequences: true
   output_name: profuse-cafa6
+  # Evidence codes that count as experimental for NK/LK and the val/test annotations:
+  # the CAFA 5/6 rule, the same 13 codes the snapshots are built with.
+  exp_codes: [EXP, IDA, IPI, IMP, IGI, IEP, TAS, IC, HTP, HDA, HMP, HGI, HEP]
 
 # Output configuration
 output:
