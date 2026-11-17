@@ -64,18 +64,22 @@ export WANDB_MODE=disabled HYDRA_FULL_ERROR=1   # or log to W&B offline
 ### 2.1 Released datasets
 
 The benchmark datasets are released as archives in the Hugging Face dataset repository
-[lifelu/profuse-datasets-final](https://huggingface.co/datasets/lifelu/profuse-datasets-final), with a dataset card
+[lifelu/profuse-datasets](https://huggingface.co/datasets/lifelu/profuse-datasets), with a dataset card
 (`README.md`) and `SHA256SUMS`. Download them and unpack each into one directory, `data/releases/` below (`REL`):
 
 ```bash
 REL=data/releases
-huggingface-cli download lifelu/profuse-datasets-final --repo-type dataset --local-dir $REL
+huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL
 (cd $REL && sha256sum -c SHA256SUMS && for z in *.zip; do unzip -q -o $z; done)
 ```
 
 Each archive unpacks to a directory of its name, a benchmark in the profuse layout (`$REL/profuse-cafa5/`,
 `$REL/profuse-cafa5-L-min10/`, ...). The paper calls the label-space variants `profuse-cafa5-min10`,
 `profuse-cafa3-min50` and so on; the archives carry an `L-` before the filter.
+
+The archives are also registered benchmarks: `profuse download-dataset --benchmark profuse-cafa5-l-min10` downloads
+and unpacks one of them into `data/benchmarks/profuse-cafa5-l-min10/`. That route writes the directory names in lower
+case; the commands below use the names of the archives under `$REL`.
 
 | Archive | Train | Val | Test | Used for |
 |---|---:|---:|---:|---|

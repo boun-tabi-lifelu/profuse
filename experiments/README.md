@@ -29,13 +29,13 @@ REL=data/releases; TV=data/train_views
 ```
 
 **1. Data.** Download the released archives from the Hugging Face dataset repository
-[lifelu/profuse-datasets-final](https://huggingface.co/datasets/lifelu/profuse-datasets-final) and unpack them into
+[lifelu/profuse-datasets](https://huggingface.co/datasets/lifelu/profuse-datasets) and unpack them into
 `$REL`; the example uses `profuse-cafa5` and `profuse-cafa5-L-min10`. The test set of a release is not restricted to
 the training label space, so models train from a view without the test files; the label space then comes from the
 training data alone.
 
 ```bash
-huggingface-cli download lifelu/profuse-datasets-final --repo-type dataset --local-dir $REL
+huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL
 (cd $REL && sha256sum -c SHA256SUMS && for z in *.zip; do unzip -q -o $z; done)
 r=profuse-cafa5-L-min10
 mkdir -p $TV/$r && ln -sf $(realpath $REL/$r)/{train,val}* $(realpath $REL/$r)/*.obo $TV/$r/
