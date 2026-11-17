@@ -18,6 +18,8 @@ class ProteinInput:
     """Textual description or literature context for the protein (if available)"""
     features: Optional[Any] = None
     """Precomputed features (if any)"""
+    labels: Optional[Any] = None
+    """Target labels (e.g., multi-hot GO term vector), if available"""
 
 @dataclass
 class GOInput:

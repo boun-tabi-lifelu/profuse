@@ -1,5 +1,5 @@
 from profuse.data.benchmarks.registry import BenchmarkSpec, benchmark_registry
-from profuse.data.io.cafa import load_cafa5, load_cafa6, load_cafa3
+from profuse.data.io.cafa import load_cafa5, load_cafa3
 from profuse.data.io.blastknn import load_blastknn
 from profuse.data.io.pdbch import load_pdbch    
 
@@ -26,14 +26,16 @@ benchmark_registry.register(BenchmarkSpec(
     loader_fn=load_blastknn
 ))
 
+# Official CAFA6 data converted to the split format by experiments/scripts/prepare_cafa6.py:
+# Kaggle training set plus the May 2026 ground truth (NK/LK/PK test subsets).
 benchmark_registry.register(BenchmarkSpec(
     name="cafa6",
-    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa-6-protein-function-prediction.zip",
-    expected_size=85 * 1024 * 1024,
-    extracted_dir="cafa-6-protein-function-prediction",
-    description="CAFA6 benchmark dataset",
-    format="cafa6",
-    loader_fn=load_cafa6,  # We should call cafa5 loader for cafa6 but there are some differences in datasets
+    url="https://github.com/boun-tabi-lifelu/profuse-datasets/releases/download/v1.0.0/cafa6.zip",
+    expected_size=90 * 1024 * 1024,
+    extracted_dir="cafa6",
+    description="CAFA6 benchmark dataset (official training set and May 2026 ground truth)",
+    format="split_proteins",
+    loader_fn=None,
 ))
 
 benchmark_registry.register(BenchmarkSpec(

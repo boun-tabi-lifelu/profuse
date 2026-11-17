@@ -303,6 +303,51 @@ class TestCAFA5IO:
     
 
 
+class TestCAFA6IO:
+    """CAFA6 Kaggle layout: Test/ instead of Test (Targets)/, ground truth in Test/test_terms.tsv."""
+
+    @pytest.fixture
+    def cafa6_root(self, tmp_path):
+        train_dir = tmp_path / "Train"
+        train_dir.mkdir()
+        (train_dir / "train_sequences.fasta").write_text(
+            ">sp|P00001|A_HUMAN Train protein OX=9606\nMKTRAIN\n"
+            ">sp|P00003|C_HUMAN PK protein OX=9606\nMKPARTIAL\n"
+        )
+        (train_dir / "train_terms.tsv").write_text(
+            "EntryID\tterm\taspect\nP00001\tGO:0003674\tF\nP00003\tGO:0005575\tC\n"
+        )
+        (train_dir / "train_taxonomy.tsv").write_text("P00001\t9606\nP00003\t9606\n")
+
+        test_dir = tmp_path / "Test"
+        test_dir.mkdir()
+        (test_dir / "testsuperset.fasta").write_text(
+            ">N00001\tNK protein\nMKNOKNOW\n"
+            ">P00003\tPK protein\nMKPARTIAL\n"
+            ">X00004\tunannotated\nMKNONE\n"
+        )
+        (test_dir / "test_terms.tsv").write_text(
+            "EntryID\tterm\taspect\nN00001\tGO:0003824\tF\nP00003\tGO:0005737\tC\n"
+        )
+        return tmp_path
+
+    @staticmethod
+    def _test_records(dataset):
+        return {r.uid: r for r in dataset.records.values() if r.metadata["split"] == "test"}
+
+    def test_annotated_test_split_from_test_dir(self, cafa6_root):
+        dataset = cafa.load_cafa6(str(cafa6_root))
+
+        test = self._test_records(dataset)
+        assert set(test) == {"N00001", "P00003"}
+        assert [(a.term_id, a.aspect) for a in test["N00001"].go_annotations] == [("GO:0003824", "MFO")]
+        assert [(a.term_id, a.aspect) for a in test["P00003"].go_annotations] == [("GO:0005737", "CCO")]
+
+    def test_superset_keeps_unannotated_targets(self, cafa6_root):
+        superset = cafa.load_cafa6(str(cafa6_root), test_targets="superset")
+        assert set(self._test_records(superset)) == {"N00001", "P00003", "X00004"}
+
+
 class TestPDBCHIO:
     """Test PDBCH format I/O functionality."""
 

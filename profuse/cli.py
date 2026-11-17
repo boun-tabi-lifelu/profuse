@@ -773,7 +773,8 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
             If set, downloads SIFTS mappings for UniProt to PDB structures.
 
         --seq-sources TEXT
-            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5').
+            Comma-separated sequence sources to include for GOA annotations filtering (e.g., 'current-swissprot,cafa5'),
+            or FASTA file paths whose sequences are used for the proteins they list.
             Only provides annotations from these sources will be retained.
 
         --evidence-codes TEXT
@@ -880,7 +881,11 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
         benchmark=benchmark,
         propagate_go=not disable_propagation,
         sifts=bool(sifts),
-        seq_sources=[src.strip().lower() for src in seq_sources.split(",") if src.strip()] if seq_sources else [],
+        # named sources are case-insensitive; FASTA file paths are kept as given
+        seq_sources=[
+            src.strip() if Path(src.strip()).suffix.lower() in {".fasta", ".fa", ".faa"} else src.strip().lower()
+            for src in seq_sources.split(",") if src.strip()
+        ] if seq_sources else [],
         support_threshold=support_threshold,
         test_targets=test_targets,
         evidence_codes=[code.strip().upper() for code in evidence_codes.split(",") if code.strip()] if evidence_codes else [],
@@ -2788,8 +2793,11 @@ def _resolve_benchmark_resources(
     # IA: explicit path > bundled IA.txt or IA_computed.txt > compute from train
     ia_path: Optional[Path] = Path(ia_file) if ia_file else None
     if ia_path is None:
-        # Check for both IA.txt and IA_computed.txt
-        bundled_ia = benchmark_root / "IA.txt"
+        # Check for bundled IA.txt / IA.tsv (CAFA6) and cached IA_computed.txt
+        bundled_ia = next(
+            (p for p in (benchmark_root / "IA.txt", benchmark_root / "IA.tsv") if p.exists()),
+            benchmark_root / "IA.txt",
+        )
         computed_ia = benchmark_root / "IA_computed.txt"
         
         if bundled_ia.exists():

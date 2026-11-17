@@ -15,6 +15,7 @@ dataset_creation
 split_creation
 blastknn_dataset_creation
 cafa5_dataset_creation
+cafa6_dataset_creation
 baseline_training
 neural_model_training
 ensemble_training

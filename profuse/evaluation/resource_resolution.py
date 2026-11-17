@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 def bundled_ia_candidates(root: Path) -> list[Path]:
     """Return standard bundled IA candidate paths under a dataset root."""
-    return [root / "IA.txt", root / "IA_computed.txt"]
+    return [root / "IA.txt", root / "IA.tsv", root / "IA_computed.txt"]
 
 
 def load_dataset_for_ia(

@@ -345,6 +345,11 @@ def _load_weights_into_model(
     strict: bool = False,
 ) -> nn.Module:
     if weights_path.endswith(".safetensors"):
+        if any(isinstance(p, nn.parameter.UninitializedParameter) for p in model.parameters()):
+            # A freshly built model can still hold lazy params (e.g. PyG layers built
+            # with in_channels=-1), which st_load_model cannot inspect. Lazy modules
+            # materialise them from the saved shapes in a load_state_dict pre-hook.
+            model.load_state_dict(st_load_file(weights_path, device=map_location), strict=False)
         missing, unexpected = st_load_model(
             model, weights_path, strict=strict, device=map_location
         )

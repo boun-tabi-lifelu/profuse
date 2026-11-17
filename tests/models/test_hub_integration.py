@@ -16,6 +16,7 @@ import tempfile
 
 import pytest
 import torch
+from torch_geometric.data import Batch, Data
 
 # ── Registry & hub ──────────────────────────────────────────────
 from profuse.models.hub import MODEL_REGISTRY, ProfuseHubMixin, HubBaseModel
@@ -270,12 +271,7 @@ class TestSaveLoadRoundTrip:
                     f"Weight mismatch for {n1}"
                 )
 
-    @pytest.mark.xfail(
-        reason="GNN encoder uses LazyLinear (PyG) — requires forward pass with graph data to initialize params before saving",
-        raises=ValueError,
-    )
     def test_protein_structure_gnn_save_load(self):
-        # Use GAT with heads=4 to avoid LazyLinear (GCN with heads=None uses lazy params)
         cfg = ProteinStructureGNNConfig(
             protein_encoder=GNNEncoderConfig(
                 model_name="GAT",
@@ -287,6 +283,28 @@ class TestSaveLoadRoundTrip:
             head=FunctionHeadConfig(output_dim=5, hidden_dims=[16], dropout=0.0),
         )
         model = ProteinStructureGNN.from_config(cfg)
+        model.eval()
+
+        # The first GNN layer is built with in_channels=-1 (PyG lazy init), so its
+        # weight only exists after a forward pass. Run one on a dummy graph batch
+        # before saving.
+        graphs = []
+        for _ in range(2):
+            num_nodes = 4
+            src = list(range(num_nodes))
+            dst = [(i + 1) % num_nodes for i in range(num_nodes)]
+            graphs.append(
+                Data(
+                    x=torch.randn(num_nodes, 26),
+                    edge_index=torch.tensor([src + dst, dst + src], dtype=torch.long),
+                )
+            )
+        batch = BatchProteinInput(
+            protein_ids=["p1", "p2"],
+            structures=Batch.from_data_list(graphs),
+        )
+        with torch.no_grad():
+            logits_before = model(batch).logits
 
         with tempfile.TemporaryDirectory() as tmpdir:
             model._save_pretrained(tmpdir)
@@ -296,6 +314,11 @@ class TestSaveLoadRoundTrip:
 
             loaded = ProteinStructureGNN.from_pretrained(tmpdir)
             assert _count_params(loaded) == _count_params(model)
+
+            loaded.eval()
+            with torch.no_grad():
+                logits_after = loaded(batch).logits
+            assert torch.allclose(logits_before, logits_after, atol=1e-6)
 
     def test_embedding_mlp_save_load(self):
         model = EmbeddingMLP(
