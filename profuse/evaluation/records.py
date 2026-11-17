@@ -7,7 +7,7 @@ import numpy as np
 
 from profuse.data.dataset import GOAnnotation, ProteinRecord  
 
-# Temporary file to convert between CAFAeval and Profuse format. 
+# Temporary file to convert between CAFAeval and profuse format. 
 # TODO: remove/move this file after the conversion is done, decide if we could keep and integrate converter
 
 
@@ -18,7 +18,7 @@ def records_from_profuse(
     which_matrix: str = "propagated",
 ) -> List[ProteinRecord]:
     """
-    Convert Profuse (GOOntology/Evaluator) matrices into ProteinRecord objects.
+    Convert profuse (GOOntology/Evaluator) matrices into ProteinRecord objects.
     - Ground truths -> GOAnnotation(term_id, aspect) appended to go_annotations.
     - Predictions   -> metadata["pred:<GO>"] = score (float) for nonzero entries.
     """

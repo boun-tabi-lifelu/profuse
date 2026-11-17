@@ -52,9 +52,8 @@ WORKDIR /app
 # Copy project files
 COPY . /app/
 
-# Install project dependencies (without PyTorch since it's already installed)
-RUN pip install --no-cache-dir . --no-deps
-RUN pip install tqdm hydra-core numpy pandas scikit-learn transformers datasets tokenizers sentencepiece accelerate safetensors wandb huggingface-hub torch-geometric graphein "click>=8.0.0" "pytest>=6.0" "pytest-cov>=2.0" "sphinx>=4.0" sphinx-rtd-theme myst-parser sphinx-click
+# Install profuse with its dependencies and extras (pip keeps the CPU PyTorch installed above)
+RUN pip install --no-cache-dir ".[hf,training,dev]"
 # Create data directory
 RUN mkdir -p /data
 

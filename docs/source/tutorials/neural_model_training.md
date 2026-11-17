@@ -1,6 +1,6 @@
 # Training Neural Models
 
-This tutorial documents neural training workflows in ProFuSE with four complementary approaches:
+This tutorial documents neural training workflows in profuse with four complementary approaches:
 - Hydra component/model configs
 - Preset model configs (`*_preset.yaml`)
 - Builder-based preset APIs (`build_*`, sometimes called build-preset style)
@@ -61,14 +61,14 @@ python -m profuse.train \
   exp_name=deepgoplus_cafa3_mfo
 ```
 
-### PO2GO (cross-modal protein + GO)
+### ProteinGOFusion (cross-modal protein + GO)
 
 ```bash
 python -m profuse.train \
-  model=po2go_transformer \
+  model=protein_go_fusion_transformer \
   dataset=cafa3 \
   dataset.aspect=BPO \
-  exp_name=po2go_transformer_cafa3_bpo
+  exp_name=protein_go_fusion_transformer_cafa3_bpo
 ```
 
 ### StructGNN (DeepFRI-style structure GNN)
@@ -96,7 +96,7 @@ python -m profuse.train \
 
 ### Residue-precomputed models
 
-For models that consume saved residue embeddings, ProFuSE now defaults
+For models that consume saved residue embeddings, profuse now defaults
 `dataset.loader_profile=auto` to a low-RAM loader configuration:
 - `num_workers=0`
 - `persistent_workers=false`
@@ -157,7 +157,7 @@ These preset configs map to builder-style APIs internally.
 
 ## 3) Builder-based preset approach (`build_*`)
 
-ProFuSE exposes Python builders for preset-like model construction:
+profuse exposes Python builders for preset-like model construction:
 - `build_protein_cnn`
 - `build_esm_mlp`
 - `build_protein_layer_fusion`
@@ -329,4 +329,4 @@ profuse evaluate data/benchmarks/cafa3/dataset.json predictions/my_predictions.c
 - Use Hydra configs for standard training and reproducibility.
 - Use preset configs for quick model iteration.
 - Use `build_*` preset builders for Python-native model construction.
-- Use direct Python orchestration when integrating ProFuSE into custom pipelines.
+- Use direct Python orchestration when integrating profuse into custom pipelines.

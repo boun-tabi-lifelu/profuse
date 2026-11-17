@@ -268,7 +268,7 @@ def _build_ontologies_from_goatools(
 @dataclass
 class GOOntology:
     """
-    GO ontology loader/holder using GOATOOLS, compatible with Profuse needs.
+    GO ontology loader/holder using GOATOOLS, compatible with profuse needs.
     - No dependency on CAFA Graph.
     - Exposes per-aspect adapters with IDs, index maps, DAG, topo order, IA.
     - Provides set- and matrix-based propagation helpers.

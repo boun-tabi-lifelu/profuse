@@ -129,7 +129,7 @@ def upload_archive_to_github_release(
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Package a split-style ProFuSE dataset directory into a release zip. "
+            "Package a split-style profuse dataset directory into a release zip. "
             "The archive includes only train/val/test split files and optionally test.csv."
         )
     )

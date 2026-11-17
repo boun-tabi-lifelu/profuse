@@ -1,6 +1,6 @@
 # Contributing
 
-We welcome contributions to **ProFuSE**! Whether you're fixing bugs, adding features, improving documentation, or reporting issues, your help is appreciated.
+We welcome contributions to **profuse**! Whether you're fixing bugs, adding features, improving documentation, or reporting issues, your help is appreciated.
 
 ## Types of Contributions
 
@@ -104,7 +104,7 @@ None / List any breaking changes
 When reporting bugs or requesting features:
 
 ### Bug Reports
-- **Environment**: Python version, OS, ProFuSE version
+- **Environment**: Python version, OS, profuse version
 - **Steps to reproduce**: Minimal example
 - **Expected vs actual behavior**
 - **Error messages**: Full traceback if applicable
@@ -143,4 +143,4 @@ pytest tests/data/test_downloaders.py::TestGOADownloader::test_parse_goa -v -s
 - Help newcomers get started
 - Acknowledge contributions of others
 
-Thank you for contributing to ProFuSE! 🚀
+Thank you for contributing to profuse! 🚀

@@ -2,7 +2,7 @@
 
 ## Python environment
 
-ProFuSE supports Python 3.8+.
+profuse supports Python 3.8+.
 
 Example with conda:
 
@@ -11,7 +11,7 @@ conda create -n profuse-env python=3.10
 conda activate profuse-env
 ```
 
-## Install ProFuSE
+## Install profuse
 
 ### From source (recommended)
 
@@ -58,7 +58,7 @@ export PROFUSE_DATA_DIR=/absolute/path/to/data
 export PROFUSE_OUTPUT_DIR=/absolute/path/to/outputs
 ```
 
-If unset, ProFuSE falls back to defaults from `profuse/conf/env/default.yaml`.
+If unset, profuse falls back to defaults from `profuse/conf/env/default.yaml`.
 
 ## Verify installation
 

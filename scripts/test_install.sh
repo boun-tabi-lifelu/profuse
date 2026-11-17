@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "Testing ProFuSE installation..."
+echo "Testing profuse installation..."
 
 # Test Python package
 python3 -c "import profuse; print(profuse.__version__)"

@@ -10,7 +10,7 @@ python -m profuse.embed_protein
 
 ## What gets generated
 
-Depending on config, ProFuSE writes:
+Depending on config, profuse writes:
 - `shard_*.pt` files (embedding shards)
 - `manifest.json` (metadata + shard list)
 - `index.json` (protein-to-shard index)

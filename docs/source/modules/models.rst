@@ -6,7 +6,7 @@ The models module provides a comprehensive framework for protein function predic
 Overview
 --------
 
-ProFuSE supports two categories of models:
+profuse supports two categories of models:
 
 1. **Alignment-Based Baselines**: BLAST, DIAMOND, MMseqs2, and Naive frequency-based methods
 2. **Neural Models**: Modular architectures with featurizers, encoders, fusion layers, and prediction heads
@@ -14,7 +14,7 @@ ProFuSE supports two categories of models:
 Baseline Models
 ---------------
 
-ProFuSE provides built-in alignment-based baseline methods for protein function prediction.
+profuse provides built-in alignment-based baseline methods for protein function prediction.
 
 Available baselines:
 
@@ -32,7 +32,7 @@ For detailed usage, see :doc:`../quickstart`.
 Neural Model Architecture
 -------------------------
 
-ProFuSE's neural models follow a modular design with the following components.
+profuse's neural models follow a modular design with the following components.
 
 Featurizers
 ^^^^^^^^^^^

@@ -1,5 +1,5 @@
 """
-Hydra-based split creation module for ProFuSE.
+Hydra-based split creation module for profuse.
 
 This module creates train/val/test splits from datasets using the new
 strategy interface (in-memory ProteinDataset + SplitContext).

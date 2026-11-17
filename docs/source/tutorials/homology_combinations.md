@@ -1,6 +1,6 @@
 # Homology Combinations and Seed Ensembles
 
-This guide shows how to build four variants of a trained model from its prediction files with ProFuse's ensemble
+This guide shows how to build four variants of a trained model from its prediction files with profuse's ensemble
 module:
 
 | Variant | What it computes | Combiner |
@@ -232,13 +232,13 @@ The output is `<output_dir>/predictions_<aspect>_<exp_name>.csv`. `ensemble.py` 
 even when the queries come from FASTA, so give it a dataset that exists locally, such as the one the members were
 trained on.
 
-## Settings used in the ProFuse paper
+## Settings used in the profuse paper
 
 | | +WS | +LD |
 |---|---|---|
 | Homology search | DIAMOND baseline: sensitive, `k=300`, E-value 1e-3, training proteins | the same search |
 | Scores | bit score x identity per hit; `alpha` = 0.59 (BPO), 0.46 (CCO), 0.55 (MFO) for DIAMOND | `lamda=1`, seeds above 10% identity, identity-weighted graph |
-| Label space | union of the members' terms | the model's label map |
+| Label space | the model's: DIAMOND restricted to the `min10` label space, then the union of the members' terms | the model's label map |
 | Batching | any | all queries of an aspect in one graph (fewer than 5,000 per aspect) |
 
 The 5-seed ensembles are the mean of the five seeds' predictions (a missing pair counts as 0). Their +WS and +LD

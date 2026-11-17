@@ -1,3 +1,3 @@
 """
-Unit tests for the ProFuSE package
+Unit tests for the profuse package
 """ 

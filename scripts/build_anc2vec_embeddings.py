@@ -1,4 +1,4 @@
-"""Train anc2vec GO embeddings and export them as a ProFuSE archive.
+"""Train anc2vec GO embeddings and export them as a profuse archive.
 
 The main outputs are:
 
@@ -11,11 +11,11 @@ Examples
 --------
 Train and save:
 
-    python scripts/build_anc2vec_go_embeddings.py \
+    python scripts/build_anc2vec_embeddings.py \
       --go-obo data/benchmarks/cafa3/go.obo \
       --output-dir data/embeddings/cafa3-anc2vec-go \
-      --embedding-sz 200 \
-      --batch-sz 64 \
+      --embedding-sz 256 \
+      --batch-sz 512 \
       --num-epochs 100 \
       --write-parquet
 

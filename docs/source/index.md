@@ -1,6 +1,6 @@
-# Welcome to ProFuSE
+# Welcome to profuse
 
-ProFuSE is a modular benchmarking framework for protein function prediction.
+profuse is a modular benchmarking framework for protein function prediction.
 
 It provides end-to-end workflows for:
 - Dataset download and curation

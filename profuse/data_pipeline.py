@@ -1,5 +1,5 @@
 """
-Hydra-based data pipeline for ProFuSE dataset creation and splitting.
+Hydra-based data pipeline for profuse dataset creation and splitting.
 
 This module runs a complete pipeline: dataset creation → split creation.
 

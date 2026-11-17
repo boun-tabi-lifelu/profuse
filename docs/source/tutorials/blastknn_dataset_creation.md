@@ -1,10 +1,10 @@
-# Generating BlastKNN Dataset with ProFuSE
+# Generating BlastKNN Dataset with profuse
 
-This tutorial demonstrates how to recreate the BlastKNN benchmark dataset using only ProFuSE's integrated pipeline. Instead of downloading the pre-existing BlastKNN dataset, you'll learn to generate your own temporal benchmark with the same methodology - creating datasets from different time points and generating temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the BlastKNN evaluation framework.
+This tutorial demonstrates how to recreate the BlastKNN benchmark dataset using only profuse's integrated pipeline. Instead of downloading the pre-existing BlastKNN dataset, you'll learn to generate your own temporal benchmark with the same methodology - creating datasets from different time points and generating temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the BlastKNN evaluation framework.
 
 ## Overview
 
-The BlastKNN benchmark is a widely-used temporal evaluation dataset that tests how well protein function prediction models generalize to future annotations. Rather than using the pre-built BlastKNN dataset (available via `profuse download-dataset --benchmark blast_knn`), this tutorial shows you how to create your own BlastKNN-style benchmark from scratch using ProFuSE's pipeline.
+The BlastKNN benchmark is a widely-used temporal evaluation dataset that tests how well protein function prediction models generalize to future annotations. Rather than using the pre-built BlastKNN dataset (available via `profuse download-dataset --benchmark blast_knn`), this tutorial shows you how to create your own BlastKNN-style benchmark from scratch using profuse's pipeline.
 
 **What is BlastKNN methodology?**
 - Train models on older protein annotations (time point t0)
@@ -17,11 +17,11 @@ The BlastKNN benchmark is a widely-used temporal evaluation dataset that tests h
 - **Flexible filtering**: Apply different evidence codes or taxonomic filters
 - **Reproducible workflow**: Generate datasets with full provenance tracking
 
-This ProFuSE-only approach gives you complete control while maintaining the proven BlastKNN evaluation methodology.
+This profuse-only approach gives you complete control while maintaining the proven BlastKNN evaluation methodology.
 
 ## Complete Pipeline Workflow
 
-ProFuSE provides two methods for generating the BlastKNN benchmark:
+profuse provides two methods for generating the BlastKNN benchmark:
 
 1. **CLI Method**: Step-by-step commands for manual control
 2. **Hydra Pipeline**: Automated end-to-end pipeline (recommended)
@@ -218,13 +218,13 @@ profuse evaluate \
   --save-dir results/temporal_evaluation/
 ```
 
-## The Power of ProFuSE: Beyond BlastKNN
+## The Power of profuse: Beyond BlastKNN
 
-**Important Note**: This tutorial uses BlastKNN as an example to demonstrate ProFuSE's capabilities, but you're not limited to recreating existing benchmarks. ProFuSE provides a complete, flexible pipeline that empowers you to create **any dataset you can imagine** for protein function prediction research.
+**Important Note**: This tutorial uses BlastKNN as an example to demonstrate profuse's capabilities, but you're not limited to recreating existing benchmarks. profuse provides a complete, flexible pipeline that empowers you to create **any dataset you can imagine** for protein function prediction research.
 
-### What ProFuSE Offers You
+### What profuse Offers You
 
-The ProFuSE pipeline is designed to be **completely customizable and unlimited** in scope. This tutorial teaches you the fundamental building blocks that you can combine and adapt for your specific research needs:
+The profuse pipeline is designed to be **completely customizable and unlimited** in scope. This tutorial teaches you the fundamental building blocks that you can combine and adapt for your specific research needs:
 
 **Flexible Data Sources**
 - Any UniProt release version
@@ -251,7 +251,7 @@ The ProFuSE pipeline is designed to be **completely customizable and unlimited**
 - **Longitudinal studies**: Track annotation evolution over multiple years
 - **Domain-specific benchmarks**: Create datasets for membrane proteins, enzymes, or specific protein families
 
-**The ProFuSE Advantage**:
+**The profuse Advantage**:
 - **No programming required**: Pure command-line workflow
 - **Reproducible**: Full provenance tracking and metadata
 - **Scalable**: From small focused studies to genome-wide analyses
@@ -260,7 +260,7 @@ The ProFuSE pipeline is designed to be **completely customizable and unlimited**
 
 ### Learning Transferable Skills
 
-By mastering this BlastKNN tutorial, you're learning the core ProFuSE dataset workflow that applies to **any dataset creation task**:
+By mastering this BlastKNN tutorial, you're learning the core profuse dataset workflow that applies to **any dataset creation task**:
 
 1. **`download-dataset`** → Get your raw data from any source (UniProt, GO, GOA, SIFTS, structures)
 2. **`create-dataset`** → Filter and process according to your criteria  
@@ -270,7 +270,7 @@ These three steps can be combined, customized, and repeated to create exactly th
 
 ### Advanced Dataset Customization
 
-ProFuSE's dataset pipeline offers powerful customization options:
+profuse's dataset pipeline offers powerful customization options:
 
 **Time-Based Variations**
 - Custom GOA release dates for different temporal gaps

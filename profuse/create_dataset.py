@@ -1,5 +1,5 @@
 """
-Hydra-based dataset creation module for ProFuSE.
+Hydra-based dataset creation module for profuse.
 
 This module provides a unified interface for creating datasets using Hydra configuration.
 It supports various dataset types including CAFA5, BLAST-KNN, and custom datasets.

@@ -1,12 +1,12 @@
-# Generating CAFA5 Dataset with ProFuSE
+# Generating CAFA5 Dataset with profuse
 
-This tutorial demonstrates how to recreate the CAFA5 benchmark dataset using ProFuSE's integrated pipeline. Instead of downloading the pre-existing CAFA5 dataset, you'll learn to generate your own CAFA5-compliant temporal benchmark with the same methodology - creating datasets from three different time points and generating comprehensive temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the CAFA5 evaluation framework.
+This tutorial demonstrates how to recreate the CAFA5 benchmark dataset using profuse's integrated pipeline. Instead of downloading the pre-existing CAFA5 dataset, you'll learn to generate your own CAFA5-compliant temporal benchmark with the same methodology - creating datasets from three different time points and generating comprehensive temporal splits. This approach gives you full control over time periods, evidence codes, and filtering criteria while maintaining the CAFA5 evaluation framework.
 
 ## Overview
 
-The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the gold standard for evaluating protein function prediction methods. Rather than using the pre-built CAFA5 dataset (available via `profuse download-dataset --benchmark cafa5`), this tutorial shows you how to create your own CAFA5-style benchmark from scratch using ProFuSE's three-way temporal splitting pipeline.
+The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the gold standard for evaluating protein function prediction methods. Rather than using the pre-built CAFA5 dataset (available via `profuse download-dataset --benchmark cafa5`), this tutorial shows you how to create your own CAFA5-style benchmark from scratch using profuse's three-way temporal splitting pipeline.
 
-**Important Distinction**: In the CAFA5 setup, participants are provided with a training set and a held-out protein set intended for blind inference, for which ground-truth annotations are released only after the challenge concludes. This design is well-suited for fair community-wide assessment, but it naturally limits iterative benchmarking during model development. ProFuSE complements this framework by constructing temporal benchmarks with fully annotated test sets, allowing continuous evaluation and systematic model refinement alongside rather than in place of the official CAFA evaluation.
+**Important Distinction**: In the CAFA5 setup, participants are provided with a training set and a held-out protein set intended for blind inference, for which ground-truth annotations are released only after the challenge concludes. This design is well-suited for fair community-wide assessment, but it naturally limits iterative benchmarking during model development. profuse complements this framework by constructing temporal benchmarks with fully annotated test sets, allowing continuous evaluation and systematic model refinement alongside rather than in place of the official CAFA evaluation.
 
 **What is CAFA5 methodology?**
 - Train models on historical protein annotations (time point t0)
@@ -20,13 +20,13 @@ The CAFA5 (Critical Assessment of protein Function Annotation) benchmark is the 
 - **Flexible filtering**: Apply different evidence codes or taxonomic filters
 - **Reproducible workflow**: Generate datasets with full provenance tracking
 - **Extended evaluation**: Create benchmarks with additional time points for longitudinal studies
-- **Ground-truth test sets**: Key distinction - In the CAFA5 framework, participants receive a training set and a held-out protein set intended for blind inference, with ground-truth annotations released only after the challenge concludes. ProFuSE complements CAFA by constructing complete test sets with available ground truth, enabling continuous benchmarking and iterative model refinement without waiting for official challenge outcomes.
+- **Ground-truth test sets**: Key distinction - In the CAFA5 framework, participants receive a training set and a held-out protein set intended for blind inference, with ground-truth annotations released only after the challenge concludes. profuse complements CAFA by constructing complete test sets with available ground truth, enabling continuous benchmarking and iterative model refinement without waiting for official challenge outcomes.
 
-This ProFuSE-only approach gives you complete control while maintaining the proven CAFA5 evaluation methodology.
+This profuse-only approach gives you complete control while maintaining the proven CAFA5 evaluation methodology.
 
 ## Complete Pipeline Workflow
 
-ProFuSE provides two methods for generating the CAFA5 benchmark:
+profuse provides two methods for generating the CAFA5 benchmark:
 
 1. **CLI Method**: Step-by-step commands for manual control
 2. **Hydra Pipeline**: Automated end-to-end pipeline (recommended)
@@ -231,13 +231,13 @@ data/
 
 The Hydra pipeline writes the split to `benchmarks/<split.output_name>/` (`benchmarks/profuse-cafa5/`) instead of `temporal_split/`.
 
-## The Power of ProFuSE: Beyond CAFA5
+## The Power of profuse: Beyond CAFA5
 
-**Important Note**: This tutorial uses CAFA5 as an example to demonstrate ProFuSE's three-way temporal splitting capabilities, but you're not limited to recreating existing benchmarks. ProFuSE provides a complete, flexible pipeline that empowers you to create **any temporal evaluation framework you can imagine** for protein function prediction research.
+**Important Note**: This tutorial uses CAFA5 as an example to demonstrate profuse's three-way temporal splitting capabilities, but you're not limited to recreating existing benchmarks. profuse provides a complete, flexible pipeline that empowers you to create **any temporal evaluation framework you can imagine** for protein function prediction research.
 
-### What ProFuSE's Three-Way Splitting Offers You
+### What profuse's Three-Way Splitting Offers You
 
-The ProFuSE three-way temporal pipeline represents the **most sophisticated temporal evaluation methodology** available in the protein function prediction field:
+The profuse three-way temporal pipeline represents the **most sophisticated temporal evaluation methodology** available in the protein function prediction field:
 
 **Advanced Temporal Modeling**
 - Multi-point temporal progression (t₀ → t₁ → t₂)
@@ -253,14 +253,14 @@ The ProFuSE three-way temporal pipeline represents the **most sophisticated temp
 
 ### Learning Transferable Skills
 
-By mastering this CAFA5 three-way temporal tutorial, you're learning the most advanced ProFuSE workflow that applies to **any complex evaluation scenario**:
+By mastering this CAFA5 three-way temporal tutorial, you're learning the most advanced profuse workflow that applies to **any complex evaluation scenario**:
 
 1. **Multi-dataset coordination**: Managing multiple related datasets with temporal dependencies
 2. **Advanced splitting strategies**: Understanding sophisticated evaluation methodologies
 3. **Quality control workflows**: Ensuring temporal consistency and evaluation validity
 4. **Performance analysis**: Interpreting results across multiple dimensions and categories
 
-These skills transfer directly to other advanced ProFuSE applications and represent the cutting edge of protein function prediction evaluation methodology.
+These skills transfer directly to other advanced profuse applications and represent the cutting edge of protein function prediction evaluation methodology.
 
 ### Common Issues and Solutions
 

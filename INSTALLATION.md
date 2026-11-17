@@ -2,51 +2,55 @@
 
 ## Overview
 
-ProFuSE can be installed in different ways depending on your needs:
+profuse can be installed in different ways depending on your needs:
 
-1. **Standard installation** - All dependencies included
-2. **Custom PyTorch installation** - Choose CPU or GPU PyTorch
-3. **Development** - For contributing to the project
-4. **Docker** - Containerized installation with optimized PyTorch versions
+1. **Conda environment** - the environment of the experiment guides
+2. **pip** - with the PyTorch build of your choice
+3. **Development** - editable install for contributing
+4. **Docker** - CPU and GPU images with the alignment tools preinstalled
 
-## Standard Installation
+## Conda Environment
 
-Install the package with all dependencies:
+```bash
+git clone https://github.com/boun-tabi-lifelu/profuse
+cd profuse
+conda env create -f env.yml -n profuse
+conda activate profuse
+pip install -e ".[hf,training]"
+```
+
+The experiments in `experiments/` were run with Python 3.10 and PyTorch 2.7.
+
+## pip Installation
+
+The base package:
 
 ```bash
 pip install .
 ```
 
-This installs:
-- Core data processing libraries (numpy, pandas, scikit-learn)
-- PyTorch ecosystem (torch, torchvision, torchaudio)
-- Machine learning libraries (transformers, datasets, etc.)
-- CLI interface (click)
-- Development tools (pytest, sphinx, etc.)
-
-## Custom PyTorch Installation
-
-If you want to use a specific PyTorch version (CPU or GPU):
-
-### CPU Installation
+This installs the core dependencies: tqdm, hydra-core, numpy, pandas, scikit-learn, torch, torch-geometric, click,
+goatools, cafaeval, biopython, lmdb and h5py. Most workflows also need the optional extras:
 
 ```bash
-# Install CPU PyTorch first
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+pip install ".[hf]"         # transformers, datasets, fair-esm, sentence-transformers, huggingface-hub, ...
+pip install ".[training]"   # pytorch-lightning, wandb, graphein
+pip install ".[docs]"       # sphinx documentation
+pip install ".[dev]"        # pytest, pytest-cov and the docs tools
+```
 
-# Install ProFuSE without PyTorch dependencies
-pip install . 
+### Choosing the PyTorch Build
 
-
-### GPU Installation
+Install PyTorch first, then profuse; pip keeps the installed PyTorch when it satisfies `torch>=2.0`.
 
 ```bash
-# Install GPU PyTorch first (adjust CUDA version as needed)
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+# CPU
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install ".[hf,training]"
 
-# Install ProFuSE without PyTorch dependencies
-pip install . 
-
+# GPU (adjust the CUDA version to your driver)
+pip install torch --index-url https://download.pytorch.org/whl/cu118
+pip install ".[hf,training]"
 ```
 
 ## Development Installation
@@ -54,45 +58,33 @@ pip install .
 For contributing to the project:
 
 ```bash
-# Install in editable mode
-pip install -e .
+pip install -e ".[hf,training,dev]"
+```
+
+## External Tools
+
+Some workflows need external binaries: `diamond`, `mmseqs`, `blastp` (BLAST+) and `foldseek` for the alignment
+baselines and structural splits, and `cd-hit` for sequence-similarity splitting. With conda:
+
+```bash
+conda install -c bioconda -c conda-forge cd-hit foldseek blast diamond mmseqs2
 ```
 
 ## Docker Installation
 
-### CPU Version
+The images include profuse and MMseqs2, Foldseek, DIAMOND, BLAST+ and CD-HIT. Build them from the repository root:
 
 ```bash
-# Build CPU container (uses CPU PyTorch)
-docker-compose build profuse-cpu
+# CPU image (CPU PyTorch)
+docker build -f containers/Dockerfile.cpu -t profuse:cpu .
+docker run --rm -it profuse:cpu profuse --help
 
-# Run CPU container
-docker-compose run profuse-cpu profuse --help
+# GPU image (PyTorch cu118 wheels on a CUDA 12.1 runtime image)
+docker build -f containers/Dockerfile.gpu -t profuse:gpu .
+docker run --rm -it --gpus all profuse:gpu profuse --help
 ```
 
-### GPU Version
-
-```bash
-# Build GPU container (uses GPU PyTorch with CUDA 11.8)
-docker-compose build profuse
-
-# Run GPU container
-docker-compose run profuse profuse --help
-```
-
-## Dependency Overview
-
-### Core Dependencies
-- **Data Processing**: numpy, pandas, scikit-learn
-- **PyTorch Ecosystem**: torch, torchvision, torchaudio
-- **Machine Learning**: transformers, datasets, tokenizers, sentencepiece
-- **Utilities**: accelerate, safetensors, wandb, huggingface-hub
-- **Specialized**: torch-geometric, graphein
-- **CLI**: click
-- **Development**: pytest, sphinx, etc.
-
-### Optional Dependencies
-- **dev**: Development tools (pytest, sphinx, etc.)
+[containers/README.md](containers/README.md) covers the published images, data mounts and docker compose.
 
 ## Troubleshooting
 
@@ -105,7 +97,7 @@ If you encounter issues with PyTorch installation:
    nvidia-smi
    ```
 
-2. **Install the correct PyTorch version**:
+2. **Install the matching PyTorch build**:
    - For CUDA 11.8: `pip install torch --index-url https://download.pytorch.org/whl/cu118`
    - For CUDA 12.1: `pip install torch --index-url https://download.pytorch.org/whl/cu121`
    - For CPU only: `pip install torch --index-url https://download.pytorch.org/whl/cpu`
@@ -134,21 +126,10 @@ pip install .
 
 ## System Requirements
 
-### Minimum Requirements
-- Python 3.8+
-- 4GB RAM
-- 2GB disk space
-
-### Recommended Requirements
 - Python 3.10+
-- 8GB RAM
-- 10GB disk space
-- NVIDIA GPU with CUDA support (for GPU features)
-
-### GPU Requirements
-- NVIDIA GPU with CUDA 11.8 or 12.1
-- NVIDIA drivers
-- CUDA toolkit (for development)
+- 8GB RAM (more for residue-level embedding stores)
+- NVIDIA GPU with CUDA support for GPU training and embedding
+- Disk space for datasets and embedding stores: the ESM-1b residue store of `profuse-cafa5` alone is about 350 GB
 
 ## Verification
 
@@ -159,7 +140,7 @@ After installation, verify that everything works:
 profuse --help
 
 # Test with Python
-python -c "import profuse; print('ProFuSE installed successfully')"
+python -c "import profuse; print('profuse installed successfully')"
 
 # Test PyTorch
 python -c "import torch; print(f'PyTorch version: {torch.__version__}')"
@@ -172,9 +153,9 @@ python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
 
 | Feature | Local Installation | Docker CPU | Docker GPU |
 |---------|-------------------|------------|------------|
-| PyTorch Version | Default (CPU) | CPU optimized | GPU optimized |
+| PyTorch Version | Your choice | CPU build | CUDA build |
 | CUDA Support | Manual setup | No | Yes |
-| Dependencies | All included | All included | All included |
+| Alignment tools | Install separately | Included | Included |
 | Isolation | Virtual env | Container | Container |
 | Setup Complexity | Medium | Low | Low |
-| Performance | Native | Slight overhead | Native GPU | 
+| Performance | Native | Slight overhead | Native GPU |

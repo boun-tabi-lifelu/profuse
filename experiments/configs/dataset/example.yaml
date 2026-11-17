@@ -1,6 +1,6 @@
 # Example experiment-specific dataset configuration
 # Copy this file to a new name (e.g., my_dataset.yaml) to add a new dataset.
-# The following keys are standard for ProFuSE datasets.
+# The following keys are standard for profuse datasets.
 
 # source: ${env.paths.benchmarks_dir}/my_dataset
 # format: cafa3  # or other supported formats

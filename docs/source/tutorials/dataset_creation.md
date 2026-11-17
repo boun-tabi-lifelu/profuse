@@ -111,7 +111,7 @@ Pipeline configs live in `experiments/configs/pipeline/` and compose:
 
 ## 4) Python API approach
 
-Use `DatasetCreator` directly when embedding ProFuSE in your own code.
+Use `DatasetCreator` directly when embedding profuse in your own code.
 
 ```python
 from omegaconf import OmegaConf

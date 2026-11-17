@@ -28,7 +28,7 @@ Hydra split creation uses the same builder as the CLI and supports:
 
 ## Output files
 
-Under split output directory, ProFuSE writes files such as:
+Under split output directory, profuse writes files such as:
 - `train.txt`, `val.txt`, `test.txt`
 - `train_annotations.tsv` / `val_annotations.tsv` / `test_annotations.tsv` (format-dependent)
 - `*_sequences.fasta` (if enabled)

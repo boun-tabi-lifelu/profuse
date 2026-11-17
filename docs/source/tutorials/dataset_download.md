@@ -27,7 +27,7 @@ profuse download-dataset \
 - **Output**: The dataset is stored in the specified `--output-dir`.
 
 ### 3. Released profuse Benchmarks
-The benchmarks of the ProFuSE paper are released as archives in the Hugging Face dataset repository
+The benchmarks of the profuse paper are released as archives in the Hugging Face dataset repository
 [lifelu/profuse-datasets](https://huggingface.co/datasets/lifelu/profuse-datasets): `profuse-cafa5` and its
 label-space variants (`profuse-cafa5-l-min10`, `profuse-cafa5-l-min50`), the train/validation repartitions
 (`..._random_tv`, `..._seqsim_s30_tv`), the `profuse-cafa3-l-min10` / `-l-min50` family, and `cafa5-official-nklk`.
@@ -178,7 +178,7 @@ The `profuse download-dataset` command supports the following parameters:
 
 ## Hydra-Based Data Downloads
 
-While ProFuSE primarily uses CLI commands for downloading data, the downloaded data is automatically integrated with Hydra-based pipelines for dataset creation and splitting.
+While profuse primarily uses CLI commands for downloading data, the downloaded data is automatically integrated with Hydra-based pipelines for dataset creation and splitting.
 
 ### Integration with Hydra Pipelines
 

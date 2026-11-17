@@ -1,6 +1,6 @@
-# ProFuSE Model Tests
+# profuse Model Tests
 
-This directory contains comprehensive tests for the ProFuSE model components.
+This directory contains comprehensive tests for the profuse model components.
 
 ## Test Structure
 

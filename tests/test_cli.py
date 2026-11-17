@@ -160,7 +160,7 @@ class TestModelsCommand(TestCLIBase):
         result = runner.invoke(cli, ["models", "push", "--help"])
 
         assert result.exit_code == 0
-        assert "Push one local ProFuSE model" in result.output
+        assert "Push one local profuse model" in result.output
         assert "--repo-id" in result.output
 
     def test_models_push_saved_pretrained_uploads_folder(self, runner, tmp_path, monkeypatch):
@@ -3006,7 +3006,7 @@ class TestHelperFunctions(TestCLIBase):
         """Test main CLI help output."""
         result = runner.invoke(cli, ['--help'])
         assert result.exit_code == 0
-        assert "ProFuSE: A Benchmarking Library" in result.output
+        assert "profuse: A Benchmarking Library" in result.output
     
     def test_cli_invalid_command(self, runner):
         """Test CLI with invalid command."""
@@ -3024,7 +3024,7 @@ class TestHelperFunctions(TestCLIBase):
         """Test CLI with empty arguments."""
         result = runner.invoke(cli, [])
         assert result.exit_code == 0
-        assert "ProFuSE v1.0 - Use 'profuse --help' for commands" in result.output
+        assert "profuse v1.0 - Use 'profuse --help' for commands" in result.output
     
     def test_cli_output_directory_creation(self, runner):
         """Test that CLI creates output directories as needed."""

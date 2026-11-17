@@ -1,12 +1,12 @@
 services:
   profuse:
     build:
-      context: .
-      dockerfile: Dockerfile.gpu
+      context: ..                          # the repository root (paths are relative to containers/)
+      dockerfile: containers/Dockerfile.gpu
     image: profuse:gpu
     platform: linux/amd64
     volumes:
-      - ./data:/data
+      - ../data:/data
     environment:
       - CUDA_VISIBLE_DEVICES=0  # Set to use specific GPU
       - PYTHONUNBUFFERED=1
@@ -23,12 +23,12 @@ services:
 
   profuse-cpu:
     build:
-      context: .
-      dockerfile: Dockerfile.cpu
+      context: ..
+      dockerfile: containers/Dockerfile.cpu
     image: profuse:cpu
     platform: linux/amd64
     volumes:
-      - ./data:/data
+      - ../data:/data
     environment:
       - PYTHONUNBUFFERED=1
       - PIP_NO_CACHE_DIR=1
@@ -45,8 +45,8 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
     volumes:
-      - .:/app                  # mount source so you can run latest tests
-      - ./data:/data
+      - ..:/app                 # mount the repository so you can run the latest tests
+      - ../data:/data
     profiles: ["test"]
 
   # 🔍 GPU test service (optional)
@@ -60,8 +60,8 @@ services:
       - CUDA_VISIBLE_DEVICES=0
       - PYTHONUNBUFFERED=1
     volumes:
-      - .:/app
-      - ./data:/data
+      - ..:/app
+      - ../data:/data
     deploy:
       resources:
         reservations:

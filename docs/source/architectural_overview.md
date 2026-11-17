@@ -1,12 +1,12 @@
 # Architectural Overview
 
-ProFuSE is built on a modular, extensible architecture that separates concerns across three main modules: **Data Management**, **Model Architecture**, and **Evaluation Framework**. This design promotes reproducibility, enables easy experimentation, and supports both research and production use cases.
+profuse is built on a modular, extensible architecture that separates concerns across three main modules: **Data Management**, **Model Architecture**, and **Evaluation Framework**. This design promotes reproducibility, enables easy experimentation, and supports both research and production use cases.
 
 ## System Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────┐
-│                                ProFuSE Framework                                 │
+│                                profuse Framework                                 │
 ├──────────────────────────────────────────────────────────────────────────────────┤
 │                                                                                  │
 │  ┌────────────────┐  ┌────────────────┐  ┌────────────────────────────────────┐  │
@@ -80,7 +80,7 @@ The `ProteinDatasetManager` orchestrates the complete data lifecycle:
 
 ### Dataset Splitting Strategies
 
-ProFuSE implements multiple splitting strategies to ensure fair evaluation:
+profuse implements multiple splitting strategies to ensure fair evaluation:
 
 ```python
 splitting_strategies = {
@@ -280,9 +280,9 @@ architectures = {
 
 These architectures are wrapped by domain-specific encoders. For example, `TransformerGOEncoder` composes `nn.Embedding` + `TransformerEncoderArchitecture` internally.
 
-### PO2GO Pipeline
+### ProteinGOFusion Pipeline
 
-PO2GO is a multi-modal model that fuses protein (ESM) and GO (learned embedding) representations:
+ProteinGOFusion is a multi-modal model that fuses protein (ESM) and GO (learned embedding) representations:
 
 ```
 Protein branch:  Sequence → ESM-2 → MeanPooling → protein embedding
@@ -294,9 +294,9 @@ GO branch:       GO terms → Featurizer → GOEncoder → │  Fusion    │ �
                                          Transformer) └───────────┘
 ```
 
-Available PO2GO variants:
-- `po2go_onehot`: SimpleGOEncoder (embedding lookup)
-- `po2go_transformer`: TransformerGOEncoder (self-attention over GO terms)
+Available ProteinGOFusion variants (`experiments/configs/model/`):
+- `protein_go_fusion_onehot`: SimpleGOEncoder (embedding lookup)
+- `protein_go_fusion_transformer`: TransformerGOEncoder (self-attention over GO terms)
 
 ### Pooling Strategies
 
@@ -342,7 +342,7 @@ class FunctionPredictionHead(BasePredictionHead):
 
 ### Alignment-Based Baselines
 
-ProFuSE includes implementations of traditional alignment-based methods that serve as reference baselines for benchmarking novel approaches. These are located in `profuse/models/baselines/`.
+profuse includes implementations of traditional alignment-based methods that serve as reference baselines for benchmarking novel approaches. These are located in `profuse/models/baselines/`.
 
 ```python
 # Alignment-based baseline implementations
@@ -429,7 +429,7 @@ benchmark_registry = {
         "format": "standard"
     },
     "profuse-cafa5": {
-        "description": "ProFuSE curated CAFA5 dataset",
+        "description": "profuse curated CAFA5 dataset",
         "url": "...",
         "format": "json"
     }
@@ -452,7 +452,7 @@ benchmark_registry = {
 
 ## Command-Line Interface (CLI)
 
-ProFuSE provides a comprehensive CLI (`profuse/cli.py`) for all major operations:
+profuse provides a comprehensive CLI (`profuse/cli.py`) for all major operations:
 
 ```bash
 # Main CLI commands
@@ -485,7 +485,7 @@ For detailed usage, see the [Quick Start Guide](quickstart.md).
 
 ## Configuration System
 
-ProFuSE uses Hydra for hierarchical configuration management:
+profuse uses Hydra for hierarchical configuration management:
 
 ```yaml
 # model/esm_classifier.yaml
@@ -516,7 +516,7 @@ The evaluation module (`profuse/evaluation/`) provides comprehensive assessment 
 
 ### Metrics Framework
 
-ProFuSE implements a comprehensive suite of evaluation metrics commonly used in protein function prediction:
+profuse implements a comprehensive suite of evaluation metrics commonly used in protein function prediction:
 
 ```python
 evaluation_metrics = {
@@ -580,4 +580,4 @@ register_loader("custom_format", load_custom_format)
 
 **Parallel Processing**: Multi-worker data loading and distributed training support
 
-This architecture enables ProFuSE to serve as a comprehensive platform for protein function prediction research while maintaining the flexibility needed for novel method development and evaluation.
+This architecture enables profuse to serve as a comprehensive platform for protein function prediction research while maintaining the flexibility needed for novel method development and evaluation.

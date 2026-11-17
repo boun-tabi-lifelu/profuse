@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Precompute SBERT/BERT GO description embeddings as a ProFuSE archive.
+"""Precompute SBERT/BERT GO description embeddings as a profuse archive.
 
 The output format matches ``scripts/build_anc2vec_go_embeddings.py`` so it can
 be consumed by ``PrecomputedGOEmbeddingFeaturizer`` + ``PrecomputedGOEncoder``.

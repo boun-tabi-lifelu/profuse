@@ -527,9 +527,9 @@ profuse evaluate data/scoring/cafa5_test_min10cut.tsv $PRED --go-obo $OBO --ia-f
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results_termbins/$EXP/$A
 ```
 
-**PDBch**: GO 2019-11-01, IA from the propagated PDBch training annotations, every test chain counted (a chain
-without predictions has zero recall). Views: All, `seq_30` (sequence identity < 30% to training, 1,717 chains) and
-`struct_tm50` (best Foldseek TM-score to training < 0.5, 667 chains).
+**PDBch**: GO 2019-11-01, IA from the propagated PDBch training annotations, every test chain counted. Views: All,
+`seq_30` (sequence identity < 30% to training, 1,717 chains) and `struct_tm50` (best Foldseek TM-score to training
+< 0.5, 667 chains).
 
 ```bash
 PDBCH=data/benchmarks/pdbch

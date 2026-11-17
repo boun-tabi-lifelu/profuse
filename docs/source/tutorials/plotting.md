@@ -1,10 +1,10 @@
 # Plotting Tutorial
 
-This tutorial covers how ProFuSE generates evaluation plots, how view-based plots work, and how to inspect model performance across similarity bins or GO term slices such as depth, IC, and frequency.
+This tutorial covers how profuse generates evaluation plots, how view-based plots work, and how to inspect model performance across similarity bins or GO term slices such as depth, IC, and frequency.
 
 ## What plotting supports
 
-When you pass `--plot` to `profuse evaluate` or `profuse benchmark run`, ProFuSE now produces:
+When you pass `--plot` to `profuse evaluate` or `profuse benchmark run`, profuse now produces:
 
 - Per-view plots for each saved evaluation directory.
 - Precision-recall curves per ontology, with iso-F lines and the F_max point marked.
@@ -69,7 +69,7 @@ results/
       view_term_depth_fmax.pdf
 ```
 
-Each figure is saved as both `.png` and `.pdf`. ProFuSE no longer emits a single bundled `report.pdf`.
+Each figure is saved as both `.png` and `.pdf`. profuse no longer emits a single bundled `report.pdf`.
 
 ## Comparing models, seeds and test sets: `profuse plot-pr-curves`
 

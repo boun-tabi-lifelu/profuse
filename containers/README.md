@@ -1,4 +1,4 @@
-# 🚀 Using the Profuse Docker Images (CPU & GPU)
+# 🚀 Using the profuse Docker Images (CPU & GPU)
 
 This project provides two Docker images:
 
@@ -15,6 +15,8 @@ Both images include:
 * CD-HIT
 
 You can use the images directly from Docker Hub **without building anything** or build/push your own versions if needed.
+
+The published images may lag behind the repository; build them locally (below) to get the current code.
 
 
 # 🔧 How to Build the Images (Optional)
@@ -159,73 +161,36 @@ cd-hit
 Everything is preinstalled and ready to use.
 
 
-# 👩‍💻 For Developers: Using `docker-compose`
+# 👩‍💻 For Developers: Using `docker compose`
 
-Developers who work on the Profuse codebase can use **docker-compose** to build and run both CPU and GPU dev containers.
+`containers/docker-compose.yml` defines four services. Paths in it are relative to `containers/`: the build context is
+the repository root, and the repository's `data/` folder is mounted at `/data` (`PROFUSE_DATA_DIR` in the images).
 
-Your `docker-compose.yml` might look like:
+| Service | Image | What it does |
+|---|---|---|
+| `profuse` | `profuse:gpu` | GPU image with one GPU |
+| `profuse-cpu` | `profuse:cpu` | CPU image |
+| `profuse-tests-cpu` | `profuse:cpu` | runs `pytest` on the mounted repository (profile `test`) |
+| `profuse-tests-gpu` | `profuse:gpu` | the same on the GPU image, without tests marked `integration` (profile `test`) |
 
-```yaml
-services:
-  profuse:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu
-    image: profuse:gpu-dev
-    platform: linux/amd64
-    volumes:
-      - .:/app
-      - ./data:/data
-    environment:
-      - CUDA_VISIBLE_DEVICES=0
-      - PYTHONUNBUFFERED=1
-      - PROFUSE_DATA_DIR=/data
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
-  profuse-cpu:
-    build:
-      context: .
-      dockerfile: Dockerfile.cpu
-    image: profuse:cpu-dev
-    platform: linux/amd64
-    volumes:
-      - .:/app
-      - ./data:/data
-    environment:
-      - PYTHONUNBUFFERED=1
-      - PROFUSE_DATA_DIR=/data
-```
-
-
-## Build both dev images
+## Build both images
 
 ```bash
-docker compose build
+docker compose -f containers/docker-compose.yml build profuse profuse-cpu
 ```
 
-## Run GPU dev shell
+## Run a shell
 
 ```bash
-docker compose run --rm profuse /bin/bash
+docker compose -f containers/docker-compose.yml run --rm profuse /bin/bash       # GPU
+docker compose -f containers/docker-compose.yml run --rm profuse-cpu /bin/bash   # CPU
 ```
 
-## Run CPU dev shell
+## Run the tests
 
 ```bash
-docker compose run --rm profuse-cpu /bin/bash
+docker compose -f containers/docker-compose.yml --profile test run --rm profuse-tests-cpu
 ```
 
-Both developer containers:
-
-* mount the **current code** (`.` -> `/app`)
-* mount the **data folder**
-* rebuild quickly after changes
-* give you a fresh environment for debugging, developing, and testing
-
-
+The test services mount the repository at `/app` and so test the current code. The `profuse` and `profuse-cpu`
+services run the code copied into the image at build time: rebuild them after changes.

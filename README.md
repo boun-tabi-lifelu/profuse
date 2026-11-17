@@ -1,8 +1,8 @@
-# ProFuSE
+# profuse
 
 Protein Function prediction through Sequence and Structure-based Evaluation.
 
-ProFuSE is a benchmarking and experimentation framework for protein function prediction with:
+profuse is a benchmarking and experimentation framework for protein function prediction with:
 - Dataset download and curation
 - Protein/residue embedding generation
 - Split creation (random/similarity/temporal/species)
@@ -13,7 +13,7 @@ ProFuSE is a benchmarking and experimentation framework for protein function pre
 
 ## Installation
 
-### 1. Install ProFuSE
+### 1. Install profuse
 
 From source (recommended for development):
 
@@ -56,7 +56,7 @@ conda install -c bioconda -c conda-forge cd-hit foldseek blast diamond mmseqs2
 export PROFUSE_DATA_DIR=/absolute/path/to/data
 ```
 
-If unset, ProFuSE uses `./data` (or config defaults from `profuse/conf/env/default.yaml`).
+If unset, profuse uses `./data` (or config defaults from `profuse/conf/env/default.yaml`).
 
 ## Core Components
 
@@ -84,7 +84,7 @@ Model/config modules:
 - Benchmark-aware evaluation: `profuse benchmark run`
 - Benchmark discovery/stats: `profuse benchmark list`, `profuse benchmark show`
 
-## How To Use ProFuSE
+## How To Use profuse
 
 ## 1. Create or download datasets
 
@@ -211,7 +211,7 @@ python -m profuse.embed_protein \
 
 ```bash
 python -m profuse.train model=deepgoplus dataset=cafa3 dataset.aspect=MFO exp_name=deepgoplus_cafa3_mfo
-python -m profuse.train model=po2go_transformer dataset=cafa3 dataset.aspect=BPO exp_name=po2go_tf_cafa3_bpo
+python -m profuse.train model=protein_go_fusion_transformer dataset=cafa3 dataset.aspect=BPO exp_name=protein_go_fusion_tf_cafa3_bpo
 ```
 
 For models that consume residue-level precomputed embeddings such as
@@ -221,7 +221,7 @@ prefetch). Use `dataset.loader_profile=standard` only if you intentionally want
 more throughput and have enough host RAM.
 
 For protein-precomputed models such as `esm_precomputed_preset` or
-`po2go_precomputed`, use:
+`protein_go_fusion_precomputed`, use:
 - `backend=in_memory` when the pooled embedding table fits comfortably in RAM
 - `backend=memmap` when RAM is the bottleneck and you want a rebuildable local cache
 
@@ -390,7 +390,7 @@ Start with:
 
 ## Citation
 
-If you use ProFuSE, please cite the project and accompanying publication when available.
+If you use profuse, please cite the project and accompanying publication when available.
 
 ## License
 

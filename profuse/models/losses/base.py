@@ -1,4 +1,4 @@
-"""Base objective classes for the ProFuSE deep learning framework."""
+"""Base objective classes for the profuse deep learning framework."""
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence

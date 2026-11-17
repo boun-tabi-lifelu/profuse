@@ -1,12 +1,12 @@
 CLI Module
 ==========
 
-The CLI module provides the command-line interface for ProFuSE, enabling users to download datasets, create custom datasets, split data, train baselines, and evaluate predictions.
+The CLI module provides the command-line interface for profuse, enabling users to download datasets, create custom datasets, split data, train baselines, and evaluate predictions.
 
 Main Commands
 -------------
 
-The ProFuSE CLI includes the following commands:
+The profuse CLI includes the following commands:
 
 - ``download-dataset``: Download protein data from various sources
 - ``create-dataset``: Create custom protein datasets

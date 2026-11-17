@@ -1,6 +1,6 @@
 # Quick Start
 
-This page gives a minimal, runnable path through ProFuSE.
+This page gives a minimal, runnable path through profuse.
 
 ## 1. Install
 

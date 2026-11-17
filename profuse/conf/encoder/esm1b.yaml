@@ -1,4 +1,4 @@
-# ESM encoder configuration for Profuse
+# ESM encoder configuration for profuse
 _target_: profuse.models.encoders.sequence.esm.ESMProteinEncoder
 model: ESM-1b
 path: ~/.cache/profuse/esm-1b

@@ -1,10 +1,10 @@
-# Adding a New Model to ProFuSE
+# Adding a New Model to profuse
 
-This comprehensive tutorial demonstrates how to add a custom deep learning model to ProFuSE's modular architecture. You'll learn the complete workflow from defining model components to integrating with the training pipeline and deploying to Hugging Face Hub.
+This comprehensive tutorial demonstrates how to add a custom deep learning model to profuse's modular architecture. You'll learn the complete workflow from defining model components to integrating with the training pipeline and deploying to Hugging Face Hub.
 
 ## Overview
 
-ProFuSE's architecture is built on **composable components** that can be mixed and matched to create powerful protein function prediction models. This design philosophy allows you to:
+profuse's architecture is built on **composable components** that can be mixed and matched to create powerful protein function prediction models. This design philosophy allows you to:
 
 - **Reuse existing components**: Leverage pre-built encoders, pooling layers, and prediction heads
 - **Add custom components**: Implement novel architectures while maintaining compatibility
@@ -13,7 +13,7 @@ ProFuSE's architecture is built on **composable components** that can be mixed a
 
 ### Model Architecture Components
 
-Every ProFuSE model consists of five core components:
+Every profuse model consists of five core components:
 
 ```
 Input → Encoder → Pooling → Fusion → Prediction Head → Output
@@ -423,7 +423,7 @@ python -m profuse.train model=lstm_preset dataset=cafa5 \
 
 ## Advanced: Multi-Modal Models
 
-ProFuSE excels at combining multiple modalities (sequence + structure, sequence + GO embeddings, etc.). Here's how to build a multi-modal model.
+profuse excels at combining multiple modalities (sequence + structure, sequence + GO embeddings, etc.). Here's how to build a multi-modal model.
 
 ### Example: Sequence + Structure Fusion
 
@@ -548,7 +548,7 @@ Using this entrypoint keeps direct class construction, config-driven constructio
 To make your model compatible with Hugging Face Hub:
 
 1. **Inherit from `HubBaseModel`**: Provides `save_pretrained()` and `from_pretrained()` methods
-2. **Use `@register_model` decorator**: Registers model in ProFuSE's model registry
+2. **Use `@register_model` decorator**: Registers model in profuse's model registry
 3. **Implement required methods**:
    - `to_config_dict()`: Serialize model configuration
    - `from_config_dict()`: Deserialize model from configuration
@@ -743,7 +743,7 @@ class MyModel(HubBaseModel):
 
 ### 3. Input/Output Schemas
 
-**Good: Use ProFuSE Schemas**
+**Good: Use profuse Schemas**
 ```python
 def forward(self, protein_input: BatchProteinInput) -> BatchAnnotationOutput:
     embeddings = self.encoder(protein_input)
@@ -852,11 +852,11 @@ logger:
 
 ## Example Gallery
 
-For more complex architectures and tested implementations, refer to the models in the ProFuSE codebase:
+For more complex architectures and tested implementations, refer to the models in the profuse codebase:
 
-### Example 1: CNN-Based Model (DeepGOPlus)
+### Example 1: CNN-Based Model (ProteinCNN, the DeepGOPlus CNN)
 
-See the full implementation in [`profuse/models/sequential/deepgoplus.py`](../../profuse/models/sequential/deepgoplus.py) which demonstrates:
+See the full implementation in [`profuse/models/sequential/protein_cnn.py`](../../../profuse/models/sequential/protein_cnn.py) which demonstrates:
 - Multi-kernel 1D CNN encoder for protein sequences
 - Configurable prediction heads with dropout
 - Integration with the feature extraction pipeline
@@ -864,18 +864,18 @@ See the full implementation in [`profuse/models/sequential/deepgoplus.py`](../..
 
 ### Example 2: Transformer-Based Model (ESM-MLP)
 
-See [`profuse/models/sequential/esm_mlp.py`](../../profuse/models/sequential/esm_mlp.py) for:
+See [`profuse/models/sequential/esm_mlp.py`](../../../profuse/models/sequential/esm_mlp.py) for:
 - Using pre-trained ESM embeddings
 - Layer selection and merging strategies
 - Fine-tuning vs. frozen encoders
 - Pooling strategies for residue-level features
 
-### Example 3: Graph-Based Model (InterLabelGO)
+### Example 3: Protein-GO Fusion Model (ProteinGOFusion)
 
-See [`profuse/models/sequential/interlabelgo.py`](../../profuse/models/sequential/interlabelgo.py) for:
-- Graph neural network architectures
-- Label correlation modeling
-- Multi-task learning strategies
+See [`profuse/models/sequential/protein_go_fusion.py`](../../../profuse/models/sequential/protein_go_fusion.py) for:
+- A protein branch and a GO-term branch, each with its own featuriser and encoder
+- Fusion modules that score proteins against GO-term embeddings (LatentFusion, CrossAttnFusion)
+- GO-term representations: learnt index embeddings, anc2vec and SBERT
 
 For creating your own custom model, you can start with the LSTM example provided earlier in this tutorial and adapt it to your needs.
 
@@ -938,7 +938,7 @@ After building your custom model:
 2. **Hyperparameter tuning**: Create sweep configurations with Hydra
 3. **Share on Hub**: Push successful models to `huggingface.co/profuse-models`
 4. **Document your work**: Add model cards and usage examples
-5. **Contribute back**: Submit PRs to add reusable components to ProFuSE
+5. **Contribute back**: Submit PRs to add reusable components to profuse
 
 ### Additional Resources
 
@@ -958,4 +958,4 @@ Register models for Hub deployment
 Write comprehensive tests  
 Follow best practices and design patterns  
 
-ProFuSE's modular architecture makes it easy to experiment with novel architectures while maintaining compatibility with the training pipeline, evaluation framework, and model hub ecosystem.
+profuse's modular architecture makes it easy to experiment with novel architectures while maintaining compatibility with the training pipeline, evaluation framework, and model hub ecosystem.

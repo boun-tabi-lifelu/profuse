@@ -1,6 +1,6 @@
 # Training Alignment-Based Baselines
 
-This tutorial provides a comprehensive guide to training alignment-based baseline methods (BLAST, Diamond, MMseqs2) for protein function prediction using ProFuSE. These methods transfer GO term annotations from similar proteins found through sequence alignment.
+This tutorial provides a comprehensive guide to training alignment-based baseline methods (BLAST, Diamond, MMseqs2) for protein function prediction using profuse. These methods transfer GO term annotations from similar proteins found through sequence alignment.
 
 ## Overview
 
@@ -9,7 +9,7 @@ Alignment-based methods work by:
 2. Aligning query proteins against this database
 3. Transferring GO annotations from matched proteins based on scoring schemes
 
-ProFuSE supports three popular alignment tools:
+profuse supports three popular alignment tools:
 - **BLAST**: BLAST-based k-NN prediction
 - **Diamond**: DIAMOND-based k-NN prediction
 - **MMseqs2**: MMseqs2-based k-NN prediction
@@ -45,7 +45,7 @@ python -m profuse.baseline \
 
 Notes:
 - `baseline.hub_repo_id` is the direct repo selector.
-- If unset, ProFuSE falls back to `baseline.hub_repo_prefix` + `${dataset.dataset_name}_${baseline.baseline_type}`.
+- If unset, profuse falls back to `baseline.hub_repo_prefix` + `${dataset.dataset_name}_${baseline.baseline_type}`.
 - `baseline.hub_revision`, `baseline.hub_cache_dir`, and `baseline.hub_local_files_only` are available for pinned/offline loading.
 
 ## Architecture and Pipeline
@@ -682,7 +682,7 @@ Search taking > 1 hour for 1000 proteins
 ## Summary
 
 This tutorial covered:
-- Architecture of alignment-based baselines in ProFuSE
+- Architecture of alignment-based baselines in profuse
 - Detailed walkthrough of Diamond and MMseqs2 pipelines
 - Configuration options and their effects
 - Understanding data flow from loading to prediction
