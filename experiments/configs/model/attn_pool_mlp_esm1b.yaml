@@ -3,7 +3,7 @@
 # Guides: experiments/attnpoolmlp.md and experiments/paper_reproduction.md.
 #
 # The defaults below are SPROF-GO's model: head 2048 -> [2048] -> C, dropout 0.1.
-# The paper trains it two ways (experiments/paper_reproduction.md, Sections 3.3-3.4):
+# The paper trains it two ways (experiments/paper_reproduction.md, AttnPoolMLP):
 # - shared recipe (the reported AttnPoolMLP): objective=bce, head [1024, 512] /
 #   dropout 0.2 for BPO and [512, 512] / 0.1 for CCO and MFO, AdamW lr 1e-3,
 #   weight decay 0, batch 128, <= 50 epochs, patience 10;
@@ -12,7 +12,7 @@
 #   batch 16, <= 20 epochs, patience 4.
 # The max-constraint module below is applied whenever the model is not
 # training; predict with inference.apply_hierarchy_constraint=false to switch it
-# off. +LD is the label-diffusion combiner on saved predictions (Section 7).
+# off. +LD is the label-diffusion combiner on saved predictions.
 # Fast data path (as in the residue MLP runs), e.g.
 #   +dataset.featurize_in_dataloader=true
 #   +dataset.offset_sampler_index_path=data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap/embeddings_index.json

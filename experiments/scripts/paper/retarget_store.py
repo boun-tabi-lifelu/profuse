@@ -4,7 +4,7 @@ profuse.inference builds the model from the config.yaml next to the checkpoint, 
 benchmark's embedding store (e.g. the CAFA3 protein-level store) cannot read another benchmark's proteins. This writes
 <out>/config.yaml, a copy of <model-dir>/config.yaml with model.featuriser.precomputed_cfg.{manifest_path, cache_dir,
 local_dir} set to --store, and <out>/<model-filename>, a symlink to the original checkpoint. Pass <out> as
-inference.model_dir. Used for the C3 -> C5 transfer of the paper (experiments/paper_reproduction.md, Section 3.8).
+inference.model_dir. Used for the C3 -> C5 transfer of the paper (experiments/paper_reproduction.md, C3 -> C5 transfer).
 
 usage: python experiments/scripts/paper/retarget_store.py --model-dir RUN/checkpoints --store STORE_DIR --out OUT_DIR
 """

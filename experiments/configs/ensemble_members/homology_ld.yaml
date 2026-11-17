@@ -8,7 +8,7 @@
 #   ensemble_combiner.combiner.diffusion.aligner.k=300
 #   ensemble_combiner.combiner.diffusion.aligner.sensitivity=sensitive
 # For a 5-seed ensemble + LD use ensemble_members=seed_ensemble (the prior is
-# the mean of the seeds). Command: experiments/paper_reproduction.md, Section 7.
+# the mean of the seeds). Command: experiments/paper_reproduction.md, Homology combinations.
 members:
   - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
     name: model

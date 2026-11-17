@@ -3,7 +3,7 @@
 # from a seed counts as 0); with ensemble_combiner=sprofgo the mean of the seeds
 # is the prior of the +LD label diffusion. Set the five files, e.g.
 #   ensemble_members.members.0.filepath=<seed 1 predictions_<ASPECT>.csv> ... members.4.filepath=<seed 5>
-# Command: experiments/paper_reproduction.md, Sections 7 and 8.
+# Command: experiments/paper_reproduction.md, Seed ensembles.
 members:
   - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
     name: s1

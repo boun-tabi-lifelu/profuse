@@ -2,7 +2,7 @@
 
 # MeanPoolMLP (ESM-1b protein means) on the CAFA3 train/validation repartitions:
 # train each aspect, predict the test set and score it, as in
-# experiments/paper_reproduction.md, Sections 3.8, 4 and 5. Guide:
+# experiments/paper_reproduction.md (MeanPoolMLP on CAFA3, Inference, Evaluation). Guide:
 # experiments/cafa3_split_sensitivity.md.
 #
 #   [SEED=1] bash experiments/scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh

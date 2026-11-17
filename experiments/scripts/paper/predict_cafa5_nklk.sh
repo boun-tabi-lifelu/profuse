@@ -5,7 +5,7 @@
 #   FAMILY  residue   ESM-1b residues read in the dataloader (ProteinCNN (ESM), AttnPoolMLP, CrossAttnFusion)
 #           protein   model-level protein-mean featuriser (MeanPoolMLP, LatentFusion)
 #           sequence  no precomputed features (ProteinCNN (One-hot))
-#   RUN_DIR a run directory of Section 3 (checkpoints/best_model.ckpt, checkpoints/config.yaml, go_terms_to_ids.json)
+#   RUN_DIR a training run directory (checkpoints/best_model.ckpt, checkpoints/config.yaml, go_terms_to_ids.json)
 # environment (paths relative to the repository root, the working directory):
 #   NKLK    output of build_cafa5_nklk_inputs.py (default cafa5_nklk): dataset/, store/residue-memmap, store/residuemean
 #   OBO     GO release of the models (default data/releases/profuse-cafa5/go-basic.obo)

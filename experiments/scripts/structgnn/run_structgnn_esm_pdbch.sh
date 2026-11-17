@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 
 # StructGNN (ESM) on PDBch with the settings of the reported runs
-# (experiments/paper_reproduction.md, Section 3.9; guide: experiments/pdbch.md):
+# (experiments/paper_reproduction.md, StructGNN; guide: experiments/pdbch.md):
 # model=structgnn_esm (three-layer GAT on the 10 A C-alpha contact map, ESM-1b
 # residue embeddings as node features, read in 8 dataloader workers), AdamW lr
 # 1e-3 (weight decay 0), BCE, batch 32, <= 100 epochs, early stopping on the
 # validation loss with patience 10. PDBCH_DIR has no go-basic.obo, so labels
 # are not propagated at load time. Build the uid-keyed residue memmap first
-# (experiments/pdbch.md, Section 1): without it the loader finds no embedding
+# (experiments/pdbch.md, ESM-1b residue embeddings): without it the loader finds no embedding
 # and trains on zero features (look for "ids missing from index" in the log).
 #
 # Trains each aspect, which writes its test predictions, then scores them with
 # `profuse benchmark run pdbch` unless --skip-benchmark is given. The paper's
-# PDBch scoring is experiments/paper_reproduction.md, Section 5.
+# PDBch scoring is in experiments/paper_reproduction.md, Evaluation.
 #
 #   SEED=1 bash experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh
 #   SEED=2 ASPECTS=BPO bash experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh --skip-benchmark
@@ -81,7 +81,7 @@ rc=${PIPESTATUS[0]}
 set -e
 if grep -q 'ids missing from index' "${LOG}"; then
   echo "ERROR ${EXP_PREFIX}: residue embeddings missing for some ids (trained on zero features);" \
-       "re-key the memmap index (experiments/pdbch.md, Section 1). Log: ${LOG}" >&2
+       "re-key the memmap index (experiments/pdbch.md, ESM-1b residue embeddings). Log: ${LOG}" >&2
   [[ "${rc}" -eq 0 ]] && rc=3
 fi
 exit "${rc}"

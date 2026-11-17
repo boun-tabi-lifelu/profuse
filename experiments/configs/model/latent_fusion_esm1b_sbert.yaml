@@ -3,9 +3,9 @@
 # scripts/build_sbert_embeddings.py).
 # Protein input: protein-level ESM-1b, the mean over each protein's residues
 # (data/embeddings/profuse-cafa5-esm1b-all-residuemean; build it as in
-# experiments/paper_reproduction.md, Section 2.2). Head: classwise refine
+# experiments/paper_reproduction.md, Embeddings). Head: classwise refine
 # (C -> [512] -> C, dropout 0.1).
-# Recipe and command: experiments/paper_reproduction.md, Section 3.7.
+# Recipe and command: experiments/paper_reproduction.md, LatentFusion.
 defaults:
   - /fusion@fusion: latent_fusion_esm1b
   - /prediction_head@head: classwise_refine

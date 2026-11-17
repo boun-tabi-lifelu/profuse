@@ -80,7 +80,7 @@ Outputs (`<aspect>` is the aspect in lower case):
 - Inference runner: `predictions/<output_id>/<run_tag>/<split>/predictions_<ASPECT>_<exp_prefix>_<aspect>.csv`.
 
 `profuse benchmark run` scores against a registered benchmark. The paper's scores use `profuse evaluate` with the
-released test annotations instead (paper guide, Section 5), so for a number comparable with the paper, train with
+released test annotations instead ([paper guide](../paper_reproduction.md#evaluation)), so for a number comparable with the paper, train with
 `--skip-benchmark` and score as there.
 
 ## Model and baseline wrappers
@@ -94,8 +94,8 @@ Named `run_<model>[_<variant>]_<benchmark>[_<experiment>].sh`, in a folder named
 | `deepgoplus/run_deepgoplus_cafa3.sh` | DeepGOPlus on CAFA3: the weighted sum of ProteinCNN and DIAMOND or MMseqs2, without threshold or with 50. |
 | `deepgoplus/run_deepgoplus_cafa3_pipeline.sh` | The CAFA3 DeepGOPlus pipeline: ProteinCNN, both baselines, both combinations. |
 | `meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh` | MeanPoolMLP on the four CAFA3 repartitions: train, predict and score as in the paper ([cafa3_split_sensitivity.md](../cafa3_split_sensitivity.md)). |
-| `structgnn/run_structgnn_onehot_pdbch.sh`, `run_structgnn_esm_pdbch.sh` | StructGNN on PDBch with the reported settings (paper guide, Section 3.9; [pdbch.md](../pdbch.md)). |
-| `foldseek/run_foldseek_pdbch.sh` | Foldseek baseline on PDBch, `bitscore_identity` or `tm_score` transfer (paper guide, Section 6; [pdbch.md](../pdbch.md)). |
+| `structgnn/run_structgnn_onehot_pdbch.sh`, `run_structgnn_esm_pdbch.sh` | StructGNN on PDBch with the reported settings ([paper guide](../paper_reproduction.md#structgnn-one-hot-esm-on-pdbch); [pdbch.md](../pdbch.md)). |
+| `foldseek/run_foldseek_pdbch.sh` | Foldseek baseline on PDBch, `bitscore_identity` or `tm_score` transfer ([paper guide](../paper_reproduction.md#alignment-baselines); [pdbch.md](../pdbch.md)). |
 
 DeepGOPlus on CAFA3, as an example of chaining a model, a baseline and their combination (the run tags
 `deepgoplus_vanilla` and `deepgoplus_s50` are the names the ensemble member configs read):
@@ -131,12 +131,12 @@ and is described in the guide section that uses it.
 
 | Script | Purpose | Paper guide |
 |---|---|---|
-| `paper/retarget_store.py` | point a run's saved feature store at another store (C3 → C5 transfer) | Section 3.8 |
-| `paper/build_pdbch_scoring.py` | PDBch scoring inputs (`inputs`) and the Foldseek novelty subset `struct_tm50` (`novelty`) | Section 5 |
-| `paper/seed_ensemble.py` | seed ensemble: mean score per (protein, term) over prediction files, a missing pair counting as 0 | Section 8 |
-| `paper/build_cafa5_nklk_inputs.py` | CAFA 5 NK/LK targets: inference dataset, per-aspect query FASTAs, ESM-1b target stores | Section 9 |
-| `paper/predict_cafa5_nklk.sh` | predictions of the NK/LK targets of one aspect with one trained run | Section 9 |
-| `paper/make_cafaeval_inputs.py` | one cafaeval entry file from per-aspect prediction CSVs | Section 9 |
+| `paper/retarget_store.py` | point a run's saved feature store at another store (C3 → C5 transfer) | [C3 → C5 transfer](../paper_reproduction.md#c3--c5-transfer) |
+| `paper/build_pdbch_scoring.py` | PDBch scoring inputs (`inputs`) and the Foldseek novelty subset `struct_tm50` (`novelty`) | [Evaluation](../paper_reproduction.md#evaluation) |
+| `paper/seed_ensemble.py` | seed ensemble: mean score per (protein, term) over prediction files, a missing pair counting as 0 | [Seed ensembles](../paper_reproduction.md#seed-ensembles-and-the-cafa-5-stacking) |
+| `paper/build_cafa5_nklk_inputs.py` | CAFA 5 NK/LK targets: inference dataset, per-aspect query FASTAs, ESM-1b target stores | [Official CAFA 5 scoring](../paper_reproduction.md#official-cafa-5-scoring-cafaeval) |
+| `paper/predict_cafa5_nklk.sh` | predictions of the NK/LK targets of one aspect with one trained run | [Official CAFA 5 scoring](../paper_reproduction.md#official-cafa-5-scoring-cafaeval) |
+| `paper/make_cafaeval_inputs.py` | one cafaeval entry file from per-aspect prediction CSVs | [Official CAFA 5 scoring](../paper_reproduction.md#official-cafa-5-scoring-cafaeval) |
 
 ## Embeddings and utilities
 

@@ -92,11 +92,12 @@ profuse evaluate $REL/profuse-cafa5/test_annotations.tsv predictions/$EXP/predic
 ```
 
 `results/$EXP/$A/All/metrics_best.csv` and `.../subset_seq_30/metrics_best.csv` hold the scores. The paper's
-profuse-cafa5 views also include NK and LK ([paper guide](paper_reproduction.md#5-evaluation)).
+profuse-cafa5 views also include NK and LK ([paper guide](paper_reproduction.md#evaluation)).
 
 **6. Repeat over seeds and aspects, report mean ± SD.** Run steps 3-5 for seeds 1-5 and each aspect, then collect
 the per-seed scores. Report the mean and standard deviation of the per-seed scores, not the score of averaged
-predictions (that is a seed ensemble, a different model: paper guide, Section 8).
+predictions (that is a seed ensemble, a different model:
+[paper guide](paper_reproduction.md#seed-ensembles-and-the-cafa-5-stacking)).
 
 ```bash
 python - results 'meanpoolmlp_min10_mfo_seed*' MFO <<'EOF'
@@ -116,16 +117,16 @@ EOF
 ## Running your own experiment
 
 Start from the example above, or from the paper's command for the closest model
-([paper_reproduction.md](paper_reproduction.md), Section 3), and change one thing at a time.
+([paper_reproduction.md](paper_reproduction.md#training)), and change one thing at a time.
 
 | To change | Do this |
 |---|---|
 | The model | Pick another `model=<name>` from [configs/model/](configs/model/) (the paper's models are listed in [configs/README.md](configs/README.md)), or add `configs/model/<my_model>.yaml`; Hydra finds it by name. A new architecture: `docs/source/tutorials/new_model.md`. |
 | Head, optimiser, budget | Override on the command line: `model.head.hidden_dims=[1024,512]`, `optimizer.optimizer.lr=2e-4`, `objective=mcloss`, `trainer.max_epochs=20`, `callbacks.early_stopping.patience=4`. The defaults are in `profuse/conf/train.yaml`. |
-| The input features | Residue-level models read a residue store in the dataloader (`+dataset.featurize_in_dataloader=true`, `model.featuriser.cfg.precomputed_cfg.cache_dir=<store>`); protein-level models read a protein store as in the example. Building stores: paper guide, Section 2.2. |
+| The input features | Residue-level models read a residue store in the dataloader (`+dataset.featurize_in_dataloader=true`, `model.featuriser.cfg.precomputed_cfg.cache_dir=<store>`); protein-level models read a protein store as in the example. Building stores: [paper guide](paper_reproduction.md#embeddings). |
 | The label space | Train on another release (`profuse-cafa5-L-min50`, a `_tv` repartition, a CAFA3 release); the test set and the scoring stay the same within a benchmark family. |
 | The dataset | Any directory in the release layout works as `dataset.source`. Build one with `profuse create-dataset` and `profuse create-split` (`docs/source/tutorials/dataset_creation.md`, `split_creation.md`) or the steps in [scripts/README.md](scripts/README.md#dataset-generation). |
-| Add homology | Run an alignment baseline, then combine prediction files: +WS and +LD, paper guide, Sections 6-7. |
+| Add homology | Run an alignment baseline, then combine prediction files: +WS and +LD ([paper guide](paper_reproduction.md#homology-combinations-ws-ld)). |
 | Many aspects and seeds | Loop the commands, or use a split runner of [scripts/](scripts/README.md) (`run/train_and_benchmark_splits.sh` trains each aspect in turn). |
 
 Before you trust a number:
@@ -142,10 +143,9 @@ Before you trust a number:
 
 ## Guides
 
-- [paper_reproduction.md](paper_reproduction.md), the paper guide: released datasets and embeddings (Section 2),
-  the training recipe of every model (3), inference (4), evaluation on profuse-cafa5, CAFA3 and PDBch (5), alignment
-  baselines (6), homology combinations +WS and +LD (7), seed ensembles and the CAFA 5 stacking (8), official CAFA 5
-  scoring (9).
+- [paper_reproduction.md](paper_reproduction.md), the paper guide: released datasets and embeddings, the training
+  recipe of every model, inference, evaluation on profuse-cafa5, CAFA3 and PDBch, alignment baselines, homology
+  combinations +WS and +LD, seed ensembles and the CAFA 5 stacking, official CAFA 5 scoring.
 - [attnpoolmlp.md](attnpoolmlp.md): AttnPoolMLP, SPROF-GO's model on ESM-1b residues: how it maps to SPROF-GO, the
   hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, training cost.
 - [crossattnfusion.md](crossattnfusion.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b residues: how the
@@ -172,5 +172,5 @@ Before you trust a number:
   (`<model>_<aspect>_seed<N>`).
 - Outputs: `models/<dataset>/<ASPECT>/<run>/`, `predictions/<run>/predictions_<ASPECT>.csv`
   (`protein_id,go_term_id,score`), `results/<run>/<ASPECT>/<view>/metrics_best.csv`.
-- The guides share the shell variables of the paper guide's Section 3 (`A`, `a`, `S`, `REL`, `TV`, `OBO`, `RES`,
+- The guides share the shell variables of the paper guide's [Training](paper_reproduction.md#training) section (`A`, `a`, `S`, `REL`, `TV`, `OBO`, `RES`,
   `MEAN`).

@@ -18,13 +18,13 @@ The commands and settings of the reported runs are in [experiments/paper_reprodu
 
 | Step | Paper guide |
 |---|---|
-| ESM-1b residue store (`data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap`) | Section 2.2 |
-| AttnPoolMLP, shared recipe (the ESM1b-MLP head and optimiser): the primary AttnPoolMLP results | Section 3.3 |
-| AttnPoolMLP, SPROF-GO recipe, BCE and MCLoss: the comparison with the authors' code, the training-configuration comparison and the hierarchy-constraint variants (+ MCM, + MCLoss) | Section 3.4 |
-| Prediction on the profuse-cafa5 test set, with or without MCM | Section 4 |
-| Scoring | Section 5 |
-| +LD (label diffusion with the model scores as prior) | Section 7 |
-| Seed ensembles (`experiments/scripts/paper/seed_ensemble.py`) and seed ensemble + LD | Section 8 |
+| ESM-1b residue store (`data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap`) | [Embeddings](paper_reproduction.md#embeddings) |
+| AttnPoolMLP, shared recipe (the ESM1b-MLP head and optimiser): the primary AttnPoolMLP results | [AttnPoolMLP, shared recipe](paper_reproduction.md#attnpoolmlp-shared-recipe) |
+| AttnPoolMLP, SPROF-GO recipe, BCE and MCLoss: the comparison with the authors' code, the training-configuration comparison and the hierarchy-constraint variants (+ MCM, + MCLoss) | [AttnPoolMLP, SPROF-GO recipe](paper_reproduction.md#attnpoolmlp-sprof-go-recipe-bce-and-mcloss) |
+| Prediction on the profuse-cafa5 test set, with or without MCM | [Inference](paper_reproduction.md#inference) |
+| Scoring | [Evaluation](paper_reproduction.md#evaluation) |
+| +LD (label diffusion with the model scores as prior) | [Homology combinations](paper_reproduction.md#homology-combinations-ws-ld) |
+| Seed ensembles (`experiments/scripts/paper/seed_ensemble.py`) and seed ensemble + LD | [Seed ensembles](paper_reproduction.md#seed-ensembles-and-the-cafa-5-stacking) |
 
 ## Components
 
@@ -51,13 +51,13 @@ How the pieces fit:
   the constrained predictions (eval mode).
 - At prediction, `inference.apply_hierarchy_constraint` (default `true`) keeps the max; `false` removes it. The
   paper's AttnPoolMLP (shared recipe) predictions are made without it, the "+ MCM" rows with it (paper guide,
-  Sections 3.3, 3.4 and 4).
+  [Inference](paper_reproduction.md#inference)).
 - Label diffusion is transductive over the queries diffused together, and its prior is the model's scores in the
   model's label space (read from the predictions' `*.go_terms_to_ids.json` sidecar). The defaults of
   `baseline=label_diffusion` and `ensemble_combiner=sprofgo` are SPROF-GO's own: DIAMOND `--very-sensitive` with 25
   targets, e-value 1e-3, identity cutoff 0.1, λ = 1, training + validation proteins as reference. The paper uses
   these only for the comparison with the authors' code; its +LD searches like the DIAMOND baseline (sensitive, k=300) against the
-  training proteins and diffuses all test proteins of an aspect at once (paper guide, Section 7).
+  training proteins and diffuses all test proteins of an aspect at once ([paper guide](paper_reproduction.md#homology-combinations-ws-ld)).
 
 ## Differences from SPROF-GO
 
@@ -78,7 +78,7 @@ How the pieces fit:
 
 ## Training notes
 
-Both recipes are commands of the paper guide (Sections 3.3 and 3.4). Specific to this model:
+Both recipes are commands of the paper guide ([shared](paper_reproduction.md#attnpoolmlp-shared-recipe), [SPROF-GO](paper_reproduction.md#attnpoolmlp-sprof-go-recipe-bce-and-mcloss)). Specific to this model:
 
 - **Batch order.** Both recipes use plain shuffling (`dataset.shuffle_train=true`), not the offset sampler of the
   residue memmap. Batches of file-adjacent proteins are correlated: in an exploratory check they shared 1.6× (MFO) to
@@ -93,9 +93,10 @@ Both recipes are commands of the paper guide (Sections 3.3 and 3.4). Specific to
 ## Label diffusion with SPROF-GO's own settings
 
 For a run of SPROF-GO's full pipeline (the configuration compared with the authors' code), diffuse the 5-seed mean with the
-defaults of `baseline=label_diffusion`. This is the label-diffusion baseline route of the paper guide, Section 7,
-without its `k`, `sensitivity` and `include_val_in_reference` overrides (variables as in the paper guide, Section 3;
-`$MEAN5` is a seed ensemble written by `seed_ensemble.py`, Section 8):
+defaults of `baseline=label_diffusion`. This is the label-diffusion baseline route of the paper guide's
+[homology combinations](paper_reproduction.md#homology-combinations-ws-ld) without its `k`, `sensitivity` and `include_val_in_reference`
+overrides (variables as in the paper guide's [Training](paper_reproduction.md#training) section; `$MEAN5` is a seed ensemble written by
+`seed_ensemble.py`, [Seed ensembles](paper_reproduction.md#seed-ensembles-and-the-cafa-5-stacking)):
 
 ```bash
 MEAN5=predictions/attnpoolmlp_sprofgo_bce_${a}_mean/predictions_$A.csv
@@ -110,7 +111,7 @@ python -m profuse.baseline mode=train_eval baseline=label_diffusion baseline.pri
 
 `seed_ensemble.py` writes no label-map sidecar, so `baseline.prior_label_map` names a seed's (without it the baseline
 looks for `${MEAN5%.csv}.go_terms_to_ids.json`). Without `baseline.prior_predictions` only the reference labels are
-diffused (homology only; the paper's zero-prior LD, Section 7, passes an empty prior file in a model's label space
+diffused (homology only; the paper's zero-prior LD passes an empty prior file in a model's label space
 instead).
 
 ## Cost

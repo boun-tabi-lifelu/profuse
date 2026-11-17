@@ -11,7 +11,7 @@ usage:
   python experiments/scripts/paper/make_cafaeval_inputs.py --out cafa_inputs/<entry>.tsv \
       --pred BPO=<BPO.csv> --pred CCO=<CCO.csv> --pred MFO=<MFO.csv> \
       [--label-map BPO=<go_terms_to_ids.json> --label-map CCO=... --label-map MFO=...]
-Put one file per entry in a directory and pass that directory to cafaeval (experiments/paper_reproduction.md, Section 9).
+Put one file per entry in a directory and pass that directory to cafaeval (experiments/paper_reproduction.md, Official CAFA 5 scoring).
 """
 import argparse
 import json

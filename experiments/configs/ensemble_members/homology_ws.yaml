@@ -7,7 +7,7 @@
 #   ensemble_members.members.0.filepath=<DIAMOND predictions_<ASPECT>.csv>
 #   ensemble_members.members.1.filepath=<model predictions_<ASPECT>.csv>
 # The model member can be one seed or a seed ensemble. Command:
-# experiments/paper_reproduction.md, Section 7.
+# experiments/paper_reproduction.md, Homology combinations.
 members:
   - _target_: profuse.models.ensemble.base.FilePredictionEnsembleMember
     name: diamond

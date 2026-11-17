@@ -1,14 +1,13 @@
 # PDBch: StructGNN and Foldseek
 
-The PDBch results of the paper (supplementary structure table and the main-text PDBch paragraph): StructGNN, a
+The PDBch results of the paper: StructGNN, a
 DeepFRI-style three-layer GAT on the 10 Å C-alpha contact map with one-hot (`model=structgnn`) or ESM-1b
 (`model=structgnn_esm`) residue features, MFO, BPO and CCO with seeds 1-5, against the Foldseek structural baseline
 with two transfer rules. The settings of the reported runs are in the paper guide,
-[paper_reproduction.md](paper_reproduction.md), [Section 3.9](paper_reproduction.md#39-structgnn-one-hot-esm-on-pdbch)
-(StructGNN) and [Section 6](paper_reproduction.md#6-alignment-baselines) (Foldseek); PDBch scoring is its
-[Section 5](paper_reproduction.md#5-evaluation). This page has the PDBch workflow, its scripts, and the Foldseek
+[paper_reproduction.md](paper_reproduction.md): [StructGNN](paper_reproduction.md#structgnn-one-hot-esm-on-pdbch),
+[Foldseek](paper_reproduction.md#alignment-baselines) and [PDBch scoring](paper_reproduction.md#evaluation). This page has the PDBch workflow, its scripts, and the Foldseek
 baseline beyond the paper's runs (Hugging Face Hub artifacts, inference on new structures). All commands run from the
-repository root with the environment of the paper guide's Section 1 (`WANDB_MODE=disabled`).
+repository root with the environment of the paper guide ([Environment](paper_reproduction.md#environment), `WANDB_MODE=disabled`).
 
 | | Setting |
 |---|---|
@@ -16,11 +15,11 @@ repository root with the environment of the paper guide's Section 1 (`WANDB_MODE
 | StructGNN | GAT, 3 layers of 512 (4 heads, concatenated), edges: C-alpha pairs closer than 10 Å (`edge_types: [eps_10.0]`), mean pooling, MLP head with one hidden layer of 512 (dropout 0.3); BCE |
 | Optimisation | AdamW, lr 1e-3 for all aspects, weight decay 0, batch 32, at most 100 epochs, early stopping on the validation loss with patience 10 (best-`val_loss` checkpoint), seeds 1-5 |
 | Foldseek | training chains of the aspect as the database, `k=300`, E-value 1e-3, sensitivity 9.5; transfer weights bit score × identity (`bitscore_identity`) or TM-score (`tm_score`) |
-| Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide, Section 5](paper_reproduction.md#5-evaluation)) |
+| Scoring | GO 2019-11-01, IA from the propagated PDBch training annotations, roots excluded, every test chain ([paper guide](paper_reproduction.md#evaluation)) |
 
 `profuse download-dataset --benchmark pdbch` downloads the DeepFRI release into `data/benchmarks/pdbch`.
 
-## 1. ESM-1b residue embeddings (StructGNN (ESM) only)
+## ESM-1b residue embeddings (StructGNN (ESM) only)
 
 Residue shards (`data/embeddings/pdb_esm1b`, `manifest.json` and `shard_*.pt`) from
 `experiments/scripts/embed_pdbch_esm1b.sh`, then a memmap over all shards
@@ -39,13 +38,13 @@ python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as
 Without the re-keyed index the loader finds no embedding for any chain and trains on zero features. Training
 itself does not fail; `run_structgnn_esm_pdbch.sh` checks its log for `ids missing from index` and fails the run.
 
-## 2. StructGNN training
+## StructGNN training
 
 One wrapper per model, both over `experiments/scripts/run/train_and_benchmark_splits.sh`, each running the paper
-guide's Section 3.9 command for every aspect in `ASPECTS` (default `MFO BPO CCO`) with seed `SEED` (default 1):
+guide's [StructGNN](paper_reproduction.md#structgnn-one-hot-esm-on-pdbch) command for every aspect in `ASPECTS` (default `MFO BPO CCO`) with seed `SEED` (default 1):
 
 - `experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh`: StructGNN (One-hot).
-- `experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh`: StructGNN (ESM), reading the memmap of Section 1 from
+- `experiments/scripts/structgnn/run_structgnn_esm_pdbch.sh`: StructGNN (ESM), reading the memmap [built above](#esm-1b-residue-embeddings-structgnn-esm-only) from
   `ESM_STORE` (default `data/embeddings/pdb_esm1b/memmap`) in `NUM_WORKERS` dataloader workers (default 8).
 
 Both read PDBch from `PDBCH_DIR` (default `data/benchmarks/pdbch`) and Python from `PYTHON_BIN`; the GPU is chosen
@@ -71,7 +70,7 @@ done; done; done
   `OMP_NUM_THREADS` (e.g. 8) per run. StructGNN (ESM) reads the residue memmap in 8 dataloader workers
   (about 6 it/s instead of 0.35-0.7 it/s) and read a local copy of the memmap (`ESM_STORE` can point to one).
 
-## 3. Foldseek baseline
+## Foldseek baseline
 
 `FoldseekBaseline` (`baseline=foldseek`) searches the test structures against the training structures with Foldseek
 and transfers the GO terms of the structural neighbours, as the sequence baselines (`diamond`, `mmseqs2`, `blast`) do
@@ -85,10 +84,10 @@ training split of the aspect.
   best hit only.
 - Foldseek must be on `PATH` (or set `baseline.foldseek_exe`); the paper ran Foldseek `10.941cd33`.
 
-### 3.1 The paper's runs
+### The paper's runs
 
 `experiments/scripts/foldseek/run_foldseek_pdbch.sh <scheme> [ASPECT ...] [-- Hydra overrides]` runs the paper
-guide's Section 6 command for each aspect (all three by default; `PDBCH_DIR`, `PYTHON_BIN`, the Foldseek executable
+guide's [Foldseek](paper_reproduction.md#alignment-baselines) command for each aspect (all three by default; `PDBCH_DIR`, `PYTHON_BIN`, the Foldseek executable
 from `FOLDSEEK`, default `foldseek`; `DRY_RUN=1` prints the commands, `-- --cfg job` the composed configs):
 
 ```bash
@@ -99,9 +98,9 @@ Train/eval writes the Foldseek database, the staged structures and the search re
 `models/pdbch/<A>/foldseek_<scheme>_pdbch_<a>/` (`baseline.work_dir`) and the test predictions to
 `predictions/pdbch/foldseek_<scheme>/predictions_<A>_foldseek.csv`.
 
-### 3.2 Hugging Face Hub artifacts and inference on new structures
+### Hugging Face Hub artifacts and inference on new structures
 
-The commands below use the variables of the paper guide's Section 6 command:
+The commands below use the variables of the paper guide's [Foldseek](paper_reproduction.md#alignment-baselines) command:
 
 ```bash
 A=MFO; a=mfo
@@ -149,7 +148,7 @@ python -m profuse.baseline mode=inference baseline=foldseek baseline.load_from_h
 
 Inference writes `<output_dir>/predictions_<ASPECT>_foldseek.csv`, with an incremented file name if that file exists.
 
-## 4. Scoring
+## Scoring
 
 Scoring uses GO 2019-11-01, IA from the PDBch training annotations, no root terms, and counts every test chain. The
 views are All, `seq_30` (1,717 test chains below 30% sequence identity to training) and `struct_tm50` (667 test
@@ -167,11 +166,11 @@ profuse evaluate $P/test_annotations.tsv $PRED --go-obo $GO19 --ia-file $P/IA_pd
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/pdbch/$EXP/$A
 ```
 
-For a StructGNN run of Section 2, `$PRED` is
+For a [StructGNN run](#structgnn-training), `$PRED` is
 `predictions/pdbch/structgnn_<kind>/predictions_${A}_structgnn_<kind>_pdbch_s${S}_$a.csv`; for Foldseek,
 `predictions/pdbch/foldseek_<scheme>/predictions_${A}_foldseek.csv`. The tables report the mean and standard deviation
-over the five seeds of each StructGNN configuration. The paper guide,
-[Section 5 (PDBch)](paper_reproduction.md#5-evaluation), has the scoring inputs in detail and the variant that scores
+over the five seeds of each StructGNN configuration. The paper guide's
+[Evaluation (PDBch)](paper_reproduction.md#evaluation) has the scoring inputs in detail and the variant that scores
 a subset as a separate run, which is worth it for BPO (1.5-2 h per view on one core).
 
 **Rebuilding the structural-novelty subset.** `struct_tm50` comes from a Foldseek search of the test structures

@@ -10,11 +10,11 @@ The commands are in the paper guide, [paper_reproduction.md](paper_reproduction.
 
 | Step | Paper guide |
 |---|---|
-| Released datasets and their train/validation views | Section 2.1 |
-| ESM-1b protein store for CAFA3 (`data/embeddings/cafa3-esm1b-all-residuemean`) | Section 2.2 |
-| Training on the original min10 split and on the repartitions | Section 3.8 |
-| Prediction of the CAFA3 test set | Section 4 |
-| Scoring, views All and `seq_30` | Section 5 |
+| Released datasets and their train/validation views | [Released datasets](paper_reproduction.md#released-datasets) |
+| ESM-1b protein store for CAFA3 (`data/embeddings/cafa3-esm1b-all-residuemean`) | [Embeddings](paper_reproduction.md#embeddings) |
+| Training on the original min10 split and on the repartitions | [MeanPoolMLP on CAFA3](paper_reproduction.md#meanpoolmlp-on-cafa3-min10-min50-and-the-repartitions) |
+| Prediction of the CAFA3 test set | [Inference](paper_reproduction.md#inference) |
+| Scoring, views All and `seq_30` | [Evaluation](paper_reproduction.md#evaluation) |
 
 ## Configurations
 
@@ -32,7 +32,7 @@ filters also changes the head; the repartitions within one filter keep it.
 ## Runner for the four repartitions
 
 [scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh](scripts/meanpoolmlp/run_meanpoolmlp_cafa3_split_sensitivity.sh)
-does, for each repartition and aspect, what Sections 3.8, 4 and 5 describe: it makes the train/validation view of
+does, for each repartition and aspect, what the paper guide's training, inference and evaluation commands describe: it makes the train/validation view of
 the release, trains, predicts the release's test split and scores it with `profuse evaluate` against the release's
 test annotations, `IA.txt` and `test.csv` (view `seq_30`). Select the GPU with `CUDA_VISIBLE_DEVICES`.
 
@@ -66,4 +66,5 @@ profuse create-split sequence_similarity --dataset $DATASET_DIR --preserve-test 
   --sequence-backend mmseqs --seed 42 --output ${DATASET_DIR}_my_seqsim_s30_tv
 ```
 
-Train on the result as in Section 3.8, and add its name to `RELEASES` to use the runner.
+Train on the result as in the paper guide's
+[MeanPoolMLP on CAFA3](paper_reproduction.md#meanpoolmlp-on-cafa3-min10-min50-and-the-repartitions) commands, and add its name to `RELEASES` to use the runner.

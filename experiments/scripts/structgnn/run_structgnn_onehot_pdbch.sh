@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # StructGNN (One-hot) on PDBch with the settings of the reported runs
-# (experiments/paper_reproduction.md, Section 3.9; guide: experiments/pdbch.md):
+# (experiments/paper_reproduction.md, StructGNN; guide: experiments/pdbch.md):
 # model=structgnn (three-layer GAT on the 10 A C-alpha contact map, one-hot
 # residues), AdamW lr 1e-3 (weight decay 0), BCE, batch 32, <= 100 epochs,
 # early stopping on the validation loss with patience 10. PDBCH_DIR has no
@@ -10,7 +10,7 @@
 #
 # Trains each aspect, which writes its test predictions, then scores them with
 # `profuse benchmark run pdbch` unless --skip-benchmark is given. The paper's
-# PDBch scoring is experiments/paper_reproduction.md, Section 5.
+# PDBch scoring is in experiments/paper_reproduction.md, Evaluation.
 #
 #   SEED=1 bash experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh
 #   SEED=2 ASPECTS=BPO bash experiments/scripts/structgnn/run_structgnn_onehot_pdbch.sh --skip-benchmark

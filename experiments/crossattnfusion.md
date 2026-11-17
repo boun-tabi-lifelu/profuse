@@ -16,12 +16,12 @@ The commands and settings of the reported runs are in [experiments/paper_reprodu
 
 | Step | Paper guide |
 |---|---|
-| ESM-1b residue store and the anc2vec / SBERT GO-term stores | Section 2.2 |
-| CrossAttnFusion (anc2vec), shared recipe (AdamW lr 1e-3, batch 128, at most 50 epochs, patience 10, bf16): the primary CrossAttnFusion results | Section 3.5 |
-| CrossAttnFusion (anc2vec, SBERT, Index), PFresGO-derived recipe (Adam lr 1e-4, betas (0.95, 0.95), batch 16, at most 20 epochs, patience 5, bf16): the comparison with the authors' code, the training-configuration comparison, the GO-representation comparison and the min50 models | Section 3.6 |
-| Prediction on the profuse-cafa5 test set | Section 4 |
-| Scoring | Section 5 |
-| Predictions of the CAFA 5 NK/LK targets | Section 9 |
+| ESM-1b residue store and the anc2vec / SBERT GO-term stores | [Embeddings](paper_reproduction.md#embeddings) |
+| CrossAttnFusion (anc2vec), shared recipe (AdamW lr 1e-3, batch 128, at most 50 epochs, patience 10, bf16): the primary CrossAttnFusion results | [CrossAttnFusion, shared recipe](paper_reproduction.md#crossattnfusion-shared-recipe-anc2vec) |
+| CrossAttnFusion (anc2vec, SBERT, Index), PFresGO-derived recipe (Adam lr 1e-4, betas (0.95, 0.95), batch 16, at most 20 epochs, patience 5, bf16): the comparison with the authors' code, the training-configuration comparison, the GO-representation comparison and the min50 models | [CrossAttnFusion, PFresGO-derived recipe](paper_reproduction.md#crossattnfusion-pfresgo-derived-recipe-anc2vec-sbert-index) |
+| Prediction on the profuse-cafa5 test set | [Inference](paper_reproduction.md#inference) |
+| Scoring | [Evaluation](paper_reproduction.md#evaluation) |
+| Predictions of the CAFA 5 NK/LK targets | [Official CAFA 5 scoring](paper_reproduction.md#official-cafa-5-scoring-cafaeval) |
 
 Both recipes use 1 decoder layer for BPO and 2 for CCO and MFO (`model.fusion.num_layers`), fully random batch order
 (`dataset.shuffle_train=true`) and `fusion.residue_input_norm` off (the config default).
@@ -71,7 +71,7 @@ what is implemented here.
 | `MultiHeadAttention`: separate q/k/v/out projections, no attention dropout | `CrossAttnFusionAttention` (`F.scaled_dot_product_attention`) | — |
 | `GroupWiseLinear`, W and b from N(0, 0.2), then `Dense(C, sigmoid)` | `GroupWiseLinear` + `term_mixing` (`nn.Linear(C, C)`); returns logits | `fusion.label_mixing`, `fusion.output_init_std` |
 | Keras init: Glorot-uniform weights, zero biases | same (`xavier_uniform_`, `zeros_`) | — |
-| Adam lr 1e-4, betas (0.95, 0.95); BCE; batch 32; ≤ 100 epochs; early stopping on val_loss, patience 5 | PFresGO-derived recipe: the same optimiser and patience with batch 16, ≤ 20 epochs and bf16 mixed precision | paper guide, Section 3.6 |
+| Adam lr 1e-4, betas (0.95, 0.95); BCE; batch 32; ≤ 100 epochs; early stopping on val_loss, patience 5 | PFresGO-derived recipe: the same optimiser and patience with batch 16, ≤ 20 epochs and bf16 mixed precision | [paper guide](paper_reproduction.md#crossattnfusion-pfresgo-derived-recipe-anc2vec-sbert-index) |
 | 2 decoder layers for MF/CC, 1 for BP | same | `model.fusion.num_layers` |
 
 The model config is
