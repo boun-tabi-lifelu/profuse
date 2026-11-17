@@ -104,6 +104,9 @@ where = ["."]
 include = ["profuse*"]
 exclude = ["tests*", "docs*"]
 
+[tool.setuptools.package-data]
+profuse = ["conf/**/*.yaml"]
+
 [tool.black]
 line-length = 100
 target-version = ['py310', 'py311']

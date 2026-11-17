@@ -24,13 +24,14 @@ EXPERIMENTS_CONF = PROJECT_ROOT / "experiments" / "configs"
 class TestConfigStructure:
     """Test that config directories have the expected structure."""
 
-    def test_library_dataset_has_only_default(self):
-        """Library dataset/ should only contain default.yaml."""
-        dataset_dir = LIBRARY_CONF / "dataset"
-        yaml_files = list(dataset_dir.glob("*.yaml"))
+    def test_library_dataset_ships_benchmarks(self):
+        """Library dataset/ holds default.yaml and the benchmark datasets shipped with the library."""
+        names = {f.name for f in (LIBRARY_CONF / "dataset").glob("*.yaml")}
 
-        assert len(yaml_files) == 1, f"Expected only default.yaml, found: {[f.name for f in yaml_files]}"
-        assert yaml_files[0].name == "default.yaml"
+        expected = {"default.yaml", "cafa3.yaml", "cafa5.yaml", "cafa6.yaml", "profuse-cafa5.yaml", "pdb.yaml"}
+        assert expected <= names, f"Missing library dataset configs: {sorted(expected - names)}"
+        # the custom-dataset template stays with the experiment configs
+        assert "example.yaml" not in names
 
     def test_library_model_has_only_default_model(self):
         """Library model/ should only contain default_model.yaml."""
