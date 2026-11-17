@@ -152,7 +152,13 @@ def _build_split_strategy(split_cfg: DictConfig, output_dir: Path) -> BaseSplitS
         thresholds = _parse_thresholds(split_cfg.get("thresholds"), default=[0.4, 0.5, 0.7, 0.95])
         work_dir_raw = split_cfg.get("work_dir")
         work_dir = Path(str(work_dir_raw)).expanduser() if work_dir_raw else output_dir / "foldseek_work"
-        foldseek = FoldseekBaseline(work_dir=str(work_dir))
+        # qtm_score: TM-score normalised by the query (test) chain; "pident" (the FoldseekBaseline default)
+        # would make the split and its subsets sequence-identity based.
+        foldseek = FoldseekBaseline(
+            work_dir=str(work_dir),
+            similarity_metric=str(split_cfg.get("foldseek_metric", "qtm_score")),
+            k=int(split_cfg.get("foldseek_k", 1000)),
+        )
         return StructuralSimilaritySplit(
             thresholds=thresholds,
             foldseek=foldseek,

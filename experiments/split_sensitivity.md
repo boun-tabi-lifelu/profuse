@@ -25,7 +25,7 @@ first.
   support-threshold experiments.
 - [po2go_precomputed.md](po2go_precomputed.md): `po2go_precomputed` for
   sequence novelty, label-distribution, and support-threshold experiments.
-- [structure_based.md](structure_based.md): `deepfri` and `deepfri_esm` for
+- [structure_based.md](structure_based.md): `structgnn` and `structgnn_esm` for
   structural novelty experiments.
 - [baselines_temporal_semantic_drift.md](baselines_temporal_semantic_drift.md):
   sequence baselines plus temporal robustness, GO semantic drift, and final

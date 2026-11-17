@@ -2,8 +2,8 @@
 
 This note covers the structure-based PDBch experiments:
 
-- `deepfri`
-- `deepfri_esm`
+- `structgnn`
+- `structgnn_esm`
 - structure-based `FoldseekBaseline`
 
 Use the shared conventions in [experiments_overview.md](experiments_overview.md)
@@ -28,38 +28,38 @@ export STRUCTURE_SUFFIX=.pdb
 Use `.cif` instead when the local PDBch structures are stored as mmCIF/CIF
 files.
 
-## Train And Benchmark `deepfri`
+## Train And Benchmark `structgnn`
 
 ```bash
-bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh \
+bash experiments/scripts/structgnn/lifelu/pdbch/run_structgnn.sh \
   --go-obo "$GO_OBO"
 ```
 
 The script writes predictions under:
 
 ```text
-predictions/pdbch/deepfri_struct/
+predictions/pdbch/structgnn/
 ```
 
 and metrics under:
 
 ```text
-results/pdbch/deepfri_struct/
+results/pdbch/structgnn/
 ```
 
-## Train And Benchmark `deepfri_esm`
+## Train And Benchmark `structgnn_esm`
 
 ```bash
-bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_esm.sh \
+bash experiments/scripts/structgnn/lifelu/pdbch/run_structgnn_esm.sh \
   --go-obo "$GO_OBO"
 ```
 
-The wrapper uses `model=deepfri_esm` and the PDB dataset config. If residue ESM
+The wrapper uses `model=structgnn_esm` and the PDB dataset config. If residue ESM
 embeddings are precomputed for the local dataset, pass the appropriate Hydra
 overrides through the script:
 
 ```bash
-bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_esm.sh \
+bash experiments/scripts/structgnn/lifelu/pdbch/run_structgnn_esm.sh \
   --go-obo "$GO_OBO" \
   --train-override model.featuriser.cfg.precomputed_cfg.manifest_path=/path/to/manifest.json \
   --train-override model.featuriser.cfg.precomputed_cfg.cache_dir=/path/to/cache
@@ -75,10 +75,10 @@ options to the shared wrapper. The split implementation uses
 `FoldseekBaseline` internally for structural similarity.
 
 ```bash
-bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh \
+bash experiments/scripts/structgnn/lifelu/pdbch/run_structgnn.sh \
   --go-obo "$GO_OBO" \
-  --run-tag deepfri_struct_structsim \
-  --exp-prefix deepfri_struct_pdbch_structsim \
+  --run-tag structgnn_structsim \
+  --exp-prefix structgnn_pdbch_structsim \
   --split-type structural_similarity \
   --split-structures-dir "$STRUCTURES_DIR" \
   --split-query-suffix "$STRUCTURE_SUFFIX" \
@@ -89,7 +89,7 @@ bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh \
 The runtime split artifacts are written per aspect under:
 
 ```text
-predictions/pdbch/deepfri_struct_structsim/splits/
+predictions/pdbch/structgnn_structsim/splits/
 ```
 
 ## Similarity-Stratified Test Subsets
@@ -136,11 +136,11 @@ Train a structure model on this split by pointing the wrapper at the generated
 benchmark directory:
 
 ```bash
-bash experiments/scripts/deepfri/lifelu/pdbch/run_deepfri_struct.sh \
+bash experiments/scripts/structgnn/lifelu/pdbch/run_structgnn.sh \
   --benchmark-task "$STRATIFIED_DIR" \
   --benchmark-id "$STRATIFIED_ID" \
-  --run-tag deepfri_struct_similarity_stratified \
-  --exp-prefix deepfri_struct_${STRATIFIED_ID} \
+  --run-tag structgnn_similarity_stratified \
+  --exp-prefix structgnn_${STRATIFIED_ID} \
   --go-obo "$GO_OBO"
 ```
 
@@ -149,8 +149,8 @@ providing the `test.csv` manifest:
 
 ```bash
 export ASPECT=MFO
-export RUN=deepfri_struct_similarity_stratified
-export EXP_NAME=deepfri_struct_${STRATIFIED_ID}_${ASPECT,,}
+export RUN=structgnn_similarity_stratified
+export EXP_NAME=structgnn_${STRATIFIED_ID}_${ASPECT,,}
 export PRED_CSV=$ROOT/predictions/$STRATIFIED_ID/$RUN/predictions_${ASPECT}_${EXP_NAME}.csv
 export RESULTS_DIR=$ROOT/results/$STRATIFIED_ID/$RUN/${ASPECT,,}
 
@@ -215,7 +215,7 @@ python -m profuse.baseline \
 ```
 
 Evaluate the Foldseek predictions with the same benchmark command used for
-DeepFRI:
+StructGNN:
 
 ```bash
 profuse benchmark run \
@@ -232,4 +232,4 @@ switch both `baseline.similarity_metric=tm_score` and
 
 Repeat the Foldseek baseline for `BPO` and `CCO` by changing `ASPECT`. Keep the
 same PDBch split, ontology, and evaluation command so the line is comparable to
-`deepfri` and `deepfri_esm`.
+`structgnn` and `structgnn_esm`.

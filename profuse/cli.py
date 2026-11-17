@@ -1009,10 +1009,20 @@ def create_dataset(ctx, uniprot_version: Optional[str], go_version: Optional[str
 )
 @click.option(
     '--foldseek-metric',
-    type=click.Choice(['pident', 'tm_score']),
-    default='pident',
+    type=click.Choice(['qtm_score', 'tm_score', 'pident']),
+    default='qtm_score',
     show_default=True,
-    help='Structural similarity metric for Foldseek: pident (sequence identity) or tm_score (TM-score). Ignored for temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
+    help='Similarity metric of structural_similarity splits: qtm_score (TM-score normalised by the query chain), '
+         'tm_score (TM-score normalised by the alignment) or pident (sequence identity of the Foldseek alignment; '
+         'the default before 2026-11, so thresholds were identity fractions). Ignored for '
+         'temporal_similarity_stratified and similarity_stratified, which always use tm_score.',
+)
+@click.option(
+    '--foldseek-k',
+    type=int,
+    default=1000,
+    show_default=True,
+    help='structural_similarity: maximum Foldseek hits per query when scoring test subsets (the Foldseek baseline uses 300).',
 )
 @click.option(
     '--exp-codes',
@@ -1042,7 +1052,8 @@ def create_split(
     preserve_test: bool = False,
     structures_dir: Optional[str] = None,
     omit_structurally_unknown: bool = False,
-    foldseek_metric: str = 'pident',
+    foldseek_metric: str = 'qtm_score',
+    foldseek_k: int = 1000,
     exp_codes: Optional[str] = None,
 ) -> None:
     """
@@ -1303,6 +1314,7 @@ def create_split(
                 "test_species": test_species,
                 "structures_dir": str(structures_dir) if structures_dir is not None else None,
                 "foldseek_metric": foldseek_metric,
+                "foldseek_k": foldseek_k,
                 "omit_structurally_unknown": omit_structurally_unknown,
                 "protein_ids": True,
                 "annotations": True,

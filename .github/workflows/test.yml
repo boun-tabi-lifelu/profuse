@@ -41,7 +41,7 @@ jobs:
           pip install \
             numpy pandas scikit-learn \
             hydra-core click \
-            goatools cafaeval biopython \
+            goatools cafaeval biopython h5py \
             pytest pytest-cov
 
           # GNN + graphein stack

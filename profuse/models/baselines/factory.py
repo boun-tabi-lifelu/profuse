@@ -60,7 +60,7 @@ class BaselineConfig:
     foldseek_exe: str = "foldseek"
     foldseek_sensitivity: float = 9.5
     foldseek_outfmt: str = (
-        "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore"
+        "query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore,qtmscore"
     )
     db_input_dir: Optional[str] = None
     query_input_dir: Optional[str] = None

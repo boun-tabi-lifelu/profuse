@@ -9,7 +9,7 @@ coverage_threshold: null
 
 foldseek_exe: foldseek
 foldseek_sensitivity: 9.5
-foldseek_outfmt: query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore
+foldseek_outfmt: query,target,evalue,bits,qcov,pident,qlen,tlen,alnlen,alntmscore,qtmscore
 db_input_dir: null
 query_input_dir: null
 structure_suffix: .pdb

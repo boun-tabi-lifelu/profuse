@@ -1,6 +1,6 @@
 #!/bin/bash
 # Generate ESM-2 embeddings for the PDB dataset at residue level.
-# These embeddings are required by the deepfri_esm model pipeline.
+# These embeddings are required by the structgnn_esm model pipeline.
 
 # We disable pooling to ensure we get residue-level [L, D] embeddings,
 # and specify the output directory which the model config will later read.

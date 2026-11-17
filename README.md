@@ -215,7 +215,7 @@ python -m profuse.train model=po2go_transformer dataset=cafa3 dataset.aspect=BPO
 ```
 
 For models that consume residue-level precomputed embeddings such as
-`deepgoplus_w_esm1b` and `deepfri_esm`, `dataset.loader_profile=auto` now
+`deepgoplus_w_esm1b` and `structgnn_esm`, `dataset.loader_profile=auto` now
 resolves to a low-RAM loader setup (`num_workers=0`, no persistent workers, no
 prefetch). Use `dataset.loader_profile=standard` only if you intentionally want
 more throughput and have enough host RAM.

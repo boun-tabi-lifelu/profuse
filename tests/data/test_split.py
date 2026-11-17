@@ -1490,6 +1490,37 @@ class TestFoldseekAllVsAll:
             max_seqs=13,
         )
 
+    def test_reads_the_column_of_the_similarity_metric(self, monkeypatch, tmp_path):
+        """qtm_score must read qtmscore, not pident (all-vs-all used to pick pident for every non-tm_score metric)."""
+        import types
+
+        from profuse.data.split import _foldseek_all_vs_all
+        from profuse.models.baselines.foldseek import FoldseekBaseline
+
+        all_dir = tmp_path / "all_structs"
+        all_dir.mkdir()
+        work = tmp_path / "work"
+        work.mkdir()
+        fields = ["query", "target", "pident", "alntmscore", "qtmscore"]
+        foldseek = MagicMock()
+        foldseek.foldseek_exe = "foldseek"
+        foldseek.similarity_metric = "qtm_score"
+        foldseek.outfmt = ",".join(fields)
+        foldseek._outfmt_fields = fields
+        foldseek._field_idx = {f: i for i, f in enumerate(fields)}
+        foldseek._resolve_similarity_field = types.MethodType(FoldseekBaseline._resolve_similarity_field, foldseek)
+        foldseek.build_search_command.return_value = ["foldseek", "search"]
+        foldseek.prepare_search_target_db.return_value = "all_db"
+
+        def fake_run(cmd, operation_name, success_message=None):
+            if operation_name == "Foldseek all-vs-all convertalis":
+                Path(cmd[5]).write_text("P1\tP2\t25.0\t0.90\t0.45\nP1\tP1\t100.0\t1.0\t1.0\n")
+            return None
+
+        monkeypatch.setattr("profuse.models.baselines.utils.run_command_with_error_handling", fake_run)
+
+        assert _foldseek_all_vs_all(foldseek, all_dir, work, n_prots=2) == [("P1", "P2", 0.45)]
+
 
 class TestStructuralSplitValidation:
     def test_requires_structures_dir(self):

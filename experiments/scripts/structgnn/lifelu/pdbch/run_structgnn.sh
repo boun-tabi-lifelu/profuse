@@ -6,12 +6,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNNER="${SCRIPT_DIR}/../../../run/train_and_benchmark_splits.sh"
 
 exec "${RUNNER}" \
-  --model deepfri \
+  --model structgnn \
   --dataset pdb \
   --benchmark-task pdbch \
   --benchmark-id pdbch \
-  --run-tag deepfri_struct \
-  --exp-prefix deepfri_struct_pdbch \
+  --run-tag structgnn \
+  --exp-prefix structgnn_pdbch \
   --max-epochs 100 \
   --batch-size 32 \
   --go-obo data/raw/go/2020-06-01/go-basic.obo \
