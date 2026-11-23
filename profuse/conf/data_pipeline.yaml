@@ -9,13 +9,6 @@ defaults:
   - env: default
   - _self_
 
-name: ${pipeline.name}
-description: ${pipeline.description}
-dataset_creation: ${pipeline.dataset_creation}
-split_creation: ${pipeline.split_creation}
-run_dataset_creation: ${pipeline.run_dataset_creation}
-run_split_creation: ${pipeline.run_split_creation}
-
 output:
   data_dir: ${env.paths.data_dir}
 

@@ -445,7 +445,7 @@ def cmd_convert_artifacts(args: argparse.Namespace) -> dict[str, Any]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Demonstrate unified ProFuSE model creation and pretrained loading."
+        description="Demonstrate unified profuse model creation and pretrained loading."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

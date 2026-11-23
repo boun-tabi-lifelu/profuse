@@ -6,13 +6,13 @@ results, and the commands that use them, are in [experiments/paper_reproduction.
 
 ## How Hydra finds them
 
-The Hydra entry points `python -m profuse.train`, `profuse.inference`, `profuse.baseline`, `profuse.ensemble`,
-`profuse.embed_protein`, `profuse.data_pipeline` and `profuse.create_dataset` register a search-path plugin
+The Hydra entry points (`profuse train`, `profuse inference`, `profuse baseline`, `profuse ensemble`, `profuse embed`,
+and `python -m profuse.data_pipeline` and `python -m profuse.create_dataset`) register a search-path plugin
 (`profuse/utils/hydra_plugins.py`) that appends `experiments/configs/` to Hydra's search path, after `profuse/conf/`.
 Set `PROFUSE_EXPERIMENTS_CONFIG_PATH` to use another directory. A config in a group is then selected by its name:
 
 ```bash
-python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
+profuse ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 ```
 
 `--config-dir experiments/configs` does the same for one command.
@@ -21,8 +21,8 @@ python -m profuse.ensemble ensemble_members=cafa3_deepgoplus_diamond_mfo
 
 ```
 experiments/configs/
-├── dataset/              # benchmark datasets: cafa3, cafa3_s50, cafa5, cafa6, profuse-cafa5, profuse-cafa6,
-│                         #   pdb (PDBch), pdb_af, blast_knn; example.yaml is the template for a custom dataset
+├── dataset/              # example.yaml, the template for a custom dataset (the benchmark datasets ship with the
+│                         #   library in profuse/conf/dataset/)
 ├── dataset_creation/     # blastknn, cafa5, cafa6
 ├── embed_protein/        # profuse_cafa5_esm1b (protein-level ESM-1b store)
 ├── embed_residue/        # profuse_cafa5_esm1b (ESM-1b residue shards)
@@ -53,15 +53,15 @@ hierarchy constraint are library groups in `profuse/conf/`.
 | StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` (10 Å contact map) | [StructGNN](../paper_reproduction.md#structgnn-one-hot-esm-on-pdbch); [pdbch.md](../pdbch.md) |
 | +WS; +LD and seed ensemble + LD | `ensemble_members=homology_ws` with `ensemble_combiner=deepgoplus`; `ensemble_members=homology_ld` or `seed_ensemble` with `ensemble_combiner=sprofgo` | [homology combinations](../paper_reproduction.md#homology-combinations-ws-ld), [seed ensembles](../paper_reproduction.md#seed-ensembles-and-the-cafa-5-stacking) |
 
-Datasets: `dataset=profuse-cafa5` (every profuse-cafa5 release, with `dataset.source` pointing at it or at its
-train/validation view), `dataset=cafa3` (the profuse-cafa3 releases) and `dataset=pdb` (PDBch).
+Datasets (library configs in `profuse/conf/dataset/`): `dataset=profuse-cafa5` (every profuse-cafa5 release, with
+`dataset.source` pointing at it or at its train/validation view), `dataset=cafa3` (the profuse-cafa3 releases) and
+`dataset=pdb` (PDBch).
 
-The other model configs are not the paper's models. In particular: `model=esm_mlp_preset` runs ESM-2-8M live, not
-ESM-1b (MeanPoolMLP is `esm_precomputed_preset`), and the `protein_go_fusion_*` configs are not the LatentFusion
-architecture ([paper guide](../paper_reproduction.md#latentfusion-anc2vec-sbert-index)).
+The other model configs are not the paper's models. In particular, the `protein_go_fusion_*` configs are not the
+LatentFusion architecture ([paper guide](../paper_reproduction.md#latentfusion-anc2vec-sbert-index)).
 
 To add your own model, copy the closest config to `model/<my_model>.yaml` and select it with `model=<my_model>`;
-`python -m profuse.train model=<my_model> --cfg job` prints what Hydra composes.
+`profuse train model=<my_model> --cfg job` prints what Hydra composes.
 
 ## Prediction heads
 
@@ -72,9 +72,7 @@ linear layer. `IdentityPredictionHead` passes the fusion's `(B, C)` logits throu
 **Input width.** With `input_dim: null` (or `auto`), `BaseModel` fills it in when it builds the head
 (`_resolve_head_config` in `profuse/models/base_model.py`): from the fusion's `output_dim` when the model has a fusion
 (for crossmodal protein-GO fusion, whose head refines classwise scores, the class count), otherwise from the protein
-encoder's `output_dim`. An explicit `input_dim` is kept. The preset builders (`esm_mlp_preset`, `deepgoplus_preset`,
-`protein_cnn_preset`, `protein_layer_fusion`) take only the hidden dims and dropout from their head config, and
-`EmbeddingMLP` (`esm_precomputed_preset`) infers its head's input width itself.
+encoder's `output_dim`. An explicit `input_dim` is kept. `EmbeddingMLP` (`esm_precomputed_preset`) infers its head's input width itself.
 
 **Shared presets** (`profuse/conf/prediction_head/`, `input_dim: null`, ReLU):
 
@@ -84,7 +82,7 @@ encoder's `output_dim`. An explicit `input_dim` is kept. The preset builders (`e
 | `common_mlp_deep` | [512, 512] | 0.1 |
 | `common_mlp_large` | [1024, 512] | 0.2 |
 
-`common_mlp` is the head of `esm_precomputed_preset`, `esm_precomputed`, `esm_mlp_preset`, `protein_embedding_mlp`,
+`common_mlp` is the head of `esm_precomputed_preset`, `esm_precomputed`, `protein_embedding_mlp`,
 `component_protein_esm1b`, the residual and attention protein-GO fusion models, and `attn_pool_mlp_esm1b` (which sets
 `hidden_dims: [2048]` and `input_dim: 2048` on top of it). `identity` is the head of `cross_attn_fusion_esm1b_*` and
 `protein_go_term_decoder_anc2vec`.
@@ -93,12 +91,11 @@ encoder's `output_dim`. An explicit `input_dim` is kept. The preset builders (`e
 
 | Preset | Layers | Used by |
 |---|---|---|
-| `deepgoplus` | linear (`hidden_dims: []`), `input_dim: null` | `deepgoplus`, `deepgoplus_w_esm1b`, `deepgoplus_preset` |
-| `protein_cnn_paper` | one hidden layer as wide as the label space, dropout 0 | `protein_cnn`, `protein_cnn_preset` |
+| `deepgoplus` | linear (`hidden_dims: []`), `input_dim: null` | `deepgoplus`, `deepgoplus_w_esm1b` |
+| `protein_cnn_paper` | one hidden layer as wide as the label space, dropout 0 | `protein_cnn` |
 | `structgnn` | 1536 -> [512] -> C, dropout 0.3 | `structgnn`, `structgnn_esm` |
 | `protein_structure_gnn_paper` | 1536 -> [512] -> C, dropout 0.3 | `protein_structure_gnn` |
 | `classwise_refine` | C -> [512] -> C, dropout 0.1 | `latent_fusion_esm1b_*`, `protein_go_fusion*`, `component_protein_esm1b_go_latent` |
-| `protein_layer_fusion_linear` | 2048 -> C | `protein_layer_fusion` |
 | `interplm_mlp`, `interprot_mlp` | [100, 100], dropout 0.1 | `interplm`, `interprot` |
 
 **Heads of the reported runs.** MeanPoolMLP and AttnPoolMLP (shared recipe) on profuse-cafa5 set the hidden layers
@@ -122,8 +119,8 @@ uses [512, 512] on min10 and [512] on min50, dropout 0.1. AttnPoolMLP with the S
 
 | Location | Purpose | Examples |
 |---|---|---|
-| `profuse/conf/` | Reusable library defaults | `dataset/default.yaml`, `prediction_head/common_mlp.yaml` |
-| `experiments/configs/` | Experiment-specific configs | `dataset/cafa3.yaml`, `split_creation/cafa5_split.yaml` |
+| `profuse/conf/` | Reusable library defaults and the benchmark datasets | `dataset/cafa3.yaml`, `prediction_head/common_mlp.yaml` |
+| `experiments/configs/` | Experiment-specific configs | `model/esm_precomputed_preset.yaml`, `split_creation/cafa5_split.yaml` |
 
 ## Library default templates
 

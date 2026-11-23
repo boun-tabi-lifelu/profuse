@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append missing protein embeddings to a local ProFuSE embedding archive."""
+"""Append missing protein embeddings to a local profuse embedding archive."""
 
 from __future__ import annotations
 
@@ -315,7 +315,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Append ESM protein-level embeddings for dataset proteins missing from "
-            "a local ProFuSE embedding archive."
+            "a local profuse embedding archive."
         )
     )
     parser.add_argument("--dataset", required=True, type=Path, help="Dataset file/directory to scan.")

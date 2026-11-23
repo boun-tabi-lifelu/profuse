@@ -1,42 +1,43 @@
-# ProFuSE Configuration Guide
+# profuse Configuration Guide
 
-ProFuSE uses **Hydra with OmegaConf** for dynamic, hierarchical configuration management. This system provides environment-aware path resolution, making the framework portable across different users, machines, and deployment environments.
+profuse composes its configuration with Hydra and OmegaConf. Data, output and cache paths are resolved from
+environment variables, so the same configs run on different machines.
 
 ## Quick Start
 
 ### 1. Environment Setup
 ```bash
-# Copy the environment template
+# Copy the environment template and edit its paths (absolute paths are safest)
 cp .env.example .env
-
-# Edit with your paths (all paths should be absolute for best results)
 vim .env
+
+# profuse does not read .env itself: export its variables into the shell
+set -a; source .env; set +a
 ```
 
 ### 2. Basic Usage
 ```bash
-# Use default configuration
-profuse train dataset=cafa5 model=esm
+# Compose a configuration: model and dataset configs come from profuse/conf/ and experiments/configs/
+profuse train dataset=cafa5 model=deepgoplus
 
 # Override specific parameters
-profuse train dataset=cafa5 model=esm trainer.max_epochs=50
+profuse train dataset=cafa5 model=deepgoplus trainer.max_epochs=50
 
-# Use custom environment configuration
-profuse train env=custom dataset=cafa5
+# Print the composed configuration without running
+profuse train dataset=cafa5 model=deepgoplus --cfg job
 ```
 
 ## Configuration Architecture
 
 ### Hierarchy (Priority Order)
 1. **Command-line overrides** (highest priority)
-2. **Environment variables** 
-3. **`.env` file**
-4. **Hydra YAML configs** (lowest priority)
+2. **Environment variables** (for example exported from a `.env` file)
+3. **Hydra YAML configs** (lowest priority)
 
 ### Core Components
 
 #### Path Configuration (`profuse/conf/env/default.yaml`)
-Dynamic path resolution using environment variables with intelligent fallbacks:
+Paths are read from environment variables, with fallbacks:
 
 ```yaml
 paths:
@@ -50,7 +51,7 @@ paths:
 ```
 
 #### Dataset Configuration (`profuse/conf/dataset/`)
-Each dataset references the dynamic path system:
+Dataset configs build their paths from these variables:
 
 ```yaml
 # cafa5.yaml
@@ -62,10 +63,10 @@ download_if_missing: True
 
 ## Environment Variables
 
-### Required Variables
+### Path Variables
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
-| `PROFUSE_DATA_DIR` | **Primary data directory** | `./data` | `/home/user/profuse-data` |
+| `PROFUSE_DATA_DIR` | Data directory | `./data` | `/home/user/profuse-data` |
 | `PROFUSE_ROOT` | Base project directory | Current directory | `/home/user/profuse` |
 
 ### Optional Variables  
@@ -80,82 +81,69 @@ download_if_missing: True
 
 ### Basic Training
 ```bash
-# Default configuration
-profuse train dataset=cafa5 model=esm
-
-# Custom batch size and epochs  
-profuse train dataset=cafa5 model=esm dataset.batch_size=32 trainer.max_epochs=100
+# Custom batch size and epochs
+profuse train dataset=cafa5 model=deepgoplus dataset.batch_size=32 trainer.max_epochs=100
 
 # Multi-GPU training
-profuse train dataset=cafa5 model=esm trainer.accelerator=gpu trainer.devices=2
+profuse train dataset=cafa5 model=deepgoplus trainer.accelerator=gpu trainer.devices=2
 ```
 
 ### Environment Overrides
 ```bash
 # Temporary data directory override
-PROFUSE_DATA_DIR=/tmp/data profuse train dataset=cafa5
+PROFUSE_DATA_DIR=/tmp/data profuse train dataset=cafa5 model=deepgoplus
 
-# Production environment with custom paths
+# Custom root, output directory and W&B project
 PROFUSE_ROOT=/production/profuse \
 PROFUSE_OUTPUT_DIR=/production/logs \
 WANDB_PROJECT=production-run \
-profuse train dataset=cafa5 model=esm
+profuse train dataset=cafa5 model=deepgoplus
 ```
 
 ### Configuration Composition
 ```bash
-# Use custom environment configuration
-profuse train env=cluster dataset=cafa5 model=esm
-
 # Override specific config groups
-profuse train dataset=cafa5 model=esm optimizer=adamw scheduler=cosine
+profuse train dataset=cafa5 model=deepgoplus optimizer=adamw scheduler=cosine
 ```
 
-## Path System Alignment
+For another set of paths, add `profuse/conf/env/<name>.yaml` with the keys of `default.yaml` and select it with
+`env=<name>`.
 
-### Consistency Check
-Both the legacy `get_data_root()` function and the new Hydra system use identical environment variables:
+## Paths in Python and in configs
+
+`get_data_root()` and the Hydra configs read the same environment variable:
 
 ```python
-# Legacy approach (still works)
 from profuse.data.utils import get_data_root
 data_path = get_data_root() / "benchmarks" / "cafa5"
 
-# New Hydra approach (automatic)
-# cfg.dataset.source → ${env.paths.benchmarks_dir}/cafa5
-# Both resolve to the same absolute path
+# In a Hydra config, cfg.dataset.source is ${env.paths.benchmarks_dir}/cafa5;
+# both resolve to the same absolute path
 ```
 
-### Migration Path
-Replace hard-coded paths in your configurations:
+In your own configs, use these variables instead of hard-coded paths:
 
 ```yaml
-# Hard-coded (brittle)
-source: /users/gokce.uludogan/profuse/data/benchmarks/cafa5
+# Hard-coded
+source: /home/user/profuse/data/benchmarks/cafa5
 
-# Dynamic (portable) 
+# From the environment
 source: ${env.paths.benchmarks_dir}/cafa5
 ```
-### Common Issues
 
-#### Relative vs Absolute Paths
-**Problem**: Paths resolve differently depending on working directory
+## Path Resolution
+
+### Relative vs Absolute Paths
+A relative path in an environment variable resolves against the working directory, so set absolute paths:
+
 ```bash
-# ❌ Can cause issues
-PROFUSE_DATA_DIR="./data" profuse train
+# Resolves against the working directory
+PROFUSE_DATA_DIR="./data" profuse train dataset=cafa5 model=deepgoplus
 
-# ✅ Recommended  
-PROFUSE_DATA_DIR="/absolute/path/to/data" profuse train
+# Independent of the working directory
+PROFUSE_DATA_DIR="/absolute/path/to/data" profuse train dataset=cafa5 model=deepgoplus
 ```
 
-**Solution**: Always use absolute paths in environment variables for consistency.
-
-#### Missing Environment Variables
-**Problem**: Configuration fails with missing variable errors
-```bash
-# ❌ Error: missing PROFUSE_DATA_DIR
-unset PROFUSE_DATA_DIR
-profuse train dataset=cafa5
-```
-
-This configuration system provides the flexibility and portability needed for modern ML workflows while maintaining backward compatibility with existing ProFuSE installations.
+### Unset Environment Variables
+Unset variables fall back to defaults: `PROFUSE_DATA_DIR` to `$PWD/data`, `PROFUSE_ROOT` to `$PWD`, and the output and
+cache directories to `logs/` and `.cache/` under it. Running from another directory therefore changes these paths.

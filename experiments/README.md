@@ -6,7 +6,7 @@ How the paper's experiments are run, and how to run your own the same way.
 experiments/
 ├── README.md                  this page: one experiment end to end, how to adapt it, guide index
 ├── paper_reproduction.md      every command behind the paper's results
-├── attnpoolmlp.md             model notes: AttnPoolMLP (SPROF-GO's model)
+├── attnpoolmlp.md             model notes: AttnPoolMLP (SPROF-GO's attention pooling)
 ├── crossattnfusion.md         model notes: CrossAttnFusion (PFresGO's GO decoder)
 ├── pdbch.md                   StructGNN and Foldseek on PDBch
 ├── cafa3_split_sensitivity.md CAFA3 train/validation repartitions
@@ -22,7 +22,8 @@ Every experiment is the same five steps: **data → embeddings → train → pre
 seed at a time. The example trains MeanPoolMLP (an MLP on mean-pooled ESM-1b embeddings, the cheapest model of the
 paper) on profuse-cafa5 for MFO.
 
-**0. Setup.** Install profuse (`env.yml`, then `pip install -e .`) and run everything from the repository root.
+**0. Setup.** Install profuse in a Python 3.10 environment (`pip install -e ".[hf,training]"`) and run everything from the
+repository root.
 
 ```bash
 export WANDB_MODE=disabled
@@ -47,7 +48,7 @@ mkdir -p $TV/$r && ln -sf $(realpath $REL/$r)/{train,val}* $(realpath $REL/$r)/*
 
 ```bash
 MEAN=data/embeddings/profuse-cafa5-esm1b-all-residuemean
-python -m profuse.embed_protein dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null \
+profuse embed dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null \
   dataset.download_if_missing=false encoder=esm1b pooling=mean embedding.output_dir=$MEAN
 ```
 
@@ -57,7 +58,7 @@ python -m profuse.embed_protein dataset=profuse-cafa5 dataset.source=$REL/profus
 OBO=$REL/profuse-cafa5/go-basic.obo
 EXP=meanpoolmlp_min10_${a}_seed$S
 RUN=models/profuse-cafa5-l-min10/$A/$EXP
-python -m profuse.train model=esm_precomputed_preset \
+profuse train model=esm_precomputed_preset \
   dataset=profuse-cafa5 dataset.source=$TV/profuse-cafa5-L-min10 dataset.format=null dataset.dataset_name=null \
   dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A model.aspect=$A test=false \
   model.featuriser.precomputed_cfg.manifest_path=$MEAN/manifest.json \
@@ -73,7 +74,7 @@ rebuilds the model (`checkpoints/config.yaml`) and the label map (`go_terms_to_i
 **4. Predict** the test split of the release. The model predicts in its own label space.
 
 ```bash
-python -m profuse.inference inference.model_source=local inference.model_dir=$RUN/checkpoints \
+profuse inference inference.model_source=local inference.model_dir=$RUN/checkpoints \
   inference.model_filename=best_model.ckpt inference.source=dataset inference.split=test \
   inference.enforce_label_space_match=false inference.output_csv=$PWD/predictions/$EXP/predictions_$A.csv \
   +inference.dataset.source=$REL/profuse-cafa5 +inference.dataset.format=null +inference.dataset.dataset_name=null \
@@ -91,8 +92,9 @@ profuse evaluate $REL/profuse-cafa5/test_annotations.tsv predictions/$EXP/predic
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/$EXP/$A
 ```
 
-`results/$EXP/$A/All/metrics_best.csv` and `.../subset_seq_30/metrics_best.csv` hold the scores. The paper's
-profuse-cafa5 views also include NK and LK ([paper guide](paper_reproduction.md#evaluation)).
+`results/$EXP/$A/All/metrics_best.csv` and `.../subset_seq_30/metrics_best.csv` hold the scores: the two
+profuse-cafa5 views of the paper. Its NK and LK results are on the official CAFA 5 targets
+([paper guide](paper_reproduction.md#official-cafa-5-scoring-cafaeval)).
 
 **6. Repeat over seeds and aspects, report mean ± SD.** Run steps 3-5 for seeds 1-5 and each aspect, then collect
 the per-seed scores. Report the mean and standard deviation of the per-seed scores, not the score of averaged
@@ -131,8 +133,8 @@ Start from the example above, or from the paper's command for the closest model
 
 Before you trust a number:
 
-- **Print the config.** Append `--cfg job` to a `python -m profuse.*` command to see the composed config without
-  running it. The config of a finished run is `checkpoints/config.yaml`.
+- **Print the config.** Append `--cfg job` to a `profuse train|inference|baseline|ensemble|embed` command to see the composed config
+  without running it. The config of a finished run is `checkpoints/config.yaml`.
 - **Same test set, ontology and IA** for every model you compare: the release's `test_annotations.tsv`,
   `go-basic.obo` and `IA.txt`. The weighted metrics change with the IA file.
 - **Label space from the training data.** Train from a train/validation view (step 1), or the label space also
@@ -146,8 +148,8 @@ Before you trust a number:
 - [paper_reproduction.md](paper_reproduction.md), the paper guide: released datasets and embeddings, the training
   recipe of every model, inference, evaluation on profuse-cafa5, CAFA3 and PDBch, alignment baselines, homology
   combinations +WS and +LD, seed ensembles and the CAFA 5 stacking, official CAFA 5 scoring.
-- [attnpoolmlp.md](attnpoolmlp.md): AttnPoolMLP, SPROF-GO's model on ESM-1b residues: how it maps to SPROF-GO, the
-  hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, training cost.
+- [attnpoolmlp.md](attnpoolmlp.md): AttnPoolMLP, SPROF-GO's attention pooling on ESM-1b residues, and SPROF-GO's
+  full model: how it maps to SPROF-GO, the hierarchy max constraint (MCM, MCLoss), differences from SPROF-GO, training cost.
 - [crossattnfusion.md](crossattnfusion.md): CrossAttnFusion, PFresGO's GO-term decoder on ESM-1b residues: how the
   decoder fuses protein and GO terms, its components, differences from PFresGO, compute.
 - [pdbch.md](pdbch.md): StructGNN and Foldseek on PDBch: residue embeddings, the 30 StructGNN runs, the Foldseek
@@ -164,9 +166,10 @@ Before you trust a number:
 
 ## Conventions
 
-- Commands run from the repository root. The Hydra entry points are Python modules (`python -m profuse.train`,
-  `profuse.inference`, `profuse.baseline`, `profuse.ensemble`, `profuse.embed_protein`); `profuse` is the click CLI
-  (`python -m profuse.cli`).
+- Commands run from the repository root. `profuse train`, `profuse inference`, `profuse baseline`, `profuse ensemble`
+  and `profuse embed` run the Hydra entry points `profuse.train`, `profuse.inference`, `profuse.baseline`,
+  `profuse.ensemble` and `profuse.embed_protein` (as `python -m <module>`) and take Hydra overrides; `profuse
+  evaluate` and the other commands take options.
 - Select GPUs with `CUDA_VISIBLE_DEVICES`. Set `WANDB_MODE=disabled` (or `offline`) to run without a W&B account.
 - Aspects are `BPO`, `CCO` and `MFO`; run names carry the aspect in lower case and the seed
   (`<model>_<aspect>_seed<N>`).

@@ -115,7 +115,7 @@ FS="baseline.scoring_scheme=$SCHEME baseline.k=300 baseline.e_value=1e-3 baselin
 
 ```bash
 HF_ORG=your-org; HF_TOKEN=...
-python -m profuse.baseline mode=train_eval baseline=foldseek dataset=pdb dataset.source=$PDBCH dataset.aspect=$A \
+profuse baseline mode=train_eval baseline=foldseek dataset=pdb dataset.source=$PDBCH dataset.aspect=$A \
   exp_name=$EXP $FS baseline.work_dir=$RUN dataset.label_map_path=$RUN/label_map_$A.json hydra.run.dir=$RUN \
   baseline.push_to_hub=true baseline.hub_repo_id=$HF_ORG/pdbch_foldseek_${SCHEME}_$a baseline.hub_private=true \
   baseline.hub_token=$HF_TOKEN output_dir=predictions/pdbch/foldseek_$SCHEME
@@ -127,7 +127,7 @@ python -m profuse.baseline mode=train_eval baseline=foldseek dataset=pdb dataset
 
 ```bash
 QUERY_DIR=/absolute/path/to/query_structures
-python -m profuse.baseline mode=inference baseline=foldseek dataset=pdb dataset.source=$PDBCH dataset.aspect=$A \
+profuse baseline mode=inference baseline=foldseek dataset=pdb dataset.source=$PDBCH dataset.aspect=$A \
   dataset.dataset_name=pdbch exp_name=${EXP}_inference $FS baseline.work_dir=$RUN \
   baseline.query_input_dir=$QUERY_DIR output_dir=predictions/pdbch/${EXP}_inference
 ```
@@ -140,7 +140,7 @@ python -m profuse.baseline mode=inference baseline=foldseek dataset=pdb dataset.
 **Inference from the Hub** instead of a local `baseline.work_dir`:
 
 ```bash
-python -m profuse.baseline mode=inference baseline=foldseek baseline.load_from_hub=true \
+profuse baseline mode=inference baseline=foldseek baseline.load_from_hub=true \
   baseline.hub_repo_id=$HF_ORG/pdbch_foldseek_${SCHEME}_$a baseline.hub_token=$HF_TOKEN \
   dataset=pdb dataset.source=$PDBCH dataset.aspect=$A dataset.dataset_name=pdbch $FS \
   baseline.query_input_dir=$QUERY_DIR output_dir=predictions/pdbch/${EXP}_inference

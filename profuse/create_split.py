@@ -1,5 +1,5 @@
 """
-Hydra-based split creation module for ProFuSE.
+Hydra-based split creation module for profuse.
 
 This module creates train/val/test splits from datasets using the new
 strategy interface (in-memory ProteinDataset + SplitContext).
@@ -354,4 +354,6 @@ def main(cfg: DictConfig):
 
 
 if __name__ == "__main__":
+    from profuse.utils.hydra_plugins import register_experiments_searchpath
+    register_experiments_searchpath()
     main()

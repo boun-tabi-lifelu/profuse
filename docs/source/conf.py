@@ -3,9 +3,9 @@ import os
 import sys
 sys.path.insert(0, os.path.abspath('../..'))
 
-# Check Python version - ProFuSE requires Python 3.10+
+# Check Python version - profuse requires Python 3.10+
 if sys.version_info < (3, 10):
-    print(f"Warning: ProFuSE requires Python 3.10+, but running on Python {sys.version_info.major}.{sys.version_info.minor}")
+    print(f"Warning: profuse requires Python 3.10+, but running on Python {sys.version_info.major}.{sys.version_info.minor}")
     print("Documentation build may fail due to unsupported syntax (e.g., union types with |)")
 
 # Mock imports for missing dependencies during documentation build
@@ -31,7 +31,7 @@ html_logo = "_static/profuse-logo.png"  # Set the logo path
 
 # Project information
 
-project = 'ProFuSE'
+project = 'profuse'
 copyright = '2024, BOUN TABI'
 author = 'BOUN TABI'
 

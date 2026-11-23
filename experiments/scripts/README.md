@@ -142,7 +142,7 @@ and is described in the guide section that uses it.
 
 | Script | Purpose |
 |---|---|
-| `embed.sh` | Protein or residue embeddings of a dataset (`python -m profuse.embed_protein`). |
+| `embed.sh` | Protein or residue embeddings of a dataset (`profuse embed`). |
 | `embed_pdbch_esm1b.sh` | ESM-1b residue shards for PDBch (`data/embeddings/pdb_esm1b`), the input of StructGNN (ESM). |
 | `prepare_cafa6.py` | Convert the official CAFA6 data (Kaggle training set, May 2026 ground truth) into the `cafa6` split benchmark ([cafa6_evaluation.md](../cafa6_evaluation.md)). |
 | `compute_ia.py` | IA file from a benchmark's train + val annotations. |

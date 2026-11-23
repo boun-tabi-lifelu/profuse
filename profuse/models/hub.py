@@ -435,7 +435,7 @@ def push_saved_pretrained_dir_to_hub(
     repo_id: str,
     private: bool = True,
     token: Optional[str] = None,
-    commit_message: str = "Upload ProFuSE model",
+    commit_message: str = "Upload profuse model",
 ) -> None:
     try:
         from huggingface_hub import HfApi
@@ -461,7 +461,7 @@ def push_checkpoint_model_to_hub(
     model_filename: Optional[str] = None,
     private: bool = True,
     token: Optional[str] = None,
-    commit_message: str = "Upload ProFuSE model",
+    commit_message: str = "Upload profuse model",
     map_location: str = "cpu",
     strict: bool = True,
 ) -> None:
@@ -492,7 +492,7 @@ def push_local_model_to_hub(
     model_filename: Optional[str] = None,
     private: bool = True,
     token: Optional[str] = None,
-    commit_message: str = "Upload ProFuSE model",
+    commit_message: str = "Upload profuse model",
     map_location: str = "cpu",
     strict: bool = True,
 ) -> None:

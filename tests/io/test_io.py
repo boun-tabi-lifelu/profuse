@@ -1054,7 +1054,7 @@ class TestBlastKNNIO:
         assert qze7_terms == expected_qze7_terms
     
     def test_load_blastknn_with_profuse_loader_registry(self):
-        """Test that BlastKNN can be loaded through the ProFuSE loader registry system."""
+        """Test that BlastKNN can be loaded through the profuse loader registry system."""
         from profuse.data.io.loader_registry import get_loader
         
         # Test that all BlastKNN loaders are registered and accessible

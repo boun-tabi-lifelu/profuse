@@ -1,5 +1,5 @@
 """
-Hydra-based dataset creation module for ProFuSE.
+Hydra-based dataset creation module for profuse.
 
 This module provides a unified interface for creating datasets using Hydra configuration.
 It supports various dataset types including CAFA5, BLAST-KNN, and custom datasets.
@@ -1234,7 +1234,7 @@ def main(cfg: DictConfig):
     logger.info("="*80 + "\n")
     
     # Create datasets
-    creator = DatasetCreator(cfg)
+    creator = DatasetCreator(cfg.dataset_creation)
     datasets = creator.create_datasets()
 
 

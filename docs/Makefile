@@ -12,7 +12,7 @@ BUILDDIR      = _build
 PYTHON_VERSION_CHECK := $(shell python -c "import sys; print('ok' if sys.version_info >= (3, 10) else 'old')")
 
 ifeq ($(PYTHON_VERSION_CHECK), old)
-    $(warning Warning: ProFuSE requires Python 3.10+. Please activate the py310 conda environment: conda activate py310)
+    $(warning Warning: profuse requires Python 3.10+. Please activate the py310 conda environment: conda activate py310)
 endif
 
 # Put it first so that "make" without argument is like "make help".

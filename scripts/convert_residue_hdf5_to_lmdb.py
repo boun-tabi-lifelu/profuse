@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a residue HDF5 embedding store to the ProFuSE LMDB layout.
+"""Convert a residue HDF5 embedding store to the profuse LMDB layout.
 
 This script intentionally avoids importing the full profuse package so it can
 run in a lightweight environment with only h5py, lmdb, numpy, and tqdm.

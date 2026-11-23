@@ -1,4 +1,4 @@
-"""Transformer encoder and decoder architectures for the ProFuSE framework.
+"""Transformer encoder and decoder architectures for the profuse framework.
 
 These are modality-agnostic building blocks. Wrap them in domain-specific
 encoders (e.g. ``TransformerGOEncoder``) for use in the model pipeline.

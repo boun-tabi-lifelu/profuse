@@ -1,6 +1,6 @@
-# CAFA6 Datasets with ProFuSE
+# CAFA6 Datasets with profuse
 
-ProFuSE provides two CAFA6 benchmarks, both in the standard split layout written by `create-split`
+profuse provides two CAFA6 benchmarks, both in the standard split layout written by `create-split`
 (`train`/`val`/`test` files plus test subsets and a `test.csv` manifest):
 
 - **`cafa6`**: the official CAFA6 data. The Kaggle training set and the organizers' May 2026 ground
@@ -8,8 +8,8 @@ ProFuSE provides two CAFA6 benchmarks, both in the standard split layout written
 - **`profuse-cafa6`**: a temporal benchmark built with the CAFA5 pipeline on the CAFA6 timeline (GOA
   226 → 229 → 232), with NK/LK validation and test sets.
 
-Neither needs CAFA6-specific code: the official files are converted once by a data-preparation script,
-and `profuse-cafa6` is configuration for the existing dataset and split creation.
+The official files are converted by a data-preparation script; `profuse-cafa6` is built by the general
+dataset and split creation from configuration files.
 
 ## CAFA6 timeline and data sources
 
@@ -118,7 +118,7 @@ done
 (`cafaeval -toi`).
 
 The organizers also drop, for each PK protein, the terms it already had at t0 (`cafaeval -known`, from
-`test_PK_known_annotations.tsv`). The ProFuSE evaluator has no such option, so PK scores here count
+`test_PK_known_annotations.tsv`). The profuse evaluator has no such option, so PK scores here count
 predictions of already-known terms as false positives and are lower than the official ones.
 
 `IA.tsv` is the figshare file. It matches the size of the file currently on Kaggle (992.56 kB); an

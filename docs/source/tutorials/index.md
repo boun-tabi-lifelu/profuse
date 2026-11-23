@@ -1,6 +1,6 @@
 # Tutorials
 
-This section is organized by workflow stage and includes multiple ways to run each stage:
+The tutorials follow the workflow stages. Each stage can be run in several ways:
 - CLI commands
 - Hydra config composition
 - Preset configs from `experiments/configs/`
@@ -25,7 +25,7 @@ evaluation
 plotting
 ```
 
-## Recommended learning order
+## Suggested order
 
 1. [Dataset Creation](dataset_creation.md)
 2. [Embedding Creation](embedding_creation.md)
@@ -35,19 +35,17 @@ plotting
 6. [Evaluation](evaluation.md)
 7. [Plotting](plotting.md)
 
-## Current config layout
+## Config layout
 
 - Library defaults: `profuse/conf/`
 - Experiment-specific configs: `experiments/configs/`
 - Shared script runners: `experiments/scripts/`
 
-Use this rule of thumb:
-- Put reusable defaults in `profuse/conf`
-- Put benchmark- or experiment-specific presets in `experiments/configs`
+Reusable defaults belong in `profuse/conf`; benchmark- or experiment-specific presets belong in `experiments/configs`.
 
-## Notes on approaches
+## Approaches
 
-- **CLI-first** is useful for quick execution and debugging.
-- **Hydra config composition** is best for reproducibility and sweep-friendly experimentation.
-- **Preset configs** (`*_preset.yaml`) provide simple model-selection shortcuts.
-- **Builder APIs** (`build_deepgoplus`, `build_esm_mlp`, etc.) are useful when integrating directly into Python code.
+- **CLI**: direct execution and debugging.
+- **Hydra config composition**: reproducible runs and sweeps.
+- **Preset configs** (`*_preset.yaml`): model selection with a reduced set of parameters.
+- **Builder APIs** (`build_protein_cnn`, `build_embedding_mlp`, etc.): model construction in Python code.

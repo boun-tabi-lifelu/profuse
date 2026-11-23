@@ -1,4 +1,4 @@
-"""Base architecture classes for the ProFuSE deep learning framework."""
+"""Base architecture classes for the profuse deep learning framework."""
 
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional

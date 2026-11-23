@@ -23,7 +23,7 @@ _BASELINE_SCORING_ALIASES = {
 
 
 def _configure_profuse_logging(level: int = logging.INFO) -> None:
-    """Configure CLI logging to match the rest of ProFuSE with timestamps."""
+    """Configure CLI logging to match the rest of profuse with timestamps."""
     root_logger = logging.getLogger()
     formatter = logging.Formatter(
         _PROFUSE_LOG_FORMAT,
@@ -53,10 +53,46 @@ def _default_eval_output_root(predictions: str) -> Path:
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx):
-    """ProFuSE: A Benchmarking Library for Structure-based Protein Function Prediction"""
+    """profuse: A Benchmarking Library for Structure-based Protein Function Prediction"""
     if ctx.invoked_subcommand is None:
-        click.echo("ProFuSE v1.0 - Use 'profuse --help' for commands")
+        click.echo("profuse v1.0 - Use 'profuse --help' for commands")
         ctx.exit()
+
+
+# Hydra entry points exposed as subcommands. Each passes its arguments unchanged to the module, so
+# `profuse train <overrides>` is `python -m profuse.train <overrides>` (also `--cfg job`, `--help`, `-m`).
+_HYDRA_COMMANDS = {
+    "train": ("profuse.train", "Train a neural model (Hydra overrides, as python -m profuse.train)."),
+    "inference": ("profuse.inference", "Predict with a trained model (Hydra overrides, as python -m profuse.inference)."),
+    "ensemble": ("profuse.ensemble", "Combine prediction files (Hydra overrides, as python -m profuse.ensemble)."),
+    "embed": ("profuse.embed_protein", "Compute protein or residue embeddings (Hydra overrides, as python -m profuse.embed_protein)."),
+    "baseline": ("profuse.baseline", "Run an alignment or naive baseline (Hydra overrides, as python -m profuse.baseline)."),
+}
+
+
+def _run_hydra_module(module: str, args: Sequence[str]) -> None:
+    """Run a Hydra entry point as ``python -m <module> <args>`` would."""
+    import runpy
+    import sys
+
+    sys.argv = [module, *args]
+    runpy.run_module(module, run_name="__main__", alter_sys=True)
+
+
+def _add_hydra_command(name: str, module: str, help_text: str) -> None:
+    @cli.command(
+        name,
+        help=help_text,
+        add_help_option=False,  # --help goes to Hydra
+        context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+    )
+    @click.argument("overrides", nargs=-1, type=click.UNPROCESSED)
+    def _command(overrides):
+        _run_hydra_module(module, overrides)
+
+
+for _name, (_module, _help) in _HYDRA_COMMANDS.items():
+    _add_hydra_command(_name, _module, _help)
 
 
 def _ensure_split_backend_available(split_type: str, sequence_backend: str = "mmseqs") -> None:
@@ -139,7 +175,7 @@ def models():
 )
 @click.option(
     "--commit-message",
-    default="Upload ProFuSE model",
+    default="Upload profuse model",
     show_default=True,
     help="Commit message for the Hub upload.",
 )
@@ -165,7 +201,7 @@ def push_model(
     map_location: str,
     strict: bool,
 ):
-    """Push one local ProFuSE model to a Hugging Face model repo."""
+    """Push one local profuse model to a Hugging Face model repo."""
     from profuse.models.hub import push_local_model_to_hub
 
     try:
@@ -1755,7 +1791,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
 
     This command runs evaluations against local data. `profuse evaluate` requires
     explicit ontology input. Weighted metrics will use `--ia-file` when provided;
-    otherwise ProFuSE will first look for bundled `IA.txt` / `IA_computed.txt`
+    otherwise profuse will first look for bundled `IA.txt` / `IA_computed.txt`
     beside the ground truth and fall back to computing `IA_computed.txt`.
 
     GROUND_TRUTH: Path to ground truth file or dataset
@@ -1771,7 +1807,7 @@ def evaluate(ground_truth: str, predictions: str, go_obo: str, go_obo_version: s
         --go-obo / --go-obo-version:
             Select ontology source explicitly.
         --ia-file:
-            Optional IA file for weighted metrics. If omitted, ProFuSE will try a
+            Optional IA file for weighted metrics. If omitted, profuse will try a
             bundled IA file beside the ground truth and otherwise compute one.
         --threshold-split [val|test]:
             Run an additional pass on that split to determine best taus, then
@@ -2043,7 +2079,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
     """
     Run evaluation for a benchmark dataset.
 
-    This command evaluates predictions for a specified registered benchmark dataset using the Profuse evaluation framework.
+    This command evaluates predictions for a specified registered benchmark dataset using the profuse evaluation framework.
     The dataset will be automatically downloaded if not available locally, and the appropriate loader will be used
     based on the dataset registration.
 
@@ -2242,7 +2278,7 @@ def run(name: str, predictions: str, go_obo: str, go_obo_version: str, ia_file: 
 def list():
     """List all available registered benchmark datasets.
     
-    Displays a list of benchmark datasets that are registered in the ProFuSE system.
+    Displays a list of benchmark datasets that are registered in the profuse system.
     Registered benchmarks include metadata about format, download URLs, and can be
     automatically downloaded using the 'profuse benchmark run' command.
     

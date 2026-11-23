@@ -1,84 +1,50 @@
-# 🚀 Using the Profuse Docker Images (CPU & GPU)
+# profuse Docker Images (CPU and GPU)
 
-This project provides two Docker images:
+Two images are published on Docker Hub:
 
 * **CPU version:** `gokceuludogan/profuse:latest-cpu`
 * **GPU version:** `gokceuludogan/profuse:latest-gpu`
 
 Both images include:
 
-* the `profuse` command-line tool and all functionalities
+* the `profuse` command-line tool
 * MMseqs2
 * Foldseek
 * DIAMOND
 * BLAST+
 * CD-HIT
 
-You can use the images directly from Docker Hub **without building anything** or build/push your own versions if needed.
+The published images may lag behind the repository; build them locally (below) to get the current code.
 
+## Pull the Images
 
-# 🔧 How to Build the Images (Optional)
+```bash
+docker pull gokceuludogan/profuse:latest-cpu
+docker pull gokceuludogan/profuse:latest-gpu
+```
 
-If you ever want to rebuild locally:
+## Build the Images
 
-### Build CPU image
+From the repository root:
 
 ```bash
 docker build -f containers/Dockerfile.cpu -t profuse:cpu .
-```
-
-### Build GPU image
-
-```bash
 docker build -f containers/Dockerfile.gpu -t profuse:gpu .
 ```
 
-
-# 📦  How to Push the Images to Docker Hub (Optional)
-
-1. Login to Docker Hub:
+## Push the Images to Docker Hub
 
 ```bash
 docker login
-```
-
-2. Tag your local images:
-
-```bash
 docker tag profuse:cpu gokceuludogan/profuse:latest-cpu
 docker tag profuse:gpu gokceuludogan/profuse:latest-gpu
-```
-
-3. Push them:
-
-```bash
 docker push gokceuludogan/profuse:latest-cpu
 docker push gokceuludogan/profuse:latest-gpu
 ```
 
----
+## Run the Containers
 
-# ⬇️ How to Pull the Images (Recommended)
-
-You can use the published images directly:
-
-### Pull CPU version
-
-```bash
-docker pull gokceuludogan/profuse:latest-cpu
-```
-
-### Pull GPU version
-
-```bash
-docker pull gokceuludogan/profuse:latest-gpu
-```
-
----
-
-# ▶️  How to Run the Containers
-
-### A. Run CPU container
+### CPU
 
 Run the `profuse` command:
 
@@ -102,15 +68,9 @@ docker run --rm -it \
     /bin/bash
 ```
 
----
+### GPU
 
-### Run GPU container
-
-Your system must have:
-
-* NVIDIA GPU
-* NVIDIA drivers installed
-* NVIDIA container runtime (`nvidia-container-toolkit`)
+The host needs an NVIDIA GPU, the NVIDIA drivers and the NVIDIA container runtime (`nvidia-container-toolkit`).
 
 Run `profuse` on GPU:
 
@@ -141,11 +101,7 @@ docker run --rm -it \
     /bin/bash
 ```
 
----
-
-# 📂 Tools Available Inside the Container
-
-Once inside the shell, you can run:
+## Tools Inside the Container
 
 ```bash
 profuse --help
@@ -156,76 +112,36 @@ blastp
 cd-hit
 ```
 
-Everything is preinstalled and ready to use.
+## docker compose
 
+`containers/docker-compose.yml` defines four services. Paths in it are relative to `containers/`: the build context is
+the repository root, and the repository's `data/` folder is mounted at `/data` (`PROFUSE_DATA_DIR` in the images).
 
-# 👩‍💻 For Developers: Using `docker-compose`
+| Service | Image | What it does |
+|---|---|---|
+| `profuse` | `profuse:gpu` | GPU image with one GPU |
+| `profuse-cpu` | `profuse:cpu` | CPU image |
+| `profuse-tests-cpu` | `profuse:cpu` | runs `pytest` on the mounted repository (profile `test`) |
+| `profuse-tests-gpu` | `profuse:gpu` | the same on the GPU image, without tests marked `integration` (profile `test`) |
 
-Developers who work on the Profuse codebase can use **docker-compose** to build and run both CPU and GPU dev containers.
-
-Your `docker-compose.yml` might look like:
-
-```yaml
-services:
-  profuse:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu
-    image: profuse:gpu-dev
-    platform: linux/amd64
-    volumes:
-      - .:/app
-      - ./data:/data
-    environment:
-      - CUDA_VISIBLE_DEVICES=0
-      - PYTHONUNBUFFERED=1
-      - PROFUSE_DATA_DIR=/data
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
-  profuse-cpu:
-    build:
-      context: .
-      dockerfile: Dockerfile.cpu
-    image: profuse:cpu-dev
-    platform: linux/amd64
-    volumes:
-      - .:/app
-      - ./data:/data
-    environment:
-      - PYTHONUNBUFFERED=1
-      - PROFUSE_DATA_DIR=/data
-```
-
-
-## Build both dev images
+### Build both images
 
 ```bash
-docker compose build
+docker compose -f containers/docker-compose.yml build profuse profuse-cpu
 ```
 
-## Run GPU dev shell
+### Run a shell
 
 ```bash
-docker compose run --rm profuse /bin/bash
+docker compose -f containers/docker-compose.yml run --rm profuse /bin/bash       # GPU
+docker compose -f containers/docker-compose.yml run --rm profuse-cpu /bin/bash   # CPU
 ```
 
-## Run CPU dev shell
+### Run the tests
 
 ```bash
-docker compose run --rm profuse-cpu /bin/bash
+docker compose -f containers/docker-compose.yml --profile test run --rm profuse-tests-cpu
 ```
 
-Both developer containers:
-
-* mount the **current code** (`.` -> `/app`)
-* mount the **data folder**
-* rebuild quickly after changes
-* give you a fresh environment for debugging, developing, and testing
-
-
+The test services mount the repository at `/app` and so test the current code. The `profuse` and `profuse-cpu`
+services run the code copied into the image at build time: rebuild them after changes.
