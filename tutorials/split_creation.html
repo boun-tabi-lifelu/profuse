@@ -1,0 +1,675 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Generating the BlastKNN Dataset with profuse" href="blastknn_dataset_creation.html"><link rel="prev" title="Dataset Creation Tutorial" href="dataset_creation.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 -->
+        <title>Split Creation Tutorial - profuse 0.1.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa5_dataset_creation.html">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa6_dataset_creation.html">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="neural_model_training.html">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="plotting.html">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/tutorials/split_creation.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="split-creation-tutorial">
+<h1>Split Creation Tutorial<a class="headerlink" href="#split-creation-tutorial" title="Link to this heading">¶</a></h1>
+<p>Splits can be created in four ways:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">create-split</span></code> (CLI)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">profuse.create_split</span></code> (Hydra)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">profuse.data_pipeline</span></code> (end-to-end benchmark pipelines)</p></li>
+<li><p>Python API (<code class="docutils literal notranslate"><span class="pre">TemporalSplit</span></code>, <code class="docutils literal notranslate"><span class="pre">RandomSplit</span></code>, etc.)</p></li>
+</ul>
+<section id="split-types">
+<h2>Split types<a class="headerlink" href="#split-types" title="Link to this heading">¶</a></h2>
+<p>CLI supports:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">random</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sequence_similarity</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">structural_similarity</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">similarity_stratified</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">temporal</span></code> (2-way or 3-way)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">species</span></code></p></li>
+</ul>
+<p>Hydra split creation uses the same builder as the CLI and supports:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">random</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">species</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sequence_similarity</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">structural_similarity</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">similarity_stratified</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">temporal</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">three_way_temporal</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">temporal_similarity_stratified</span></code></p></li>
+</ul>
+</section>
+<section id="output-files">
+<h2>Output files<a class="headerlink" href="#output-files" title="Link to this heading">¶</a></h2>
+<p>In the split output directory, profuse writes:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">train.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">val.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">test.txt</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">train_annotations.tsv</span></code> / <code class="docutils literal notranslate"><span class="pre">val_annotations.tsv</span></code> / <code class="docutils literal notranslate"><span class="pre">test_annotations.tsv</span></code> (format-dependent)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">*_sequences.fasta</span></code> (if enabled)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">test.csv</span></code> when test subsets are produced</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">test_&lt;subset&gt;.txt</span></code> and matching annotation / FASTA files for each named test subset</p></li>
+</ul>
+<p>For similarity-based splits, <code class="docutils literal notranslate"><span class="pre">test.csv</span></code> records subset membership:</p>
+<ul class="simple">
+<li><p>cumulative novelty columns:</p>
+<ul>
+<li><p>sequence: <code class="docutils literal notranslate"><span class="pre">seq_30</span></code>, <code class="docutils literal notranslate"><span class="pre">seq_40</span></code>, <code class="docutils literal notranslate"><span class="pre">seq_50</span></code>, …</p></li>
+<li><p>structure: <code class="docutils literal notranslate"><span class="pre">struct_30</span></code>, <code class="docutils literal notranslate"><span class="pre">struct_50</span></code>, …</p></li>
+</ul>
+</li>
+<li><p>disjoint difficulty buckets:</p>
+<ul>
+<li><p>MMseqs sequence splits: <code class="docutils literal notranslate"><span class="pre">seq_hard</span></code>, <code class="docutils literal notranslate"><span class="pre">seq_medium</span></code>, <code class="docutils literal notranslate"><span class="pre">seq_easy</span></code></p></li>
+<li><p>structural similarity splits: <code class="docutils literal notranslate"><span class="pre">struct_hard</span></code>, <code class="docutils literal notranslate"><span class="pre">struct_medium</span></code>, <code class="docutils literal notranslate"><span class="pre">struct_easy</span></code></p></li>
+<li><p>combined similarity splits: <code class="docutils literal notranslate"><span class="pre">easy</span></code>, <code class="docutils literal notranslate"><span class="pre">remote</span></code>, <code class="docutils literal notranslate"><span class="pre">intermediate</span></code>, <code class="docutils literal notranslate"><span class="pre">hard</span></code></p></li>
+</ul>
+</li>
+<li><p>the reference set used to score these subsets:</p>
+<ul>
+<li><p>subset-only runs on existing splits: <code class="docutils literal notranslate"><span class="pre">--dataset-similarity-partition</span> <span class="pre">train</span></code> or <code class="docutils literal notranslate"><span class="pre">train,val</span></code></p></li>
+<li><p>newly generated sequence/structural splits: <code class="docutils literal notranslate"><span class="pre">--test-subset-reference</span> <span class="pre">train</span></code> or <code class="docutils literal notranslate"><span class="pre">train,val</span></code></p></li>
+</ul>
+</li>
+</ul>
+</section>
+<section id="cli-approach-profuse-create-split">
+<h2>1) CLI approach (<code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">create-split</span></code>)<a class="headerlink" href="#cli-approach-profuse-create-split" title="Link to this heading">¶</a></h2>
+<section id="sequence-similarity-split">
+<h3>Sequence-similarity split<a class="headerlink" href="#sequence-similarity-split" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>sequence_similarity<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>exp_seq_only<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--thresholds<span class="w"> </span><span class="m">0</span>.4,0.7,0.95
+</pre></div>
+</div>
+<p>Notes:</p>
+<ul class="simple">
+<li><p>MMseqs is the default backend for <code class="docutils literal notranslate"><span class="pre">sequence_similarity</span></code>.</p></li>
+<li><p>CD-HIT is used with <code class="docutils literal notranslate"><span class="pre">--sequence-backend</span> <span class="pre">cdhit</span></code>.</p></li>
+<li><p>The cumulative <code class="docutils literal notranslate"><span class="pre">lt_*</span></code> / <code class="docutils literal notranslate"><span class="pre">seq_*</span></code> novelty subsets are also written.</p></li>
+<li><p>MMseqs sequence splits also write disjoint difficulty subsets:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">seq_hard</span></code>: similarity <code class="docutils literal notranslate"><span class="pre">&lt;</span> <span class="pre">0.30</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">seq_medium</span></code>: <code class="docutils literal notranslate"><span class="pre">0.30</span> <span class="pre">&lt;=</span> <span class="pre">similarity</span> <span class="pre">&lt;</span> <span class="pre">0.70</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">seq_easy</span></code>: <code class="docutils literal notranslate"><span class="pre">&gt;=</span> <span class="pre">0.70</span></code></p></li>
+</ul>
+</li>
+<li><p>By default, test subset membership is scored against the generated <code class="docutils literal notranslate"><span class="pre">train</span></code> split.
+<code class="docutils literal notranslate"><span class="pre">--test-subset-reference</span> <span class="pre">train,val</span></code> measures novelty against the full non-test
+reference set.</p></li>
+</ul>
+<p>Subset-only example against an existing benchmark split:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>sequence_similarity<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>cafa3<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-partition<span class="w"> </span><span class="nb">test</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-similarity-partition<span class="w"> </span>train,val
+</pre></div>
+</div>
+</section>
+<section id="structural-similarity-split">
+<h3>Structural-similarity split<a class="headerlink" href="#structural-similarity-split" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>structural_similarity<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>pdb_dataset<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--thresholds<span class="w"> </span><span class="m">0</span>.6,0.8,0.95
+</pre></div>
+</div>
+<p>Structural similarity splits write the cumulative <code class="docutils literal notranslate"><span class="pre">lt_*</span></code> subsets and:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">struct_hard</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">struct_medium</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">struct_easy</span></code></p></li>
+</ul>
+<p>These structural difficulty buckets are disjoint views derived from each test protein’s
+maximum similarity to the selected non-test reference set. As with sequence
+splits, <code class="docutils literal notranslate"><span class="pre">--test-subset-reference</span> <span class="pre">train,val</span></code> switches generated structural test
+subsets from train-only scoring to train+val scoring.</p>
+<p>For the subset-only structural path used to score an existing <code class="docutils literal notranslate"><span class="pre">test</span></code> partition
+against <code class="docutils literal notranslate"><span class="pre">train</span></code>, <code class="docutils literal notranslate"><span class="pre">--num-workers</span></code> sets the CLI parallelism:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>structural_similarity<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>pdbch<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-partition<span class="w"> </span><span class="nb">test</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-similarity-partition<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--structures-dir<span class="w"> </span><span class="s2">"</span><span class="nv">$PROFUSE_DATA_DIR</span><span class="s2">/benchmarks/pdbch/pdb"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--num-workers<span class="w"> </span><span class="m">8</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--output<span class="w"> </span><span class="s2">"</span><span class="nv">$OUTPUT_TMP</span><span class="s2">"</span>
+</pre></div>
+</div>
+<p>Foldseek GPU search is enabled automatically when a CUDA device is visible.
+To choose one or more GPUs, set <code class="docutils literal notranslate"><span class="pre">CUDA_VISIBLE_DEVICES</span></code> before the command:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">CUDA_VISIBLE_DEVICES</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>profuse<span class="w"> </span>create-split<span class="w"> </span>structural_similarity<span class="w"> </span>...
+<span class="nv">CUDA_VISIBLE_DEVICES</span><span class="o">=</span><span class="m">0</span>,1<span class="w"> </span>profuse<span class="w"> </span>create-split<span class="w"> </span>structural_similarity<span class="w"> </span>...
+</pre></div>
+</div>
+<p>Worker counts:</p>
+<ul class="simple">
+<li><p>On GPU, start with <code class="docutils literal notranslate"><span class="pre">--num-workers</span> <span class="pre">4</span></code> or <code class="docutils literal notranslate"><span class="pre">8</span></code>. This path launches several Foldseek searches on the same device, so large worker counts can saturate it.</p></li>
+<li><p>On CPU-only runs, larger <code class="docutils literal notranslate"><span class="pre">--num-workers</span></code> values can be used.</p></li>
+</ul>
+</section>
+<section id="temporal-split-2-way">
+<h3>Temporal split (2-way)<a class="headerlink" href="#temporal-split-2-way" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>temporal<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>blast_knn_t0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-2<span class="w"> </span>blast_knn_t1
+</pre></div>
+</div>
+</section>
+<section id="temporal-split-3-way">
+<h3>Temporal split (3-way)<a class="headerlink" href="#temporal-split-3-way" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>temporal<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>cafa5_t0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-2<span class="w"> </span>cafa5_t1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-3<span class="w"> </span>cafa5_t2
+</pre></div>
+</div>
+</section>
+<section id="temporal-similarity-stratified-split">
+<h3>Temporal similarity stratified split<a class="headerlink" href="#temporal-similarity-stratified-split" title="Link to this heading">¶</a></h3>
+<p>This split combines temporal novelty with fixed sequence / structure difficulty rules.
+It uses normalized sequence identity plus Foldseek <code class="docutils literal notranslate"><span class="pre">tm_score</span></code>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>temporal_similarity_stratified<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>blast_knn_t0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-2<span class="w"> </span>blast_knn_t1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--structures-dir<span class="w"> </span>path/to/structures
+</pre></div>
+</div>
+<p>The fixed NK categories are:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">NK_easy</span></code>: <code class="docutils literal notranslate"><span class="pre">seq</span> <span class="pre">&gt;=</span> <span class="pre">0.7</span></code> or <code class="docutils literal notranslate"><span class="pre">tm_score</span> <span class="pre">&gt;=</span> <span class="pre">0.8</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">NK_remote</span></code>: <code class="docutils literal notranslate"><span class="pre">seq</span> <span class="pre">&lt;</span> <span class="pre">0.3</span></code> and <code class="docutils literal notranslate"><span class="pre">0.5</span> <span class="pre">&lt;=</span> <span class="pre">tm_score</span> <span class="pre">&lt;</span> <span class="pre">0.8</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">NK_hard</span></code>: <code class="docutils literal notranslate"><span class="pre">seq</span> <span class="pre">&lt;</span> <span class="pre">0.3</span></code> and <code class="docutils literal notranslate"><span class="pre">tm_score</span> <span class="pre">&lt;</span> <span class="pre">0.5</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">NK_intermediate</span></code>: remaining NK proteins in the mid-range sequence band</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">LK</span></code>: retained as a separate subset</p></li>
+</ul>
+</section>
+<section id="non-temporal-combined-similarity-stratified-split">
+<h3>Non-temporal combined similarity stratified split<a class="headerlink" href="#non-temporal-combined-similarity-stratified-split" title="Link to this heading">¶</a></h3>
+<p>This split first creates a regular train/val/test split, then buckets the test
+set against the selected non-test reference set using both sequence identity
+and Foldseek <code class="docutils literal notranslate"><span class="pre">tm_score</span></code>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>similarity_stratified<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>blast_knn_t0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--structures-dir<span class="w"> </span>path/to/structures
+</pre></div>
+</div>
+<p>The fixed categories are:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">easy</span></code>: <code class="docutils literal notranslate"><span class="pre">seq</span> <span class="pre">&gt;=</span> <span class="pre">0.7</span></code> or <code class="docutils literal notranslate"><span class="pre">tm_score</span> <span class="pre">&gt;=</span> <span class="pre">0.8</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">remote</span></code>: <code class="docutils literal notranslate"><span class="pre">seq</span> <span class="pre">&lt;</span> <span class="pre">0.3</span></code> and <code class="docutils literal notranslate"><span class="pre">tm_score</span> <span class="pre">&gt;=</span> <span class="pre">0.5</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">hard</span></code>: <code class="docutils literal notranslate"><span class="pre">seq</span> <span class="pre">&lt;</span> <span class="pre">0.3</span></code> and <code class="docutils literal notranslate"><span class="pre">tm_score</span> <span class="pre">&lt;</span> <span class="pre">0.5</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">intermediate</span></code>: all remaining test proteins</p></li>
+</ul>
+<p>This split also writes the per-axis difficulty subsets that are already implied
+by the same max-to-reference scores:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">seq_hard</span></code>, <code class="docutils literal notranslate"><span class="pre">seq_medium</span></code>, <code class="docutils literal notranslate"><span class="pre">seq_easy</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">struct_hard</span></code>, <code class="docutils literal notranslate"><span class="pre">struct_medium</span></code>, <code class="docutils literal notranslate"><span class="pre">struct_easy</span></code></p></li>
+</ul>
+</section>
+<section id="random-split-with-custom-ratios">
+<h3>Random split with custom ratios<a class="headerlink" href="#random-split-with-custom-ratios" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>random<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>exp_seq_only<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-ratio<span class="w"> </span><span class="m">0</span>.15<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--val-ratio<span class="w"> </span><span class="m">0</span>.15<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--seed<span class="w"> </span><span class="m">123</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="hydra-approach-python-m-profuse-create-split">
+<h2>2) Hydra approach (<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">profuse.create_split</span></code>)<a class="headerlink" href="#hydra-approach-python-m-profuse-create-split" title="Link to this heading">¶</a></h2>
+<p>Hydra uses:</p>
+<ul class="simple">
+<li><p>Base config: <code class="docutils literal notranslate"><span class="pre">profuse/conf/create_split.yaml</span></code></p></li>
+<li><p>Split configs: <code class="docutils literal notranslate"><span class="pre">profuse/conf/split_creation/</span></code> and <code class="docutils literal notranslate"><span class="pre">experiments/configs/split_creation/</span></code></p></li>
+</ul>
+<section id="run-experiment-presets">
+<h3>Run experiment presets<a class="headerlink" href="#run-experiment-presets" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>profuse.create_split<span class="w"> </span><span class="nv">split_creation</span><span class="o">=</span>cafa5_split
+python<span class="w"> </span>-m<span class="w"> </span>profuse.create_split<span class="w"> </span><span class="nv">split_creation</span><span class="o">=</span>blastknn_split
+python<span class="w"> </span>-m<span class="w"> </span>profuse.create_split<span class="w"> </span><span class="nv">split_creation</span><span class="o">=</span>cafa6_split
+</pre></div>
+</div>
+</section>
+<section id="species-split-via-hydra-overrides">
+<h3>Species split via Hydra overrides<a class="headerlink" href="#species-split-via-hydra-overrides" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>profuse.create_split<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s1">'split_creation.datasets.paths=[data/benchmarks/exp_seq_only/dataset.json]'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>split_creation.split.type<span class="o">=</span>species<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>+split_creation.split.species<span class="o">=</span>human<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>+split_creation.split.test_species<span class="o">=</span>mouse<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>split_creation.split.annotation_format<span class="o">=</span>cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>split_creation.split.output_name<span class="o">=</span>exp_seq_only_species
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">species</span></code> and <code class="docutils literal notranslate"><span class="pre">test_species</span></code> are not keys of the default split config and are added with <code class="docutils literal notranslate"><span class="pre">+</span></code>. Without a preset, <code class="docutils literal notranslate"><span class="pre">split.output_name</span></code> (the output directory under <code class="docutils literal notranslate"><span class="pre">&lt;data_dir&gt;/benchmarks/</span></code>) and <code class="docutils literal notranslate"><span class="pre">split.annotation_format</span></code> must be set.</p>
+</section>
+<section id="override-paths-and-output">
+<h3>Override paths and output<a class="headerlink" href="#override-paths-and-output" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>profuse.create_split<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">split_creation</span><span class="o">=</span>cafa5_split<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s1">'split_creation.datasets.paths=[data/benchmarks/cafa5_t0/dataset.json,data/benchmarks/cafa5_t1/dataset.json,data/benchmarks/cafa5_t2/dataset.json]'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>split_creation.split.output_name<span class="o">=</span>my_cafa5_split
+</pre></div>
+</div>
+</section>
+</section>
+<section id="end-to-end-pipeline-approach">
+<h2>3) End-to-end pipeline approach<a class="headerlink" href="#end-to-end-pipeline-approach" title="Link to this heading">¶</a></h2>
+<p>To create the datasets and the split of a benchmark in one run:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5
+python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>blastknn
+</pre></div>
+</div>
+<p>Each pipeline composes a dataset-creation preset and a split-creation preset.</p>
+</section>
+<section id="python-api-approach">
+<h2>4) Python API approach<a class="headerlink" href="#python-api-approach" title="Link to this heading">¶</a></h2>
+<p>The split strategies in <code class="docutils literal notranslate"><span class="pre">profuse.data.split</span></code> (<code class="docutils literal notranslate"><span class="pre">RandomSplit</span></code>, <code class="docutils literal notranslate"><span class="pre">SpeciesSplit</span></code>, <code class="docutils literal notranslate"><span class="pre">SequenceSimilaritySplit</span></code>, <code class="docutils literal notranslate"><span class="pre">StructuralSimilaritySplit</span></code>, <code class="docutils literal notranslate"><span class="pre">SimilarityStratifiedSplit</span></code>, <code class="docutils literal notranslate"><span class="pre">TemporalSplit</span></code>, <code class="docutils literal notranslate"><span class="pre">ThreeWayTemporalSplit</span></code>, <code class="docutils literal notranslate"><span class="pre">TemporalSimilarityStratifiedSplit</span></code>) hold the split parameters. <code class="docutils literal notranslate"><span class="pre">run_split_from_paths</span></code> loads the datasets, applies a strategy and writes the output files; the CLI and Hydra entry points call it.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.split</span><span class="w"> </span><span class="kn">import</span> <span class="n">RunnerConfig</span><span class="p">,</span> <span class="n">TemporalSplit</span><span class="p">,</span> <span class="n">run_split_from_paths</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">run_split_from_paths</span><span class="p">(</span>
+    <span class="n">TemporalSplit</span><span class="p">(</span><span class="n">val_ratio</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">),</span>
+    <span class="n">RunnerConfig</span><span class="p">(</span>
+        <span class="n">dataset</span><span class="o">=</span><span class="s2">"data/benchmarks/blast_knn_t0/dataset.json"</span><span class="p">,</span>
+        <span class="n">dataset_t1</span><span class="o">=</span><span class="s2">"data/benchmarks/blast_knn_t1/dataset.json"</span><span class="p">,</span>
+        <span class="n">output_path</span><span class="o">=</span><span class="s2">"data/benchmarks/profuse-blastknn"</span><span class="p">,</span>
+        <span class="n">protein_ids</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">annotations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">annotation_format</span><span class="o">=</span><span class="s2">"cafa5"</span><span class="p">,</span>
+        <span class="n">sequences</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">records</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">val</span><span class="o">.</span><span class="n">records</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">test</span><span class="o">.</span><span class="n">records</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">({</span><span class="n">name</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">subset</span><span class="o">.</span><span class="n">records</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">subset</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">test_subsets</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>  <span class="c1"># NK, LK</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">RunnerConfig.dataset_t2</span></code> adds the third release for <code class="docutils literal notranslate"><span class="pre">ThreeWayTemporalSplit</span></code>. A strategy also splits datasets held in memory; <code class="docutils literal notranslate"><span class="pre">SplitArtifactWriter.save</span></code> writes the result:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProteinDataset</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.split</span><span class="w"> </span><span class="kn">import</span> <span class="n">SplitArtifactWriter</span><span class="p">,</span> <span class="n">SplitContext</span><span class="p">,</span> <span class="n">SplitSaveOptions</span><span class="p">,</span> <span class="n">TemporalSplit</span>
+
+<span class="n">t0</span><span class="p">,</span> <span class="n">t1</span> <span class="o">=</span> <span class="n">ProteinDataset</span><span class="p">(),</span> <span class="n">ProteinDataset</span><span class="p">()</span>
+<span class="n">t0</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"data/benchmarks/blast_knn_t0/dataset.json"</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"json"</span><span class="p">)</span>
+<span class="n">t1</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"data/benchmarks/blast_knn_t1/dataset.json"</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"json"</span><span class="p">)</span>
+
+<span class="n">result</span> <span class="o">=</span> <span class="n">TemporalSplit</span><span class="p">(</span><span class="n">val_ratio</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">t0</span><span class="p">,</span> <span class="n">SplitContext</span><span class="p">(</span><span class="n">dataset_t1</span><span class="o">=</span><span class="n">t1</span><span class="p">))</span>
+<span class="n">SplitArtifactWriter</span><span class="o">.</span><span class="n">save</span><span class="p">(</span>
+    <span class="n">result</span><span class="p">,</span>
+    <span class="n">SplitSaveOptions</span><span class="p">(</span>
+        <span class="n">output_path</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"data/benchmarks/profuse-blastknn"</span><span class="p">),</span>
+        <span class="n">annotations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">annotation_format</span><span class="o">=</span><span class="s2">"cafa5"</span><span class="p">,</span>
+        <span class="n">sequences</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">),</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">SplitCreator</span></code> in <code class="docutils literal notranslate"><span class="pre">profuse/create_split.py</span></code> builds the strategy and <code class="docutils literal notranslate"><span class="pre">RunnerConfig</span></code> from a Hydra <code class="docutils literal notranslate"><span class="pre">split_creation</span></code> config.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="blastknn_dataset_creation.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Generating the BlastKNN Dataset with profuse</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="dataset_creation.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Dataset Creation Tutorial</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Split Creation Tutorial</a><ul>
+<li><a class="reference internal" href="#split-types">Split types</a></li>
+<li><a class="reference internal" href="#output-files">Output files</a></li>
+<li><a class="reference internal" href="#cli-approach-profuse-create-split">1) CLI approach (<code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">create-split</span></code>)</a><ul>
+<li><a class="reference internal" href="#sequence-similarity-split">Sequence-similarity split</a></li>
+<li><a class="reference internal" href="#structural-similarity-split">Structural-similarity split</a></li>
+<li><a class="reference internal" href="#temporal-split-2-way">Temporal split (2-way)</a></li>
+<li><a class="reference internal" href="#temporal-split-3-way">Temporal split (3-way)</a></li>
+<li><a class="reference internal" href="#temporal-similarity-stratified-split">Temporal similarity stratified split</a></li>
+<li><a class="reference internal" href="#non-temporal-combined-similarity-stratified-split">Non-temporal combined similarity stratified split</a></li>
+<li><a class="reference internal" href="#random-split-with-custom-ratios">Random split with custom ratios</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#hydra-approach-python-m-profuse-create-split">2) Hydra approach (<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">profuse.create_split</span></code>)</a><ul>
+<li><a class="reference internal" href="#run-experiment-presets">Run experiment presets</a></li>
+<li><a class="reference internal" href="#species-split-via-hydra-overrides">Species split via Hydra overrides</a></li>
+<li><a class="reference internal" href="#override-paths-and-output">Override paths and output</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#end-to-end-pipeline-approach">3) End-to-end pipeline approach</a></li>
+<li><a class="reference internal" href="#python-api-approach">4) Python API approach</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

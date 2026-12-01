@@ -1,0 +1,2531 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><link rel="index" title="Index" href="#"><link rel="search" title="Search" href="search.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 --><title>Index - profuse 0.1.0 documentation</title>
+<link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="tutorials/index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/cafa5_dataset_creation.html">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/cafa6_dataset_creation.html">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/neural_model_training.html">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/plotting.html">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          
+<section class="genindex-section">
+  <h1 id="index">Index</h1>
+  <div class="genindex-jumpbox"><a href="#_"><strong>_</strong></a> | <a href="#A"><strong>A</strong></a> | <a href="#B"><strong>B</strong></a> | <a href="#C"><strong>C</strong></a> | <a href="#D"><strong>D</strong></a> | <a href="#E"><strong>E</strong></a> | <a href="#F"><strong>F</strong></a> | <a href="#G"><strong>G</strong></a> | <a href="#H"><strong>H</strong></a> | <a href="#I"><strong>I</strong></a> | <a href="#K"><strong>K</strong></a> | <a href="#L"><strong>L</strong></a> | <a href="#M"><strong>M</strong></a> | <a href="#N"><strong>N</strong></a> | <a href="#O"><strong>O</strong></a> | <a href="#P"><strong>P</strong></a> | <a href="#R"><strong>R</strong></a> | <a href="#S"><strong>S</strong></a> | <a href="#T"><strong>T</strong></a> | <a href="#U"><strong>U</strong></a> | <a href="#V"><strong>V</strong></a> | <a href="#W"><strong>W</strong></a> | <a href="#Z"><strong>Z</strong></a></div>
+</section>
+<section id="_" class="genindex-section">
+  <h2>_</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.GOAnnotation.__init__">__init__() (profuse.data.dataset.GOAnnotation method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.__init__">(profuse.data.dataset.ProteinDataset method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.__init__">(profuse.data.dataset.ProteinRecord method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.__init__">(profuse.data.dataset.StructureInfo method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.__init__">(profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.AFDBDownloader.__init__">(profuse.data.downloaders.AFDBDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.BaseDownloader.__init__">(profuse.data.downloaders.BaseDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader.__init__">(profuse.data.downloaders.GOADownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.GODownloader.__init__">(profuse.data.downloaders.GODownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.PDBDownloader.__init__">(profuse.data.downloaders.PDBDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.__init__">(profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.SiftsFiles.__init__">(profuse.data.downloaders.SiftsFiles method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader.__init__">(profuse.data.downloaders.UniProtCurrentFastaDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader.__init__">(profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+          <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator.__init__">(profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.EvaluationResults.__init__">(profuse.evaluation.schema.EvaluationResults method)</a>
+</li>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth.__init__">(profuse.evaluation.schema.GroundTruth method)</a>
+</li>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.__init__">(profuse.evaluation.schema.NamespaceEvaluation method)</a>
+</li>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction.__init__">(profuse.evaluation.schema.Prediction method)</a>
+</li>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.__init__">(profuse.evaluation.schema.ThresholdMetrics method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.features.base.BaseFeaturizer.__init__">(profuse.features.base.BaseFeaturizer method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchive.__init__">(profuse.features.embedding_archive.EmbeddingArchive method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.__init__">(profuse.features.embedding_archive.EmbeddingArchiveSpec method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.__init__">(profuse.features.embedding_registry.EmbeddingSource method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.BaseGOEncoder.__init__">(profuse.models.encoders.base.BaseGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.BaseProteinEncoder.__init__">(profuse.models.encoders.base.BaseProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.MultiModalEncoder.__init__">(profuse.models.encoders.base.MultiModalEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedGOEncoder.__init__">(profuse.models.encoders.base.PrecomputedGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedProteinEncoder.__init__">(profuse.models.encoders.base.PrecomputedProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.pretrained.PretrainedGOEncoder.__init__">(profuse.models.encoders.go.pretrained.PretrainedGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.sbert.SBertGOEncoder.__init__">(profuse.models.encoders.go.sbert.SBertGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.simple.SimpleGOEncoder.__init__">(profuse.models.encoders.go.simple.SimpleGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.transformer_go.TransformerGOEncoder.__init__">(profuse.models.encoders.go.transformer_go.TransformerGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture.__init__">(profuse.models.encoders.sequence.esm.ESMArchitecture method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.__init__">(profuse.models.encoders.sequence.esm.ESMEncoderConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder.__init__">(profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoder.__init__">(profuse.models.encoders.structure.gnn.GNNEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.__init__">(profuse.models.encoders.structure.gnn.GNNEncoderConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base._BaseLabelSpaceCore.__init__">(profuse.models.ensemble.base._BaseLabelSpaceCore method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.AlphaWeightResolver.__init__">(profuse.models.ensemble.base.AlphaWeightResolver method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.BaselineEnsembleMember.__init__">(profuse.models.ensemble.base.BaselineEnsembleMember method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleMember.__init__">(profuse.models.ensemble.base.EnsembleMember method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.__init__">(profuse.models.ensemble.base.EnsembleModel method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.FilePredictionEnsembleMember.__init__">(profuse.models.ensemble.base.FilePredictionEnsembleMember method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.GlobalFixedLabelSpace.__init__">(profuse.models.ensemble.base.GlobalFixedLabelSpace method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelDiffusionCombiner.__init__">(profuse.models.ensemble.base.LabelDiffusionCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.MemberPrediction.__init__">(profuse.models.ensemble.base.MemberPrediction method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.MetaLearnerCombiner.__init__">(profuse.models.ensemble.base.MetaLearnerCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.NeuralEnsembleMember.__init__">(profuse.models.ensemble.base.NeuralEnsembleMember method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.PrimaryFallbackWeightResolver.__init__">(profuse.models.ensemble.base.PrimaryFallbackWeightResolver method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.WeightedSumCombiner.__init__">(profuse.models.ensemble.base.WeightedSumCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.adaaf.AdaAFBlock.__init__">(profuse.models.fusion.adaaf.AdaAFBlock method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.adaaf.AdaAFFusion.__init__">(profuse.models.fusion.adaaf.AdaAFFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusion.__init__">(profuse.models.fusion.base.BaseFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusionConfig.__init__">(profuse.models.fusion.base.BaseFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.base.ConcatFusion.__init__">(profuse.models.fusion.base.ConcatFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusion.__init__">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusionAttention.__init__">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusionAttention method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusionDecoderLayer.__init__">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusionDecoderLayer method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.GroupWiseLinear.__init__">(profuse.models.fusion.cross_attn_fusion.GroupWiseLinear method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusion.__init__">(profuse.models.fusion.go_attention_fusion.GOAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.__init__">(profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion.__init__">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.__init__">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.__init__">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusion.__init__">(profuse.models.fusion.latent_fusion.LatentFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.__init__">(profuse.models.fusion.latent_fusion.LatentFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusion.__init__">(profuse.models.fusion.mlp_fusion.MLPFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.__init__">(profuse.models.fusion.mlp_fusion.MLPFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.Residual.__init__">(profuse.models.fusion.mlp_fusion.Residual method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.within_modality.WithinModalityFusion.__init__">(profuse.models.fusion.within_modality.WithinModalityFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective.__init__">(profuse.models.losses.base.BaseObjective method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.AsymmetricLoss.__init__">(profuse.models.losses.classification.AsymmetricLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BaseClassificationObjective.__init__">(profuse.models.losses.classification.BaseClassificationObjective method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss.__init__">(profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BinaryCrossEntropyLoss.__init__">(profuse.models.losses.classification.BinaryCrossEntropyLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.fbeta.SoftFBetaLoss.__init__">(profuse.models.losses.fbeta.SoftFBetaLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.hierarchy.MaxConstraintLoss.__init__">(profuse.models.losses.hierarchy.MaxConstraintLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss.__init__">(profuse.models.losses.interlabelgo.InterLabelCompositeLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.zlpr.ZLPRLoss.__init__">(profuse.models.losses.zlpr.ZLPRLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.attention.MultiHeadAttentionPooling.__init__">(profuse.models.pooling.attention.MultiHeadAttentionPooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.BasePooling.__init__">(profuse.models.pooling.base.BasePooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.MaxPooling.__init__">(profuse.models.pooling.base.MaxPooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.MeanPooling.__init__">(profuse.models.pooling.base.MeanPooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.ReducePooling.__init__">(profuse.models.pooling.base.ReducePooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.ReducePoolingConfig.__init__">(profuse.models.pooling.base.ReducePoolingConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.SumPooling.__init__">(profuse.models.pooling.base.SumPooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.__init__">(profuse.models.prediction_heads.classifier.FunctionHeadConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionPredictionHead.__init__">(profuse.models.prediction_heads.classifier.FunctionPredictionHead method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.IdentityPredictionHead.__init__">(profuse.models.prediction_heads.classifier.IdentityPredictionHead method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.ensemble.base._accepted_kwargs">_accepted_kwargs() (in module profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._annotated_view">_annotated_view() (profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._apply_pdb_go_mapping">_apply_pdb_go_mapping() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._as_rows">_as_rows() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._base_uid">_base_uid() (profuse.data.dataset_manager.ProteinDatasetManager static method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base._BaseLabelSpaceCore">_BaseLabelSpaceCore (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._best_scores">_best_scores() (profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.WeightedSumCombiner._broadcast">_broadcast() (profuse.models.ensemble.base.WeightedSumCombiner static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.sequence_utils._cdhit_2d_wrapper">_cdhit_2d_wrapper() (in module profuse.data.sequence_utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.utils._check_existing_filtered_dataset">_check_existing_filtered_dataset() (in module profuse.data.utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.go.sbert._clean_def">_clean_def() (in module profuse.models.encoders.go.sbert)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_auc">_compute_auc() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_aupr">_compute_aupr() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_brier">_compute_brier() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_ece">_compute_ece() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_f">_compute_f() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_go_coherence_for_matrix">_compute_go_coherence_for_matrix() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture._compute_md5">_compute_md5() (profuse.models.encoders.sequence.esm.ESMArchitecture method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_metrics">_compute_metrics() (profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_metrics_fast">_compute_metrics_fast() (profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_rank_auc">_compute_rank_auc() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_s">_compute_s() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_term_depths">_compute_term_depths() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_term_macro_aupr">_compute_term_macro_aupr() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._compute_term_macro_aupr_grid">_compute_term_macro_aupr_grid() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._confusion_for_tau">_confusion_for_tau() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset._deserialize_structures">_deserialize_structures() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.LabelDiffusionCombiner._diffusable">_diffusable() (profuse.models.ensemble.base.LabelDiffusionCombiner method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader._download_file">_download_file() (profuse.data.downloaders.SIFTSDownloader method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader._download_file">(profuse.data.downloaders.UniProtCurrentFastaDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._download_file">(profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture._download_model">_download_model() (profuse.models.encoders.sequence.esm.ESMArchitecture method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader._download_raw">_download_raw() (profuse.data.downloaders.GOADownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._download_swissprot">_download_swissprot() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset._effective_structure_coverage">_effective_structure_coverage() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset._effective_structure_resolution">_effective_structure_resolution() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._enrich_pdb_structures_with_coverage">_enrich_pdb_structures_with_coverage() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset._evidence_codes_to_list">_evidence_codes_to_list() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder._extract_batch_info">_extract_batch_info() (profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._extract_swissprot">_extract_swissprot() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader._filter_by_evidence_codes_bash_streaming">_filter_by_evidence_codes_bash_streaming() (profuse.data.downloaders.GOADownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._filter_by_func">_filter_by_func() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._filter_by_structure">_filter_by_structure() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._generate_pdb_chain_dataset">_generate_pdb_chain_dataset() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._get_output_path">_get_output_path() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._has_split_style_files">_has_split_style_files() (profuse.data.dataset_manager.ProteinDatasetManager static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._hierarchy_violation_rate">_hierarchy_violation_rate() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._infer_local_format">_infer_local_format() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._infer_save_format_from_suffix">_infer_save_format_from_suffix() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader._is_file_complete">_is_file_complete() (profuse.data.downloaders.SIFTSDownloader method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader._is_file_complete">(profuse.data.downloaders.UniProtCurrentFastaDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._is_file_complete">(profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader._is_file_outdated">_is_file_outdated() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset._json_safe_metadata">_json_safe_metadata() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.ReducePooling._lengths_mask">_lengths_mask() (profuse.models.pooling.base.ReducePooling static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._load_by_format">_load_by_format() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture._load_esm_model">_load_esm_model() (profuse.models.encoders.sequence.esm.ESMArchitecture method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._load_split_metadata">_load_split_metadata() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._load_split_style_dataset">_load_split_style_dataset() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._log_statistics">_log_statistics() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion._make_go_attention_mask">_make_go_attention_mask() (profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion._make_seq_attention_mask">_make_seq_attention_mask() (profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._normalize">_normalize() (profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.BaselineEnsembleMember._normalize_baseline">_normalize_baseline() (profuse.models.ensemble.base.BaselineEnsembleMember static method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.NeuralEnsembleMember._normalize_label_mapping">_normalize_label_mapping() (profuse.models.ensemble.base.NeuralEnsembleMember class method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._parse_bool">_parse_bool() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader._parse_local_file_header">_parse_local_file_header() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader._parse_remote_file_header">_parse_remote_file_header() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils._parse_xyz_occup_bfac">_parse_xyz_occup_bfac() (in module profuse.data.structural_utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel._predict_all_at_once">_predict_all_at_once() (profuse.models.ensemble.base.EnsembleModel method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder._process_sequences">_process_sequences() (profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder._process_structure_data">_process_structure_data() (profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader._read_go_csv_tolerant">_read_go_csv_tolerant() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._records_from_split_ids">_records_from_split_ids() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.ReducePooling._reduce">_reduce() (profuse.models.pooling.base.ReducePooling method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusion._residue_attention_mask">_residue_attention_mask() (profuse.models.fusion.cross_attn_fusion.CrossAttnFusion method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._resolve_load_path">_resolve_load_path() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._restrict_to_rows">_restrict_to_rows() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader._save_dataset">_save_dataset() (profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._solidify_prediction">_solidify_prediction() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._split_ids_from_dataset_metadata">_split_ids_from_dataset_metadata() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._split_ids_from_file">_split_ids_from_file() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator._term_indices">_term_indices() (profuse.evaluation.metrics_calculator.MetricsCalculator static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset._unique_uid_records">_unique_uid_records() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.attention.MultiHeadAttentionPooling._valid_mask">_valid_mask() (profuse.models.pooling.attention.MultiHeadAttentionPooling static method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.classification.BaseClassificationObjective._validate_num_classes">_validate_num_classes() (profuse.models.losses.classification.BaseClassificationObjective method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="A" class="genindex-section">
+  <h2>A</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.activation">activation (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.activation">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.activation">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.activation">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.activation">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.activation">(profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.activations">activations (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.adaaf.AdaAFBlock">AdaAFBlock (class in profuse.models.fusion.adaaf)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.adaaf.AdaAFFusion">AdaAFFusion (class in profuse.models.fusion.adaaf)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.add_record">add_record() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.add_residual">add_residual (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.AFDBDownloader">AFDBDownloader (class in profuse.data.downloaders)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.align_go_aspects">align_go_aspects() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.AlphaWeightResolver">AlphaWeightResolver (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.apply_aspects_from_map">apply_aspects_from_map() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.asdict">asdict() (profuse.models.encoders.structure.gnn.GNNEncoderConfig method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.GOAnnotation.aspect">aspect (profuse.data.dataset.GOAnnotation attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.utils.aspect_from_uniprot_field">aspect_from_uniprot_field() (in module profuse.data.utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.classification.AsymmetricLoss">AsymmetricLoss (class in profuse.models.losses.classification)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.auc_roc">auc_roc (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.auc_roc_w">auc_roc_w (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.aupr">aupr (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.aupr_term_macro">aupr_term_macro (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.aupr_w">aupr_w (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="B" class="genindex-section">
+  <h2>B</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.losses.classification.BaseClassificationObjective">BaseClassificationObjective (class in profuse.models.losses.classification)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.BaseDownloader">BaseDownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.base.BaseFeaturizer">BaseFeaturizer (class in profuse.features.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusion">BaseFusion (class in profuse.models.fusion.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusionConfig">BaseFusionConfig (class in profuse.models.fusion.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.base.BaseGOEncoder">BaseGOEncoder (class in profuse.models.encoders.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.BaselineEnsembleMember.baseline">baseline (profuse.models.ensemble.base.BaselineEnsembleMember property)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.BaselineEnsembleMember">BaselineEnsembleMember (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective">BaseObjective (class in profuse.models.losses.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.BasePooling">BasePooling (class in profuse.models.pooling.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.base.BasePredictionHead">BasePredictionHead (class in profuse.models.prediction_heads.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.base.BaseProteinEncoder">BaseProteinEncoder (class in profuse.models.encoders.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.BatchLocalLabelSpace">BatchLocalLabelSpace (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss">BCEWithLogitsPerClassPosWeightLoss (class in profuse.models.losses.classification)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.best_scores">best_scores (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.best_taus">best_taus (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.classification.BinaryCrossEntropyLoss">BinaryCrossEntropyLoss (class in profuse.models.losses.classification)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.hierarchy.MaxConstraintLoss.bind_dataset">bind_dataset() (profuse.models.losses.hierarchy.MaxConstraintLoss method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.branch_activation">branch_activation (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.branch_dropout">branch_dropout (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.branch_hidden">branch_hidden (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.brier">brier (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.brier_w">brier_w (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.BatchLocalLabelSpace.build_label_space">build_label_space() (profuse.models.ensemble.base.BatchLocalLabelSpace method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.GlobalFixedLabelSpace.build_label_space">(profuse.models.ensemble.base.GlobalFixedLabelSpace method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelSpacePolicy.build_label_space">(profuse.models.ensemble.base.LabelSpacePolicy method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.build_pdb_chain_go_dataset">build_pdb_chain_go_dataset() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.build_uid_structure_symlink_dir">build_uid_structure_symlink_dir() (in module profuse.data.structural_utils)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="C" class="genindex-section">
+  <h2>C</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.causal_go_attention">causal_go_attention (profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.causal_go_attention">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.sequence_utils.cdhit_wrapper">cdhit_wrapper() (in module profuse.data.sequence_utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.chain">chain (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.CHAIN_UNIPROT_CSV_URL">CHAIN_UNIPROT_CSV_URL (profuse.data.downloaders.SIFTSDownloader attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.check_foldseek">check_foldseek() (in module profuse.data.structural_utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.clean_longest_fragment">clean_longest_fragment() (in module profuse.models.encoders.sequence.esm)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.cluster_union_find">cluster_union_find() (in module profuse.data.structural_utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.collect_scores_">collect_scores_() (profuse.models.ensemble.base.EnsembleModel method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.combined_pdb_chain_go_table">combined_pdb_chain_go_table() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.compute_go_support">compute_go_support() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective.compute_loss">compute_loss() (profuse.models.losses.base.BaseObjective method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.losses.classification.AsymmetricLoss.compute_loss">(profuse.models.losses.classification.AsymmetricLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss.compute_loss">(profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BinaryCrossEntropyLoss.compute_loss">(profuse.models.losses.classification.BinaryCrossEntropyLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.fbeta.SoftFBetaLoss.compute_loss">(profuse.models.losses.fbeta.SoftFBetaLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.hierarchy.MaxConstraintLoss.compute_loss">(profuse.models.losses.hierarchy.MaxConstraintLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss.compute_loss">(profuse.models.losses.interlabelgo.InterLabelCompositeLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.zlpr.ZLPRLoss.compute_loss">(profuse.models.losses.zlpr.ZLPRLoss method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.sequence_utils.compute_max_identity_to_train">compute_max_identity_to_train() (in module profuse.data.sequence_utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.sequence_utils.compute_mmseqs_max_similarity_to_train">compute_mmseqs_max_similarity_to_train() (in module profuse.data.sequence_utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.weighting.compute_pos_weight_from_records">compute_pos_weight_from_records() (in module profuse.models.losses.weighting)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.base.ConcatFusion">ConcatFusion (class in profuse.models.fusion.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusion.consumes_residue_embeddings">consumes_residue_embeddings (profuse.models.fusion.cross_attn_fusion.CrossAttnFusion attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion.consumes_residue_embeddings">(profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion.consumes_residue_embeddings">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion.consumes_residue_embeddings">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion.consumes_residue_embeddings">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.cov">cov (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.cov_max">cov_max (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.cov_w">cov_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.coverage">coverage (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusion">CrossAttnFusion (class in profuse.models.fusion.cross_attn_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusionAttention">CrossAttnFusionAttention (class in profuse.models.fusion.cross_attn_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusionDecoderLayer">CrossAttnFusionDecoderLayer (class in profuse.models.fusion.cross_attn_fusion)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.curves">curves (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="D" class="genindex-section">
+  <h2>D</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.dataclass_to_dict">dataclass_to_dict() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.debug">debug (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.debug">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.debug_prefix">debug_prefix (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.debug_prefix">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.debug_prefix">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.debug_prefix">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.utils.decompress_gz_file">decompress_gz_file() (in module profuse.data.utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.DEFAULT_BATCH_SIZE">DEFAULT_BATCH_SIZE (profuse.data.downloaders.UniProtRestAPIDownloader attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.description">description (profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.base.BaseFeaturizer.device">device (profuse.features.base.BaseFeaturizer property)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.dict_to_protein_record">dict_to_protein_record() (in module profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.AFDBDownloader.download">download() (profuse.data.downloaders.AFDBDownloader method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.downloaders.BaseDownloader.download">(profuse.data.downloaders.BaseDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader.download">(profuse.data.downloaders.GOADownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.GODownloader.download">(profuse.data.downloaders.GODownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.PDBDownloader.download">(profuse.data.downloaders.PDBDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.download">(profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader.download">(profuse.data.downloaders.UniProtCurrentFastaDownloader method)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader.download">(profuse.data.downloaders.UniProtDownloader method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.downloaders.GODownloader.download_and_extract">download_and_extract() (profuse.data.downloaders.GODownloader method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader.download_and_extract">(profuse.data.downloaders.UniProtCurrentFastaDownloader method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.download_structures">download_structures() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.dropout">dropout (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.dropout">(profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.dropout">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.dropout">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.dropout">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.dropout">(profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="E" class="genindex-section">
+  <h2>E</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.ece">ece (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.ece_w">ece_w (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.edge_types">edge_types (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.embedding_dim">embedding_dim (profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchive">EmbeddingArchive (class in profuse.features.embedding_archive)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec">EmbeddingArchiveSpec (class in profuse.features.embedding_archive)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource">EmbeddingSource (class in profuse.features.embedding_registry)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleCombiner">EnsembleCombiner (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleMember">EnsembleMember (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel">EnsembleModel (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.ensure_downloaded">ensure_downloaded() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.ensure_ready">ensure_ready() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture">ESMArchitecture (class in profuse.models.encoders.sequence.esm)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig">ESMEncoderConfig (class in profuse.models.encoders.sequence.esm)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder">ESMProteinEncoder (class in profuse.models.encoders.sequence.esm)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator.evaluate">evaluate() (profuse.evaluation.metrics_calculator.MetricsCalculator method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.EvaluationResults">EvaluationResults (class in profuse.evaluation.schema)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.GOAnnotation.evidence_code">evidence_code (profuse.data.dataset.GOAnnotation attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.NeuralEnsembleMember.expected_feature_key">expected_feature_key (profuse.models.ensemble.base.NeuralEnsembleMember property)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader.extract">extract() (profuse.data.downloaders.UniProtCurrentFastaDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.utils.extract_and_decompress_tar_file">extract_and_decompress_tar_file() (in module profuse.data.utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GODownloader.extract_terms">extract_terms() (profuse.data.downloaders.GODownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.utils.extract_zip">extract_zip() (in module profuse.data.utils)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="F" class="genindex-section">
+  <h2>F</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.f">f (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.f_micro">f_micro (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.f_micro_w">f_micro_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.f_w">f_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.ff_dim">ff_dim (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.ff_dim">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.ff_dim">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.file_key">file_key (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.filename">filename (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.FilePredictionEnsembleMember">FilePredictionEnsembleMember (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_annotations_from_uniprot">filter_annotations_from_uniprot() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_best_structures">filter_best_structures() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_aspect">filter_by_aspect() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_aspects">filter_by_aspects() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_evidence">filter_by_evidence() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_go_terms">filter_by_go_terms() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_protein_ids">filter_by_protein_ids() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.sequence_utils.filter_by_similarity">filter_by_similarity() (in module profuse.data.sequence_utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_species">filter_by_species() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_structure_source">filter_by_structure_source() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_by_taxon_id">filter_by_taxon_id() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader.filter_cafa5">filter_cafa5() (profuse.data.downloaders.GOADownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader.filter_current_swissprot">filter_current_swissprot() (profuse.data.downloaders.GOADownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_go_terms">filter_go_terms() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_go_terms_to_allowed">filter_go_terms_to_allowed() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.filter_redundant_sequences">filter_redundant_sequences() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.finetune">finetune (profuse.models.encoders.sequence.esm.ESMEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MetaLearnerCombiner.fit">fit() (profuse.models.ensemble.base.MetaLearnerCombiner method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.base.BaseFeaturizer.forward">forward() (profuse.features.base.BaseFeaturizer method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.encoders.base.BaseGOEncoder.forward">(profuse.models.encoders.base.BaseGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.BaseProteinEncoder.forward">(profuse.models.encoders.base.BaseProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.MultiModalEncoder.forward">(profuse.models.encoders.base.MultiModalEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedGOEncoder.forward">(profuse.models.encoders.base.PrecomputedGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedProteinEncoder.forward">(profuse.models.encoders.base.PrecomputedProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.pretrained.PretrainedGOEncoder.forward">(profuse.models.encoders.go.pretrained.PretrainedGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.sbert.SBertGOEncoder.forward">(profuse.models.encoders.go.sbert.SBertGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.simple.SimpleGOEncoder.forward">(profuse.models.encoders.go.simple.SimpleGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.transformer_go.TransformerGOEncoder.forward">(profuse.models.encoders.go.transformer_go.TransformerGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture.forward">(profuse.models.encoders.sequence.esm.ESMArchitecture method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder.forward">(profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoder.forward">(profuse.models.encoders.structure.gnn.GNNEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleCombiner.forward">(profuse.models.ensemble.base.EnsembleCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.forward">(profuse.models.ensemble.base.EnsembleModel method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelDiffusionCombiner.forward">(profuse.models.ensemble.base.LabelDiffusionCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.MetaLearnerCombiner.forward">(profuse.models.ensemble.base.MetaLearnerCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.WeightedSumCombiner.forward">(profuse.models.ensemble.base.WeightedSumCombiner method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.adaaf.AdaAFBlock.forward">(profuse.models.fusion.adaaf.AdaAFBlock method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.adaaf.AdaAFFusion.forward">(profuse.models.fusion.adaaf.AdaAFFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusion.forward">(profuse.models.fusion.base.BaseFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.base.ConcatFusion.forward">(profuse.models.fusion.base.ConcatFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusion.forward">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusionAttention.forward">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusionAttention method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusionDecoderLayer.forward">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusionDecoderLayer method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.GroupWiseLinear.forward">(profuse.models.fusion.cross_attn_fusion.GroupWiseLinear method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusion.forward">(profuse.models.fusion.go_attention_fusion.GOAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion.forward">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion.forward">(profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion.forward">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion.forward">(profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion.forward">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion.forward">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusion.forward">(profuse.models.fusion.latent_fusion.LatentFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusion.forward">(profuse.models.fusion.mlp_fusion.MLPFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.Residual.forward">(profuse.models.fusion.mlp_fusion.Residual method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.within_modality.WithinModalityFusion.forward">(profuse.models.fusion.within_modality.WithinModalityFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective.forward">(profuse.models.losses.base.BaseObjective method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.attention.MultiHeadAttentionPooling.forward">(profuse.models.pooling.attention.MultiHeadAttentionPooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.BasePooling.forward">(profuse.models.pooling.base.BasePooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.ReducePooling.forward">(profuse.models.pooling.base.ReducePooling method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.base.BasePredictionHead.forward">(profuse.models.prediction_heads.base.BasePredictionHead method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionPredictionHead.forward">(profuse.models.prediction_heads.classifier.FunctionPredictionHead method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.IdentityPredictionHead.forward">(profuse.models.prediction_heads.classifier.IdentityPredictionHead method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective.from_config">from_config() (profuse.models.losses.base.BaseObjective class method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.from_records">from_records() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig">FunctionHeadConfig (class in profuse.models.prediction_heads.classifier)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionPredictionHead">FunctionPredictionHead (class in profuse.models.prediction_heads.classifier)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="G" class="genindex-section">
+  <h2>G</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.utils.get_activation">get_activation() (in module profuse.models.utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_all_go_terms">get_all_go_terms() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_annotations">get_annotations() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.get_best_structure">get_best_structure() (profuse.data.dataset.ProteinRecord method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_class_weights">get_class_weights() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.base.BaseGOEncoder.get_config">get_config() (profuse.models.encoders.base.BaseGOEncoder method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.encoders.base.BaseProteinEncoder.get_config">(profuse.models.encoders.base.BaseProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.MultiModalEncoder.get_config">(profuse.models.encoders.base.MultiModalEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedGOEncoder.get_config">(profuse.models.encoders.base.PrecomputedGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedProteinEncoder.get_config">(profuse.models.encoders.base.PrecomputedProteinEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.pretrained.PretrainedGOEncoder.get_config">(profuse.models.encoders.go.pretrained.PretrainedGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.sbert.SBertGOEncoder.get_config">(profuse.models.encoders.go.sbert.SBertGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.simple.SimpleGOEncoder.get_config">(profuse.models.encoders.go.simple.SimpleGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.go.transformer_go.TransformerGOEncoder.get_config">(profuse.models.encoders.go.transformer_go.TransformerGOEncoder method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture.get_config">(profuse.models.encoders.sequence.esm.ESMArchitecture method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.CrossAttnFusion.get_config">(profuse.models.fusion.cross_attn_fusion.CrossAttnFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusion.get_config">(profuse.models.fusion.go_attention_fusion.GOAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion.get_config">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion.get_config">(profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion.get_config">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion.get_config">(profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion.get_config">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion.get_config">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective.get_config">(profuse.models.losses.base.BaseObjective method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.AsymmetricLoss.get_config">(profuse.models.losses.classification.AsymmetricLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BaseClassificationObjective.get_config">(profuse.models.losses.classification.BaseClassificationObjective method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.fbeta.SoftFBetaLoss.get_config">(profuse.models.losses.fbeta.SoftFBetaLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.hierarchy.MaxConstraintLoss.get_config">(profuse.models.losses.hierarchy.MaxConstraintLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss.get_config">(profuse.models.losses.interlabelgo.InterLabelCompositeLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.zlpr.ZLPRLoss.get_config">(profuse.models.losses.zlpr.ZLPRLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.base.BasePredictionHead.get_config">(profuse.models.prediction_heads.base.BasePredictionHead method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionPredictionHead.get_config">(profuse.models.prediction_heads.classifier.FunctionPredictionHead method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.IdentityPredictionHead.get_config">(profuse.models.prediction_heads.classifier.IdentityPredictionHead method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.utils.get_data_root">get_data_root() (in module profuse.data.utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_go_terms">get_go_terms() (profuse.data.dataset.ProteinDataset method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.get_go_terms">(profuse.data.dataset.ProteinRecord method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.get_ids_and_labels">get_ids_and_labels() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.utils.get_initializer">get_initializer() (in module profuse.models.utils)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_number_of_go_terms">get_number_of_go_terms() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.get_pooling_module">get_pooling_module() (in module profuse.models.pooling)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_preferred_structures">get_preferred_structures() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_protein_ids">get_protein_ids() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_protein_record">get_protein_record() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_sequence">get_sequence() (profuse.data.dataset.ProteinDataset method)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.get_sequence">(profuse.data.downloaders.UniProtRestAPIDownloader method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_sequences">get_sequences() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.get_sequences_batch">get_sequences_batch() (profuse.data.downloaders.UniProtRestAPIDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.get_sequences_parallel">get_sequences_parallel() (profuse.data.downloaders.UniProtRestAPIDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.get_sequences_with_records">get_sequences_with_records() (profuse.data.downloaders.UniProtRestAPIDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_split">get_split() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.get_split_records">get_split_records() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.get_total_proteins">get_total_proteins() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.GlobalFixedLabelSpace">GlobalFixedLabelSpace (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoder">GNNEncoder (class in profuse.models.encoders.structure.gnn)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig">GNNEncoderConfig (class in profuse.models.encoders.structure.gnn)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.go_annotations">go_annotations (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.go_coherence">go_coherence (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.GO_CSV_URL">GO_CSV_URL (profuse.data.downloaders.SIFTSDownloader attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MemberPrediction.go_term_id">go_term_id (profuse.models.ensemble.base.MemberPrediction attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader">GOADownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.GOAnnotation">GOAnnotation (class in profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusion">GOAttentionFusion (class in profuse.models.fusion.go_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig">GOAttentionFusionConfig (class in profuse.models.fusion.go_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOAwareProteinAttentionFusion">GOAwareProteinAttentionFusion (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.GODownloader">GODownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusion">GOGlobalProteinDecoderFusion (class in profuse.models.fusion.go_global_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig">GOGlobalProteinDecoderFusionConfig (class in profuse.models.fusion.go_global_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusion">GOResidueAttentionFusion (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig">GOResidueAttentionFusionConfig (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusion">GOResidueTorchAttentionFusion (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig">GOResidueTorchAttentionFusionConfig (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusion">GOTermBERTDecoderFusion (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig">GOTermBERTDecoderFusionConfig (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusion">GOTermProteinDecoderFusion (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig">GOTermProteinDecoderFusionConfig (class in profuse.models.fusion.go_residue_attention_fusion)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth">GroundTruth (class in profuse.evaluation.schema)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.cross_attn_fusion.GroupWiseLinear">GroupWiseLinear (class in profuse.models.fusion.cross_attn_fusion)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="H" class="genindex-section">
+  <h2>H</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.has_labels">has_labels() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.heads">heads (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.hf_cache_dir">hf_cache_dir (profuse.features.embedding_archive.EmbeddingArchiveSpec attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.hf_config_name">hf_config_name (profuse.features.embedding_archive.EmbeddingArchiveSpec attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.hf_config_name">(profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.hf_repo_id">hf_repo_id (profuse.features.embedding_archive.EmbeddingArchiveSpec attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.hf_repo_id">(profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.hf_split">hf_split (profuse.features.embedding_archive.EmbeddingArchiveSpec attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.hf_split">(profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.hidden_dims">hidden_dims (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.hidden_dims">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.hidden_dims">(profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.hierarchy_violation">hierarchy_violation (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="I" class="genindex-section">
+  <h2>I</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.id_mapping">id_mapping() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.IdentityPredictionHead">IdentityPredictionHead (class in profuse.models.prediction_heads.classifier)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth.ids">ids (profuse.evaluation.schema.GroundTruth attribute)</a>
+
+        <ul>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction.ids">(profuse.evaluation.schema.Prediction attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth.idx_topo">idx_topo (profuse.evaluation.schema.GroundTruth attribute)</a>
+
+        <ul>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction.idx_topo">(profuse.evaluation.schema.Prediction attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.infer_load_format">infer_load_format() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.losses.base.BaseObjective.initialize_from_training_records">initialize_from_training_records() (profuse.models.losses.base.BaseObjective method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss.initialize_from_training_records">(profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss.initialize_from_training_records">(profuse.models.losses.interlabelgo.InterLabelCompositeLoss method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.input_dim">input_dim (profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.input_norm">input_norm (profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss">InterLabelCompositeLoss (class in profuse.models.losses.interlabelgo)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.EvaluationResults.items">items (profuse.evaluation.schema.EvaluationResults attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchive.iter_embeddings">iter_embeddings() (profuse.features.embedding_archive.EmbeddingArchive method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="K" class="genindex-section">
+  <h2>K</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.key">key (profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="L" class="genindex-section">
+  <h2>L</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.label_dim">label_dim (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.label_dim">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.LabelDiffusionCombiner">LabelDiffusionCombiner (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.labels">labels (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.LabelSpacePolicy">LabelSpacePolicy (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.latent_dim">latent_dim (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.latent_dim">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.latent_dim">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.latent_dim">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusion">LatentFusion (class in profuse.models.fusion.latent_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig">LatentFusionConfig (class in profuse.models.fusion.latent_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.layer_types">layer_types (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.layers">layers (profuse.models.encoders.sequence.esm.ESMEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.learn_term_bias">learn_term_bias (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.learn_term_bias">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.learn_term_bias">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.learn_term_bias">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.length">length (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_registry.EmbeddingSource.level">level (profuse.features.embedding_registry.EmbeddingSource attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.load">load() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchive.load_all">load_all() (profuse.features.embedding_archive.EmbeddingArchive method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.load_annotations">load_annotations() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.load_from_path">load_from_path() (profuse.data.dataset.ProteinDataset class method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.utils.load_go_csv_to_aspect_map">load_go_csv_to_aspect_map() (in module profuse.data.utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.load_parquet">load_parquet() (profuse.data.dataset.ProteinDataset class method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.load_proteins">load_proteins() (profuse.data.dataset.ProteinDataset class method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.load_sequences">load_sequences() (profuse.data.dataset.ProteinDataset static method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder.load_state_dict">load_state_dict() (profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.go.sbert.load_term2desc_from_obo">load_term2desc_from_obo() (in module profuse.models.encoders.go.sbert)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.utils.load_torch_checkpoint">load_torch_checkpoint() (in module profuse.models.utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.local_dir">local_dir (profuse.features.embedding_archive.EmbeddingArchiveSpec attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.logit_scale_init">logit_scale_init (profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="M" class="genindex-section">
+  <h2>M</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.manage_obsolete_terms">manage_obsolete_terms() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base._BaseLabelSpaceCore.map_triples_to_tensor">map_triples_to_tensor() (profuse.models.ensemble.base._BaseLabelSpaceCore method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelSpacePolicy.map_triples_to_tensor">(profuse.models.ensemble.base.LabelSpacePolicy method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth.matrix">matrix (profuse.evaluation.schema.GroundTruth attribute)</a>
+
+        <ul>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction.matrix">(profuse.evaluation.schema.Prediction attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.MAX_BATCH_WORKERS">MAX_BATCH_WORKERS (profuse.data.downloaders.UniProtRestAPIDownloader attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture.MAX_SEQUENCE_LENGTH">MAX_SEQUENCE_LENGTH (profuse.models.encoders.sequence.esm.ESMArchitecture attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.hierarchy.MaxConstraintLoss">MaxConstraintLoss (class in profuse.models.losses.hierarchy)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.MaxPooling">MaxPooling (class in profuse.models.pooling.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.MeanPooling">MeanPooling (class in profuse.models.pooling.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MemberPrediction.member_name">member_name (profuse.models.ensemble.base.MemberPrediction attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.member_weights">member_weights (profuse.models.ensemble.base.EnsembleModel property)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MemberPrediction">MemberPrediction (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.metadata">metadata (profuse.data.dataset.ProteinDataset attribute)</a>
+
+        <ul>
+          <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.metadata">(profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+          <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.metadata">(profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MetaLearnerCombiner">MetaLearnerCombiner (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.method">method (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.metrics_calculator.MetricsCalculator">MetricsCalculator (class in profuse.evaluation.metrics_calculator)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.mi">mi (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.mi_w">mi_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusion">MLPFusion (class in profuse.models.fusion.mlp_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig">MLPFusionConfig (class in profuse.models.fusion.mlp_fusion)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.sequence_utils.mmseqs_cluster_wrapper">mmseqs_cluster_wrapper() (in module profuse.data.sequence_utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.model">model (profuse.models.encoders.sequence.esm.ESMEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMArchitecture.MODEL_CONFIGS">MODEL_CONFIGS (profuse.models.encoders.sequence.esm.ESMArchitecture attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.model_name">model_name (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li>
+    module
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.dataset">profuse.data.dataset</a>
+</li>
+          <li><a href="modules/data.html#module-profuse.data.dataset_manager">profuse.data.dataset_manager</a>
+</li>
+          <li><a href="modules/data.html#module-profuse.data.downloaders">profuse.data.downloaders</a>
+</li>
+          <li><a href="modules/data.html#module-profuse.data.sequence_utils">profuse.data.sequence_utils</a>
+</li>
+          <li><a href="modules/data.html#module-profuse.data.structural_utils">profuse.data.structural_utils</a>
+</li>
+          <li><a href="modules/data.html#module-profuse.data.utils">profuse.data.utils</a>
+</li>
+          <li><a href="modules/evaluation.html#module-profuse.evaluation.metrics_calculator">profuse.evaluation.metrics_calculator</a>
+</li>
+          <li><a href="modules/evaluation.html#module-profuse.evaluation.schema">profuse.evaluation.schema</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.features.base">profuse.features.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.features.embedding_archive">profuse.features.embedding_archive</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.features.embedding_registry">profuse.features.embedding_registry</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders">profuse.models.encoders</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.base">profuse.models.encoders.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.pretrained">profuse.models.encoders.go.pretrained</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.sbert">profuse.models.encoders.go.sbert</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.simple">profuse.models.encoders.go.simple</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.transformer_go">profuse.models.encoders.go.transformer_go</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.sequence.esm">profuse.models.encoders.sequence.esm</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.encoders.structure.gnn">profuse.models.encoders.structure.gnn</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.ensemble">profuse.models.ensemble</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.ensemble.base">profuse.models.ensemble.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion">profuse.models.fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.adaaf">profuse.models.fusion.adaaf</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.base">profuse.models.fusion.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.cross_attn_fusion">profuse.models.fusion.cross_attn_fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.go_attention_fusion">profuse.models.fusion.go_attention_fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.go_global_fusion">profuse.models.fusion.go_global_fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.go_residue_attention_fusion">profuse.models.fusion.go_residue_attention_fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.latent_fusion">profuse.models.fusion.latent_fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.mlp_fusion">profuse.models.fusion.mlp_fusion</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.fusion.within_modality">profuse.models.fusion.within_modality</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses">profuse.models.losses</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.base">profuse.models.losses.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.classification">profuse.models.losses.classification</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.fbeta">profuse.models.losses.fbeta</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.hierarchy">profuse.models.losses.hierarchy</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.interlabelgo">profuse.models.losses.interlabelgo</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.weighting">profuse.models.losses.weighting</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.losses.zlpr">profuse.models.losses.zlpr</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.pooling">profuse.models.pooling</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.pooling.attention">profuse.models.pooling.attention</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.pooling.base">profuse.models.pooling.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.prediction_heads">profuse.models.prediction_heads</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.prediction_heads.base">profuse.models.prediction_heads.base</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.prediction_heads.classifier">profuse.models.prediction_heads.classifier</a>
+</li>
+          <li><a href="modules/models.html#module-profuse.models.utils">profuse.models.utils</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.pooling.attention.MultiHeadAttentionPooling">MultiHeadAttentionPooling (class in profuse.models.pooling.attention)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.base.MultiModalEncoder">MultiModalEncoder (class in profuse.models.encoders.base)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="N" class="genindex-section">
+  <h2>N</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.n_hid">n_hid (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth.namespace">namespace (profuse.evaluation.schema.GroundTruth attribute)</a>
+
+        <ul>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction.namespace">(profuse.evaluation.schema.Prediction attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation">NamespaceEvaluation (class in profuse.evaluation.schema)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.NeuralEnsembleMember">NeuralEnsembleMember (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.normalize_function_head_config">normalize_function_head_config() (in module profuse.models.prediction_heads.classifier)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.NamespaceEvaluation.ns">ns (profuse.evaluation.schema.NamespaceEvaluation attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.num_decoder_layers">num_decoder_layers (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.num_decoder_layers">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.num_decoder_layers">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.num_encoder_layers">num_encoder_layers (profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.num_heads">num_heads (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.num_heads">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig.num_heads">(profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.num_heads">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.num_heads">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base._BaseLabelSpaceCore.num_labels">num_labels (profuse.models.ensemble.base._BaseLabelSpaceCore property)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelSpacePolicy.num_labels">(profuse.models.ensemble.base.LabelSpacePolicy property)</a>
+</li>
+        </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="O" class="genindex-section">
+  <h2>O</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.encoders.go.transformer_go.TransformerGOEncoder.output_dim">output_dim (profuse.models.encoders.go.transformer_go.TransformerGOEncoder property)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder.output_dim">(profuse.models.encoders.sequence.esm.ESMProteinEncoder property)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.output_dim">(profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.downloaders.BaseDownloader.output_dir">output_dir (profuse.data.downloaders.BaseDownloader attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="P" class="genindex-section">
+  <h2>P</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.downloaders.GOADownloader.parse_goa">parse_goa() (profuse.data.downloaders.GOADownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.path">path (profuse.data.dataset.StructureInfo attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.path">(profuse.models.encoders.sequence.esm.ESMEncoderConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SiftsFiles.pdb_chain_go_csv">pdb_chain_go_csv (profuse.data.downloaders.SiftsFiles attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SiftsFiles.pdb_chain_uniprot_csv">pdb_chain_uniprot_csv (profuse.data.downloaders.SiftsFiles attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.PDBDownloader">PDBDownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.post_concat_dim">post_concat_dim (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.pr">pr (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.pr_micro">pr_micro (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.pr_micro_w">pr_micro_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.pr_w">pr_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.pre_input_norm">pre_input_norm (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.pre_norm">pre_norm (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.pre_norm">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.pre_norm">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.pre_norm">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedGOEncoder">PrecomputedGOEncoder (class in profuse.models.encoders.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.base.PrecomputedProteinEncoder">PrecomputedProteinEncoder (class in profuse.models.encoders.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.predict">predict() (profuse.models.ensemble.base.EnsembleModel method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.predict_loader">predict_loader() (profuse.models.ensemble.base.EnsembleModel method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.BaselineEnsembleMember.predict_triples">predict_triples() (profuse.models.ensemble.base.BaselineEnsembleMember method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleMember.predict_triples">(profuse.models.ensemble.base.EnsembleMember method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.FilePredictionEnsembleMember.predict_triples">(profuse.models.ensemble.base.FilePredictionEnsembleMember method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.NeuralEnsembleMember.predict_triples">(profuse.models.ensemble.base.NeuralEnsembleMember method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction">Prediction (class in profuse.evaluation.schema)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.preferred_structure_id">preferred_structure_id (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.go.pretrained.PretrainedGOEncoder">PretrainedGOEncoder (class in profuse.models.encoders.go.pretrained)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.PrimaryFallbackWeightResolver">PrimaryFallbackWeightResolver (class in profuse.models.ensemble.base)</a>
+</li>
+        <li>
+    profuse.data.dataset
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.dataset">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.data.dataset_manager
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.dataset_manager">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.data.downloaders
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.downloaders">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.data.sequence_utils
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.sequence_utils">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.data.structural_utils
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.structural_utils">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.data.utils
+
+        <ul>
+          <li><a href="modules/data.html#module-profuse.data.utils">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.evaluation.metrics_calculator
+
+        <ul>
+          <li><a href="modules/evaluation.html#module-profuse.evaluation.metrics_calculator">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.evaluation.schema
+
+        <ul>
+          <li><a href="modules/evaluation.html#module-profuse.evaluation.schema">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.features.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.features.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.features.embedding_archive
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.features.embedding_archive">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.features.embedding_registry
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.features.embedding_registry">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.go.pretrained
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.pretrained">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.go.sbert
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.sbert">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.go.simple
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.simple">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.go.transformer_go
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.go.transformer_go">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.sequence.esm
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.sequence.esm">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.encoders.structure.gnn
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.encoders.structure.gnn">module</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    profuse.models.ensemble
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.ensemble">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.ensemble.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.ensemble.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.adaaf
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.adaaf">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.cross_attn_fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.cross_attn_fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.go_attention_fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.go_attention_fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.go_global_fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.go_global_fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.go_residue_attention_fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.go_residue_attention_fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.latent_fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.latent_fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.mlp_fusion
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.mlp_fusion">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.fusion.within_modality
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.fusion.within_modality">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.classification
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.classification">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.fbeta
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.fbeta">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.hierarchy
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.hierarchy">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.interlabelgo
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.interlabelgo">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.weighting
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.weighting">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.losses.zlpr
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.losses.zlpr">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.pooling
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.pooling">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.pooling.attention
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.pooling.attention">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.pooling.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.pooling.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.prediction_heads
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.prediction_heads">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.prediction_heads.base
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.prediction_heads.base">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.prediction_heads.classifier
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.prediction_heads.classifier">module</a>
+</li>
+        </ul></li>
+        <li>
+    profuse.models.utils
+
+        <ul>
+          <li><a href="modules/models.html#module-profuse.models.utils">module</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.propagate_go_annotations">propagate_go_annotations() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.GroundTruth.propagated_matrix">propagated_matrix (profuse.evaluation.schema.GroundTruth attribute)</a>
+
+        <ul>
+          <li><a href="modules/evaluation.html#profuse.evaluation.schema.Prediction.propagated_matrix">(profuse.evaluation.schema.Prediction attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.protein_dim">protein_dim (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.protein_dim">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.protein_encoder_layers">protein_encoder_layers (profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MemberPrediction.protein_id">protein_id (profuse.models.ensemble.base.MemberPrediction attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.protein_to_pyg">protein_to_pyg() (in module profuse.data.structural_utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset">ProteinDataset (class in profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager">ProteinDatasetManager (class in profuse.data.dataset_manager)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord">ProteinRecord (class in profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.prune_go_terms_by_support">prune_go_terms_by_support() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.push_local_embedding_archive_to_hub">push_local_embedding_archive_to_hub() (in module profuse.features.embedding_archive)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="R" class="genindex-section">
+  <h2>R</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.rc">rc (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.rc_micro">rc_micro (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.rc_micro_w">rc_micro_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.rc_w">rc_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.read_pdb_to_dataframe_robust">read_pdb_to_dataframe_robust() (in module profuse.data.structural_utils)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.records">records (profuse.data.dataset.ProteinDataset attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.ReducePoolingConfig.reduce_fn">reduce_fn (profuse.models.pooling.base.ReducePoolingConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.ReducePooling">ReducePooling (class in profuse.models.pooling.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.ReducePoolingConfig">ReducePoolingConfig (class in profuse.models.pooling.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoder.required_batch_attributes">required_batch_attributes (profuse.models.encoders.structure.gnn.GNNEncoder property)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.Residual">Residual (class in profuse.models.fusion.mlp_fusion)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.prediction_heads.classifier.FunctionHeadConfig.residual">residual (profuse.models.prediction_heads.classifier.FunctionHeadConfig attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.residual_activation">residual_activation (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.residual_dropout">residual_dropout (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.residual_norm">residual_norm (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.residual_scale">residual_scale (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.resolution">resolution (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.AlphaWeightResolver.resolve">resolve() (profuse.models.ensemble.base.AlphaWeightResolver method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.PrimaryFallbackWeightResolver.resolve">(profuse.models.ensemble.base.PrimaryFallbackWeightResolver method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.WeightResolver.resolve">(profuse.models.ensemble.base.WeightResolver method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.resolve_structure_file_path">resolve_structure_file_path() (in module profuse.data.structural_utils)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.return_concat">return_concat (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.ru">ru (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.ru_w">ru_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="S" class="genindex-section">
+  <h2>S</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.s">s (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.s_w">s_w (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.save">save() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.save_annotations">save_annotations() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.save_backbone">save_backbone (profuse.models.encoders.sequence.esm.ESMEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.save_go_terms_to_ids">save_go_terms_to_ids() (profuse.data.dataset_manager.ProteinDatasetManager method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.save_parquet">save_parquet() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.save_protein_ids">save_protein_ids() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.save_sequences_as_fasta">save_sequences_as_fasta() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.go.sbert.SBertGOEncoder">SBertGOEncoder (class in profuse.models.encoders.go.sbert)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.MemberPrediction.score">score (profuse.models.ensemble.base.MemberPrediction attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.score_mode">score_mode (profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.score_mode">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.score_mode">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.scoring">scoring (profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.sequence">sequence (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.structural_utils.sequence_and_residue_idx_from_df">sequence_and_residue_idx_from_df() (in module profuse.data.structural_utils)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss.set_class_weight">set_class_weight() (profuse.models.losses.interlabelgo.InterLabelCompositeLoss method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss.set_pos_weight">set_pos_weight() (profuse.models.losses.classification.BCEWithLogitsPerClassPosWeightLoss method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.losses.interlabelgo.InterLabelCompositeLoss.set_pos_weight">(profuse.models.losses.interlabelgo.InterLabelCompositeLoss method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.shared_weights">shared_weights (profuse.models.fusion.mlp_fusion.MLPFusionConfig attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader.sifts_mappings">sifts_mappings() (profuse.data.downloaders.SIFTSDownloader method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SIFTSDownloader">SIFTSDownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.SiftsFiles">SiftsFiles (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.go.simple.SimpleGOEncoder">SimpleGOEncoder (class in profuse.models.encoders.go.simple)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.losses.fbeta.SoftFBetaLoss">SoftFBetaLoss (class in profuse.models.losses.fbeta)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.source">source (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.source_tag">source_tag (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMProteinEncoder.state_dict">state_dict() (profuse.models.encoders.sequence.esm.ESMProteinEncoder method)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader.STREAM_URL">STREAM_URL (profuse.data.downloaders.UniProtRestAPIDownloader attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo.structure_id">structure_id (profuse.data.dataset.StructureInfo attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.StructureInfo">StructureInfo (class in profuse.data.dataset)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.structures">structures (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.pooling.base.SumPooling">SumPooling (class in profuse.models.pooling.base)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="T" class="genindex-section">
+  <h2>T</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics.tau">tau (profuse.evaluation.schema.ThresholdMetrics attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.taxon_id">taxon_id (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.taxon_name">taxon_name (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base._BaseLabelSpaceCore.tensor_to_triples">tensor_to_triples() (profuse.models.ensemble.base._BaseLabelSpaceCore method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelSpacePolicy.tensor_to_triples">(profuse.models.ensemble.base.LabelSpacePolicy method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.term_bias_init">term_bias_init (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.term_bias_init">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.term_bias_init">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.term_bias_init">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.term_bias_num_terms">term_bias_num_terms (profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.term_bias_num_terms">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.term_bias_num_terms">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig attribute)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.term_bias_num_terms">(profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.GOAnnotation.term_id">term_id (profuse.data.dataset.GOAnnotation attribute)</a>
+</li>
+        <li><a href="modules/evaluation.html#profuse.evaluation.schema.ThresholdMetrics">ThresholdMetrics (class in profuse.evaluation.schema)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.to_dataframe">to_dataframe() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.encoders.sequence.esm.ESMEncoderConfig.to_kwargs">to_kwargs() (profuse.models.encoders.sequence.esm.ESMEncoderConfig method)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.to_kwargs">(profuse.models.encoders.structure.gnn.GNNEncoderConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusionConfig.to_kwargs">(profuse.models.fusion.base.BaseFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig.to_kwargs">(profuse.models.fusion.go_attention_fusion.GOAttentionFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig.to_kwargs">(profuse.models.fusion.go_global_fusion.GOGlobalProteinDecoderFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig.to_kwargs">(profuse.models.fusion.go_residue_attention_fusion.GOResidueAttentionFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig.to_kwargs">(profuse.models.fusion.go_residue_attention_fusion.GOResidueTorchAttentionFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig.to_kwargs">(profuse.models.fusion.go_residue_attention_fusion.GOTermBERTDecoderFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig.to_kwargs">(profuse.models.fusion.go_residue_attention_fusion.GOTermProteinDecoderFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.to_kwargs">(profuse.models.fusion.latent_fusion.LatentFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.fusion.mlp_fusion.MLPFusionConfig.to_kwargs">(profuse.models.fusion.mlp_fusion.MLPFusionConfig method)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.pooling.base.ReducePoolingConfig.to_kwargs">(profuse.models.pooling.base.ReducePoolingConfig method)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleCombiner.transductive">transductive (profuse.models.ensemble.base.EnsembleCombiner attribute)</a>
+
+        <ul>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.EnsembleModel.transductive">(profuse.models.ensemble.base.EnsembleModel property)</a>
+</li>
+          <li><a href="modules/models.html#profuse.models.ensemble.base.LabelDiffusionCombiner.transductive">(profuse.models.ensemble.base.LabelDiffusionCombiner attribute)</a>
+</li>
+        </ul></li>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinDataset.transform_labels">transform_labels() (profuse.data.dataset.ProteinDataset method)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.go.transformer_go.TransformerGOEncoder">TransformerGOEncoder (class in profuse.models.encoders.go.transformer_go)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="U" class="genindex-section">
+  <h2>U</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/data.html#profuse.data.dataset.ProteinRecord.uid">uid (profuse.data.dataset.ProteinRecord attribute)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtCurrentFastaDownloader">UniProtCurrentFastaDownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtDownloader">UniProtDownloader (class in profuse.data.downloaders)</a>
+</li>
+        <li><a href="modules/data.html#profuse.data.downloaders.UniProtRestAPIDownloader">UniProtRestAPIDownloader (class in profuse.data.downloaders)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.use_edge_features">use_edge_features (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.use_edge_weight">use_edge_weight (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.encoders.structure.gnn.GNNEncoderConfig.use_layernorm">use_layernorm (profuse.models.encoders.structure.gnn.GNNEncoderConfig attribute)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.latent_fusion.LatentFusionConfig.use_logit_scale">use_logit_scale (profuse.models.fusion.latent_fusion.LatentFusionConfig attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="V" class="genindex-section">
+  <h2>V</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.features.embedding_archive.EmbeddingArchiveSpec.validate">validate() (profuse.features.embedding_archive.EmbeddingArchiveSpec method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.fusion.base.BaseFusion.validate_inputs">validate_inputs() (profuse.models.fusion.base.BaseFusion method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="W" class="genindex-section">
+  <h2>W</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.WeightedSumCombiner">WeightedSumCombiner (class in profuse.models.ensemble.base)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.ensemble.base.WeightResolver">WeightResolver (class in profuse.models.ensemble.base)</a>
+</li>
+        <li><a href="modules/models.html#profuse.models.fusion.within_modality.WithinModalityFusion">WithinModalityFusion (class in profuse.models.fusion.within_modality)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="Z" class="genindex-section">
+  <h2>Z</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.encoders.base.zero_padded_residues">zero_padded_residues() (in module profuse.models.encoders.base)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="modules/models.html#profuse.models.losses.zlpr.ZLPRLoss">ZLPRLoss (class in profuse.models.losses.zlpr)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=01f34227"></script>
+    <script src="_static/doctools.js?v=9bcbadda"></script>
+    <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

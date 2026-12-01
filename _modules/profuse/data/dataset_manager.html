@@ -1,0 +1,935 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><link rel="index" title="Index" href="../../../genindex.html"><link rel="search" title="Search" href="../../../search.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 -->
+        <title>profuse.data.dataset_manager - profuse 0.1.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../../index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../../index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../../tutorials/index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/cafa5_dataset_creation.html">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/cafa6_dataset_creation.html">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/neural_model_training.html">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/plotting.html">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../../tutorials/dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../tutorials/split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../tutorials/evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <h1>Source code for profuse.data.dataset_manager</h1><div class="highlight"><pre>
+<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span><span class="p">,</span> <span class="n">DataLoader</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProteinDataset</span><span class="p">,</span> <span class="n">ProteinRecord</span><span class="p">,</span> <span class="n">OntologyAspect</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_cafa3</span><span class="p">,</span> <span class="n">load_cafa5</span><span class="p">,</span> <span class="n">load_cafa6</span><span class="p">,</span> <span class="n">load_cafa_auto</span><span class="p">,</span> <span class="n">load_pdbch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.io.loader_registry</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_loader</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.benchmarks.registry</span><span class="w"> </span><span class="kn">import</span> <span class="n">benchmark_registry</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.goontology</span><span class="w"> </span><span class="kn">import</span> <span class="n">GOOntology</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.label_space</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_dataset_metadata</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.benchmarks.downloader</span><span class="w"> </span><span class="kn">import</span> <span class="n">BenchmarkDownloader</span>
+
+<span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span>
+    <span class="n">level</span><span class="o">=</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">,</span>
+    <span class="nb">format</span><span class="o">=</span><span class="s1">'</span><span class="si">%(asctime)s</span><span class="s1"> - </span><span class="si">%(levelname)s</span><span class="s1"> - </span><span class="si">%(message)s</span><span class="s1">'</span>
+<span class="p">)</span>
+
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+<span class="n">DatasetFormat</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span>
+    <span class="s2">"cafa"</span><span class="p">,</span>
+    <span class="s2">"cafa3"</span><span class="p">,</span>
+    <span class="s2">"cafa4"</span><span class="p">,</span>
+    <span class="s2">"cafa5"</span><span class="p">,</span>
+    <span class="s2">"cafa6"</span><span class="p">,</span>
+    <span class="s2">"cafa_auto"</span><span class="p">,</span>
+    <span class="s2">"pdbch"</span><span class="p">,</span>
+    <span class="s2">"blast_knn"</span><span class="p">,</span>
+    <span class="s2">"json"</span><span class="p">,</span>
+    <span class="s2">"parquet"</span><span class="p">,</span>
+    <span class="s2">"hdf5"</span><span class="p">,</span>
+    <span class="s2">"lmdb"</span><span class="p">,</span>
+<span class="p">]</span>
+<span class="n">TestTargets</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"annotated"</span><span class="p">,</span> <span class="s2">"superset"</span><span class="p">]</span>
+
+<span class="c1"># =============================</span>
+<span class="c1"># Manager: owns data lifecycle</span>
+<span class="c1"># =============================</span>
+<div class="viewcode-block" id="ProteinDatasetManager">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">ProteinDatasetManager</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Owns dataset lifecycle (download → load → filter → label mapping).</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    source : Path | str</span>
+<span class="sd">        Either a local directory with the dataset, or a base directory where</span>
+<span class="sd">        the dataset will be downloaded/extracted.</span>
+<span class="sd">    format : {"cafa","cafa3","cafa4","cafa5","cafa6","pdbch","json","parquet","hdf5","lmdb",...}</span>
+<span class="sd">        Dataset format loader to use.</span>
+<span class="sd">    aspect : {"MFO","BPO","CCO"}</span>
+<span class="sd">        GO aspect filter applied after loading.</span>
+<span class="sd">    dataset_name : Optional[str]</span>
+<span class="sd">        If provided and `source` is empty/missing, use `BenchmarkDownloader` to</span>
+<span class="sd">        fetch this dataset name (e.g., "cafa5", "blast_knn"). The dataset will</span>
+<span class="sd">        be extracted under `source` and then loaded.</span>
+<span class="sd">    download_if_missing : bool</span>
+<span class="sd">        If True and dataset is missing locally, triggers download automatically</span>
+<span class="sd">        using `BenchmarkDownloader`.</span>
+<span class="sd">    transform_labels : bool</span>
+<span class="sd">        Transform labels to vectors in aspect label space.</span>
+<span class="sd">    num_classes : Optional[int]</span>
+<span class="sd">        If provided, validates the discovered label space size.</span>
+<span class="sd">    report_stats : bool</span>
+<span class="sd">        If True, reports dataset statistics after loading and processing.</span>
+<span class="sd">    support_threshold : Optional[int]</span>
+<span class="sd">        If provided, prunes GO terms with protein-level support below this threshold.</span>
+<span class="sd">    go_obo_path : Optional[Path]</span>
+<span class="sd">        Path to GO OBO file for annotation propagation.</span>
+<span class="sd">    filter_terms_to_ontology : bool</span>
+<span class="sd">        If True, removes GO annotations absent from the loaded OBO before</span>
+<span class="sd">        building the label map. This keeps labels compatible with OBO-derived</span>
+<span class="sd">        GO embedding archives.</span>
+<span class="sd">    """</span>
+
+<div class="viewcode-block" id="ProteinDatasetManager.__init__">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.__init__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="nb">format</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">DatasetFormat</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">aspect</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">OntologyAspect</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">dataset_name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> 
+        <span class="n">download_if_missing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">transform_labels</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">num_classes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">report_stats</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">support_threshold</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">go_obo_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">exclude_terms</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">exclude_generic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">filter_terms_to_ontology</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">test_targets</span><span class="p">:</span> <span class="n">TestTargets</span> <span class="o">=</span> <span class="s2">"annotated"</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">source</span><span class="p">)</span> <span class="k">if</span> <span class="n">source</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">format</span> <span class="o">=</span> <span class="nb">format</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">aspect</span> <span class="o">=</span> <span class="n">aspect</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span> <span class="o">=</span> <span class="n">dataset_name</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">download_if_missing</span> <span class="o">=</span> <span class="n">download_if_missing</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">transform_labels</span> <span class="o">=</span> <span class="n">transform_labels</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">num_classes</span> <span class="o">=</span> <span class="n">num_classes</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">report_stats</span> <span class="o">=</span> <span class="n">report_stats</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">go_obo_path</span><span class="p">)</span> <span class="k">if</span> <span class="n">go_obo_path</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">exclude_terms</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">exclude_terms</span> <span class="k">if</span> <span class="n">exclude_terms</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">exclude_generic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">exclude_generic</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">filter_terms_to_ontology</span> <span class="o">=</span> <span class="n">filter_terms_to_ontology</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span> <span class="o">=</span> <span class="n">support_threshold</span>  
+        <span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">:</span> <span class="n">TestTargets</span> <span class="o">=</span> <span class="n">test_targets</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">:</span> <span class="n">ProteinDataset</span> <span class="o">=</span> <span class="n">ProteinDataset</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span> <span class="o">=</span> <span class="kc">False</span></div>
+
+
+
+<div class="viewcode-block" id="ProteinDatasetManager.ensure_ready">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.ensure_ready">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">ensure_ready</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span><span class="p">:</span>
+            <span class="k">return</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_exists_locally</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">download_if_missing</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Dataset not found at </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="si">}</span><span class="s2">. "</span>
+                    <span class="sa">f</span><span class="s2">"Set download_if_missing=True and provide dataset_name to auto-fetch."</span>
+                <span class="p">)</span>
+            <span class="c1"># Get benchmarks directory from data utils if root is None</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_data_root</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">benchmarks_dir</span> <span class="o">=</span> <span class="n">get_data_root</span><span class="p">()</span> <span class="o">/</span> <span class="s2">"benchmarks"</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">benchmarks_dir</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span>
+            <span class="n">downloader_cls</span> <span class="o">=</span> <span class="n">BenchmarkDownloader</span>
+            <span class="k">if</span> <span class="n">downloader_cls</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.benchmarks.downloader</span><span class="w"> </span><span class="kn">import</span> <span class="n">BenchmarkDownloader</span> <span class="k">as</span> <span class="n">downloader_cls</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Dataset not found at </span><span class="si">%s</span><span class="s2"> — invoking BenchmarkDownloader('</span><span class="si">%s</span><span class="s2">')"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">)</span>
+            <span class="n">dl</span> <span class="o">=</span> <span class="n">downloader_cls</span><span class="p">(</span><span class="n">benchmarks_dir</span><span class="p">)</span>
+            <span class="n">extracted</span> <span class="o">=</span> <span class="n">dl</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">)</span>
+            <span class="c1"># For benchmarks, use the benchmark root directory (where files are actually located after flattening)</span>
+            <span class="c1"># not the extracted subdirectory path</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="o">=</span> <span class="n">benchmarks_dir</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">_load</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span> <span class="o">=</span> <span class="kc">True</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._base_uid">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._base_uid">[docs]</a>
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_base_uid</span><span class="p">(</span><span class="n">uid</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Normalize repeated IDs like `P12345_1` back to their source protein ID."""</span>
+        <span class="k">if</span> <span class="s2">"_"</span> <span class="ow">in</span> <span class="n">uid</span><span class="p">:</span>
+            <span class="n">stem</span><span class="p">,</span> <span class="n">suffix</span> <span class="o">=</span> <span class="n">uid</span><span class="o">.</span><span class="n">rsplit</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">suffix</span><span class="o">.</span><span class="n">isdigit</span><span class="p">():</span>
+                <span class="k">return</span> <span class="n">stem</span>
+        <span class="k">return</span> <span class="n">uid</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._records_from_split_ids">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._records_from_split_ids">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_records_from_split_ids</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">split</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">],</span>
+        <span class="n">split_ids</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+        <span class="n">source_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">ProteinRecord</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Match split IDs against record IDs, tolerating duplicated UID suffixes."""</span>
+        <span class="n">wanted</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span> <span class="k">for</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">split_ids</span><span class="p">}</span>
+        <span class="n">records</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">ProteinRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">uid</span><span class="p">,</span> <span class="n">record</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">records</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">base_uid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_base_uid</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">wanted</span> <span class="ow">or</span> <span class="n">base_uid</span> <span class="ow">in</span> <span class="n">wanted</span><span class="p">:</span>
+                <span class="n">record</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"split"</span><span class="p">,</span> <span class="n">split</span><span class="p">)</span>
+                <span class="n">records</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">record</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">records</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                <span class="s2">"Recovered split '</span><span class="si">%s</span><span class="s2">' from </span><span class="si">%s</span><span class="s2">: </span><span class="si">%d</span><span class="s2"> records"</span><span class="p">,</span>
+                <span class="n">split</span><span class="p">,</span>
+                <span class="n">source_name</span><span class="p">,</span>
+                <span class="nb">len</span><span class="p">(</span><span class="n">records</span><span class="p">),</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">records</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._split_ids_from_dataset_metadata">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._split_ids_from_dataset_metadata">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_split_ids_from_dataset_metadata</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">split</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Return split IDs from dataset-level metadata when available."""</span>
+        <span class="n">splits_meta</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"splits"</span><span class="p">,</span> <span class="p">{})</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="n">raw</span> <span class="o">=</span> <span class="n">splits_meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">split</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">raw</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[]</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="k">if</span> <span class="s2">"uids"</span> <span class="ow">in</span> <span class="n">raw</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">[</span><span class="s2">"uids"</span><span class="p">],</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">,</span> <span class="nb">set</span><span class="p">)):</span>
+                <span class="k">return</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span> <span class="k">for</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">raw</span><span class="p">[</span><span class="s2">"uids"</span><span class="p">]]</span>
+            <span class="k">return</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span> <span class="k">for</span> <span class="n">uid</span><span class="p">,</span> <span class="n">include</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">include</span><span class="p">]</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">,</span> <span class="nb">set</span><span class="p">)):</span>
+            <span class="k">return</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span> <span class="k">for</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">raw</span><span class="p">]</span>
+        <span class="k">return</span> <span class="p">[]</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._split_ids_from_file">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._split_ids_from_file">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_split_ids_from_file</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">split</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Read split IDs from `&lt;split&gt;.txt` when present beside the dataset."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[]</span>
+
+        <span class="n">split_file</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">is_dir</span><span class="p">()</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">parent</span><span class="p">)</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">split</span><span class="si">}</span><span class="s2">.txt"</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">split_file</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+            <span class="k">return</span> <span class="p">[]</span>
+
+        <span class="n">split_ids</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">with</span> <span class="n">split_file</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"r"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+                <span class="n">first_line</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">readline</span><span class="p">()</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+                <span class="n">f</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+
+                <span class="k">if</span> <span class="s2">","</span> <span class="ow">in</span> <span class="n">first_line</span> <span class="ow">and</span> <span class="n">first_line</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"uid"</span><span class="p">):</span>
+                    <span class="n">reader</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">reader</span><span class="p">:</span>
+                        <span class="n">uid</span> <span class="o">=</span> <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"uid"</span><span class="p">)</span>
+                        <span class="k">if</span> <span class="n">uid</span><span class="p">:</span>
+                            <span class="n">split_ids</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f</span><span class="p">:</span>
+                        <span class="n">line</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+                        <span class="k">if</span> <span class="n">line</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">line</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"#"</span><span class="p">):</span>
+                            <span class="n">split_ids</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">line</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Could not parse split file </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">split_file</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">return</span> <span class="p">[]</span>
+
+        <span class="k">return</span> <span class="n">split_ids</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager.get_split_records">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.get_split_records">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_split_records</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">split</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">ProteinRecord</span><span class="p">]:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">ensure_ready</span><span class="p">()</span>
+
+        <span class="n">direct</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">records</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"split"</span><span class="p">)</span> <span class="o">==</span> <span class="n">split</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">direct</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">direct</span>
+
+        <span class="n">from_metadata</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_ids_from_dataset_metadata</span><span class="p">(</span><span class="n">split</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">from_metadata</span><span class="p">:</span>
+            <span class="n">recovered</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_records_from_split_ids</span><span class="p">(</span><span class="n">split</span><span class="p">,</span> <span class="n">from_metadata</span><span class="p">,</span> <span class="s2">"dataset metadata"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">recovered</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">recovered</span>
+
+        <span class="n">from_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_ids_from_file</span><span class="p">(</span><span class="n">split</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">from_file</span><span class="p">:</span>
+            <span class="n">recovered</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_records_from_split_ids</span><span class="p">(</span><span class="n">split</span><span class="p">,</span> <span class="n">from_file</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">split</span><span class="si">}</span><span class="s2">.txt"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">recovered</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">recovered</span>
+
+        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+            <span class="s2">"No records found for split '</span><span class="si">%s</span><span class="s2">' via record metadata, dataset metadata, or split files"</span><span class="p">,</span>
+            <span class="n">split</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="p">[]</span></div>
+
+
+    <span class="c1"># TODO: check if this is needed</span>
+<div class="viewcode-block" id="ProteinDatasetManager.get_ids_and_labels">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.get_ids_and_labels">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_ids_and_labels</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">split</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"train"</span><span class="p">,</span><span class="s2">"val"</span><span class="p">,</span><span class="s2">"test"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">ensure_ready</span><span class="p">()</span>
+        <span class="n">recs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_split_records</span><span class="p">(</span><span class="n">split</span><span class="p">)</span>
+        <span class="n">ids</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span><span class="o">.</span><span class="n">uid</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">recs</span><span class="p">]</span>
+        <span class="n">labels</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">([</span><span class="n">r</span><span class="o">.</span><span class="n">labels</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">recs</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">ids</span><span class="p">,</span> <span class="n">labels</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager.id_mapping">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.id_mapping">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">id_mapping</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Return GO term → numeric id mapping after labels are transformed."""</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">transform_labels</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                <span class="s2">"transform_labels=False, so no GO term → id mapping is available."</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                <span class="s2">"Label mapping is empty. Make sure you have called `.load()` / "</span>
+                <span class="s2">"the method that builds labels before accessing id_mapping()."</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span></div>
+
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_exists_locally</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+            <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
+            <span class="k">return</span> <span class="nb">any</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">iterdir</span><span class="p">())</span>
+        <span class="k">return</span> <span class="kc">False</span>
+
+<div class="viewcode-block" id="ProteinDatasetManager._infer_local_format">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._infer_local_format">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_infer_local_format</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Infer dataset format from the local source path.</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+
+        <span class="n">path</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span>
+        <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+            <span class="n">suffix</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">suffix</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">suffix</span> <span class="o">==</span> <span class="s2">".json"</span><span class="p">:</span>
+                <span class="k">return</span> <span class="s2">"json"</span>
+            <span class="k">if</span> <span class="n">suffix</span> <span class="o">==</span> <span class="s2">".parquet"</span><span class="p">:</span>
+                <span class="k">return</span> <span class="s2">"parquet"</span>
+            <span class="k">if</span> <span class="n">suffix</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">".h5"</span><span class="p">,</span> <span class="s2">".hdf5"</span><span class="p">}:</span>
+                <span class="k">return</span> <span class="s2">"hdf5"</span>
+            <span class="k">if</span> <span class="n">suffix</span> <span class="o">==</span> <span class="s2">".lmdb"</span><span class="p">:</span>
+                <span class="k">return</span> <span class="s2">"lmdb"</span>
+            <span class="k">if</span> <span class="n">suffix</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">".fasta"</span><span class="p">,</span> <span class="s2">".fa"</span><span class="p">,</span> <span class="s2">".fas"</span><span class="p">}:</span>
+                <span class="k">return</span> <span class="s2">"cafa_auto"</span>
+            <span class="k">return</span> <span class="kc">None</span>
+
+        <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"data.mdb"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"lmdb"</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"dataset.lmdb"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"lmdb"</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"dataset.h5"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">or</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"dataset.hdf5"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"hdf5"</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"dataset.parquet"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"parquet"</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"dataset.json"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"json"</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_has_split_style_files</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+                <span class="k">return</span> <span class="s2">"split_proteins"</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"nrPDB-GO_annot.tsv"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"pdbch"</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"Train"</span> <span class="o">/</span> <span class="s2">"train_sequences.fasta"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="p">(</span><span class="n">path</span> <span class="o">/</span> <span class="s2">"Train"</span> <span class="o">/</span> <span class="s2">"train_terms.tsv"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="s2">"cafa_auto"</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._has_split_style_files">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._has_split_style_files">[docs]</a>
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_has_split_style_files</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Return True if any train/val/test pair of sequence+annotation files exists.</span>
+<span class="sd">        """</span>
+        <span class="k">for</span> <span class="n">split</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">):</span>
+            <span class="n">seq_file</span> <span class="o">=</span> <span class="n">root</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">split</span><span class="si">}</span><span class="s2">_sequences.fasta"</span>
+            <span class="n">ann_file</span> <span class="o">=</span> <span class="n">root</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">split</span><span class="si">}</span><span class="s2">_annotations.tsv"</span>
+            <span class="k">if</span> <span class="n">seq_file</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="n">ann_file</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">return</span> <span class="kc">False</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._load_split_style_dataset">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._load_split_style_dataset">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_split_style_dataset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">root</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ProteinDataset</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Load split-wise files:</span>
+<span class="sd">            &lt;split&gt;_sequences.fasta, &lt;split&gt;_annotations.tsv, and optional &lt;split&gt;.txt</span>
+<span class="sd">        using ProteinDataset.load_proteins.</span>
+<span class="sd">        """</span>
+        <span class="n">split_datasets</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ProteinDataset</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">split</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">):</span>
+            <span class="n">seq_file</span> <span class="o">=</span> <span class="n">root</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">split</span><span class="si">}</span><span class="s2">_sequences.fasta"</span>
+            <span class="n">ann_file</span> <span class="o">=</span> <span class="n">root</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">split</span><span class="si">}</span><span class="s2">_annotations.tsv"</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">seq_file</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="n">ann_file</span><span class="o">.</span><span class="n">exists</span><span class="p">()):</span>
+                <span class="k">continue</span>
+            <span class="n">split_datasets</span><span class="p">[</span><span class="n">split</span><span class="p">]</span> <span class="o">=</span> <span class="n">ProteinDataset</span><span class="o">.</span><span class="n">load_proteins</span><span class="p">(</span>
+                <span class="n">root</span><span class="o">=</span><span class="n">root</span><span class="p">,</span>
+                <span class="n">split</span><span class="o">=</span><span class="n">split</span><span class="p">,</span>
+                <span class="n">split_type</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">log_stats</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+            <span class="p">)</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">split_datasets</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"No split files found in </span><span class="si">{</span><span class="n">root</span><span class="si">}</span><span class="s2">. "</span>
+                <span class="sa">f</span><span class="s2">"Expected at least one pair of &lt;split&gt;_sequences.fasta and &lt;split&gt;_annotations.tsv."</span>
+            <span class="p">)</span>
+
+        <span class="n">merged</span> <span class="o">=</span> <span class="n">ProteinDataset</span><span class="p">()</span>
+        <span class="k">for</span> <span class="n">split</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"train"</span><span class="p">,</span> <span class="s2">"val"</span><span class="p">,</span> <span class="s2">"test"</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">split</span> <span class="ow">in</span> <span class="n">split_datasets</span><span class="p">:</span>
+                <span class="n">merged</span> <span class="o">=</span> <span class="n">merged</span> <span class="o">+</span> <span class="n">split_datasets</span><span class="p">[</span><span class="n">split</span><span class="p">]</span>
+
+        <span class="n">merged</span><span class="o">.</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"splits"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">split</span><span class="p">:</span> <span class="nb">set</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">records</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="k">for</span> <span class="n">split</span><span class="p">,</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">split_datasets</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+        <span class="p">}</span>
+        <span class="n">merged</span><span class="o">.</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"source_format"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"split_proteins"</span>
+        <span class="k">return</span> <span class="n">merged</span></div>
+
+
+<div class="viewcode-block" id="ProteinDatasetManager._load_by_format">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager._load_by_format">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_by_format</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">format_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ProteinDataset</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Load dataset for a specific format.</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="s2">"Dataset source path is not set."</span><span class="p">)</span>
+
+        <span class="n">fmt</span> <span class="o">=</span> <span class="n">format_name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+        <span class="n">source</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span>
+
+        <span class="k">if</span> <span class="n">fmt</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"json"</span><span class="p">,</span> <span class="s2">"parquet"</span><span class="p">,</span> <span class="s2">"hdf5"</span><span class="p">,</span> <span class="s2">"lmdb"</span><span class="p">}:</span>
+            <span class="n">ds</span> <span class="o">=</span> <span class="n">ProteinDataset</span><span class="p">()</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="n">fmt</span><span class="p">)</span>  <span class="c1"># type: ignore[arg-type]</span>
+            <span class="k">return</span> <span class="n">ds</span>
+
+        <span class="k">if</span> <span class="n">fmt</span> <span class="o">==</span> <span class="s2">"split_proteins"</span><span class="p">:</span>
+            <span class="n">split_root</span> <span class="o">=</span> <span class="n">source</span> <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">is_dir</span><span class="p">()</span> <span class="k">else</span> <span class="n">source</span><span class="o">.</span><span class="n">parent</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_split_style_dataset</span><span class="p">(</span><span class="n">split_root</span><span class="p">)</span>
+
+        <span class="n">specific_loaders</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">ProteinDataset</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s2">"cafa"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_cafa_auto</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">),</span>
+            <span class="s2">"cafa_auto"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_cafa_auto</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">),</span>
+            <span class="s2">"cafa3"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_cafa3</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">),</span>
+            <span class="s2">"cafa4"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_cafa_auto</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">),</span>  <span class="c1"># best-effort fallback</span>
+            <span class="s2">"cafa5"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_cafa5</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">),</span>
+            <span class="s2">"cafa6"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_cafa6</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">),</span>
+            <span class="s2">"pdbch"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">load_pdbch</span><span class="p">(</span><span class="n">p</span><span class="p">),</span>
+        <span class="p">}</span>
+        <span class="k">if</span> <span class="n">fmt</span> <span class="ow">in</span> <span class="n">specific_loaders</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">specific_loaders</span><span class="p">[</span><span class="n">fmt</span><span class="p">](</span><span class="nb">str</span><span class="p">(</span><span class="n">source</span><span class="p">))</span>
+
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">loader</span> <span class="o">=</span> <span class="n">get_loader</span><span class="p">(</span><span class="n">fmt</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unsupported format: </span><span class="si">{</span><span class="n">format_name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+        <span class="k">return</span> <span class="n">loader</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">source</span><span class="p">))</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Loading dataset </span><span class="si">%s</span><span class="s2"> with </span><span class="si">%s</span><span class="s2"> format from </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">format</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="s2">"Dataset source is not set."</span><span class="p">)</span>
+
+        <span class="n">dataset_metadata</span> <span class="o">=</span> <span class="n">load_dataset_metadata</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">dataset_metadata</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="s2">"support_threshold"</span> <span class="ow">in</span> <span class="n">dataset_metadata</span><span class="p">:</span>
+            <span class="n">metadata_support_threshold</span> <span class="o">=</span> <span class="n">dataset_metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"support_threshold"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">metadata_support_threshold</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">metadata_support_threshold</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">metadata_support_threshold</span><span class="p">)</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span> <span class="o">=</span> <span class="n">metadata_support_threshold</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                        <span class="s2">"Inferred support_threshold=</span><span class="si">%d</span><span class="s2"> from dataset metadata at </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span>
+                        <span class="n">metadata_support_threshold</span><span class="p">,</span>
+                        <span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">(),</span>
+                    <span class="p">)</span>
+                <span class="k">elif</span> <span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span><span class="p">)</span> <span class="o">!=</span> <span class="n">metadata_support_threshold</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="s2">"Configured support_threshold does not match local dataset metadata: "</span>
+                        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span><span class="si">}</span><span class="s2"> != </span><span class="si">{</span><span class="n">metadata_support_threshold</span><span class="si">}</span><span class="s2"> for </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="si">}</span><span class="s2">"</span>
+                    <span class="p">)</span>
+
+        <span class="n">dataset</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">ProteinDataset</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+
+        <span class="c1"># 1) If a known benchmark name is provided, prefer benchmark spec loading.</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">spec</span> <span class="o">=</span> <span class="n">benchmark_registry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="n">spec</span> <span class="o">=</span> <span class="kc">None</span>
+
+            <span class="k">if</span> <span class="n">spec</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">resolved_format</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">format</span> <span class="ow">or</span> <span class="n">spec</span><span class="o">.</span><span class="n">format</span><span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">spec</span><span class="o">.</span><span class="n">loader_fn</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Using benchmark loader_fn for dataset '</span><span class="si">%s</span><span class="s2">'"</span><span class="p">,</span> <span class="n">spec</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">spec</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"cafa3"</span><span class="p">,</span> <span class="s2">"cafa5"</span><span class="p">,</span> <span class="s2">"cafa6"</span><span class="p">}:</span>
+                        <span class="k">if</span> <span class="n">spec</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"cafa3"</span><span class="p">:</span>
+                            <span class="n">dataset</span> <span class="o">=</span> <span class="n">load_cafa3</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">)</span>
+                        <span class="k">elif</span> <span class="n">spec</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"cafa5"</span><span class="p">:</span>
+                            <span class="n">dataset</span> <span class="o">=</span> <span class="n">load_cafa5</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">)</span>
+                        <span class="k">else</span><span class="p">:</span>
+                            <span class="n">dataset</span> <span class="o">=</span> <span class="n">load_cafa6</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">,</span> <span class="n">test_targets</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">test_targets</span><span class="p">)</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="k">try</span><span class="p">:</span>
+                            <span class="n">dataset</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">loader_fn</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">)</span>
+                        <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
+                            <span class="n">dataset</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">loader_fn</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="p">))</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">resolved_format</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                        <span class="n">resolved_format</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_infer_local_format</span><span class="p">()</span>
+                    <span class="k">if</span> <span class="n">resolved_format</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                            <span class="sa">f</span><span class="s2">"Cannot determine format for benchmark '</span><span class="si">{</span><span class="n">spec</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">' at </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="si">}</span><span class="s2">."</span>
+                        <span class="p">)</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                        <span class="s2">"Benchmark '</span><span class="si">%s</span><span class="s2">' has no loader_fn; loading with format '</span><span class="si">%s</span><span class="s2">'"</span><span class="p">,</span>
+                        <span class="n">spec</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+                        <span class="n">resolved_format</span><span class="p">,</span>
+                    <span class="p">)</span>
+                    <span class="n">dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_by_format</span><span class="p">(</span><span class="n">resolved_format</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                    <span class="s2">"Benchmark '</span><span class="si">%s</span><span class="s2">' is not registered; falling back to local source loading."</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">,</span>
+                <span class="p">)</span>
+
+        <span class="c1"># 2) Local loading path (or fallback when benchmark is unregistered).</span>
+        <span class="k">if</span> <span class="n">dataset</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">resolved_format</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">format</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_infer_local_format</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">resolved_format</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Could not infer dataset format from source </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="si">}</span><span class="s2">. "</span>
+                    <span class="sa">f</span><span class="s2">"Set 'format' explicitly."</span>
+                <span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Loading local dataset with format '</span><span class="si">%s</span><span class="s2">'"</span><span class="p">,</span> <span class="n">resolved_format</span><span class="p">)</span>
+            <span class="n">dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_by_format</span><span class="p">(</span><span class="n">resolved_format</span><span class="p">)</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Dataset loaded with </span><span class="si">%d</span><span class="s2"> records"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">records</span><span class="p">))</span>
+         
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"go_obo_path from spec: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="p">)</span>
+        <span class="n">go_base</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">is_dir</span><span class="p">()</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">parent</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span> <span class="o">=</span> <span class="n">go_base</span> <span class="o">/</span> <span class="s2">"go-basic.obo"</span>
+        <span class="k">elif</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">():</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span> <span class="o">=</span> <span class="n">go_base</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span>
+
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"go_obo_path: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="p">)</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"go_obo_path exists: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="o">.</span><span class="n">exists</span><span class="p">())</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"GO OBO file provided at </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="si">}</span><span class="s2">, performing annotation aspect fixing and propagation."</span><span class="p">)</span>
+            <span class="c1"># Load GO ontology for propagation</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Loading GO ontology for annotation propagation..."</span><span class="p">)</span>
+   
+            <span class="n">go_ontology</span> <span class="o">=</span> <span class="n">GOOntology</span><span class="p">()</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">obo_file</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">go_obo_path</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">,</span> <span class="n">stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">align_go_aspects</span><span class="p">(</span><span class="n">go_ontology</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Fixed </span><span class="si">{</span><span class="n">stats</span><span class="p">[</span><span class="s1">'aspect_updates'</span><span class="p">]</span><span class="si">}</span><span class="s2"> annotation aspects"</span><span class="p">)</span>
+            <span class="c1"># Propagate (in place)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">,</span> <span class="n">stats_prop</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">propagate_go_annotations</span><span class="p">(</span><span class="n">go_ontology</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Updated </span><span class="si">{</span><span class="n">stats_prop</span><span class="p">[</span><span class="s1">'aspect_updates'</span><span class="p">]</span><span class="si">}</span><span class="s2"> annotations with corrected aspects"</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Excluding specified GO terms from dataset..."</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">filter_go_terms</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">exclude_terms</span><span class="p">,</span> <span class="n">exclude_generic</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">exclude_generic</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Excluded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">exclude_terms</span><span class="p">)</span><span class="si">}</span><span class="s2"> GO terms from dataset."</span><span class="p">)</span>
+
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">filter_terms_to_ontology</span><span class="p">:</span>
+                <span class="n">allowed_terms</span> <span class="o">=</span> <span class="n">go_ontology</span><span class="o">.</span><span class="n">terms</span><span class="p">()</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ontology_stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">filter_go_terms_to_allowed</span><span class="p">(</span>
+                    <span class="n">allowed_terms</span><span class="p">,</span>
+                    <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                    <span class="s2">"Filtered labels to OBO terms: removed </span><span class="si">%d</span><span class="s2"> annotations across </span><span class="si">%d</span><span class="s2"> terms; "</span>
+                    <span class="s2">"dropped </span><span class="si">%d</span><span class="s2"> proteins without remaining labels"</span><span class="p">,</span>
+                    <span class="n">ontology_stats</span><span class="p">[</span><span class="s2">"removed_annotations"</span><span class="p">],</span>
+                    <span class="n">ontology_stats</span><span class="p">[</span><span class="s2">"removed_terms"</span><span class="p">],</span>
+                    <span class="n">ontology_stats</span><span class="p">[</span><span class="s2">"dropped_records"</span><span class="p">],</span>
+                <span class="p">)</span>
+     
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Pruning low-support GO terms (protein-level support ≥ </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span><span class="si">}</span><span class="s2">)..."</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="p">,</span> <span class="n">stats_prune</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">prune_go_terms_by_support</span><span class="p">(</span><span class="n">min_support</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">support_threshold</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Removed </span><span class="si">{</span><span class="n">stats_prune</span><span class="p">[</span><span class="s1">'removed_terms'</span><span class="p">]</span><span class="si">}</span><span class="s2"> terms; kept </span><span class="si">{</span><span class="n">stats_prune</span><span class="p">[</span><span class="s1">'kept_terms'</span><span class="p">]</span><span class="si">}</span><span class="s2"> terms"</span><span class="p">)</span>
+                            
+ 
+
+        <span class="c1"># Filter by aspect and build label space mapping</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Filtering dataset by aspect: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">aspect</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">aspect</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">filter_by_aspect</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">aspect</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+       
+        <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">_log_statistics</span><span class="p">()</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Transforming labels"</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span> <span class="o">=</span> <span class="p">{</span><span class="n">t</span><span class="p">:</span> <span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">get_go_terms</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">aspect</span><span class="p">))}</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_classes</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_classes</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"num_classes=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">num_classes</span><span class="si">}</span><span class="s2"> != aspect label space size </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">num_classes</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Number of classes, setting to: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">num_classes</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">transform_labels</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">transform_labels</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">,</span> <span class="n">multi_hot</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">report_stats</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">_log_statistics</span><span class="p">()</span>
+
+<div class="viewcode-block" id="ProteinDatasetManager.save_go_terms_to_ids">
+<a class="viewcode-back" href="../../../modules/data.html#profuse.data.dataset_manager.ProteinDatasetManager.save_go_terms_to_ids">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">save_go_terms_to_ids</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Save the GO terms to IDs mapping to a file.</span>
+<span class="sd">        """</span>
+        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+            <span class="n">json</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">,</span> <span class="n">f</span><span class="p">)</span></div>
+</div>
+
+
+
+
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+
+    <span class="n">mgr</span> <span class="o">=</span> <span class="n">ProteinDatasetManager</span><span class="p">(</span>
+        <span class="nb">format</span><span class="o">=</span><span class="s2">"cafa5"</span><span class="p">,</span>
+        <span class="n">aspect</span><span class="o">=</span><span class="s2">"MFO"</span><span class="p">,</span>
+        <span class="n">dataset_name</span><span class="o">=</span><span class="s2">"profuse-cafa5"</span><span class="p">,</span>
+        <span class="n">download_if_missing</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">mgr</span><span class="o">.</span><span class="n">ensure_ready</span><span class="p">()</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Dataset loaded and ready."</span><span class="p">)</span>
+</pre></div>
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="../../../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../../../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../../_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

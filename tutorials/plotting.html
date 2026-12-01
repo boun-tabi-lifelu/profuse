@@ -1,0 +1,667 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Contributing" href="../contributing.html"><link rel="prev" title="Evaluation and Benchmarking" href="evaluation.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 -->
+        <title>Plotting - profuse 0.1.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa5_dataset_creation.html">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa6_dataset_creation.html">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="neural_model_training.html">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/tutorials/plotting.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="plotting">
+<h1>Plotting<a class="headerlink" href="#plotting" title="Link to this heading">¶</a></h1>
+<p>This page describes the evaluation plots, view-based plots, and plots of performance across similarity bins or GO term slices (depth, IC, frequency).</p>
+<section id="plots-written-by-plot">
+<h2>Plots written by <code class="docutils literal notranslate"><span class="pre">--plot</span></code><a class="headerlink" href="#plots-written-by-plot" title="Link to this heading">¶</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">--plot</span></code>, <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">evaluate</span></code> and <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">benchmark</span> <span class="pre">run</span></code> produce:</p>
+<ul class="simple">
+<li><p>Per-view plots for each saved evaluation directory.</p></li>
+<li><p>Precision-recall curves per ontology, with iso-F lines and the F_max point marked.</p></li>
+<li><p>IA-weighted precision-recall curves per ontology, when the evaluation used an IA file.</p></li>
+<li><p>Combined precision-recall curves across ontologies.</p></li>
+<li><p>Metric summaries such as Fmax, AUPR, and calibration-style grade metrics.</p></li>
+<li><p>Cross-view comparison plots when multiple views exist.</p></li>
+</ul>
+<p>Cross-view plots are generated automatically for:</p>
+<ul class="simple">
+<li><p>Protein subset views such as sequence-similarity bins from <code class="docutils literal notranslate"><span class="pre">--test-subset-manifest</span></code>.</p></li>
+<li><p>Term-slice views such as GO <code class="docutils literal notranslate"><span class="pre">depth</span></code>, <code class="docutils literal notranslate"><span class="pre">ic</span></code>, or <code class="docutils literal notranslate"><span class="pre">frequency</span></code> bins from <code class="docutils literal notranslate"><span class="pre">--term-filters</span></code>.</p></li>
+<li><p>Subset-specific term-slice views when both mechanisms are used together.</p></li>
+</ul>
+</section>
+<section id="output-layout">
+<h2>Output layout<a class="headerlink" href="#output-layout" title="Link to this heading">¶</a></h2>
+<p>For a plain evaluation:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>results/
+  plots/
+    pr_curves_MFO.png
+    pr_curves_MFO.pdf
+    pr_curves_BPO.png
+    pr_curves_BPO.pdf
+    pr_curves_CCO.png
+    pr_curves_CCO.pdf
+    pr_curves_weighted_MFO.png      # only with an IA file (also BPO, CCO; .pdf)
+    pr_curves_combined.png
+    pr_curves_combined.pdf
+    fmax_comparison.png
+    fmax_comparison.pdf
+    fmax_distribution.png
+    fmax_distribution.pdf
+    fmax_aupr_bar_plot.png
+    fmax_aupr_bar_plot.pdf
+    grade_metrics.png
+    grade_metrics.pdf
+</pre></div>
+</div>
+<p>For evaluations with multiple views:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>results/
+  All/
+  subset_seq_40/
+  subset_seq_50/
+  All_terms_depth_0_3/
+  All_terms_depth_3_max/
+  plots/
+    All/
+    subset_seq_40/
+    subset_seq_50/
+    All_terms_depth_0_3/
+    All_terms_depth_3_max/
+    views/
+      view_subset_fmax.png
+      view_subset_fmax.pdf
+      view_subset_aupr.png
+      view_subset_aupr.pdf
+      view_term_depth_fmax.png
+      view_term_depth_fmax.pdf
+</pre></div>
+</div>
+<p>Each figure is saved as both <code class="docutils literal notranslate"><span class="pre">.png</span></code> and <code class="docutils literal notranslate"><span class="pre">.pdf</span></code>.</p>
+</section>
+<section id="comparing-models-seeds-and-test-sets-profuse-plot-pr-curves">
+<h2>Comparing models, seeds and test sets: <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">plot-pr-curves</span></code><a class="headerlink" href="#comparing-models-seeds-and-test-sets-profuse-plot-pr-curves" title="Link to this heading">¶</a></h2>
+<p>The plots above show one evaluation directory at a time. <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">plot-pr-curves</span></code> draws several models on the same axes,
+averages repeated runs (seeds), and lays out several test sets side by side, from existing evaluation outputs. It reads
+each run’s <code class="docutils literal notranslate"><span class="pre">metrics_full.csv</span></code> and rescores nothing.</p>
+<ul class="simple">
+<li><p>Each curve has one point per decision threshold. The default variant is IA-weighted (<code class="docutils literal notranslate"><span class="pre">pr_w</span></code>/<code class="docutils literal notranslate"><span class="pre">rc_w</span></code>, the quantities
+behind F_max,w and AUPR_w); <code class="docutils literal notranslate"><span class="pre">--variant</span> <span class="pre">unweighted</span></code> and <code class="docutils literal notranslate"><span class="pre">--variant</span> <span class="pre">micro</span></code> are also available. The weighted columns
+exist only when the evaluation used an IA file, so choose <code class="docutils literal notranslate"><span class="pre">--variant</span> <span class="pre">unweighted</span></code> for runs evaluated without one.</p></li>
+<li><p>When a pattern matches several runs, their curve is the per-threshold mean of precision and recall, over the
+thresholds at which every run still covers at least one protein. Predictions are never averaged; each run is scored
+separately.</p></li>
+<li><p>The marker on a curve is the maximum-F point of the plotted curve.</p></li>
+<li><p>Each panel title gives the ontology and <code class="docutils literal notranslate"><span class="pre">n</span></code>, the number of proteins the curves are scored on. For the weighted
+variant these are the proteins with at least one positive-IA ground-truth term, which can be fewer than the
+unweighted count. <code class="docutils literal notranslate"><span class="pre">n</span></code> is left out, with a warning, when the models of a panel (or the runs of a model) differ.</p></li>
+<li><p>A <code class="docutils literal notranslate"><span class="pre">&lt;stem&gt;_summary.csv</span></code> written next to the figure gives, per model, ontology and test set: the number of runs and
+evaluated proteins, the mean and SD of the per-run F_max and AUPR, and the max-F point of the plotted curve.</p></li>
+<li><p>The summary also gives the coverage at F_max: the fraction of the evaluated proteins with at least one prediction
+at that threshold. <code class="docutils literal notranslate"><span class="pre">fmax_coverage_mean</span></code> and <code class="docutils literal notranslate"><span class="pre">fmax_coverage_sd</span></code> use each run’s own F_max threshold, and
+<code class="docutils literal notranslate"><span class="pre">curve_fmax_coverage</span></code> the max-F point of the plotted curve. Precision is averaged over the covered proteins only,
+so a method with low coverage (for example an alignment baseline on proteins without close homologs) has its
+precision computed on a subset of the test set.</p></li>
+<li><p>Figures use seaborn’s default theme (<code class="docutils literal notranslate"><span class="pre">darkgrid</span></code>) in its <code class="docutils literal notranslate"><span class="pre">paper</span></code> context.</p></li>
+</ul>
+<p>Comparison on one test set (patterns may use <code class="docutils literal notranslate"><span class="pre">{ontology}</span></code> and shell globs; one match per run):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>plot-pr-curves<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--run<span class="w"> </span><span class="s2">"BLASTp=scores/blastp/{ontology}/All"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--run<span class="w"> </span><span class="s2">"MLP=scores/mlp/seed*/{ontology}/All"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--run<span class="w"> </span><span class="s2">"CNN=scores/cnn/seed*/{ontology}/All"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-o<span class="w"> </span>figures/pr_curves.pdf
+</pre></div>
+</div>
+<p>Patterns are resolved against the current directory. Repeating a label adds its patterns to the same model.</p>
+<p>For several test sets, fixed colours, or a grouped legend, write a YAML spec. Its columns become panel columns and
+its ontologies become panel rows:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">variant</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">weighted</span>
+<span class="nt">ontologies</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">BPO</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CCO</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">MFO</span><span class="p p-Indicator">]</span>
+<span class="nt">columns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">profuse-cafa5 test</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">CAFA 5 NK</span><span class="p p-Indicator">]</span>
+<span class="nt">root</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">../outputs</span><span class="w">                     </span><span class="c1"># relative patterns resolve here (default: the spec's directory)</span>
+<span class="nt">legend_columns</span><span class="p">:</span><span class="w">                      </span><span class="c1"># optional; quote labels that contain commas</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"BLASTp"</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"MLP"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"CNN"</span><span class="p p-Indicator">]</span>
+<span class="nt">models</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BLASTp</span>
+<span class="w">    </span><span class="nt">style</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">color</span><span class="p">:</span><span class="w"> </span><span class="nv">black</span><span class="p p-Indicator">,</span><span class="nt"> linestyle</span><span class="p">:</span><span class="w"> </span><span class="s">"--"</span><span class="p p-Indicator">,</span><span class="nt"> marker</span><span class="p">:</span><span class="w"> </span><span class="nv">D</span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># optional: color, linestyle, marker, linewidth</span>
+<span class="w">    </span><span class="nt">runs</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">profuse-cafa5 test</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"scores/blastp/{ontology}/All"</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">CAFA 5 NK</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"nk/blastp/{ontology}"</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">MLP</span>
+<span class="w">    </span><span class="nt">runs</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">profuse-cafa5 test</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"scores/mlp/seed*/{ontology}/All"</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">CAFA 5 NK</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"nk/mlp_seed*/{ontology}"</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CNN</span>
+<span class="w">    </span><span class="nt">runs</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">profuse-cafa5 test</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"scores/cnn/seed*/{ontology}/All"</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">CAFA 5 NK</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"nk/cnn_seed*/{ontology}"</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>plot-pr-curves<span class="w"> </span>--spec<span class="w"> </span>figures/pr_curves.yaml<span class="w"> </span>-o<span class="w"> </span>figures/pr_curves.pdf
+</pre></div>
+</div>
+<p>Quote patterns that contain <code class="docutils literal notranslate"><span class="pre">{ontology}</span></code>: inside <code class="docutils literal notranslate"><span class="pre">[...]</span></code>, YAML would otherwise read <code class="docutils literal notranslate"><span class="pre">{</span></code> as the start of a mapping.</p>
+<ul class="simple">
+<li><p>Give the runs of every model the same way: a <code class="docutils literal notranslate"><span class="pre">{column:</span> <span class="pre">patterns}</span></code> mapping as above, or a plain list of patterns
+when there is a single test set. A model may leave out a column it was not evaluated on, but every column it names
+must be in <code class="docutils literal notranslate"><span class="pre">columns</span></code>.</p></li>
+<li><p>Models without an explicit style take the colours of seaborn’s default palette in order, with dash patterns and
+markers that repeat in a fixed order. With more than ten such models, evenly spaced hues are used instead.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">axes_style</span></code> (for example <code class="docutils literal notranslate"><span class="pre">whitegrid</span></code> or <code class="docutils literal notranslate"><span class="pre">ticks</span></code>) and <code class="docutils literal notranslate"><span class="pre">context</span></code> (for example <code class="docutils literal notranslate"><span class="pre">talk</span></code>) choose another seaborn style
+or context; <code class="docutils literal notranslate"><span class="pre">panel_width</span></code> sets the panel size in inches and <code class="docutils literal notranslate"><span class="pre">title</span></code> a figure title.</p></li>
+<li><p>Unknown keys, a model without <code class="docutils literal notranslate"><span class="pre">label</span></code> or <code class="docutils literal notranslate"><span class="pre">runs</span></code>, and a repeated label are reported as errors.</p></li>
+</ul>
+</section>
+<section id="cli-example-similarity-bin-plots">
+<h2>CLI example: similarity-bin plots<a class="headerlink" href="#cli-example-similarity-bin-plots" title="Link to this heading">¶</a></h2>
+<p>A test subset manifest defines view bins such as <code class="docutils literal notranslate"><span class="pre">seq_40</span></code> and <code class="docutils literal notranslate"><span class="pre">seq_50</span></code>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>benchmark<span class="w"> </span>run<span class="w"> </span>cafa3-s50<span class="w"> </span>predictions.tsv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--save-dir<span class="w"> </span>results/cafa3_similarity<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-subset-manifest<span class="w"> </span>data/benchmarks/cafa3-s50_seq_subsets/test.csv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-subset<span class="w"> </span>seq_40<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-subset<span class="w"> </span>seq_50<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--plot
+</pre></div>
+</div>
+<p>This produces:</p>
+<ul class="simple">
+<li><p>Per-view plots under <code class="docutils literal notranslate"><span class="pre">results/cafa3_similarity/plots/subset_seq_40/</span></code> and <code class="docutils literal notranslate"><span class="pre">.../subset_seq_50/</span></code></p></li>
+<li><p>A cross-view summary under <code class="docutils literal notranslate"><span class="pre">results/cafa3_similarity/plots/views/view_subset_fmax.*</span></code></p></li>
+</ul>
+</section>
+<section id="cli-example-go-depth-plots">
+<h2>CLI example: GO depth plots<a class="headerlink" href="#cli-example-go-depth-plots" title="Link to this heading">¶</a></h2>
+<p>Term filters define GO depth slices; both per-slice and cross-slice plots are generated.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>benchmark<span class="w"> </span>run<span class="w"> </span>cafa5<span class="w"> </span>predictions.tsv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--save-dir<span class="w"> </span>results/cafa5_depth<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--term-filters<span class="w"> </span><span class="s2">"depth:0-3;depth:3-6;depth:6-max"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--plot
+</pre></div>
+</div>
+<p>This produces:</p>
+<ul class="simple">
+<li><p>Slice-local plots under directories such as <code class="docutils literal notranslate"><span class="pre">results/cafa5_depth/plots/All_terms_depth_0_3/</span></code></p></li>
+<li><p>Cross-slice summaries under <code class="docutils literal notranslate"><span class="pre">results/cafa5_depth/plots/views/view_term_depth_fmax.*</span></code></p></li>
+</ul>
+<p>IC and frequency slices work the same way:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>--term-filters<span class="w"> </span><span class="s2">"ic:0-5;ic:5-max"</span>
+--term-filters<span class="w"> </span><span class="s2">"frequency:0-100;frequency:100-max"</span>
+</pre></div>
+</div>
+</section>
+<section id="combined-example-similarity-plus-go-depth">
+<h2>Combined example: similarity plus GO depth<a class="headerlink" href="#combined-example-similarity-plus-go-depth" title="Link to this heading">¶</a></h2>
+<p>Subset views and term-slice views can be combined in one evaluation.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>evaluate<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>data/benchmarks/cafa3-s50/dataset.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>predictions.tsv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--go-obo<span class="w"> </span>data/benchmarks/cafa3-s50/go-basic.obo<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-subset-manifest<span class="w"> </span>data/benchmarks/cafa3-s50_seq_subsets/test.csv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-subset<span class="w"> </span>seq_50<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--term-filters<span class="w"> </span><span class="s2">"depth:0-3;depth:3-max"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--save-dir<span class="w"> </span>results/cafa3_combo<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--plot
+</pre></div>
+</div>
+<p>This creates:</p>
+<ul class="simple">
+<li><p>Base plots for <code class="docutils literal notranslate"><span class="pre">All</span></code></p></li>
+<li><p>Subset plots for <code class="docutils literal notranslate"><span class="pre">subset_seq_50</span></code></p></li>
+<li><p>Term-slice plots for <code class="docutils literal notranslate"><span class="pre">All_terms_depth_*</span></code></p></li>
+<li><p>Subset-specific term-slice plots for <code class="docutils literal notranslate"><span class="pre">subset_seq_50_terms_depth_*</span></code></p></li>
+<li><p>Cross-view summaries under <code class="docutils literal notranslate"><span class="pre">results/cafa3_combo/plots/views/</span></code></p></li>
+</ul>
+</section>
+<section id="python-api">
+<h2>Python API<a class="headerlink" href="#python-api" title="Link to this heading">¶</a></h2>
+<section id="imports">
+<h3>Imports<a class="headerlink" href="#imports" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.evaluation.plotting</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">generate_all_plots</span><span class="p">,</span>
+    <span class="n">plot_pr_curves</span><span class="p">,</span>
+    <span class="n">plot_view_metric_comparison</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="generate-all-plots-from-an-existing-results-directory">
+<h3>Generate all plots from an existing results directory<a class="headerlink" href="#generate-all-plots-from-an-existing-results-directory" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">results_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"results/cafa3_similarity"</span><span class="p">)</span>
+<span class="n">saved</span> <span class="o">=</span> <span class="n">generate_all_plots</span><span class="p">(</span><span class="n">results_dir</span><span class="p">)</span>
+<span class="nb">sorted</span><span class="p">(</span><span class="n">saved</span><span class="p">)[:</span><span class="mi">10</span><span class="p">]</span>
+</pre></div>
+</div>
+</section>
+<section id="regenerate-only-precision-recall-curves">
+<h3>Regenerate only precision-recall curves<a class="headerlink" href="#regenerate-only-precision-recall-curves" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">plot_pr_curves</span><span class="p">(</span>
+    <span class="n">results_dir</span><span class="p">,</span>
+    <span class="n">ontologies</span><span class="o">=</span><span class="p">[</span><span class="s2">"MFO"</span><span class="p">,</span> <span class="s2">"BPO"</span><span class="p">,</span> <span class="s2">"CCO"</span><span class="p">],</span>
+    <span class="n">output_path</span><span class="o">=</span><span class="n">results_dir</span> <span class="o">/</span> <span class="s2">"plots"</span> <span class="o">/</span> <span class="s2">"pr_curves_MFO.png"</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>With a single ontology, the explicit <code class="docutils literal notranslate"><span class="pre">output_path</span></code> is used directly and both <code class="docutils literal notranslate"><span class="pre">.png</span></code> and <code class="docutils literal notranslate"><span class="pre">.pdf</span></code> variants are written.</p>
+</section>
+<section id="compare-models-and-seeds-on-one-figure">
+<h3>Compare models and seeds on one figure<a class="headerlink" href="#compare-models-and-seeds-on-one-figure" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">profuse.evaluation.pr_curves</span><span class="w"> </span><span class="kn">import</span> <span class="n">plot_pr_curve_grid</span>
+
+<span class="n">fig</span><span class="p">,</span> <span class="n">summary</span> <span class="o">=</span> <span class="n">plot_pr_curve_grid</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"MLP"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"scores/mlp/seed*/</span><span class="si">{ontology}</span><span class="s2">/All"</span><span class="p">],</span> <span class="s2">"CNN"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"scores/cnn/seed*/</span><span class="si">{ontology}</span><span class="s2">/All"</span><span class="p">]},</span>
+    <span class="n">ontologies</span><span class="o">=</span><span class="p">[</span><span class="s2">"BPO"</span><span class="p">,</span> <span class="s2">"CCO"</span><span class="p">,</span> <span class="s2">"MFO"</span><span class="p">],</span>
+    <span class="n">variant</span><span class="o">=</span><span class="s2">"weighted"</span><span class="p">,</span>
+    <span class="n">output_path</span><span class="o">=</span><span class="s2">"figures/pr_curves.png"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">summary</span><span class="p">[[</span><span class="s2">"model"</span><span class="p">,</span> <span class="s2">"ontology"</span><span class="p">,</span> <span class="s2">"n_runs"</span><span class="p">,</span> <span class="s2">"fmax_mean"</span><span class="p">,</span> <span class="s2">"fmax_sd"</span><span class="p">]]</span>
+</pre></div>
+</div>
+</section>
+<section id="compare-performance-across-similarity-views">
+<h3>Compare performance across similarity views<a class="headerlink" href="#compare-performance-across-similarity-views" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">plot_view_metric_comparison</span><span class="p">(</span>
+    <span class="n">results_dir</span><span class="p">,</span>
+    <span class="n">family</span><span class="o">=</span><span class="s2">"subset"</span><span class="p">,</span>
+    <span class="n">metric</span><span class="o">=</span><span class="s2">"f"</span><span class="p">,</span>
+    <span class="n">output_path</span><span class="o">=</span><span class="n">results_dir</span> <span class="o">/</span> <span class="s2">"plots"</span> <span class="o">/</span> <span class="s2">"views"</span> <span class="o">/</span> <span class="s2">"view_subset_fmax.png"</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="compare-performance-across-go-depth-slices">
+<h3>Compare performance across GO depth slices<a class="headerlink" href="#compare-performance-across-go-depth-slices" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">depth_results</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"results/cafa5_depth"</span><span class="p">)</span>
+
+<span class="n">plot_view_metric_comparison</span><span class="p">(</span>
+    <span class="n">depth_results</span><span class="p">,</span>
+    <span class="n">family</span><span class="o">=</span><span class="s2">"term_depth"</span><span class="p">,</span>
+    <span class="n">metric</span><span class="o">=</span><span class="s2">"f"</span><span class="p">,</span>
+    <span class="n">output_path</span><span class="o">=</span><span class="n">depth_results</span> <span class="o">/</span> <span class="s2">"plots"</span> <span class="o">/</span> <span class="s2">"views"</span> <span class="o">/</span> <span class="s2">"view_term_depth_fmax.png"</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="compare-aupr-across-go-depth-slices">
+<h3>Compare AUPR across GO depth slices<a class="headerlink" href="#compare-aupr-across-go-depth-slices" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">plot_view_metric_comparison</span><span class="p">(</span>
+    <span class="n">depth_results</span><span class="p">,</span>
+    <span class="n">family</span><span class="o">=</span><span class="s2">"term_depth"</span><span class="p">,</span>
+    <span class="n">metric</span><span class="o">=</span><span class="s2">"aupr"</span><span class="p">,</span>
+    <span class="n">output_path</span><span class="o">=</span><span class="n">depth_results</span> <span class="o">/</span> <span class="s2">"plots"</span> <span class="o">/</span> <span class="s2">"views"</span> <span class="o">/</span> <span class="s2">"view_term_depth_aupr.png"</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="views">
+<h2>Views<a class="headerlink" href="#views" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Subset views compare performance across sequence-similarity regimes or other protein-level partitions (<code class="docutils literal notranslate"><span class="pre">view_subset_fmax.*</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">depth</span></code> slices compare shallow and specific GO terms (<code class="docutils literal notranslate"><span class="pre">view_term_depth_fmax.*</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ic</span></code> slices compare common and information-rich annotations (<code class="docutils literal notranslate"><span class="pre">view_term_ic_fmax.*</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">frequency</span></code> slices group terms by training support.</p></li>
+</ul>
+<p>View plots are comparable only when the benchmark, OBO, IA source and threshold settings are the same.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="../contributing.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Contributing</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="evaluation.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Evaluation and Benchmarking</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Plotting</a><ul>
+<li><a class="reference internal" href="#plots-written-by-plot">Plots written by <code class="docutils literal notranslate"><span class="pre">--plot</span></code></a></li>
+<li><a class="reference internal" href="#output-layout">Output layout</a></li>
+<li><a class="reference internal" href="#comparing-models-seeds-and-test-sets-profuse-plot-pr-curves">Comparing models, seeds and test sets: <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">plot-pr-curves</span></code></a></li>
+<li><a class="reference internal" href="#cli-example-similarity-bin-plots">CLI example: similarity-bin plots</a></li>
+<li><a class="reference internal" href="#cli-example-go-depth-plots">CLI example: GO depth plots</a></li>
+<li><a class="reference internal" href="#combined-example-similarity-plus-go-depth">Combined example: similarity plus GO depth</a></li>
+<li><a class="reference internal" href="#python-api">Python API</a><ul>
+<li><a class="reference internal" href="#imports">Imports</a></li>
+<li><a class="reference internal" href="#generate-all-plots-from-an-existing-results-directory">Generate all plots from an existing results directory</a></li>
+<li><a class="reference internal" href="#regenerate-only-precision-recall-curves">Regenerate only precision-recall curves</a></li>
+<li><a class="reference internal" href="#compare-models-and-seeds-on-one-figure">Compare models and seeds on one figure</a></li>
+<li><a class="reference internal" href="#compare-performance-across-similarity-views">Compare performance across similarity views</a></li>
+<li><a class="reference internal" href="#compare-performance-across-go-depth-slices">Compare performance across GO depth slices</a></li>
+<li><a class="reference internal" href="#compare-aupr-across-go-depth-slices">Compare AUPR across GO depth slices</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#views">Views</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

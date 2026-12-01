@@ -1,0 +1,686 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Training Ensemble Models" href="ensemble_training.html"><link rel="prev" title="Training Alignment-Based Baselines" href="baseline_training.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 -->
+        <title>Training Neural Models - profuse 0.1.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa5_dataset_creation.html">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa6_dataset_creation.html">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="plotting.html">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/tutorials/neural_model_training.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="training-neural-models">
+<h1>Training Neural Models<a class="headerlink" href="#training-neural-models" title="Link to this heading">¶</a></h1>
+<p>Neural models are trained with <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">train</span></code>. A model can be specified in four ways:</p>
+<ul class="simple">
+<li><p>Hydra component/model configs</p></li>
+<li><p>Preset model configs (<code class="docutils literal notranslate"><span class="pre">*_preset.yaml</span></code>)</p></li>
+<li><p>Builder functions (<code class="docutils literal notranslate"><span class="pre">build_*</span></code>)</p></li>
+<li><p>Direct Python orchestration</p></li>
+</ul>
+<section id="training-entrypoint">
+<h2>Training entrypoint<a class="headerlink" href="#training-entrypoint" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">train</span> <span class="pre">model=&lt;model&gt;</span> <span class="pre">dataset=&lt;dataset&gt;</span> <span class="pre">[overrides]</span></code> takes Hydra overrides and is equivalent to <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">profuse.train</span></code>.</p>
+<p>Training config root: <code class="docutils literal notranslate"><span class="pre">profuse/conf/train.yaml</span></code></p>
+</section>
+<section id="model-components">
+<h2>Model components<a class="headerlink" href="#model-components" title="Link to this heading">¶</a></h2>
+<p>Most models are built from these components:</p>
+<ul class="simple">
+<li><p>Protein encoder</p></li>
+<li><p>Optional GO encoder</p></li>
+<li><p>Optional fusion module</p></li>
+<li><p>Pooling module</p></li>
+<li><p>Prediction head</p></li>
+<li><p>Optional featuriser / task transform</p></li>
+</ul>
+<p>Config sources:</p>
+<ul class="simple">
+<li><p>Library defaults: <code class="docutils literal notranslate"><span class="pre">profuse/conf/</span></code></p></li>
+<li><p>Experiment presets: <code class="docutils literal notranslate"><span class="pre">experiments/configs/</span></code></p></li>
+</ul>
+</section>
+<section id="model-construction">
+<h2>Model construction<a class="headerlink" href="#model-construction" title="Link to this heading">¶</a></h2>
+<p>The canonical constructor is <code class="docutils literal notranslate"><span class="pre">BaseModel.create(...)</span></code> (which calls <code class="docutils literal notranslate"><span class="pre">instantiate_model(...)</span></code>). It resolves the model, normalizes the config and looks up the model registry.</p>
+<p>Supported entrypoints:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">BaseModel.create(...)</span></code> with class or config references</p></li>
+<li><p>Direct model class construction</p></li>
+<li><p>Preset builders such as <code class="docutils literal notranslate"><span class="pre">build_protein_cnn(...)</span></code> and <code class="docutils literal notranslate"><span class="pre">build_embedding_mlp(...)</span></code></p></li>
+</ul>
+<p>Notes:</p>
+<ul class="simple">
+<li><p>For precomputed embeddings, the encoder and featuriser feature keys must match.</p></li>
+<li><p>When applying config overrides to a checkpoint, load it from its config.</p></li>
+<li><p>Preset builders wrap the full configs; use the full configs for complex overrides and for experiment tracking.</p></li>
+</ul>
+</section>
+<section id="hydra-model-configs">
+<h2>1) Hydra model configs<a class="headerlink" href="#hydra-model-configs" title="Link to this heading">¶</a></h2>
+<section id="deepgoplus-sequence-cnn">
+<h3>DeepGOPlus (sequence CNN)<a class="headerlink" href="#deepgoplus-sequence-cnn" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>deepgoplus<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>cafa3<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>deepgoplus_cafa3_mfo
+</pre></div>
+</div>
+</section>
+<section id="proteingofusion-cross-modal-protein-go">
+<h3>ProteinGOFusion (cross-modal protein + GO)<a class="headerlink" href="#proteingofusion-cross-modal-protein-go" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>protein_go_fusion_transformer<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>cafa3<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>BPO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>protein_go_fusion_transformer_cafa3_bpo
+</pre></div>
+</div>
+</section>
+<section id="structgnn-deepfri-style-structure-gnn">
+<h3>StructGNN (DeepFRI-style structure GNN)<a class="headerlink" href="#structgnn-deepfri-style-structure-gnn" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>structgnn<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>pdb<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>structgnn_pdb_mfo
+</pre></div>
+</div>
+</section>
+<section id="common-overrides">
+<h3>Common overrides<a class="headerlink" href="#common-overrides" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>deepgoplus<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>cafa3<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>CCO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>trainer.max_epochs<span class="o">=</span><span class="m">20</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.batch_size<span class="o">=</span><span class="m">128</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>+dataset.support_threshold<span class="o">=</span><span class="m">50</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>deepgoplus_s50_cco
+</pre></div>
+</div>
+</section>
+<section id="residue-precomputed-models">
+<h3>Residue-precomputed models<a class="headerlink" href="#residue-precomputed-models" title="Link to this heading">¶</a></h3>
+<p>For models that consume saved residue embeddings, <code class="docutils literal notranslate"><span class="pre">dataset.loader_profile=auto</span></code> resolves to a low-RAM loader configuration:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">num_workers=0</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">persistent_workers=false</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">prefetch_factor=null</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pin_memory=false</span></code></p></li>
+</ul>
+<p>For high-throughput shuffled training, use the <code class="docutils literal notranslate"><span class="pre">pt_files</span></code> residue backend on fast storage, in a separate <code class="docutils literal notranslate"><span class="pre">cache_dir</span></code>, with multiple DataLoader workers:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>deepgoplus_w_esm1b<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>profuse-cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>model.featuriser.cfg.precomputed_cfg.backend<span class="o">=</span>pt_files<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>model.featuriser.cfg.precomputed_cfg.cache_dir<span class="o">=</span><span class="nv">$RES_PT_STORE</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>model.featuriser.cfg.precomputed_cfg.base_name<span class="o">=</span>embeddings<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.loader_profile<span class="o">=</span>standard<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.num_workers<span class="o">=</span><span class="m">16</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.persistent_workers<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.prefetch_factor<span class="o">=</span><span class="m">4</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>deepgoplus_w_esm1b_mfo
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">dataset.loader_profile=standard</span></code> applies to any residue backend when host RAM allows more loader concurrency. The other residue backends (<code class="docutils literal notranslate"><span class="pre">hdf5</span></code>, <code class="docutils literal notranslate"><span class="pre">lmdb</span></code>, <code class="docutils literal notranslate"><span class="pre">memmap</span></code>, prebatched caches) are described in <a class="reference internal" href="embedding_creation.html"><span class="std std-doc">Embedding Creation</span></a>.</p>
+</section>
+</section>
+<section id="preset-configs-preset-yaml">
+<h2>2) Preset configs (<code class="docutils literal notranslate"><span class="pre">*_preset.yaml</span></code>)<a class="headerlink" href="#preset-configs-preset-yaml" title="Link to this heading">¶</a></h2>
+<p>Preset configs expose a reduced set of model parameters.</p>
+<p><code class="docutils literal notranslate"><span class="pre">experiments/configs/model/esm_precomputed_preset.yaml</span></code> is an MLP on precomputed protein embeddings (MeanPoolMLP in
+the paper). <a class="reference external" href="https://github.com/boun-tabi-lifelu/profuse/blob/main/experiments/README.md">experiments/README.md</a> builds its embedding store and trains it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="nv">model</span><span class="o">=</span>esm_precomputed_preset<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>profuse-cafa5<span class="w"> </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span>model.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>model.featuriser.precomputed_cfg.manifest_path<span class="o">=</span><span class="nv">$MEAN</span>/manifest.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>model.featuriser.precomputed_cfg.cache_dir<span class="o">=</span><span class="nv">$MEAN</span><span class="w"> </span>model.featuriser.precomputed_cfg.local_dir<span class="o">=</span><span class="nv">$MEAN</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>meanpoolmlp_mfo
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">$MEAN</span></code> is the directory of the protein embedding store.</p>
+</section>
+<section id="builder-functions-build">
+<h2>3) Builder functions (<code class="docutils literal notranslate"><span class="pre">build_*</span></code>)<a class="headerlink" href="#builder-functions-build" title="Link to this heading">¶</a></h2>
+<p>Python builders for preset-style model construction:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">build_protein_cnn</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">build_esm_mlp</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">build_protein_layer_fusion</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">build_embedding_mlp</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">build_protein_structure_gnn</span></code></p></li>
+</ul>
+<section id="example-proteincnn-builder">
+<h3>Example: ProteinCNN builder<a class="headerlink" href="#example-proteincnn-builder" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">profuse.models.sequential.protein_cnn</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProteinCNNPresetConfig</span><span class="p">,</span> <span class="n">build_protein_cnn</span>
+
+<span class="n">preset</span> <span class="o">=</span> <span class="n">ProteinCNNPresetConfig</span><span class="p">(</span>
+    <span class="n">nb_filters</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span>
+    <span class="n">min_kernel</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+    <span class="n">max_kernel</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span>
+    <span class="n">step</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+    <span class="n">num_classes</span><span class="o">=</span><span class="mi">7224</span><span class="p">,</span>
+    <span class="n">aspect</span><span class="o">=</span><span class="s2">"MFO"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">build_protein_cnn</span><span class="p">(</span><span class="n">preset</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="example-esm-mlp-builder">
+<h3>Example: ESM-MLP builder<a class="headerlink" href="#example-esm-mlp-builder" title="Link to this heading">¶</a></h3>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">profuse.models.sequential.esm_mlp</span><span class="w"> </span><span class="kn">import</span> <span class="n">ESMMLPPresetConfig</span><span class="p">,</span> <span class="n">build_esm_mlp</span>
+
+<span class="n">preset</span> <span class="o">=</span> <span class="n">ESMMLPPresetConfig</span><span class="p">(</span>
+    <span class="n">esm_model</span><span class="o">=</span><span class="s2">"ESM-2-8M"</span><span class="p">,</span>
+    <span class="n">pooling</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">,</span>
+    <span class="n">num_classes</span><span class="o">=</span><span class="mi">7224</span><span class="p">,</span>
+    <span class="n">aspect</span><span class="o">=</span><span class="s2">"MFO"</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">build_esm_mlp</span><span class="p">(</span><span class="n">preset</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="direct-python-orchestration">
+<h2>4) Direct Python orchestration<a class="headerlink" href="#direct-python-orchestration" title="Link to this heading">¶</a></h2>
+<p>Configs can also be composed in Python with Hydra’s compose API, which applies the defaults list of <code class="docutils literal notranslate"><span class="pre">train.yaml</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">hydra</span><span class="w"> </span><span class="kn">import</span> <span class="n">compose</span><span class="p">,</span> <span class="n">initialize_config_dir</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">omegaconf</span><span class="w"> </span><span class="kn">import</span> <span class="n">OmegaConf</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pytorch_lightning</span><span class="w"> </span><span class="kn">import</span> <span class="n">Trainer</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">profuse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.data.modules.datamodule</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProteinDataModule</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.models.lightning_module</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseLightningModule</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">profuse.utils.hydra_plugins</span><span class="w"> </span><span class="kn">import</span> <span class="n">register_experiments_searchpath</span>
+
+<span class="n">register_experiments_searchpath</span><span class="p">()</span>  <span class="c1"># adds experiments/configs (e.g. model=deepgoplus) to the search path</span>
+<span class="n">config_dir</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">profuse</span><span class="o">.</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="s2">"conf"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">initialize_config_dir</span><span class="p">(</span><span class="n">config_dir</span><span class="o">=</span><span class="n">config_dir</span><span class="p">,</span> <span class="n">version_base</span><span class="o">=</span><span class="s2">"1.1"</span><span class="p">):</span>
+    <span class="n">cfg</span> <span class="o">=</span> <span class="n">compose</span><span class="p">(</span>
+        <span class="n">config_name</span><span class="o">=</span><span class="s2">"train"</span><span class="p">,</span>
+        <span class="n">overrides</span><span class="o">=</span><span class="p">[</span><span class="s2">"model=deepgoplus"</span><span class="p">,</span> <span class="s2">"dataset=cafa3"</span><span class="p">,</span> <span class="s2">"dataset.aspect=MFO"</span><span class="p">,</span>
+                   <span class="s2">"exp_name=deepgoplus_python_api"</span><span class="p">,</span>
+                   <span class="c1"># logger and callback configs use ${hydra:run.dir}, which only `profuse train` sets</span>
+                   <span class="s2">"~logger"</span><span class="p">,</span> <span class="s2">"~callbacks"</span><span class="p">],</span>
+    <span class="p">)</span>
+
+<span class="n">loader</span> <span class="o">=</span> <span class="n">ProteinDataModule</span><span class="p">(</span><span class="o">**</span><span class="n">OmegaConf</span><span class="o">.</span><span class="n">to_container</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span><span class="p">,</span> <span class="n">resolve</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">loader</span><span class="o">.</span><span class="n">setup</span><span class="p">()</span>
+
+<span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">num_classes</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span><span class="o">.</span><span class="n">num_classes</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">loader</span><span class="o">.</span><span class="n">mgr</span><span class="o">.</span><span class="n">go_terms_to_ids</span><span class="p">)</span>
+
+<span class="n">module</span> <span class="o">=</span> <span class="n">BaseLightningModule</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
+<span class="n">module</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">bind_dataset</span><span class="p">(</span><span class="n">loader</span><span class="o">.</span><span class="n">mgr</span><span class="p">)</span>
+
+<span class="n">trainer</span> <span class="o">=</span> <span class="n">Trainer</span><span class="p">(</span><span class="o">**</span><span class="n">cfg</span><span class="o">.</span><span class="n">trainer</span><span class="p">)</span>
+<span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">loader</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="component-level-model-config">
+<h2>Component-level model config<a class="headerlink" href="#component-level-model-config" title="Link to this heading">¶</a></h2>
+<p>Create <code class="docutils literal notranslate"><span class="pre">experiments/configs/model/my_model.yaml</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">defaults</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">/pooling@pooling</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mean</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">/prediction_head@heads</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mlp_small</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">_self_</span>
+
+<span class="nt">_target_</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">profuse.models.base_model.BaseModel</span>
+
+<span class="nt">protein_encoder</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">_target_</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">profuse.models.encoders.sequence.esm.ESMProteinEncoder</span>
+<span class="w">  </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ESM-2-8M</span>
+<span class="w">  </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">~/.cache/profuse/esm</span>
+<span class="w">  </span><span class="nt">finetune</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<span class="w">  </span><span class="nt">layers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+
+<span class="nt">go_encoder</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+<span class="nt">fusion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+<span class="nt">featuriser</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+<span class="nt">go_featuriser</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+<span class="nt">task_transform</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">null</span>
+</pre></div>
+</div>
+<p>Train it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="nv">model</span><span class="o">=</span>my_model<span class="w"> </span><span class="nv">dataset</span><span class="o">=</span>cafa3<span class="w"> </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="nv">exp_name</span><span class="o">=</span>my_model_run
+</pre></div>
+</div>
+</section>
+<section id="saving-models-locally-or-to-the-hf-hub-and-inference">
+<h2>Saving models locally or to the HF Hub, and inference<a class="headerlink" href="#saving-models-locally-or-to-the-hf-hub-and-inference" title="Link to this heading">¶</a></h2>
+<section id="save-locally-only">
+<h3>Save locally only<a class="headerlink" href="#save-locally-only" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>deepgoplus<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>cafa3<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>deepgoplus_cafa3_mfo<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.enabled<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.save_local<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.push_to_hub<span class="o">=</span><span class="nb">false</span>
+</pre></div>
+</div>
+</section>
+<section id="push-to-hf-hub">
+<h3>Push to HF Hub<a class="headerlink" href="#push-to-hf-hub" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>train<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">model</span><span class="o">=</span>deepgoplus<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">dataset</span><span class="o">=</span>cafa3<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>dataset.aspect<span class="o">=</span>MFO<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="nv">exp_name</span><span class="o">=</span>deepgoplus_cafa3_mfo<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.enabled<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.save_local<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.push_to_hub<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.repo_id<span class="o">=</span>your-org/profuse-deepgoplus-cafa3-mfo<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.private<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>save_model.token<span class="o">=</span><span class="si">${</span><span class="nv">HF_TOKEN</span><span class="si">}</span>
+</pre></div>
+</div>
+</section>
+<section id="run-inference-from-an-hf-hub-model">
+<h3>Run inference from an HF Hub model<a class="headerlink" href="#run-inference-from-an-hf-hub-model" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>inference<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>inference.model_source<span class="o">=</span>hf<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>inference.hf_repo_id<span class="o">=</span>your-org/profuse-deepgoplus-cafa3-mfo<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>inference.source<span class="o">=</span>fasta<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>inference.fasta_path<span class="o">=</span>data/queries.fasta<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>inference.output_csv<span class="o">=</span>predictions_hf.csv
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">inference.hf_repo_id</span></code> takes a Hugging Face repo id, for example <code class="docutils literal notranslate"><span class="pre">organization-name/model-name</span></code>.</p>
+<p>The HF loader accepts two artifact layouts:</p>
+<ul class="simple">
+<li><p>Hub layout: <code class="docutils literal notranslate"><span class="pre">config.json</span></code> + <code class="docutils literal notranslate"><span class="pre">pytorch_model.safetensors</span></code></p></li>
+<li><p>BaseModel layout: <code class="docutils literal notranslate"><span class="pre">config.yaml</span></code> + <code class="docutils literal notranslate"><span class="pre">model.pt</span></code></p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">save_pretrained()</span></code> / <code class="docutils literal notranslate"><span class="pre">push_to_hub()</span></code> write the Hub layout, which stores the Hub config payload, including <code class="docutils literal notranslate"><span class="pre">model_key</span></code> for registry-based reconstruction; use it for shared models.</p>
+<p>For dataset-based inference with <code class="docutils literal notranslate"><span class="pre">model_source=hf</span></code>, set <code class="docutils literal notranslate"><span class="pre">inference.dataset=...</span></code> explicitly, since there is no local training <code class="docutils literal notranslate"><span class="pre">config.yaml</span></code> to fall back on.</p>
+</section>
+</section>
+<section id="evaluating-trained-models">
+<h2>Evaluating trained models<a class="headerlink" href="#evaluating-trained-models" title="Link to this heading">¶</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">cfg.test=true</span></code> (the default in <code class="docutils literal notranslate"><span class="pre">train.yaml</span></code>), predictions are saved under the run outputs after training.</p>
+<p>Evaluate on a registered benchmark:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>benchmark<span class="w"> </span>run<span class="w"> </span>cafa3<span class="w"> </span>predictions/cafa3/deepgoplus_s50/predictions_MFO_deepgoplus_s50.csv<span class="w"> </span>--save-dir<span class="w"> </span>results/cafa3/deepgoplus_s50/mfo
+</pre></div>
+</div>
+<p>Evaluate with a custom ground-truth path:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>evaluate<span class="w"> </span>data/benchmarks/cafa3/dataset.json<span class="w"> </span>predictions/my_predictions.csv<span class="w"> </span>--save-dir<span class="w"> </span>results/custom_eval
+</pre></div>
+</div>
+<p>See <a class="reference internal" href="evaluation.html"><span class="std std-doc">Evaluation</span></a> for the evaluation options.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="ensemble_training.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Training Ensemble Models</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="baseline_training.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Training Alignment-Based Baselines</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Training Neural Models</a><ul>
+<li><a class="reference internal" href="#training-entrypoint">Training entrypoint</a></li>
+<li><a class="reference internal" href="#model-components">Model components</a></li>
+<li><a class="reference internal" href="#model-construction">Model construction</a></li>
+<li><a class="reference internal" href="#hydra-model-configs">1) Hydra model configs</a><ul>
+<li><a class="reference internal" href="#deepgoplus-sequence-cnn">DeepGOPlus (sequence CNN)</a></li>
+<li><a class="reference internal" href="#proteingofusion-cross-modal-protein-go">ProteinGOFusion (cross-modal protein + GO)</a></li>
+<li><a class="reference internal" href="#structgnn-deepfri-style-structure-gnn">StructGNN (DeepFRI-style structure GNN)</a></li>
+<li><a class="reference internal" href="#common-overrides">Common overrides</a></li>
+<li><a class="reference internal" href="#residue-precomputed-models">Residue-precomputed models</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#preset-configs-preset-yaml">2) Preset configs (<code class="docutils literal notranslate"><span class="pre">*_preset.yaml</span></code>)</a></li>
+<li><a class="reference internal" href="#builder-functions-build">3) Builder functions (<code class="docutils literal notranslate"><span class="pre">build_*</span></code>)</a><ul>
+<li><a class="reference internal" href="#example-proteincnn-builder">Example: ProteinCNN builder</a></li>
+<li><a class="reference internal" href="#example-esm-mlp-builder">Example: ESM-MLP builder</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#direct-python-orchestration">4) Direct Python orchestration</a></li>
+<li><a class="reference internal" href="#component-level-model-config">Component-level model config</a></li>
+<li><a class="reference internal" href="#saving-models-locally-or-to-the-hf-hub-and-inference">Saving models locally or to the HF Hub, and inference</a><ul>
+<li><a class="reference internal" href="#save-locally-only">Save locally only</a></li>
+<li><a class="reference internal" href="#push-to-hf-hub">Push to HF Hub</a></li>
+<li><a class="reference internal" href="#run-inference-from-an-hf-hub-model">Run inference from an HF Hub model</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#evaluating-trained-models">Evaluating trained models</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

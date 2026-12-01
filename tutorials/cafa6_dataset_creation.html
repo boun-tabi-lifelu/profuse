@@ -1,0 +1,604 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Training Alignment-Based Baselines" href="baseline_training.html"><link rel="prev" title="Generating the CAFA5 Dataset with profuse" href="cafa5_dataset_creation.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 -->
+        <title>CAFA6 Datasets with profuse - profuse 0.1.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa5_dataset_creation.html">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="neural_model_training.html">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="plotting.html">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/tutorials/cafa6_dataset_creation.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="cafa6-datasets-with-profuse">
+<h1>CAFA6 Datasets with profuse<a class="headerlink" href="#cafa6-datasets-with-profuse" title="Link to this heading">¶</a></h1>
+<p>profuse provides two CAFA6 benchmarks, both in the standard split layout written by <code class="docutils literal notranslate"><span class="pre">create-split</span></code>
+(<code class="docutils literal notranslate"><span class="pre">train</span></code>/<code class="docutils literal notranslate"><span class="pre">val</span></code>/<code class="docutils literal notranslate"><span class="pre">test</span></code> files plus test subsets and a <code class="docutils literal notranslate"><span class="pre">test.csv</span></code> manifest):</p>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">cafa6</span></code></strong>: the official CAFA6 data. The Kaggle training set and the organizers’ May 2026 ground
+truth, with the No/Limited/Partial Knowledge (NK/LK/PK) settings as test subsets.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">profuse-cafa6</span></code></strong>: a temporal benchmark built with the CAFA5 pipeline on the CAFA6 timeline (GOA
+226 → 229 → 232), with NK/LK validation and test sets.</p></li>
+</ul>
+<p>The official files are converted by a data-preparation script; <code class="docutils literal notranslate"><span class="pre">profuse-cafa6</span></code> is built by the general
+dataset and split creation from configuration files.</p>
+<section id="cafa6-timeline-and-data-sources">
+<h2>CAFA6 timeline and data sources<a class="headerlink" href="#cafa6-timeline-and-data-sources" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Date</p></th>
+<th class="head"><p>Event</p></th>
+<th class="head"><p>Source</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>2025-06-18</p></td>
+<td><p>Training annotations and test superset: UniProtKB/Swiss-Prot <strong>2025_03</strong>, GO <strong>2025-06-01</strong></p></td>
+<td><p>Kaggle data page</p></td>
+</tr>
+<tr class="row-odd"><td><p>2025-10-15</p></td>
+<td><p>Competition launch</p></td>
+<td><p>Kaggle</p></td>
+</tr>
+<tr class="row-even"><td><p>2025-12-04</p></td>
+<td><p>Known annotations cutoff (t0): UniProt-GOA <strong>229</strong></p></td>
+<td><p>figshare README</p></td>
+</tr>
+<tr class="row-odd"><td><p>2026-01-28</p></td>
+<td><p>Known annotations cutoff (t0): Swiss-Prot <strong>2026_01</strong></p></td>
+<td><p>figshare README</p></td>
+</tr>
+<tr class="row-even"><td><p>2026-02-02</p></td>
+<td><p>Submission deadline</p></td>
+<td><p>Kaggle</p></td>
+</tr>
+<tr class="row-odd"><td><p>2026-04-30</p></td>
+<td><p>Ground truth (t1): UniProt-GOA <strong>232</strong></p></td>
+<td><p>figshare README</p></td>
+</tr>
+<tr class="row-even"><td><p>2026-06-01</p></td>
+<td><p>Final evaluation</p></td>
+<td><p>Kaggle</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<ul class="simple">
+<li><p>Kaggle: <a class="reference external" href="https://www.kaggle.com/competitions/cafa-6-protein-function-prediction/data">https://www.kaggle.com/competitions/cafa-6-protein-function-prediction/data</a> (CC BY-SA 4.0)</p></li>
+<li><p>Final evaluation data: <a class="reference external" href="https://figshare.com/articles/dataset/CAFA6_Kaggle_Evaluation_Data/32861969">https://figshare.com/articles/dataset/CAFA6_Kaggle_Evaluation_Data/32861969</a>
+(DOI <code class="docutils literal notranslate"><span class="pre">10.6084/m9.figshare.32861969</span></code>, CC BY 4.0)</p></li>
+</ul>
+<p>The training set holds proteins with experimental, high-throughput, TAS or IC annotations from
+eukaryotes and 14 selected prokaryotes. The test superset holds the Swiss-Prot proteins of the same taxa
+(224,309 proteins). The ground truth holds new annotations gained between t0 and t1 by the 224,121
+superset proteins whose sequence did not change. Only terms present in both the frozen graph and the t1
+graph (the terms of interest) are scored. UniProtKB-SubCell and RHEA annotations are excluded.</p>
+</section>
+<section id="official-cafa6-benchmark-cafa6">
+<h2>Official CAFA6 benchmark (<code class="docutils literal notranslate"><span class="pre">cafa6</span></code>)<a class="headerlink" href="#official-cafa6-benchmark-cafa6" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>download-dataset<span class="w"> </span>--benchmark<span class="w"> </span>cafa6
+</pre></div>
+</div>
+<section id="building-it-from-the-original-files">
+<h3>Building it from the original files<a class="headerlink" href="#building-it-from-the-original-files" title="Link to this heading">¶</a></h3>
+<p>The original files are kept unchanged under <code class="docutils literal notranslate"><span class="pre">data/raw/cafa6/</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>data/raw/cafa6/
+├── kaggle/     # Kaggle competition data (Train/, Test/, go-basic.obo, IA.tsv, ...)
+└── figshare/   # organizers' final-evaluation files (May2026_groundtruth_*.tsv, IA.tsv, ...)
+</pre></div>
+</div>
+<p>Download the Kaggle data with your Kaggle account (you must accept the competition rules first), then
+run the preparation script. It downloads the figshare files, checks their MD5s and writes the benchmark:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>kaggle<span class="w"> </span>competitions<span class="w"> </span>download<span class="w"> </span>-c<span class="w"> </span>cafa-6-protein-function-prediction
+python<span class="w"> </span>experiments/scripts/prepare_cafa6.py<span class="w"> </span>--kaggle<span class="w"> </span>cafa-6-protein-function-prediction.zip
+
+<span class="c1"># also write the release archives cafa6.zip and cafa6-raw.zip</span>
+python<span class="w"> </span>experiments/scripts/prepare_cafa6.py<span class="w"> </span>--package<span class="w"> </span>dist/
+</pre></div>
+</div>
+</section>
+<section id="layout">
+<h3>Layout<a class="headerlink" href="#layout" title="Link to this heading">¶</a></h3>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>data/benchmarks/cafa6/
+├── train.txt, train_annotations.tsv, train_sequences.fasta   # Kaggle training set
+├── val.txt, val_annotations.tsv, val_sequences.fasta         # empty: CAFA6 has no validation set
+├── test.txt, test_annotations.tsv, test_sequences.fasta      # NK + LK + PK ground truth
+├── test_NK*, test_LK*, test_PK*                              # one setting each
+├── test.csv                                                  # subset manifest (uid, LK, NK, PK)
+├── test_PK_known_annotations.tsv                             # annotations public at t0 (PK only)
+├── go-basic.obo, IA.tsv                                      # organizers' graph and IA weights
+├── terms_of_interest.txt, excluded_terms.txt                 # scored terms / the rest of the graph
+├── superset.txt, superset_sequences.fasta                    # Kaggle test superset
+└── metadata.json                                             # sources, checksums, counts
+</pre></div>
+</div>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head text-right"><p>Proteins</p></th>
+<th class="head text-right"><p>MFO</p></th>
+<th class="head text-right"><p>BPO</p></th>
+<th class="head text-right"><p>CCO</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>NK</p></td>
+<td class="text-right"><p>749</p></td>
+<td class="text-right"><p>578</p></td>
+<td class="text-right"><p>155</p></td>
+<td class="text-right"><p>112</p></td>
+</tr>
+<tr class="row-odd"><td><p>LK</p></td>
+<td class="text-right"><p>485</p></td>
+<td class="text-right"><p>193</p></td>
+<td class="text-right"><p>198</p></td>
+<td class="text-right"><p>138</p></td>
+</tr>
+<tr class="row-even"><td><p>PK</p></td>
+<td class="text-right"><p>6,951</p></td>
+<td class="text-right"><p>1,837</p></td>
+<td class="text-right"><p>3,046</p></td>
+<td class="text-right"><p>2,716</p></td>
+</tr>
+<tr class="row-odd"><td><p>All</p></td>
+<td class="text-right"><p>8,023</p></td>
+<td class="text-right"><p>2,608</p></td>
+<td class="text-right"><p>3,399</p></td>
+<td class="text-right"><p>2,966</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The training set has 82,404 proteins. Annotation files list the terms as published; the loader and the
+evaluator propagate them with the GO graph. A PK protein is also a training protein, so the loaded test
+copy is stored under <code class="docutils literal notranslate"><span class="pre">&lt;uid&gt;_1</span></code>.</p>
+</section>
+<section id="scoring">
+<h3>Scoring<a class="headerlink" href="#scoring" title="Link to this heading">¶</a></h3>
+<p>Score all settings together, with a protein-level view per setting:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">B</span><span class="o">=</span>data/benchmarks/cafa6
+profuse<span class="w"> </span>benchmark<span class="w"> </span>run<span class="w"> </span>cafa6<span class="w"> </span>predictions.tsv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--test-subset-manifest<span class="w"> </span><span class="nv">$B</span>/test.csv<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--exclude-terms<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>paste<span class="w"> </span>-sd,<span class="w"> </span><span class="nv">$B</span>/excluded_terms.txt<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--allow-orphans<span class="w"> </span>False<span class="w"> </span>--max-terms<span class="w"> </span><span class="m">500</span><span class="w"> </span>--th-step<span class="w"> </span><span class="m">0</span>.001<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--save-dir<span class="w"> </span>results/cafa6
+</pre></div>
+</div>
+<p>The organizers assign NK/LK/PK per aspect, while the manifest assigns proteins: a protein that is LK in
+one aspect and PK in another is in both views. For the official per-setting numbers, score each
+setting’s own annotation file:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="k">for</span><span class="w"> </span>s<span class="w"> </span><span class="k">in</span><span class="w"> </span>NK<span class="w"> </span>LK<span class="w"> </span>PK<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>profuse<span class="w"> </span>evaluate<span class="w"> </span><span class="nv">$B</span>/test_<span class="si">${</span><span class="nv">s</span><span class="si">}</span>_annotations.tsv<span class="w"> </span>predictions.tsv<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--go-obo<span class="w"> </span><span class="nv">$B</span>/go-basic.obo<span class="w"> </span>--ia-file<span class="w"> </span><span class="nv">$B</span>/IA.tsv<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--exclude-terms<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>paste<span class="w"> </span>-sd,<span class="w"> </span><span class="nv">$B</span>/excluded_terms.txt<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--allow-orphans<span class="w"> </span>False<span class="w"> </span>--max-terms<span class="w"> </span><span class="m">500</span><span class="w"> </span>--th-step<span class="w"> </span><span class="m">0</span>.001<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--save-dir<span class="w"> </span>results/cafa6_<span class="nv">$s</span>
+<span class="k">done</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--exclude-terms</span></code> with <code class="docutils literal notranslate"><span class="pre">excluded_terms.txt</span></code> reproduces the organizers’ terms-of-interest filter
+(<code class="docutils literal notranslate"><span class="pre">cafaeval</span> <span class="pre">-toi</span></code>).</p>
+<p>The organizers also drop, for each PK protein, the terms it already had at t0 (<code class="docutils literal notranslate"><span class="pre">cafaeval</span> <span class="pre">-known</span></code>, from
+<code class="docutils literal notranslate"><span class="pre">test_PK_known_annotations.tsv</span></code>). The profuse evaluator has no such option, so PK scores here count
+predictions of already-known terms as false positives and are lower than the official ones.</p>
+<p><code class="docutils literal notranslate"><span class="pre">IA.tsv</span></code> is the figshare file. It matches the size of the file currently on Kaggle (992.56 kB); an
+earlier copy of the Kaggle data (2025-10-14) shipped a different <code class="docutils literal notranslate"><span class="pre">IA.tsv</span></code>.</p>
+</section>
+</section>
+<section id="temporal-benchmark-profuse-cafa6">
+<h2>Temporal benchmark (<code class="docutils literal notranslate"><span class="pre">profuse-cafa6</span></code>)<a class="headerlink" href="#temporal-benchmark-profuse-cafa6" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">profuse-cafa6</span></code> follows the <a class="reference internal" href="cafa5_dataset_creation.html"><span class="std std-doc">CAFA5 three-way temporal pipeline</span></a> on
+UniProt-GOA releases at the CAFA6 milestones. GOA is the source of Kaggle’s training set and of the
+official ground truth:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Snapshot</p></th>
+<th class="head"><p>GOA release</p></th>
+<th class="head"><p>Date</p></th>
+<th class="head"><p>Role</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>t0</p></td>
+<td><p>226</p></td>
+<td><p>2025-05-03</p></td>
+<td><p>Training set: last release before Kaggle’s training set (Swiss-Prot 2025_03)</p></td>
+</tr>
+<tr class="row-odd"><td><p>t1</p></td>
+<td><p>229</p></td>
+<td><p>2025-12-04</p></td>
+<td><p>Validation targets: the organizers’ GOA knowledge cutoff, before the deadline</p></td>
+</tr>
+<tr class="row-even"><td><p>t2</p></td>
+<td><p>232</p></td>
+<td><p>2026-04-30</p></td>
+<td><p>Test targets: the organizers’ ground truth</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The test interval t1 → t2 is the official CAFA6 evaluation window, so the test set holds the NK and LK
+targets of the official ground truth (for the 13 evidence codes below). Validation uses t0 → t1.</p>
+<p>All snapshots use GO 2025-06-01 (the frozen CAFA6 graph) and the 13 CAFA evidence codes. They keep only
+the proteins of the Kaggle test superset, which contains every training protein, and take their
+sequences from it: <code class="docutils literal notranslate"><span class="pre">superset.txt</span></code> and <code class="docutils literal notranslate"><span class="pre">superset_sequences.fasta</span></code> come with the <code class="docutils literal notranslate"><span class="pre">cafa6</span></code> benchmark. This
+plays the role of <code class="docutils literal notranslate"><span class="pre">--filter-cafa5</span></code> and <code class="docutils literal notranslate"><span class="pre">--seq-sources</span> <span class="pre">cafa5</span></code> in <code class="docutils literal notranslate"><span class="pre">profuse-cafa5</span></code>. UniProtKB-SubCell and
+RHEA annotations are <code class="docutils literal notranslate"><span class="pre">IEA</span></code> in GOA, so the evidence-code filter leaves them out, as the organizers do.</p>
+<p>The configuration is in <code class="docutils literal notranslate"><span class="pre">experiments/configs/dataset_creation/cafa6.yaml</span></code> and
+<code class="docutils literal notranslate"><span class="pre">experiments/configs/split_creation/cafa6_split.yaml</span></code>. Run the whole pipeline with Hydra:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">PROFUSE_DATA_DIR</span><span class="o">=</span>~/profuse/profuse_data
+profuse<span class="w"> </span>download-dataset<span class="w"> </span>--benchmark<span class="w"> </span>cafa6<span class="w">        </span><span class="c1"># provides superset.txt and superset_sequences.fasta</span>
+python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa6
+</pre></div>
+</div>
+<p>or step by step with the CLI:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">CODES</span><span class="o">=</span><span class="s2">"EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC"</span>
+<span class="nv">B</span><span class="o">=</span><span class="nv">$PROFUSE_DATA_DIR</span>/benchmarks/cafa6
+<span class="k">for</span><span class="w"> </span>v<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="m">0</span>:2025-05-03<span class="w"> </span><span class="m">1</span>:2025-12-04<span class="w"> </span><span class="m">2</span>:2026-04-30<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>profuse<span class="w"> </span>create-dataset<span class="w"> </span>--name<span class="w"> </span>cafa6_t<span class="si">${</span><span class="nv">v</span><span class="p">%%:*</span><span class="si">}</span><span class="w"> </span>--goa-version<span class="w"> </span><span class="si">${</span><span class="nv">v</span><span class="p">#*:</span><span class="si">}</span><span class="w"> </span>--go-version<span class="w"> </span><span class="m">2025</span>-06-01<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--evidence-codes<span class="w"> </span><span class="nv">$CODES</span><span class="w"> </span>--protein-ids-file<span class="w"> </span><span class="nv">$B</span>/superset.txt<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--seq-sources<span class="w"> </span><span class="nv">$B</span>/superset_sequences.fasta<span class="w"> </span>--max-workers<span class="w"> </span><span class="m">8</span>
+<span class="k">done</span>
+profuse<span class="w"> </span>create-split<span class="w"> </span>temporal<span class="w"> </span>--dataset<span class="w"> </span>cafa6_t0<span class="w"> </span>--dataset-2<span class="w"> </span>cafa6_t1<span class="w"> </span>--dataset-3<span class="w"> </span>cafa6_t2<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--output<span class="w"> </span><span class="nv">$PROFUSE_DATA_DIR</span>/benchmarks/profuse-cafa6
+</pre></div>
+</div>
+<p>Each GOA release is 10–21 GB compressed, so build it on a server. <code class="docutils literal notranslate"><span class="pre">create-dataset</span></code> streams each file
+once through <code class="docutils literal notranslate"><span class="pre">gunzip</span> <span class="pre">|</span> <span class="pre">grep</span></code> to keep the lines with the requested evidence codes
+(<code class="docutils literal notranslate"><span class="pre">raw/goa/release_&lt;date&gt;/goa_uniprot_all-&lt;date&gt;_filtered_by_&lt;codes&gt;.gaf</span></code>) and parses only those. The
+filtered file is reused on later runs; the raw file can be deleted once it exists.</p>
+<p>Use the benchmark with <code class="docutils literal notranslate"><span class="pre">dataset=profuse-cafa6</span></code>, or <code class="docutils literal notranslate"><span class="pre">dataset=cafa6</span></code> for the official data.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="baseline_training.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Training Alignment-Based Baselines</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="cafa5_dataset_creation.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Generating the CAFA5 Dataset with profuse</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">CAFA6 Datasets with profuse</a><ul>
+<li><a class="reference internal" href="#cafa6-timeline-and-data-sources">CAFA6 timeline and data sources</a></li>
+<li><a class="reference internal" href="#official-cafa6-benchmark-cafa6">Official CAFA6 benchmark (<code class="docutils literal notranslate"><span class="pre">cafa6</span></code>)</a><ul>
+<li><a class="reference internal" href="#building-it-from-the-original-files">Building it from the original files</a></li>
+<li><a class="reference internal" href="#layout">Layout</a></li>
+<li><a class="reference internal" href="#scoring">Scoring</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#temporal-benchmark-profuse-cafa6">Temporal benchmark (<code class="docutils literal notranslate"><span class="pre">profuse-cafa6</span></code>)</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>

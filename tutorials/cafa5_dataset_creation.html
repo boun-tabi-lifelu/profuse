@@ -1,0 +1,561 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="CAFA6 Datasets with profuse" href="cafa6_dataset_creation.html"><link rel="prev" title="Generating the BlastKNN Dataset with profuse" href="blastknn_dataset_creation.html">
+
+    <!-- Generated with Sphinx 8.1.3 and Furo 2025.12.19 -->
+        <title>Generating the CAFA5 Dataset with profuse - profuse 0.1.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2980B9;
+  --color-brand-content: #2980B9;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #66B3FF;
+  --color-brand-content: #66B3FF;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">profuse 0.1.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  <span class="sidebar-brand-text">profuse 0.1.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../quickstart.html">Quick Start</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../architectural_overview.html">Architectural Overview</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="dataset_download.html">Dataset Download Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="embedding_creation.html">Embedding Creation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="blastknn_dataset_creation.html">Generating the BlastKNN Dataset with profuse</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Generating the CAFA5 Dataset with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cafa6_dataset_creation.html">CAFA6 Datasets with profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="baseline_training.html">Training Alignment-Based Baselines</a></li>
+<li class="toctree-l2"><a class="reference internal" href="neural_model_training.html">Training Neural Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ensemble_training.html">Training Ensemble Models</a></li>
+<li class="toctree-l2"><a class="reference internal" href="homology_combinations.html">Homology Combinations and Seed Ensembles</a></li>
+<li class="toctree-l2"><a class="reference internal" href="new_model.html">Adding a New Model to profuse</a></li>
+<li class="toctree-l2"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+<li class="toctree-l2"><a class="reference internal" href="plotting.html">Plotting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="dataset_creation.html">Dataset Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="split_creation.html">Split Creation Tutorial</a></li>
+<li class="toctree-l1"><a class="reference internal" href="evaluation.html">Evaluation and Benchmarking</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../contributing.html">Contributing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../license.html">License</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../modules/cli.html">CLI Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/data.html">Data Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/models.html">Models Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../modules/evaluation.html">Evaluation Module</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/tutorials/cafa5_dataset_creation.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="generating-the-cafa5-dataset-with-profuse">
+<h1>Generating the CAFA5 Dataset with profuse<a class="headerlink" href="#generating-the-cafa5-dataset-with-profuse" title="Link to this heading">¶</a></h1>
+<p>This tutorial builds a CAFA5-style temporal benchmark with the profuse pipeline: one dataset per UniProt-GOA release at three time points (t₀, t₁, t₂) and a three-way temporal split. Models are trained on the annotations at t₀, validated on the proteins that gain annotations between t₀ and t₁, and tested on the proteins that gain annotations between t₁ and t₂. The GOA releases, evidence codes and filtering criteria can be changed. The pre-built CAFA5 dataset is available with <code class="docutils literal notranslate"><span class="pre">profuse</span> <span class="pre">download-dataset</span> <span class="pre">--benchmark</span> <span class="pre">cafa5</span></code>.</p>
+<p>In CAFA5, participants receive a training set and a held-out protein set for blind inference; the ground truth is released after the challenge. The temporal benchmarks built here have test sets with ground truth, so they can be evaluated during model development, alongside the official CAFA evaluation.</p>
+<p>The benchmark can be built step by step with the CLI or in one run with the Hydra pipeline.</p>
+<section id="cli">
+<h2>CLI<a class="headerlink" href="#cli" title="Link to this heading">¶</a></h2>
+<section id="step-1-set-the-data-directory">
+<h3>Step 1: Set the data directory<a class="headerlink" href="#step-1-set-the-data-directory" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Set data directory</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">PROFUSE_DATA_DIR</span><span class="o">=</span>~/profuse/profuse_data
+mkdir<span class="w"> </span>-p<span class="w"> </span><span class="s2">"</span><span class="nv">$PROFUSE_DATA_DIR</span><span class="s2">"</span>
+</pre></div>
+</div>
+</section>
+<section id="step-2-create-the-datasets">
+<h3>Step 2: Create the datasets<a class="headerlink" href="#step-2-create-the-datasets" title="Link to this heading">¶</a></h3>
+<p>Create one dataset per time point with the same filtering criteria:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Time Point 0 (Training reference - GOA 2022-11-17)</span>
+profuse<span class="w"> </span>create-dataset<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--name<span class="w"> </span>cafa5_t0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--goa-version<span class="w"> </span><span class="m">2022</span>-11-17<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--evidence-codes<span class="w"> </span><span class="s2">"EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--seq-sources<span class="w"> </span>current-swissprot,cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--go-version<span class="w"> </span><span class="m">2023</span>-01-01<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--filter-cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--max-workers<span class="w"> </span><span class="m">8</span>
+
+<span class="c1"># Time Point 1 (Validation reference - GOA 2023-07-12)</span>
+profuse<span class="w"> </span>create-dataset<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--name<span class="w"> </span>cafa5_t1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--goa-version<span class="w"> </span><span class="m">2023</span>-07-12<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--evidence-codes<span class="w"> </span><span class="s2">"EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--seq-sources<span class="w"> </span>current-swissprot,cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--go-version<span class="w"> </span><span class="m">2023</span>-01-01<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--filter-cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--max-workers<span class="w"> </span><span class="m">8</span>
+
+<span class="c1"># Time Point 2 (Test reference - GOA 2023-12-04)</span>
+profuse<span class="w"> </span>create-dataset<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--name<span class="w"> </span>cafa5_t2<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--goa-version<span class="w"> </span><span class="m">2023</span>-12-04<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--evidence-codes<span class="w"> </span><span class="s2">"EXP,IDA,IPI,IMP,IGI,IEP,HTP,HDA,HMP,HGI,HEP,TAS,IC"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--seq-sources<span class="w"> </span>current-swissprot,cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--go-version<span class="w"> </span><span class="m">2023</span>-01-01<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--filter-cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--max-workers<span class="w"> </span><span class="m">8</span>
+</pre></div>
+</div>
+<p>Evidence codes:</p>
+<ul class="simple">
+<li><p>Experimental: <code class="docutils literal notranslate"><span class="pre">EXP,IDA,IPI,IMP,IGI,IEP</span></code></p></li>
+<li><p>High-throughput: <code class="docutils literal notranslate"><span class="pre">HTP,HDA,HMP,HGI,HEP</span></code></p></li>
+<li><p>Traceable author statement: <code class="docutils literal notranslate"><span class="pre">TAS</span></code></p></li>
+<li><p>Inferred by curator: <code class="docutils literal notranslate"><span class="pre">IC</span></code></p></li>
+</ul>
+<p>These are the 13 codes CAFA 5 counts, both for the annotations known before the challenge and for the new ground truth. The temporal split in Step 3 uses the same 13 codes by default.</p>
+<p>Time points:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">2022-11-17</span></code> (GOA 212): t₀, training annotations</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">2023-07-12</span></code> (GOA 216): t₁, validation and hyperparameter tuning</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">2023-12-04</span></code> (GOA 218): t₂, final evaluation</p></li>
+</ul>
+<p>Parameters:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">--go-version</span> <span class="pre">2023-01-01</span></code>: GO ontology version used for term mapping and aspect classification at all time points.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--filter-cafa5</span></code>: keeps only the proteins in the official CAFA5 training set and test superset.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--max-workers</span> <span class="pre">8</span></code>: parallel workers for data processing and sequence retrieval.</p></li>
+</ul>
+</section>
+<section id="step-3-create-the-three-way-temporal-split">
+<h3>Step 3: Create the three-way temporal split<a class="headerlink" href="#step-3-create-the-three-way-temporal-split" title="Link to this heading">¶</a></h3>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>profuse<span class="w"> </span>create-split<span class="w"> </span>temporal<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset<span class="w"> </span>cafa5_t0<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-2<span class="w"> </span>cafa5_t1<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dataset-3<span class="w"> </span>cafa5_t2<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--exp-codes<span class="w"> </span><span class="s2">"EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC,HTP,HDA,HMP,HGI,HEP"</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--exp-codes</span></code> lists the evidence codes that count as experimental when the split decides NK/LK and builds the validation and test annotations (see The Three-Way Temporal Split below). The value above is the default, the CAFA 5 rule. <code class="docutils literal notranslate"><span class="pre">--exp-codes</span> <span class="pre">&quot;EXP,IDA,IPI,IMP,IGI,IEP,TAS,IC&quot;</span></code> leaves out the high-throughput codes.</p>
+</section>
+</section>
+<section id="hydra-pipeline">
+<h2>Hydra pipeline<a class="headerlink" href="#hydra-pipeline" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Set environment</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">PROFUSE_DATA_DIR</span><span class="o">=</span>~/profuse/profuse_data
+mkdir<span class="w"> </span>-p<span class="w"> </span><span class="s2">"</span><span class="nv">$PROFUSE_DATA_DIR</span><span class="s2">"</span>
+
+<span class="c1"># Run complete CAFA5 pipeline</span>
+python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5
+</pre></div>
+</div>
+<p>The pipeline:</p>
+<ol class="arabic simple">
+<li><p>creates the <code class="docutils literal notranslate"><span class="pre">cafa5_t0</span></code> dataset (GOA 2022-11-17);</p></li>
+<li><p>creates the <code class="docutils literal notranslate"><span class="pre">cafa5_t1</span></code> dataset (GOA 2023-07-12);</p></li>
+<li><p>creates the <code class="docutils literal notranslate"><span class="pre">cafa5_t2</span></code> dataset (GOA 2023-12-04);</p></li>
+<li><p>creates the three-way temporal split with NK/LK test sets;</p></li>
+<li><p>saves the split as <code class="docutils literal notranslate"><span class="pre">profuse-cafa5</span></code> in the benchmarks directory.</p></li>
+</ol>
+<p>The dataset settings (<code class="docutils literal notranslate"><span class="pre">experiments/configs/dataset_creation/cafa5.yaml</span></code>) use the GOA releases, evidence codes, sequence sources and worker count of the CLI steps, but set no GO release and no CAFA5 protein filter: without a GO release the annotations are not propagated or checked against the ontology, and the proteins are not restricted to the CAFA5 training set and test superset. The equivalent of <code class="docutils literal notranslate"><span class="pre">--go-version</span> <span class="pre">2023-01-01</span> <span class="pre">--filter-cafa5</span></code> is:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"+pipeline.dataset_creation.sources.go.versions=[2023-01-01]"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>+pipeline.dataset_creation.datasets.0.filter_cafa5<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>+pipeline.dataset_creation.datasets.1.filter_cafa5<span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>+pipeline.dataset_creation.datasets.2.filter_cafa5<span class="o">=</span><span class="nb">true</span>
+</pre></div>
+</div>
+<p>Overrides:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Custom evidence codes</span>
+python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>pipeline.dataset_creation.filtering.evidence_codes<span class="o">=</span><span class="s2">"[EXP,IDA,IPI]"</span>
+
+<span class="c1"># Custom data directory (datasets and split)</span>
+<span class="nv">PROFUSE_DATA_DIR</span><span class="o">=</span>/path/to/custom/dir<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5
+
+<span class="c1"># Skip dataset creation (use existing datasets)</span>
+python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>pipeline.run_dataset_creation<span class="o">=</span><span class="nb">false</span>
+
+<span class="c1"># Only create datasets, skip splitting</span>
+python<span class="w"> </span>-m<span class="w"> </span>profuse.data_pipeline<span class="w"> </span><span class="nv">pipeline</span><span class="o">=</span>cafa5<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>pipeline.run_split_creation<span class="o">=</span><span class="nb">false</span>
+</pre></div>
+</div>
+<p>When dataset creation is skipped, the split reads the datasets listed in <code class="docutils literal notranslate"><span class="pre">pipeline.split_creation.datasets.paths</span></code> (default: <code class="docutils literal notranslate"><span class="pre">data/benchmarks/cafa5_t&lt;i&gt;/dataset.json</span></code>, relative to the working directory); override it when the datasets are elsewhere.</p>
+<p>The pipeline configuration is <code class="docutils literal notranslate"><span class="pre">experiments/configs/pipeline/cafa5.yaml</span></code>; the split settings, including <code class="docutils literal notranslate"><span class="pre">split.exp_codes</span></code>, are in <code class="docutils literal notranslate"><span class="pre">experiments/configs/split_creation/cafa5_split.yaml</span></code>. The pipeline downloads GOA releases that are not present, applies the same filtering at the three time points, and writes metadata and statistics.</p>
+</section>
+<section id="the-three-way-temporal-split">
+<h2>The Three-Way Temporal Split<a class="headerlink" href="#the-three-way-temporal-split" title="Link to this heading">¶</a></h2>
+<p>The three-way temporal split follows the CAFA 5 no-knowledge / limited-knowledge protocol, applied twice: t₀ → t₁ gives the validation set and t₁ → t₂ gives the test set. Proteins are assigned per GO aspect (MFO, BPO, CCO).</p>
+<p>An annotation counts as <strong>experimental</strong> when its evidence code is in <code class="docutils literal notranslate"><span class="pre">--exp-codes</span></code> (config: <code class="docutils literal notranslate"><span class="pre">split.exp_codes</span></code>). The default is the CAFA 5 rule: <code class="docutils literal notranslate"><span class="pre">EXP,</span> <span class="pre">IDA,</span> <span class="pre">IPI,</span> <span class="pre">IMP,</span> <span class="pre">IGI,</span> <span class="pre">IEP,</span> <span class="pre">TAS,</span> <span class="pre">IC,</span> <span class="pre">HTP,</span> <span class="pre">HDA,</span> <span class="pre">HMP,</span> <span class="pre">HGI,</span> <span class="pre">HEP</span></code>.</p>
+<section id="target-proteins-and-aspects">
+<h3>Target Proteins and Aspects<a class="headerlink" href="#target-proteins-and-aspects" title="Link to this heading">¶</a></h3>
+<p>For an interval (earlier snapshot → later snapshot), a protein is a target in an aspect when it gains at least one new experimental term in that aspect, and:</p>
+<ul class="simple">
+<li><p><strong>No-Knowledge (NK)</strong>: it had no experimental annotation in any aspect at the earlier snapshot. This includes proteins that are not in the earlier snapshot.</p></li>
+<li><p><strong>Limited-Knowledge (LK)</strong>: it had experimental annotations in another aspect, but none in this aspect, at the earlier snapshot.</p></li>
+</ul>
+<p>A protein that already had experimental annotations in an aspect is not a target in that aspect (CAFA 5’s partial-knowledge setting, which is not built here). A protein is either NK or LK in an interval, never both.</p>
+</section>
+<section id="training-validation-and-test-sets">
+<h3>Training, Validation and Test Sets<a class="headerlink" href="#training-validation-and-test-sets" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p><strong>Training set</strong>: the t₀ proteins that are not validation or test targets, with their t₀ annotations.</p></li>
+<li><p><strong>Validation set</strong>: the NK and LK targets of t₀ → t₁.</p></li>
+<li><p><strong>Test set</strong>: the NK and LK targets of t₁ → t₂, also saved as the subsets <code class="docutils literal notranslate"><span class="pre">test_NK</span></code> and <code class="docutils literal notranslate"><span class="pre">test_LK</span></code>.</p></li>
+</ul>
+<p>The validation and test annotations hold only each protein’s <strong>new experimental terms in its target aspects</strong>. They don’t hold the protein’s other aspects, the terms it already had, or non-experimental terms. The files list the terms annotated directly (not propagated to their ancestors). The dataset loader and the evaluator propagate them with the GO ontology.</p>
+<p>A protein can be in both the validation and the test set, for example NK in BPO for t₀ → t₁ and LK in MFO for t₁ → t₂. Each set then holds only its own interval’s terms.</p>
+<p><code class="docutils literal notranslate"><span class="pre">&lt;split&gt;.txt</span></code> records the assignment per protein: <code class="docutils literal notranslate"><span class="pre">three_way_temporal_is_nk</span></code>, <code class="docutils literal notranslate"><span class="pre">three_way_temporal_is_lk</span></code>, <code class="docutils literal notranslate"><span class="pre">three_way_temporal_interval</span></code>, and the per-aspect flags <code class="docutils literal notranslate"><span class="pre">three_way_temporal_nk_aspects_&lt;ASPECT&gt;</span></code> / <code class="docutils literal notranslate"><span class="pre">three_way_temporal_lk_aspects_&lt;ASPECT&gt;</span></code>.</p>
+</section>
+</section>
+<section id="output-structure">
+<h2>Output Structure<a class="headerlink" href="#output-structure" title="Link to this heading">¶</a></h2>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>data/
+├── raw/
+│   ├── goa/
+│   │   ├── release_2022-11-17/
+│   │   ├── release_2023-07-12/
+│   │   └── release_2023-12-04/
+│   └── go/
+│       └── 2023-01-01/
+│           └── go-basic.obo
+├── benchmarks/
+│   ├── cafa5_t0/
+│   │   ├── dataset.json
+│   │   ├── metadata.json
+│   │   ├── statistics.txt
+│   │   └── temporal_split/
+│   │       ├── train.txt             # Training protein IDs (with split metadata)
+│   │       ├── train_annotations.tsv # Training annotations (protein_id, go_term, aspect)
+│   │       ├── train_sequences.fasta # Training sequences
+│   │       ├── val.txt               # Validation protein IDs with NK/LK flags
+│   │       ├── val_annotations.tsv   # Validation targets: new experimental terms (CAFA5 format)
+│   │       ├── val_sequences.fasta   # Validation sequences
+│   │       ├── test.txt              # Test protein IDs with NK/LK flags
+│   │       ├── test_annotations.tsv  # Test ground truth: new experimental terms (CAFA5 format)
+│   │       ├── test_sequences.fasta  # Test sequences
+│   │       ├── test.csv              # NK/LK subset membership of the test proteins
+│   │       ├── test_NK*              # NK test subset (.txt, _annotations.tsv, _sequences.fasta)
+│   │       └── test_LK*              # LK test subset (.txt, _annotations.tsv, _sequences.fasta)
+│   ├── cafa5_t1/
+│   │   ├── dataset.json
+│   │   ├── metadata.json
+│   │   └── statistics.txt
+│   └── cafa5_t2/
+│       ├── dataset.json
+│       ├── metadata.json
+│       └── statistics.txt
+</pre></div>
+</div>
+<p>The Hydra pipeline writes the split to <code class="docutils literal notranslate"><span class="pre">benchmarks/&lt;split.output_name&gt;/</span></code> (<code class="docutils literal notranslate"><span class="pre">benchmarks/profuse-cafa5/</span></code>) instead of <code class="docutils literal notranslate"><span class="pre">temporal_split/</span></code>.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="cafa6_dataset_creation.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">CAFA6 Datasets with profuse</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="blastknn_dataset_creation.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Generating the BlastKNN Dataset with profuse</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, boun-tabi-lifelu
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Generating the CAFA5 Dataset with profuse</a><ul>
+<li><a class="reference internal" href="#cli">CLI</a><ul>
+<li><a class="reference internal" href="#step-1-set-the-data-directory">Step 1: Set the data directory</a></li>
+<li><a class="reference internal" href="#step-2-create-the-datasets">Step 2: Create the datasets</a></li>
+<li><a class="reference internal" href="#step-3-create-the-three-way-temporal-split">Step 3: Create the three-way temporal split</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#hydra-pipeline">Hydra pipeline</a></li>
+<li><a class="reference internal" href="#the-three-way-temporal-split">The Three-Way Temporal Split</a><ul>
+<li><a class="reference internal" href="#target-proteins-and-aspects">Target Proteins and Aspects</a></li>
+<li><a class="reference internal" href="#training-validation-and-test-sets">Training, Validation and Test Sets</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#output-structure">Output Structure</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=f281be69"></script>
+    </body>
+</html>
