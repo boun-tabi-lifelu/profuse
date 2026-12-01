@@ -25,8 +25,6 @@ MOCK_MODULES = [
     'sklearn', 'sklearn.model_selection', 'scikit-learn'
 ]
 
-html_logo = "_static/profuse-logo.png"  # Set the logo path
-
 # Project information
 
 project = 'profuse'
@@ -62,9 +60,6 @@ exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 
 # The theme to use for HTML and HTML Help pages.
 html_theme = 'furo'
-
-# Add any paths that contain custom static files (such as style sheets)
-html_static_path = ['_static']
 
 # Intersphinx configuration
 intersphinx_mapping = {
