@@ -66,12 +66,126 @@ Neural encoders of protein representations.
    :show-inheritance:
    :ignore-module-all:
 
+.. automodule:: profuse.models.encoders.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.sequence.cnn
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.sequence.esm
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.sequence.interplm
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.sequence.interprot
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.structure.gnn
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.go.simple
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.go.transformer_go
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.go.sbert
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.encoders.go.pretrained
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
 Fusion Modules
 ^^^^^^^^^^^^^^
 
 Combine multimodal information from different protein representations.
 
 .. automodule:: profuse.models.fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.latent_fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.mlp_fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.cross_attn_fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.adaaf
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.go_attention_fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.go_global_fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.go_residue_attention_fusion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.fusion.within_modality
    :members:
    :undoc-members:
    :show-inheritance:
@@ -88,12 +202,36 @@ Pooling for sequence and graph representations.
    :show-inheritance:
    :ignore-module-all:
 
+.. automodule:: profuse.models.pooling.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.pooling.attention
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
 Prediction Heads
 ^^^^^^^^^^^^^^^^
 
 Multi-label classification heads.
 
 .. automodule:: profuse.models.prediction_heads
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.prediction_heads.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.prediction_heads.classifier
    :members:
    :undoc-members:
    :show-inheritance:
@@ -110,12 +248,60 @@ Loss functions for protein function prediction.
    :show-inheritance:
    :ignore-module-all:
 
+.. automodule:: profuse.models.losses.base
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.losses.classification
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.losses.zlpr
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.losses.fbeta
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.losses.interlabelgo
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.losses.hierarchy
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.losses.weighting
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
 Ensemble Models
 ^^^^^^^^^^^^^^^
 
 Combine predictions from multiple sources with weighting strategies.
 
 .. automodule:: profuse.models.ensemble
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :ignore-module-all:
+
+.. automodule:: profuse.models.ensemble.base
    :members:
    :undoc-members:
    :show-inheritance:

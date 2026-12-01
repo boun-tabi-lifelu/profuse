@@ -416,9 +416,9 @@ profuse train model=lstm dataset=blast_knn \
 
 ## Reference implementations
 
-- [`profuse/models/sequential/protein_cnn.py`](../../../profuse/models/sequential/protein_cnn.py) (ProteinCNN, the DeepGOPlus CNN): multi-kernel 1D CNN encoder for protein sequences, configurable prediction head with dropout, featuriser integration, `@register_model`.
-- [`profuse/models/sequential/esm_mlp.py`](../../../profuse/models/sequential/esm_mlp.py) (ESM-MLP): pre-trained ESM embeddings, layer selection and merging, fine-tuned or frozen encoders, pooling of residue-level features.
-- [`profuse/models/sequential/protein_go_fusion.py`](../../../profuse/models/sequential/protein_go_fusion.py) (ProteinGOFusion): a protein branch and a GO-term branch, each with its own featuriser and encoder; fusion modules that score proteins against GO-term embeddings (LatentFusion, CrossAttnFusion); GO-term representations from learnt index embeddings, anc2vec and SBERT.
+- [`profuse/models/sequential/protein_cnn.py`](https://github.com/boun-tabi-lifelu/profuse/blob/main/profuse/models/sequential/protein_cnn.py) (ProteinCNN, the DeepGOPlus CNN): multi-kernel 1D CNN encoder for protein sequences, configurable prediction head with dropout, featuriser integration, `@register_model`.
+- [`profuse/models/sequential/esm_mlp.py`](https://github.com/boun-tabi-lifelu/profuse/blob/main/profuse/models/sequential/esm_mlp.py) (ESM-MLP): pre-trained ESM embeddings, layer selection and merging, fine-tuned or frozen encoders, pooling of residue-level features.
+- [`profuse/models/sequential/protein_go_fusion.py`](https://github.com/boun-tabi-lifelu/profuse/blob/main/profuse/models/sequential/protein_go_fusion.py) (ProteinGOFusion): a protein branch and a GO-term branch, each with its own featuriser and encoder; fusion modules that score proteins against GO-term embeddings (LatentFusion, CrossAttnFusion); GO-term representations from learnt index embeddings, anc2vec and SBERT.
 
 ## Troubleshooting
 

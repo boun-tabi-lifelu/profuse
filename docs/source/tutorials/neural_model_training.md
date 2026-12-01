@@ -117,7 +117,7 @@ profuse train \
 Preset configs expose a reduced set of model parameters.
 
 `experiments/configs/model/esm_precomputed_preset.yaml` is an MLP on precomputed protein embeddings (MeanPoolMLP in
-the paper). [experiments/README.md](../../../experiments/README.md) builds its embedding store and trains it:
+the paper). [experiments/README.md](https://github.com/boun-tabi-lifelu/profuse/blob/main/experiments/README.md) builds its embedding store and trains it:
 
 ```bash
 profuse train model=esm_precomputed_preset \
