@@ -1,7 +1,7 @@
 # SPROF-GO's model (Yuan et al., Brief. Bioinform. 2023) on ESM-1b residue
 # embeddings instead of ProtT5. The paper's AttnPoolMLP is its attention pooling
 # with the MeanPoolMLP head and training settings (shared recipe below).
-# Guides: experiments/attnpoolmlp.md and experiments/paper_reproduction.md.
+# Commands: experiments/paper_reproduction.md.
 #
 # The defaults below are SPROF-GO's model: head 2048 -> [2048] -> C, dropout 0.1.
 # The paper trains it two ways (experiments/paper_reproduction.md, AttnPoolMLP):

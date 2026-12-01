@@ -1,147 +1,69 @@
-# Reproducing the paper's experiments
+# Reproducing the paper
 
-The commands behind the paper's results, in the order you would run them: data and embeddings, training of every
-model and recipe, inference, evaluation, alignment baselines, homology combinations, seed ensembles and the official
-CAFA 5 scoring. Everything starts from the released datasets.
+The commands behind the paper's results. Run them from the repository root. Each command handles one GO aspect
+(`BPO`, `CCO` or `MFO`) and one seed.
 
-New here? Read [README.md](README.md) first: it walks through one experiment end to end and shows how to adapt it.
+1. [Setup](#setup)
+2. [Data](#data)
+3. [Embeddings](#embeddings)
+4. [Training](#training)
+5. [Inference](#inference)
+6. [Evaluation](#evaluation)
+7. [Alignment baselines](#alignment-baselines)
+8. [Homology combinations (+WS, +LD)](#homology-combinations-ws-ld)
+9. [Seed ensembles](#seed-ensembles)
 
-```
-released datasets ──► embeddings ──► train ──► predict ──► evaluate
-                                                  │
-              alignment baselines ────────────────┼──► homology combinations (+WS, +LD)
-                                                  └──► seed ensembles, official CAFA 5 scoring
-```
+| Paper name | Config | Commands |
+|---|---|---|
+| ProteinCNN (One-hot), (ESM) | `model=deepgoplus`, `model=deepgoplus_w_esm1b` | [profuse-cafa5](#proteincnn-one-hot-and-esm), [CAFA3 min50](#proteincnn-on-cafa3-min50) |
+| MeanPoolMLP (ESM) | `model=esm_precomputed_preset` | [profuse-cafa5](#meanpoolmlp-esm), [CAFA3](#meanpoolmlp-on-cafa3) |
+| AttnPoolMLP (ESM) | `model=attn_pool_mlp_esm1b` | [shared recipe](#attnpoolmlp-shared-recipe), [SPROF-GO recipe](#attnpoolmlp-sprof-go-recipe) |
+| CrossAttnFusion (anc2vec / SBERT / Index) | `model=cross_attn_fusion_esm1b_{anc2vec,sbert,index}` | [shared recipe](#crossattnfusion-shared-recipe), [PFresGO-derived recipe](#crossattnfusion-pfresgo-derived-recipe) |
+| LatentFusion (anc2vec / SBERT / Index) | `model=latent_fusion_esm1b_{anc2vec,sbert,index}` | [LatentFusion](#latentfusion) |
+| StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` | [StructGNN](#structgnn-on-pdbch) |
+| BLASTp, DIAMOND, MMseqs2; Foldseek | `baseline=blast \| diamond \| mmseqs2 \| foldseek` | [Alignment baselines](#alignment-baselines) |
+| +WS, +LD | `ensemble_combiner=deepgoplus`, `sprofgo` | [Homology combinations](#homology-combinations-ws-ld) |
 
-| Paper name | Config | Input | Commands |
-|---|---|---|---|
-| ProteinCNN (One-hot) | `model=deepgoplus` | sequence | [profuse-cafa5](#proteincnn-one-hot-and-esm), [CAFA3 min50](#proteincnn-on-cafa3-min50-deepgocnn-comparison) |
-| ProteinCNN (ESM) | `model=deepgoplus_w_esm1b` | ESM-1b residues | [profuse-cafa5](#proteincnn-one-hot-and-esm) |
-| MeanPoolMLP (ESM) | `model=esm_precomputed_preset` | ESM-1b protein means | [profuse-cafa5](#meanpoolmlp-esm), [CAFA3](#meanpoolmlp-on-cafa3-min10-min50-and-the-repartitions) |
-| AttnPoolMLP (ESM) | `model=attn_pool_mlp_esm1b` | ESM-1b residues | [shared recipe](#attnpoolmlp-shared-recipe), [SPROF-GO recipe](#attnpoolmlp-sprof-go-recipe-bce-and-mcloss) |
-| CrossAttnFusion (anc2vec / SBERT / Index) | `model=cross_attn_fusion_esm1b_{anc2vec,sbert,index}` | ESM-1b residues + GO-term embeddings | [shared recipe](#crossattnfusion-shared-recipe-anc2vec), [PFresGO-derived recipe](#crossattnfusion-pfresgo-derived-recipe-anc2vec-sbert-index) |
-| LatentFusion (anc2vec / SBERT / Index) | `model=latent_fusion_esm1b_{anc2vec,sbert,index}` | ESM-1b protein means + GO-term embeddings | [LatentFusion](#latentfusion-anc2vec-sbert-index) |
-| StructGNN (One-hot), (ESM) | `model=structgnn`, `model=structgnn_esm` | PDBch structures | [StructGNN](#structgnn-one-hot-esm-on-pdbch) |
-| BLASTp, DIAMOND, MMseqs2; Foldseek | `baseline=blast \| diamond \| mmseqs2 \| foldseek` | sequences; structures | [Alignment baselines](#alignment-baselines) |
-| +WS, +LD | `ensemble_combiner=deepgoplus`, `sprofgo` | prediction files | [Homology combinations](#homology-combinations-ws-ld) |
-
-Conventions:
-
-- Commands run from the repository root. `profuse train`, `profuse inference`, `profuse baseline`, `profuse ensemble`
-  and `profuse embed` run the Hydra entry points `profuse.train`, `profuse.inference`, `profuse.baseline`,
-  `profuse.ensemble` and `profuse.embed_protein` (as `python -m <module>`) and take Hydra overrides; `profuse
-  evaluate` and the other commands take options.
-- One command is one aspect (`BPO`, `CCO` or `MFO`) and one seed. The paper reports the mean ± standard deviation of
-  the per-seed scores over five seeds.
-- Select the GPU with `CUDA_VISIBLE_DEVICES`. Append `--cfg job` to a Hydra command (`profuse train`, ...) to print the
-  composed config instead of running it.
-
-Contents:
-
-- [Environment](#environment)
-- [Data and embeddings](#data-and-embeddings)
-- [Training](#training)
-- [Inference](#inference)
-- [Evaluation](#evaluation)
-- [Alignment baselines](#alignment-baselines)
-- [Homology combinations (+WS, +LD)](#homology-combinations-ws-ld)
-- [Seed ensembles and the CAFA 5 stacking](#seed-ensembles-and-the-cafa-5-stacking)
-- [Official CAFA 5 scoring (cafaeval)](#official-cafa-5-scoring-cafaeval)
-
-## Environment
-
-One conda environment with Python 3.10.13, PyTorch 2.7.1+cu126 and profuse installed in editable mode
-(`pip install -e ".[hf,training]"`). External tools: DIAMOND 2.1.11 and Foldseek (version string `10.941cd33`) in the same
-environment, MMseqs2 (commit `76da68ad7577378410c075049e18666fcc94f8d1`), BLAST+ 2.17.0. The official CAFA 5 scoring
-uses a separate environment ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)).
+## Setup
 
 ```bash
-export WANDB_MODE=disabled HYDRA_FULL_ERROR=1   # or log to W&B offline
+pip install -e ".[hf,training]"                # the baselines also need DIAMOND, MMseqs2, BLAST+ and Foldseek on PATH
+export WANDB_MODE=disabled HYDRA_FULL_ERROR=1
+A=BPO; a=bpo                                   # aspect: BPO | CCO | MFO, and in lower case
+S=1                                            # seed
+REL=data/releases                              # the unpacked release archives
+TV=data/train_views                            # their train/validation views
+OBO=$REL/profuse-cafa5/go-basic.obo
+RES=data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap   # ESM-1b residue memmap
+MEAN=data/embeddings/profuse-cafa5-esm1b-all-residuemean                  # ESM-1b protein means
 ```
 
-## Data and embeddings
+Add `--cfg job` to a `profuse train|inference|baseline|ensemble|embed` command to print its config without running it.
 
-### Released datasets
+## Data
 
-The benchmark datasets are released as archives in the Hugging Face dataset repository
-[lifelu/profuse-datasets](https://huggingface.co/datasets/lifelu/profuse-datasets), with a dataset card
-(`README.md`) and `SHA256SUMS`. Download them and unpack each into one directory, `data/releases/` below (`REL`):
+Download the released benchmarks ([lifelu/profuse-datasets](https://huggingface.co/datasets/lifelu/profuse-datasets))
+and PDBch:
 
 ```bash
-REL=data/releases
 huggingface-cli download lifelu/profuse-datasets --repo-type dataset --local-dir $REL --exclude "other_benchmarks/*"
 (cd $REL && sha256sum -c SHA256SUMS && for z in *.zip; do unzip -q -o $z; done)
+profuse download-dataset --benchmark pdbch
 ```
 
-Each archive unpacks to a directory of its name, a benchmark in the profuse layout (`$REL/profuse-cafa5/`,
-`$REL/profuse-cafa5-L-min10/`, ...). The paper calls the label-space variants `profuse-cafa5-min10`,
-`profuse-cafa3-min50` and so on; the archives carry an `L-` before the filter.
-
-The archives are also registered benchmarks: `profuse download-dataset --benchmark profuse-cafa5-l-min10` downloads
-and unpacks one of them into `data/benchmarks/profuse-cafa5-l-min10/`. That route writes the directory names in lower
-case; the commands below use the names of the archives under `$REL`.
-
-| Archive | Train | Val | Test | Used for |
-|---|---:|---:|---:|---|
-| `profuse-cafa5` (all GO terms) | 140,737 | 1,563 | 582 | test set and scoring, alignment baselines, +LD reference |
-| `profuse-cafa5-L-min10` | 140,737 | 1,562 | 582 | training of all CAFA 5 models |
-| `profuse-cafa5-L-min50` | 140,732 | 1,560 | 582 | min50 models |
-| `profuse-cafa5-L-min10_random_tv`, `_seqsim_s30_tv` | 126,663 / 126,673 | 14,074 / 14,064 | 582 | train/validation repartitions |
-| `profuse-cafa3-L-min10`, `-L-min50` | 66,840 | – | 3,328 | CAFA3 training and scoring |
-| `profuse-cafa3-L-min{10,50}_random_tv`, `_seqsim_s30_tv` | 60,054 – 60,156 | 6,684 – 6,786 | 3,328 | CAFA3 split sensitivity ([cafa3_split_sensitivity.md](cafa3_split_sensitivity.md)) |
-| `cafa5-official-nklk` (test only) | – | – | 4,011 | official CAFA 5 NK/LK ground truth ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)) |
-
-Counts are proteins with annotations. `-L-min10` / `-L-min50` restrict the label space to GO terms with a minimum
-annotation support of 10 / 50 proteins; `_random_tv` / `_seqsim_s30_tv` split the training proteins 90/10 at random
-or at 30% sequence identity.
-
-A release directory holds:
-
-- `{train,val,test}_annotations.tsv` (`EntryID`, `term`, `aspect`; propagated over `is_a` and `part_of`, without the
-  three root terms), `{train,val,test}_sequences.fasta` and the split files `{train,val,test}.txt`;
-- `go-basic.obo` / `go.obo` (GO 2023-01-01 for profuse-cafa5, 2016-01-16 for profuse-cafa3) and `IA.txt`, the
-  information-accretion weights used for the weighted metrics;
-- `test.csv`, the test-subset manifest: low-homology flags `seq_30` … `seq_95` (sequence identity to the training
-  and validation proteins for profuse-cafa5, to the CAFA 3 training set for profuse-cafa3) and, for profuse-cafa5,
-  `LK` and `NK_easy` / `NK_intermediate` / `NK_hard` / `NK_remote`.
-
-profuse-cafa5 is a temporal benchmark in the style of CAFA 5: training is the UniProt-GOA 2022-11-17 snapshot, and
-validation and test hold the annotations that proteins gain in the two following intervals (to 2023-07-12, and to
-2023-12-04). A no-knowledge (NK) protein had no experimental annotation before; a limited-knowledge (LK) protein is
-scored only in its newly annotated aspects.
-
-**Every archive of a family ships the same full test set**, which is not restricted to the training label space. Two
-consequences shape the commands below:
-
-1. **Train from a train/validation view.** The data loader builds a model's label space from all the splits it
-   finds, so models are trained from a view of the release without the test files. The label space is then that of
-   the training data.
-2. **Predict and score on the release itself.** Predictions are made for the test split of `$REL/profuse-cafa5`
-   (or `$REL/profuse-cafa3-L-min10`) and scored against its `test_annotations.tsv`; each model predicts in its own
-   label space.
+Models train from views without the test files, so the label space comes from the training data. Predictions and
+scores use the full release.
 
 ```bash
-REL=data/releases                    # the unpacked release archives
-TV=data/train_views                  # their train/validation views
 for r in profuse-cafa5-L-min10 profuse-cafa5-L-min50 profuse-cafa3-L-min10 profuse-cafa3-L-min50 \
          profuse-cafa3-L-min{10,50}_{random,seqsim_s30}_tv; do
   mkdir -p $TV/$r && ln -sf $(realpath $REL/$r)/{train,val}* $(realpath $REL/$r)/*.obo $TV/$r/
 done
 ```
 
-`profuse-cafa3-L-min10` and `-L-min50` have no validation split (their validation files are empty): the data module
-then holds out a random 10% of the training proteins (`random_state` 42).
+## Embeddings
 
-**PDBch** is the DeepFRI nrPDB-GO release; `profuse download-dataset --benchmark pdbch` puts it in
-`data/benchmarks/pdbch`. Its labels are used as released, without propagation. **CAFA 5** (the Kaggle data, needed
-only for the [official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)) is `profuse download-dataset --benchmark cafa5`.
-
-### Embeddings
-
-Models read precomputed embeddings; build each store once. All need a GPU except the GO-term stores.
-
-**ESM-1b residue embeddings (profuse-cafa5)**, read by ProteinCNN (ESM), AttnPoolMLP and CrossAttnFusion: residue
-shards, a memmap built from them, and the memmap trimmed to each sequence's length.
+**ESM-1b residues, profuse-cafa5** (ProteinCNN (ESM), AttnPoolMLP, CrossAttnFusion). Keep the result on a local disk.
 
 ```bash
 # 1) residue shards -> data/embeddings/profuse-cafa5-esm1b-residue-all (manifest.json, shard_*.pt)
@@ -158,10 +80,7 @@ python scripts/trim_residue_memmap.py --src-dir data/embedding_store/profuse-caf
   --out-dir data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap
 ```
 
-The trimmed memmap is large (about 142,900 proteins, 1,280 values per residue). Copy it to a local NVMe disk and point
-`$RES` ([Training](#training)) at the copy: training speed is bounded by reads from this store.
-
-**ESM-1b protein embeddings** (the mean over a protein's residues), read by MeanPoolMLP and LatentFusion:
+**ESM-1b protein means** (MeanPoolMLP, LatentFusion):
 
 ```bash
 # profuse-cafa5 -> data/embeddings/profuse-cafa5-esm1b-all-residuemean
@@ -174,7 +93,7 @@ profuse embed dataset=cafa3 dataset.source=$REL/profuse-cafa3-L-min10 dataset.fo
   embedding.output_dir=data/embeddings/cafa3-esm1b-all-residuemean
 ```
 
-**GO-term embeddings** for CrossAttnFusion and LatentFusion (43,248 terms of the profuse-cafa5 `go-basic.obo`):
+**GO-term embeddings** (CrossAttnFusion, LatentFusion; the Index variants need none):
 
 ```bash
 # anc2vec, 256-d (the script's defaults are 200-d, batch 64)
@@ -185,10 +104,8 @@ python scripts/build_sbert_embeddings.py --go-obo $REL/profuse-cafa5/go-basic.ob
   --output-dir data/embeddings/profuse-cafa5-sbert-go
 ```
 
-The "Index" variants learn one embedding per term and need no store.
-
-**PDBch ESM-1b residues** for StructGNN (ESM): shards, then a memmap whose index is re-keyed from the PDBch file
-keys (`154L-A_1`) to the dataset's chain ids (`154l_A`). Details: [pdbch.md](pdbch.md#esm-1b-residue-embeddings-structgnn-esm-only).
+**ESM-1b residues, PDBch** (StructGNN (ESM)). The last step re-keys the index to the dataset's chain ids; without it
+the model trains on zero features.
 
 ```bash
 bash experiments/scripts/embed_pdbch_esm1b.sh                 # shards -> data/embeddings/pdb_esm1b
@@ -202,38 +119,19 @@ python -c "import json; from profuse.data.io.pdbch import normalize_pdbch_uid as
 
 ## Training
 
-Shared variables. One aspect and one seed per run; the paper trains BPO, CCO and MFO with five seeds, 1-5 unless
-noted below.
+A run writes `models/<dataset_name>/<ASPECT>/<exp_name>/` with `checkpoints/best_model.ckpt`,
+`checkpoints/config.yaml` and the label map `go_terms_to_ids.json`.
 
 ```bash
-A=BPO; a=bpo                                   # aspect: BPO | CCO | MFO, and in lower case
-S=1                                            # seed
-REL=data/releases; TV=data/train_views         # Released datasets
-OBO=$REL/profuse-cafa5/go-basic.obo
-RES=data/embedding_store/profuse-cafa5-esm1b-residue-all-trimmed-memmap   # ESM-1b residue memmap
-MEAN=data/embeddings/profuse-cafa5-esm1b-all-residuemean                  # ESM-1b protein means
 MIN10="dataset=profuse-cafa5 dataset.source=$TV/profuse-cafa5-L-min10 dataset.format=null \
-  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A test=false"
-HID='[1024,512]'; DROP=0.2                     # MLP head for BPO; CCO and MFO: HID='[512,512]'; DROP=0.1
-L=1                                            # CrossAttnFusion decoder layers: 1 for BPO, 2 for CCO and MFO
+  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A test=false"   # redefine after changing $A
+case $A in                                     # MLP head and CrossAttnFusion decoder depth per aspect
+  BPO) HID='[1024,512]'; DROP=0.2; L=1 ;;
+  *)   HID='[512,512]';  DROP=0.1; L=2 ;;      # CCO and MFO
+esac
 ```
 
-A run writes `models/<dataset_name>/<ASPECT>/<exp_name>/`: the checkpoint `checkpoints/best_model.ckpt`, its config
-`checkpoints/config.yaml` and the label map `go_terms_to_ids.json`. Defaults not overridden below
-(`profuse/conf/train.yaml`): AdamW, lr 1e-3, weight decay 0, BCE, no LR scheduler, at most 10 epochs, early stopping
-on the validation loss with patience 10, best-`val_loss` checkpoint.
-
-Two recipes recur. The **shared recipe** (AdamW lr 1e-3, weight decay 0, batch 128, at most 50 epochs, patience 10)
-trains MeanPoolMLP, AttnPoolMLP, LatentFusion and CrossAttnFusion for the primary results; ProteinCNN and StructGNN
-have their own settings. The **authors' recipes** take the optimiser settings of SPROF-GO (for AttnPoolMLP, with
-SPROF-GO's prediction head) and of PFresGO (for CrossAttnFusion) with batch 16 and at most 20 epochs, a smaller
-budget than the original papers ([attnpoolmlp.md](attnpoolmlp.md), [crossattnfusion.md](crossattnfusion.md)). They
-are used for the comparison with the authors' code and for the training-configuration comparison.
-
 ### ProteinCNN (One-hot and ESM)
-
-Batch 16, at most 10 epochs, linear head over the 8,192-d CNN features (512 filters per kernel size, kernels up to
-129).
 
 ```bash
 # One-hot
@@ -247,12 +145,7 @@ profuse train model=deepgoplus_w_esm1b +dataset.featurize_in_dataloader=true \
   seed=$S exp_name=proteincnn_esm_min10_${a}_seed$S
 ```
 
-The validation loss of these runs is lowest at epoch 3-5 and rises afterwards, so
-`callbacks.early_stopping.patience=3` stops earlier and keeps the same checkpoint.
-
 ### MeanPoolMLP (ESM)
-
-Head `$HID` / `$DROP` per aspect, batch 128, at most 50 epochs.
 
 ```bash
 profuse train model=esm_precomputed_preset $MIN10 dataset.dataset_name=null \
@@ -263,12 +156,9 @@ profuse train model=esm_precomputed_preset $MIN10 dataset.dataset_name=null \
   seed=$S exp_name=meanpoolmlp_min10_${a}_seed$S hydra.run.dir=models/profuse-cafa5-l-min10/$A/meanpoolmlp_min10_${a}_seed$S
 ```
 
-The reported MeanPoolMLP results (here and on CAFA3 below) are seeds 1-4 and one run without `seed=`.
-
 ### AttnPoolMLP, shared recipe
 
-The MeanPoolMLP head and optimiser on attention-pooled residues: BCE, AdamW lr 1e-3, weight decay 0, batch 128, at
-most 50 epochs, patience 10; head `$HID` / `$DROP` per aspect.
+Predict with `inference.apply_hierarchy_constraint=false`.
 
 ```bash
 profuse train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
@@ -279,14 +169,9 @@ profuse train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_nam
   seed=$S exp_name=attnpoolmlp_shared_${a}_seed$S
 ```
 
-The hierarchy max constraint (MCM, `hierarchy_constraint/max.yaml`) stays in the model, so the validation loss is
-computed with it; the reported predictions are made without it (`inference.apply_hierarchy_constraint=false`,
-[Inference](#inference)). Model details: [attnpoolmlp.md](attnpoolmlp.md).
+### AttnPoolMLP, SPROF-GO recipe
 
-### AttnPoolMLP, SPROF-GO recipe (BCE and MCLoss)
-
-Head [2048], dropout 0.1 (config defaults); Adam lr 2e-4, betas (0.9, 0.99), weight decay 1e-5, batch 16, at most 20
-epochs, patience 4.
+Predict the BCE runs with `inference.apply_hierarchy_constraint=false`, and the MCLoss runs with the default.
 
 ```bash
 profuse train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_name=profuse-cafa5-l-min10 \
@@ -297,14 +182,7 @@ profuse train model=attn_pool_mlp_esm1b objective=bce $MIN10 dataset.dataset_nam
 # MCLoss: the same command with objective=mcloss (exp_name e.g. attnpoolmlp_sprofgo_mcloss_${a}_seed$S)
 ```
 
-The BCE runs (training-configuration comparison) are predicted with MCM off
-(`inference.apply_hierarchy_constraint=false`), the MCLoss runs (comparison with the authors' code) with MCM on, the
-default, as in SPROF-GO.
-
-### CrossAttnFusion, shared recipe (anc2vec)
-
-Decoder layers `$L` (1 for BPO, 2 for CCO and MFO), bf16 mixed precision, AdamW lr 1e-3, weight decay 0, batch 128, at
-most 50 epochs, patience 10.
+### CrossAttnFusion, shared recipe
 
 ```bash
 profuse train model=cross_attn_fusion_esm1b_anc2vec model.fusion.num_layers=$L objective=bce $MIN10 \
@@ -315,11 +193,9 @@ profuse train model=cross_attn_fusion_esm1b_anc2vec model.fusion.num_layers=$L o
   seed=$S exp_name=crossattnfusion_shared_${a}_seed$S
 ```
 
-Model details: [crossattnfusion.md](crossattnfusion.md).
+### CrossAttnFusion, PFresGO-derived recipe
 
-### CrossAttnFusion, PFresGO-derived recipe (anc2vec, SBERT, Index)
-
-Adam lr 1e-4, betas (0.95, 0.95), weight decay 0, batch 16, at most 20 epochs, patience 5, bf16 mixed precision.
+For the min50 models, use `$TV/profuse-cafa5-L-min50`.
 
 ```bash
 G=anc2vec                                      # anc2vec | sbert | index
@@ -332,16 +208,7 @@ profuse train model=cross_attn_fusion_esm1b_$G model.fusion.num_layers=$L object
   seed=$S exp_name=crossattnfusion_pfresgo_${G}_${a}_seed$S
 ```
 
-The min50 models are the same command on `$TV/profuse-cafa5-L-min50`.
-
-### LatentFusion (anc2vec, SBERT, Index)
-
-Protein (1280-d ESM-1b mean) and GO-term embeddings each pass through LayerNorm and an MLP with hidden layer [1024]
-into a 512-d latent space; the score is their cosine similarity with a learnable logit scale (initial 3.0) and a
-per-term bias; fusion dropout 0.1; a classwise refine head C → [512] → C with dropout 0.1
-(`fusion/latent_fusion_esm1b.yaml`, `prediction_head/classwise_refine.yaml`). "Index" is a learnt 256-d embedding
-per term. BCE, AdamW lr 1e-3, weight decay 0, batch 128, at most 50 epochs, patience 10, gradient-norm clipping at
-0.1.
+### LatentFusion
 
 ```bash
 G=anc2vec                                      # anc2vec | sbert | index
@@ -351,9 +218,9 @@ profuse train model=latent_fusion_esm1b_$G objective=bce $MIN10 dataset.dataset_
   seed=$S exp_name=latentfusion_${G}_${a}_seed$S
 ```
 
-The configs read the protein store at `$MEAN` and the GO-term stores of [Embeddings](#embeddings).
+### MeanPoolMLP on CAFA3
 
-### MeanPoolMLP on CAFA3 (min10, min50 and the repartitions)
+The four repartitions can also run in one script: [cafa3_split_sensitivity.md](cafa3_split_sensitivity.md).
 
 ```bash
 MEAN3=data/embeddings/cafa3-esm1b-all-residuemean
@@ -376,20 +243,9 @@ profuse train model=esm_precomputed_preset dataset=cafa3 dataset.source=$TV/$SPL
   trainer.max_epochs=50 test=false seed=$S exp_name=meanpoolmlp_${SPLIT}_${a}_seed$S
 ```
 
-The repartition runs keep the dataset default batch size (16). The four repartitions, with prediction and scoring,
-are one script: [cafa3_split_sensitivity.md](cafa3_split_sensitivity.md).
-
 #### C3 → C5 transfer
 
-The "C3 → C5 (no retraining)" rows apply the CAFA3 min10 MeanPoolMLP models above to the profuse-cafa5 test set and
-score them like every profuse-cafa5 model ([Evaluation](#evaluation)). Two things differ from ordinary inference:
-
-- **Label space.** The model predicts its own CAFA3 min10 terms, not the test set's.
-  `inference.enforce_label_space_match=false` turns the guard into a warning. At scoring, the evaluator maps model
-  terms that are alternative IDs in GO 2023-01-01 to their primary IDs and skips obsolete ones; test terms outside
-  the model's label space get no score.
-- **Embedding store.** The run's saved config names the CAFA3 store. `retarget_store.py` writes a copy of the config
-  that points at the profuse-cafa5 store, next to a symlink of the checkpoint; the run itself is not changed.
+The CAFA3 min10 models above, predicted on the profuse-cafa5 test set. Score as in [Evaluation](#evaluation).
 
 ```bash
 RUN3=models/profuse-cafa3-l-min10/$A/meanpoolmlp_cafa3_min10_${a}_seed$S       # a CAFA3 min10 run of this section
@@ -404,18 +260,10 @@ profuse inference inference.model_source=local inference.model_dir=$X \
   +inference.dataset.transform_labels=true +inference.dataset.dataset_type=sequence
 ```
 
-Then score `predictions/$EXP/predictions_$A.csv` with the profuse-cafa5 command of [Evaluation](#evaluation). The
-other MeanPoolMLP rows of that comparison are the CAFA3 runs above (C3 → C3) and the
-[MeanPoolMLP (ESM)](#meanpoolmlp-esm) runs (C5 → C5).
+### StructGNN on PDBch
 
-### StructGNN (One-hot, ESM) on PDBch
-
-A DeepFRI-style GAT with three layers on the 10 Å C-alpha contact map (`edge_types: [eps_10.0]`), with one-hot
-(`model=structgnn`) or ESM-1b (`model=structgnn_esm`) residue features. AdamW lr 1e-3 for all aspects, weight decay
-0, BCE, batch 32, at most 100 epochs, patience 10, seeds 1-5. The whole PDBch workflow (ESM-1b memmap, the 30 runs,
-Foldseek, scoring) is [pdbch.md](pdbch.md); `SEED=$S ASPECTS=$A bash
-experiments/scripts/structgnn/run_structgnn_<onehot|esm>_pdbch.sh --skip-benchmark` runs the commands below
-(`--dry-run` prints them).
+Training writes the test predictions to `output_dir`. Run one job per aspect first, so the graph cache is built
+before parallel runs. All 30 runs: [pdbch.md](pdbch.md).
 
 ```bash
 PDBCH=data/benchmarks/pdbch
@@ -434,13 +282,9 @@ profuse train model=structgnn_esm dataset=pdb dataset.source=$PDBCH dataset.aspe
   dataset.label_map_path=models/pdbch/$A/$EXP/label_map_$A.json hydra.run.dir=models/pdbch/$A/$EXP
 ```
 
-With the default `test=true`, training ends by writing the test predictions to `output_dir`. The loader builds each
-chain's graph on first use and caches it, so run one job per aspect alone before starting concurrent runs.
+### ProteinCNN on CAFA3 min50
 
-### ProteinCNN on CAFA3 min50 (DeepGOCNN comparison)
-
-Batch 128, at most 20 epochs, defaults otherwise; validation is a random 10% of each aspect's training proteins.
-Seeds 0, 1, 2.
+Seeds 0, 1 and 2.
 
 ```bash
 profuse train model=deepgoplus dataset=cafa3 dataset.source=$TV/profuse-cafa3-L-min50 \
@@ -450,12 +294,7 @@ profuse train model=deepgoplus dataset=cafa3 dataset.source=$TV/profuse-cafa3-L-
   exp_name=proteincnn_cafa3_min50_${a}_seed$S seed=$S
 ```
 
-Predict and score as the CAFA3 runs ([Inference](#inference), [Evaluation](#evaluation)).
-
 ## Inference
-
-One aspect of one trained run on the profuse-cafa5 test set. Every profuse-cafa5 release has the same test set, so
-all models are predicted from `$REL/profuse-cafa5`:
 
 ```bash
 EXP=proteincnn_esm_min10_${a}_seed$S           # a training run
@@ -468,24 +307,17 @@ profuse inference inference.model_source=local inference.model_dir=$RUN/checkpoi
   +inference.dataset.transform_labels=true +inference.dataset.dataset_type=sequence
 ```
 
-- `inference.enforce_label_space_match=false`: the model predicts in its own label space, which is smaller than the
-  test set's.
-- Give `inference.output_csv` as an absolute path; a relative path is written under `inference.model_dir`.
-- The output CSV (`protein_id,go_term_id,score`) gets a `<name>.go_terms_to_ids.json` sidecar with the model's label
-  map; +LD reads it ([Homology combinations](#homology-combinations-ws-ld)).
-- AttnPoolMLP trained with BCE (either recipe): add `inference.apply_hierarchy_constraint=false` (MCM off).
-- CAFA3 models: `+inference.dataset.source=$REL/profuse-cafa3-L-min10` and `+inference.dataset.go_obo_path=$OBO3`.
-- Without a GPU: `inference.device=auto inference.map_location=auto`.
+- AttnPoolMLP trained with BCE: add `inference.apply_hierarchy_constraint=false`.
+- CAFA3 models: `+inference.dataset.source=$REL/profuse-cafa3-L-min10 +inference.dataset.go_obo_path=$OBO3`.
+- No GPU: `inference.device=auto inference.map_location=auto`.
+- `inference.output_csv` must be an absolute path.
 
 ## Evaluation
 
-`profuse evaluate <ground truth> <predictions>` scores one prediction file. The settings below are those of every
-reported score: roots excluded, orphans not allowed, threshold step 0.001, propagation `fill` and CAFA normalisation
-(CLI defaults).
+`metrics_best.csv` has one row per metric at its best threshold (`f`, `f_w`, `s`, `s_w`); `aupr`, `aupr_w` and
+`aupr_term_macro` (AUPR_t) are threshold-free.
 
-**profuse-cafa5** has two views: All and Low-hom. (`seq_30`, from the release's `test.csv`). The paper's NK and LK
-results are on the official CAFA 5 targets ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)); the
-`NK_*` and `LK` columns of `test.csv` mark the profuse-cafa5 test proteins of these kinds.
+**profuse-cafa5** (views All and `seq_30`):
 
 ```bash
 PRED=predictions/$EXP/predictions_$A.csv
@@ -494,13 +326,7 @@ profuse evaluate $REL/profuse-cafa5/test_annotations.tsv $PRED --go-obo $OBO --i
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/$EXP/$A
 ```
 
-Metrics are in `results/$EXP/$A/{All,subset_seq_30}/metrics_best.csv`, one row per metric
-(`best_metric`) at that metric's best threshold: row `f` holds F_max in column `f`, row `f_w` the weighted F_max in
-column `f_w`, rows `s` and `s_w` S_min and its weighted form. The threshold-free `aupr`, `aupr_w` and
-`aupr_term_macro` (AUPR_t) are the same in every row. The tables report the mean and sample standard deviation of
-each metric over the five seeds ([README.md](README.md) has a snippet that collects them).
-
-**CAFA3** (views All and `seq_30`; the same test set for every CAFA3 configuration):
+**CAFA3** (views All and `seq_30`):
 
 ```bash
 R3=$REL/profuse-cafa3-L-min10
@@ -509,8 +335,7 @@ profuse evaluate $R3/test_annotations.tsv $PRED --go-obo $R3/go.obo --ia-file $R
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results/$EXP/$A
 ```
 
-**AUPR_t term bins** (profuse-cafa5): the test set restricted to the min10 training terms, with term filters by
-training frequency, IA and depth:
+**AUPR_t by term group** (profuse-cafa5, min10 terms):
 
 ```bash
 mkdir -p data/scoring
@@ -528,9 +353,8 @@ profuse evaluate data/scoring/cafa5_test_min10cut.tsv $PRED --go-obo $OBO --ia-f
   --th-step 0.001 --exclude-generic True --allow-orphans False --n-cpu 4 --save-dir results_termbins/$EXP/$A
 ```
 
-**PDBch**: GO 2019-11-01, IA from the propagated PDBch training annotations, every test chain counted. Views: All,
-`seq_30` (sequence identity < 30% to training, 1,717 chains) and `struct_tm50` (best Foldseek TM-score to training
-< 0.5, 667 chains).
+**PDBch** (views All, `seq_30` and `struct_tm50`). `inputs` writes the ground truth and IA file; `novelty` adds the
+`struct_tm50` subset.
 
 ```bash
 PDBCH=data/benchmarks/pdbch
@@ -539,16 +363,6 @@ P=pdbch_scoring
 python experiments/scripts/paper/build_pdbch_scoring.py inputs --pdbch $PDBCH --go-obo $GO19 --out $P
 python experiments/scripts/paper/build_pdbch_scoring.py novelty --pdbch $PDBCH --out $P --foldseek foldseek   # CPU, ~5 min
 ```
-
-- `inputs` writes the test and training ground truth from the unpropagated DeepFRI annotations (the evaluator
-  propagates): `test_annotations.tsv` (3,416 chains), `train_annotations.tsv` (29,902 chains), `IA_pdbch_train.txt`,
-  `test_manifest.csv` with `seq_30`, and `test_annotations_seq_30.tsv`.
-- `novelty` searches the test structures against the training structures with the Foldseek baseline's settings and
-  marks `struct_tm50`: best TM-score normalised by the test chain < 0.5, a chain without any hit counting as novel.
-  It adds the column to `test_manifest.csv` and writes `test_annotations_struct_tm50.tsv`.
-
-Per prediction file `$PRED` of [StructGNN](#structgnn-one-hot-esm-on-pdbch) or of [Foldseek](#alignment-baselines): All and `seq_30` in one run, `struct_tm50` as
-a separate run on its subset ground truth.
 
 ```bash
 profuse evaluate $P/test_annotations.tsv $PRED --go-obo $GO19 --ia-file $P/IA_pdbch_train.txt \
@@ -559,19 +373,10 @@ profuse evaluate $P/test_annotations_struct_tm50.tsv $PRED --go-obo $GO19 --ia-f
   --save-dir results/pdbch/$EXP/$A/subset_struct_tm50
 ```
 
-A separate run on a subset's ground truth gives the same numbers as the subset view of the full run. For BPO, where
-one view takes 1.5-2 h on one core, score `seq_30` the same way on `$P/test_annotations_seq_30.tsv`.
-
-The manifest with both subset columns is also in the repository, `experiments/data/pdbch_test_manifest.csv`: with
-it the `novelty` step can be skipped, and `--test-subset seq_30 --test-subset struct_tm50` gives all three views in
-one run ([pdbch.md](pdbch.md#scoring)).
+Without the `novelty` step, `--test-subset-manifest experiments/data/pdbch_test_manifest.csv --test-subset seq_30
+--test-subset struct_tm50` gives all three views in one run.
 
 ## Alignment baselines
-
-BLASTp, DIAMOND and MMseqs2 search the test proteins against the training proteins of the aspect in
-`$REL/profuse-cafa5` and transfer the GO terms of the hits, each weighted by bit score × identity
-(`bitscore_identity`, the config default). The paper's search settings differ from the config defaults, so they are
-given explicitly:
 
 ```bash
 BASE=diamond                                   # diamond | blast | mmseqs2
@@ -586,9 +391,7 @@ profuse baseline mode=train_eval baseline=$BASE $SET dataset=profuse-cafa5 datas
   dataset.aspect=$A exp_name=${BASE}_profuse_cafa5_$A baseline.work_dir=$W output_dir=$W/test_pred
 ```
 
-The output, `$W/test_pred/predictions_<A>_<baseline>.csv`, covers all GO terms; `$W` keeps the search database and
-the training records (`train_records.pkl`). In the min10 comparisons the baselines are restricted to the label space
-of the min10 models:
+Restricted to the min10 label space (min10 comparisons):
 
 ```bash
 LMAP10=models/profuse-cafa5-l-min10/$A/proteincnn_esm_min10_${a}_seed1/go_terms_to_ids.json   # any min10 run
@@ -601,8 +404,7 @@ df[df.go_term_id.isin(set(json.load(open(lmap))))].to_csv(out, index=False)
 EOF
 ```
 
-**Foldseek on PDBch**, with the transfer rule `tm_score` or `bitscore_identity`;
-`bash experiments/scripts/foldseek/run_foldseek_pdbch.sh $SCHEME` runs it for every aspect ([pdbch.md](pdbch.md#foldseek-baseline)):
+**Foldseek on PDBch** (`SCHEME`: `bitscore_identity` or `tm_score`):
 
 ```bash
 SCHEME=bitscore_identity; EXP=foldseek_${SCHEME}_pdbch_$a; RUN=models/pdbch/$A/$EXP
@@ -615,24 +417,18 @@ profuse baseline mode=train_eval baseline=foldseek dataset=pdb dataset.source=da
 
 ## Homology combinations (+WS, +LD)
 
-Each seed's test predictions are combined with homology and scored separately. Both combinations are ensembles of
-prediction files (`profuse ensemble`) and both use the DIAMOND baseline of [Alignment baselines](#alignment-baselines): its predictions are
-the +WS member, and its `work_dir` (database and training records) is the +LD reference. See also
-`docs/source/tutorials/homology_combinations.md`.
+Each seed is combined and scored separately. `profuse ensemble` does not overwrite an output: use a fresh
+`output_dir` per run.
 
 ```bash
 DMD=baselines/diamond/$A                                     # work_dir of the DIAMOND baseline
 PRIOR=predictions/$EXP/predictions_$A.csv                     # model predictions (Inference)
-LMAP=${PRIOR%.csv}.go_terms_to_ids.json                       # their label map (sidecar written by inference)
+LMAP=${PRIOR%.csv}.go_terms_to_ids.json                       # their label map (written by inference)
 DATA="dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
   dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A trainer.accelerator=cpu"
 ```
 
-`profuse.ensemble` does not overwrite an existing output: if `predictions_<A>_<exp_name>.csv` exists, it writes
-`..._1.csv`. Use a fresh `output_dir` per run.
-
-**+WS** is the DeepGOPlus weighted sum, `alpha * DIAMOND + (1 - alpha) * model`, with alpha BPO 0.59 / CCO 0.46 /
-MFO 0.55 (`ensemble_members/homology_ws.yaml`), in the label space of the model:
+**+WS** (weighted sum with DIAMOND, in the model's label space):
 
 ```bash
 profuse ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
@@ -642,13 +438,8 @@ profuse ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
   +ensemble_combiner.label_space.label_map=$LMAP $DATA exp_name=ws_$EXP output_dir=combined/ws/$EXP
 ```
 
-Without the fixed label space the combiner takes the union of both members' terms.
-
-**+LD** is SPROF-GO's label diffusion with the model scores as prior: identity cutoff 0.1, lambda 1, in the model's
-label space (`ensemble_members/homology_ld.yaml`). The `sprofgo` defaults are SPROF-GO's own search (k=25,
-very-sensitive); the paper's +LD uses the DIAMOND baseline's search, set below. The diffusion is transductive over
-the queries of a batch, and the paper diffuses all test proteins of an aspect in one batch: `dataset.batch_size`
-sets the batch, and with the default of 16 the scores differ.
+**+LD** (label diffusion with the model scores as prior). `dataset.batch_size=10000` diffuses all test proteins of an
+aspect together; smaller batches give different scores.
 
 ```bash
 LD="ensemble_combiner=sprofgo ensemble_combiner.reference_dir=$DMD ensemble_combiner.label_map=$LMAP \
@@ -658,7 +449,7 @@ profuse ensemble ensemble_members=homology_ld ensemble_members.members.0.filepat
   exp_name=ld_$EXP output_dir=combined/ld/$EXP
 ```
 
-**Zero-prior LD** (homology only) passes an empty prediction file as the member, in the label space of a model:
+**Zero-prior LD** (homology only):
 
 ```bash
 printf 'protein_id,go_term_id,score\n' > empty_prior.csv
@@ -669,8 +460,7 @@ profuse ensemble ensemble_members=homology_ld ensemble_members.members.0.filepat
   dataset.batch_size=10000 $DATA exp_name=ld_zero_prior output_dir=combined/ld_zero_prior
 ```
 
-**The same diffusion as a baseline.** `baseline=label_diffusion` with a prior file runs the diffusion over all test
-proteins of the aspect and builds its reference in `baseline.work_dir` (for zero-prior LD pass `empty_prior.csv` and
+**Label diffusion as a baseline** (same diffusion; for zero-prior LD pass `empty_prior.csv` and
 `baseline.prior_label_map=$LMAP`):
 
 ```bash
@@ -682,22 +472,27 @@ profuse baseline mode=train_eval baseline=label_diffusion baseline.k=300 baselin
   exp_name=ld_$EXP baseline.work_dir=combined/ld_reference/$A output_dir=combined/ld/$EXP
 ```
 
-Without the `k`, `sensitivity` and `include_val_in_reference` overrides this is SPROF-GO's own configuration
-(very-sensitive, k=25, training and validation proteins as reference), used for the comparison with the authors'
-code ([attnpoolmlp.md](attnpoolmlp.md)).
+**SPROF-GO's own label diffusion** (comparison with the authors' code: the MCLoss runs of the SPROF-GO recipe, with
+SPROF-GO's default search settings):
 
-## Seed ensembles and the CAFA 5 stacking
+```bash
+EXP=attnpoolmlp_sprofgo_mcloss_${a}_seed$S
+profuse baseline mode=train_eval baseline=label_diffusion baseline.prior_predictions=predictions/$EXP/predictions_$A.csv \
+  dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
+  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A \
+  exp_name=ld_sprofgo_$EXP baseline.work_dir=combined/ld_sprofgo_reference/$A output_dir=combined/ld_sprofgo/$EXP
+```
 
-**Seed ensemble**: the mean score per (protein, term) over the five seed files, a missing pair counting as 0.
+## Seed ensembles
+
+**Seed ensemble** (mean score over the five seeds):
 
 ```bash
 python experiments/scripts/paper/seed_ensemble.py --out predictions/${EXP%_seed*}_mean/predictions_$A.csv \
   predictions/${EXP%_seed*}_seed{1,2,3,4,5}/predictions_$A.csv
 ```
 
-**Seed ensemble + LD**: the label-diffusion combiner diffuses the mean of its members, so the five seeds as members
-(`ensemble_members/seed_ensemble.yaml`) give the 5-seed ensemble + LD in one run, with `$LD` and `$DATA` of
-[Homology combinations](#homology-combinations-ws-ld). Diffusion is linear in the prior, so this equals diffusing each seed and averaging.
+**Seed ensemble + LD** (`$LD` and `$DATA` from [Homology combinations](#homology-combinations-ws-ld)):
 
 ```bash
 SEEDS=""; for i in 0 1 2 3 4; do
@@ -705,149 +500,3 @@ SEEDS=""; for i in 0 1 2 3 4; do
 profuse ensemble ensemble_members=seed_ensemble $SEEDS $LD $DATA \
   exp_name=ld_e5_${EXP%_seed*} output_dir=combined/ld_e5/${EXP%_seed*}
 ```
-
-**CAFA 5 comparison.** On the CAFA 5 NK/LK targets ([official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)),
-ProteinCNN (ESM), MeanPoolMLP and AttnPoolMLP are combined with homology per seed (+WS, +LD; mean ± SD over the
-seeds). ProteinCNN (ESM) is also combined as a 5-seed ensemble: `seed_ensemble.py` over its five seeds' target
-predictions, then +WS or +LD with the ensemble file as the model. "LD without model prior" is the +LD command below
-with `empty_prior.csv` as prior and `baseline.prior_label_map=$LMAP`.
-
-On the targets, +LD and +WS read a model's per-aspect predictions and diffuse all targets of the aspect in one batch.
-+LD reuses the reference in `baseline.work_dir` (the DIAMOND baseline's `work_dir` works too); the DIAMOND member of
-+WS is the DIAMOND baseline on the targets, restricted to the min10 label space (`diamond_s10`, [official CAFA 5 scoring](#official-cafa-5-scoring-cafaeval)):
-
-```bash
-ENTRY=proteincnn_esm_min10_seed$S              # a model seed (or seed ensemble)
-TARGETS=cafa5_nklk/queries_$A.fasta            # NK and LK targets with ground truth in the aspect
-PRIOR_T=predictions/cafa5_nklk/$ENTRY/predictions_$A.csv   # its predictions of the targets
-DIAMOND_T=predictions/cafa5_nklk/diamond_s10/predictions_${A}_diamond_s10.csv
-profuse baseline mode=inference baseline=label_diffusion baseline.k=300 baseline.e_value=0.001 \
-  baseline.sensitivity=sensitive baseline.identity_cutoff=0.1 baseline.diffusion_lambda=1.0 \
-  baseline.prior_predictions=$PRIOR_T dataset.fasta_path=$TARGETS dataset.dataset_name=profuse-cafa5 \
-  dataset.aspect=$A exp_name=ld_nklk baseline.work_dir=combined/ld_reference/$A output_dir=combined/ld_nklk/$ENTRY
-profuse ensemble ensemble_members=homology_ws ensemble_combiner=deepgoplus \
-  ensemble_members.members.0.filepath=$DIAMOND_T ensemble_members.members.1.filepath=$PRIOR_T \
-  dataset=profuse-cafa5 dataset.source=$REL/profuse-cafa5 dataset.format=null dataset.dataset_name=profuse-cafa5 \
-  dataset.download_if_missing=false dataset.go_obo_path=$OBO dataset.aspect=$A trainer.accelerator=cpu \
-  inference.source=fasta inference.fasta_path=$TARGETS exp_name=ws_nklk output_dir=combined/ws_nklk/$ENTRY
-```
-
-## Official CAFA 5 scoring (cafaeval)
-
-The models trained on profuse-cafa5 are also scored on the official CAFA 5 No-knowledge (NK) and Limited-knowledge
-(LK) targets, with the evaluator the CAFA 5 evaluation data prescribes: the partial-knowledge fork
-https://github.com/claradepaolis/CAFA-evaluator-PK at commit `e386b085e204ccfbd75a4f52c1a8b25987d8b465` (package
-`cafaeval` 1.2.1), in its own environment:
-
-```bash
-python -m venv cafaeval-pk
-cafaeval-pk/bin/pip install "git+https://github.com/claradepaolis/CAFA-evaluator-PK@e386b085e204ccfbd75a4f52c1a8b25987d8b465"
-```
-
-Evaluation files: `full_evaluation/` of Zenodo [10.5281/zenodo.20186533](https://doi.org/10.5281/zenodo.20186533)
-(`go-basic.obo` 2023-01-01, `IA_t0.tsv`, `known_t0.tsv`, `toi_2025_03.tsv`,
-`eval_terms_{no_knowledge,limited}_2025_03.tsv`).
-
-**Target inputs.** The inference dataset of the targets, per-aspect query FASTAs and ESM-1b stores for the targets:
-
-```bash
-Z=cafa5_eval_zenodo/full_evaluation
-NKLK=cafa5_nklk
-python experiments/scripts/paper/build_cafa5_nklk_inputs.py $NKLK --zenodo $Z --profuse-cafa5 $REL/profuse-cafa5 \
-  --cafa5 data/benchmarks/cafa5 --memmap $RES --mean-manifest $MEAN/manifest.json
-```
-
-- `$NKLK/dataset/`: the 4,015 targets (NK 1,717, LK 2,298) with their ground truth; sequences come from
-  profuse-cafa5 where the target is in it, otherwise from the CAFA 5 FASTA files.
-- `$NKLK/queries_<ASPECT>.fasta`: the targets with ground truth in the aspect (BPO 2,239, CCO 1,882, MFO 1,179), the
-  queries of the alignment baselines and of +WS and +LD ([Seed ensembles](#seed-ensembles-and-the-cafa-5-stacking)).
-- `$NKLK/store/residue-memmap` and `$NKLK/store/residuemean`: ESM-1b residues and protein means of the targets, in
-  the formats of `$RES` and `$MEAN`. Rows of targets already in `$RES` are copied; the other 1,546 targets are
-  embedded with ESM-1b (GPU, about 1.5 min; the stores take 9.4 GB). Point `--memmap` at a copy of `$RES` on a local
-  disk. `--no-embeddings` writes only `dataset/` and the query FASTAs, enough for ProteinCNN (One-hot) and the
-  alignment baselines.
-
-**Predictions**, one aspect of one trained run:
-
-```bash
-EXP=proteincnn_esm_min10_${a}_seed$S           # a training run
-ENTRY=${EXP/_${a}_/_}                          # its entry: the run name without the aspect
-NKLK=$NKLK OBO=$OBO experiments/scripts/paper/predict_cafa5_nklk.sh residue models/profuse-cafa5-l-min10/$A/$EXP $A \
-  predictions/cafa5_nklk/$ENTRY/predictions_$A.csv
-```
-
-A run's saved config names its training feature stores, which lack the targets outside profuse-cafa5. The script
-therefore predicts from a copy of the run whose featuriser configs point at `$NKLK/store`, each model in its own
-label space, keeping scores ≥ 0.001. Arguments after the output path are passed to `profuse.inference`.
-
-| Runs | FAMILY | Extra arguments |
-|---|---|---|
-| ProteinCNN (One-hot) | `sequence` | |
-| ProteinCNN (ESM); CrossAttnFusion | `residue` | |
-| AttnPoolMLP | `residue` | `inference.apply_hierarchy_constraint=false` |
-| MeanPoolMLP; LatentFusion | `protein` | |
-
-**Alignment baselines on the targets**: the database of the aspect's [alignment baseline](#alignment-baselines) run, queried with the targets,
-then restricted to the min10 label space (entries `<baseline>_s10`):
-
-```bash
-W=baselines/$BASE/$A                           # work_dir of the alignment baseline run; $BASE and $SET as there
-profuse baseline mode=inference baseline=$BASE $SET dataset.fasta_path=$NKLK/queries_$A.fasta \
-  dataset.dataset_name=profuse-cafa5 dataset.aspect=$A exp_name=${BASE}_profuse_cafa5_$A baseline.work_dir=$W \
-  output_dir=predictions/cafa5_nklk/${BASE}_base
-python - predictions/cafa5_nklk/${BASE}_base/predictions_${A}_$BASE.csv $LMAP10 \
-    predictions/cafa5_nklk/${BASE}_s10/predictions_${A}_${BASE}_s10.csv <<'EOF'
-import json, os, sys, pandas as pd
-src, lmap, out = sys.argv[1:]
-df = pd.read_csv(src)
-os.makedirs(os.path.dirname(out), exist_ok=True)
-df[df.go_term_id.isin(set(json.load(open(lmap))))].to_csv(out, index=False)
-EOF
-```
-
-**Evaluator input.** One entry is one prediction set over the three aspects; `make_cafaeval_inputs.py` writes it in
-the evaluator's format (tab-separated, no header, scores ≥ 0.001):
-
-```bash
-ENTRY=proteincnn_esm_min10_seed$S              # one entry: a model seed or an ensemble, all three aspects
-P=predictions/cafa5_nklk/$ENTRY                # its predictions on the NK/LK targets, predictions_<ASPECT>.csv
-mkdir -p cafa_inputs
-python experiments/scripts/paper/make_cafaeval_inputs.py --out cafa_inputs/$ENTRY.tsv \
-  --pred BPO=$P/predictions_BPO.csv --pred CCO=$P/predictions_CCO.csv --pred MFO=$P/predictions_MFO.csv
-# alignment baseline from the unrestricted file: add --label-map BPO=<go_terms_to_ids.json> --label-map CCO=... --label-map MFO=...
-```
-
-**Scoring**, once per setting:
-
-```bash
-cafaeval $Z/go-basic.obo cafa_inputs $Z/eval_terms_no_knowledge_2025_03.tsv -ia $Z/IA_t0.tsv -toi $Z/toi_2025_03.tsv \
-  -known $Z/known_t0.tsv -prop fill -th_step 0.001 -no_orphans -threads 4 -out_dir eval_official/no_knowledge
-cafaeval $Z/go-basic.obo cafa_inputs $Z/eval_terms_limited_2025_03.tsv -ia $Z/IA_t0.tsv -toi $Z/toi_2025_03.tsv \
-  -known $Z/known_t0.tsv -prop fill -th_step 0.001 -no_orphans -threads 4 -out_dir eval_official/limited
-```
-
-`cafaeval` is `cafaeval-pk/bin/cafaeval`. Its `evaluation_all.tsv` has one row per threshold: F_max,w is the
-maximum of `f_w` and S_min,w the minimum of `s_w`. The comparison with the CAFA 5 entries uses the unweighted
-micro-averaged F_max, the maximum of `f_micro`, as the CAFA 5 ranking does.
-
-**AUPR_w with `profuse evaluate`.** The official evaluator reports no AUPR. The `cafa5-official-nklk` release holds
-this ground truth in the profuse layout (without the root terms: 4,011 targets), with the official IA and terms of
-interest, so `profuse evaluate` reproduces the official F_max and S_min and adds AUPR_w:
-
-```bash
-R=$REL/cafa5-official-nklk
-profuse evaluate $R/test_annotations.tsv predictions/cafa5_nklk/$ENTRY/predictions_$A.csv \
-  --go-obo $R/go-basic.obo --ia-file $R/IA.txt --propagate-mode fill --th-step 0.001 \
-  --allow-orphans False --exclude-generic True --exclude-terms "$(paste -sd, $R/non_toi_terms.txt)" \
-  --test-subset-manifest $R/test.csv --test-subset NK --test-subset LK --save-dir results/cafa5_nklk/$ENTRY/$A
-```
-
-The `subset_NK/` and `subset_LK/` result folders correspond to the official NK and LK evaluations.
-
-## Reproducibility notes
-
-- Runs with `seed=` set repeat on the same hardware and software; an unseeded run does not.
-- ESM-1b embeddings computed again differ from a stored copy at the 1e-5 level, and predictions change by the same
-  order.
-- Residue-level training is I/O-bound: keep the residue memmap on a local disk and run the seeds of a model
-  concurrently, so that they share the page cache ([attnpoolmlp.md](attnpoolmlp.md), Cost).

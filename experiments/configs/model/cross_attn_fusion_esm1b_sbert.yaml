@@ -1,7 +1,7 @@
 # CrossAttnFusion on ESM-1b residues with frozen SBERT GO embeddings (S-BioBERT, 768-d, name + definition),
 # read from the precomputed store, which matches SBertGOEncoder in fp32 (max |diff| 2e-6). The
 # decoder stays 256 wide: fusion.d_model adds a learned 768 -> 256 projection of the GO embeddings.
-# Everything else as cross_attn_fusion_esm1b_anc2vec. See experiments/crossattnfusion.md.
+# Everything else as cross_attn_fusion_esm1b_anc2vec.
 defaults:
   - /pooling@pooling: none
   - /fusion@fusion: cross_attn_fusion
