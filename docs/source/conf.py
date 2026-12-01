@@ -8,8 +8,9 @@ if sys.version_info < (3, 10):
     print(f"Warning: profuse requires Python 3.10+, but running on Python {sys.version_info.major}.{sys.version_info.minor}")
     print("Documentation build may fail due to unsupported syntax (e.g., union types with |)")
 
-# Mock imports for missing dependencies during documentation build
-import unittest.mock
+# Heavy or optional dependencies mocked while autodoc imports profuse (autodoc_mock_imports below).
+# Sphinx's mocks can be subclassed (e.g. class X(nn.Module, ABC)) and cover submodules (graphein.protein.*);
+# plain MagicMock objects in sys.modules cannot, which left those API pages empty.
 MOCK_MODULES = [
     'Bio', 'Bio.SeqIO', 'Bio.Seq', 'Bio.SeqRecord',
     'torch', 'torch.nn', 'torch.nn.functional', 'torch.nn.utils', 'torch.nn.utils.rnn', 
@@ -23,9 +24,6 @@ MOCK_MODULES = [
     'wandb', 'hydra', 'hydra.utils', 'hydra.core', 'omegaconf',
     'sklearn', 'sklearn.model_selection', 'scikit-learn'
 ]
-
-for mod_name in MOCK_MODULES:
-    sys.modules[mod_name] = unittest.mock.MagicMock()
 
 html_logo = "_static/profuse-logo.png"  # Set the logo path
 
