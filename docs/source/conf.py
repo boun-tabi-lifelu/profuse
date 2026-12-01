@@ -25,13 +25,12 @@ MOCK_MODULES = [
     'sklearn', 'sklearn.model_selection', 'scikit-learn'
 ]
 
-html_logo = "_static/profuse-logo.png"  # Set the logo path
 
 # Project information
 
 project = 'profuse'
-copyright = '2024, BOUN TABI'
-author = 'BOUN TABI'
+copyright = '2026, boun-tabi-lifelu'
+author = 'LifeLU'
 
 # The full version, including alpha/beta/rc tags
 release = '0.1.0'
@@ -64,7 +63,7 @@ exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 html_theme = 'furo'
 
 # Add any paths that contain custom static files (such as style sheets)
-html_static_path = ['_static']
+# html_static_path = ['_static']
 
 # Intersphinx configuration
 intersphinx_mapping = {
